@@ -163,6 +163,9 @@ impl<'a> Commands<'a> {
     pub fn create_mesh(&mut self, mesh: Mesh) -> Result<(), Status> {
         self.run(|this| {
             this.unlocked(&mesh.part_id)?;
+            if mesh.skinning.is_some() && mesh.has_frame_positions() {
+                return Err(Status::error("INVALID_SEQUENCE_FRAME", &mesh.id));
+            }
             this.builder.create_mesh(mesh)
         })
     }

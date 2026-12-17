@@ -223,15 +223,15 @@ pub(super) fn collect(
                 "Assign a resolved image to this mesh.",
             );
         }
-        if let Some((s, memb)) = doc.slot_member(id) {
-            if memb.sequence().is_some() {
-                add(
-                    id,
-                    "SPINE_ATTACHMENT_SEQUENCE",
-                    "Attachment uses a sequence of images".into(),
-                    "Use independent attachments with editable timelines.",
-                );
-            }
+        if m.sequence.is_some() {
+            add(
+                id,
+                "SPINE_ATTACHMENT_SEQUENCE",
+                "Attachment uses a sequence of images".into(),
+                "Use independent attachments with editable timelines.",
+            );
+        }
+        if let Some((s, _)) = doc.slot_member(id) {
             if m.skinning.is_none() && m.parent() != s.bone_id {
                 add(
                     id,

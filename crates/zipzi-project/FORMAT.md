@@ -156,6 +156,20 @@ stacks and other threads. Re-run this gate when codec or serde layouts change.
 
 Native load and save project resource keys into archive entries at the file boundary.
 
+## Image sequences
+
+In memory each Mesh owns its optional image sequence. Native v53 stores
+`sequence` on the Mesh record for a standalone Mesh. For a slotted Mesh it
+continues to store the table on the corresponding Slot member, including
+when reading historical projects with members. A slotted Mesh record cannot
+also carry a table. Static meshes omit the field. The project codec maps
+between the two locations when opening and saving.
+
+A table has a zero-based `setup` and nonempty `frames`. Each frame references
+an image asset and has UVs and optional local positions in Mesh vertex order.
+Sequence tracks use the source Mesh ID, including for linked members. An
+independent sequence needs no skeleton, slot, skin or slider.
+
 ## Import artwork
 
 `ProjectImporter` imports of model3/MOC3, CMO3/CAN3, and Spine normalize packed

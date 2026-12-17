@@ -338,7 +338,7 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             .iter()
             .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"
                 && issue.object_id == sprite_mesh.id));
-        let sequence = sprite.sequence().unwrap();
+        let sequence = sprite_mesh.sequence.as_ref().unwrap();
         let [setup, alternate, whole] = sequence.frames.as_slice() else {
             panic!("expected three sequence frames");
         };

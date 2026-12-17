@@ -1539,7 +1539,10 @@ fn compare_spine_input(case: &str, tolerance: f64, native: bool) {
                     .iter()
                     .find(|d| d.id == a.mesh_id().unwrap())
                     .unwrap();
-                if let Some(seq) = a.sequence().filter(|s| s.frames.len() > 1) {
+                if let Some(seq) = doc
+                    .mesh_sequence(a.target_id())
+                    .filter(|s| s.frames.len() > 1)
+                {
                     let target = a.deform_source();
                     let index = pose
                         .channels
@@ -1676,10 +1679,10 @@ fn padding_remaps_all_owned_sequence_regions_on_one_page() {
         .rig()
         .unwrap()
         .members()
-        .find(|m| m.sequence().is_some())
+        .find(|m| before.document().mesh_sequence(m.target_id()).is_some())
         .unwrap();
     let mesh = member.target_id();
-    let frames = &member.sequence().unwrap().frames;
+    let frames = &before.document().mesh_sequence(mesh).unwrap().frames;
     assert_eq!(frames.len(), 2);
     assert!(frames.iter().all(|frame| frame.asset == asset));
     assert_ne!(frames[0].uvs, frames[1].uvs);
@@ -1696,8 +1699,8 @@ fn padding_remaps_all_owned_sequence_regions_on_one_page() {
         })
         .unwrap();
     session.publish(draft.prepare("Pad").unwrap()).unwrap();
-    let (_, updated) = session.snapshot().document().slot_member(mesh).unwrap();
-    for (old, new) in frames.iter().zip(&updated.sequence().unwrap().frames) {
+    let updated = session.snapshot().document().mesh_sequence(mesh).unwrap();
+    for (old, new) in frames.iter().zip(&updated.frames) {
         let expected: Vec<_> = old
             .uvs
             .iter()

@@ -69,7 +69,6 @@ pub(super) fn merge(
     for slot in &rig.slots {
         let [SlotMember::Mesh {
             mesh_id,
-            sequence: None,
             timeline_source: None,
             ..
         }] = slot.members.as_slice()

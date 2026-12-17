@@ -276,3 +276,5 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 **1.2a**　新增单独断开应用的 `RemoveDiscrete`。Runtime 采样使用求解器实际选择的占位符及成员，返回每张序列 Mesh 的源、索引、资产和 Setup 标志。Python 的 `Frame.sequences`、`Pose.explain` 和轨道过滤共用这份结果。Trace 保留局部秒数、键 ID、键时刻和离散值，可定位被覆盖的 Character 写入。八项 SDK 帧动画回归、Contract、Python 生成检查、Local / Connected 和 Editor 编译检查通过。参数轴选择器在 1.2b 交付。
 
 **1.2b**　参数轴和属性面板可选择动作与离散输出，显示输入范围、局部秒数范围、当前轴值的候选结果和已有调用。替换需要明确确认，可单独断开属性。Editor Core 的 `function_v2::` 21 项和 UI 的 `sequence_mapping_preview_cancel_apply_and_undo` 通过，覆盖取消后立即重开、单次提交和撤销。预览显示候选值，尚未在画布上临时覆盖角色。
+
+**2.1**　Mesh 在内存中统一持有序列，Project 仅在编解码时把有 Slot 的表放回成员。独立 Mesh 可创建帧表、写键、接线、求值和保存。上层编辑器、资源替换、拓扑转移、复制、图集和 Spine 检查已切换到相同所有者。[SDK 回归](../../crates/zipzi-sdk/tests/frame_animation.rs)覆盖无 Rig 双重保存、帧位置、不同 UV、图片删除保护、8 帧 12 FPS、加入与移出 Slot 后的轨道身份和重复跳转。[原生兼容性](../../crates/zipzi-project/tests/native_compatibility.rs) 27 项通过，含历史帧表和重复存储拒绝。另通过 Core 骨架 29 项（默认忽略 1 项）、SDK 28 项、Slider 3 项、Contract、生成检查与 Python Local / Connected。GPU 验收在 2.2 记录。

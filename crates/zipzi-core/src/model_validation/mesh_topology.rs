@@ -28,7 +28,6 @@ pub struct SkinExtension {
 pub(crate) struct MeshTopologyChanges {
     pub(crate) mesh: Mesh,
     pub(crate) motions: Vec<MotionClip>,
-    pub(crate) sequence: Option<(String, AttachmentSequence)>,
 }
 
 type InfluenceAddress = (VertexId, u32);
@@ -606,7 +605,7 @@ impl Model<'_> {
         let sources = VertexSources::prepare(old, &mesh, transfer)?;
         let rig = self.rig();
         let member = rig.and_then(|r| r.slot_member(&mesh.id)).map(|(_, m)| m);
-        let sequence = member.and_then(|m| m.sequence());
+        let sequence = old.sequence.as_ref();
         if old.vertex_ids == mesh.vertex_ids
             && sources.same_addresses()
             && transfer.seeds.is_empty()
@@ -618,7 +617,6 @@ impl Model<'_> {
             return Ok(MeshTopologyChanges {
                 mesh,
                 motions: vec![],
-                sequence: None,
             });
         }
         let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
@@ -648,7 +646,6 @@ impl Model<'_> {
             return Ok(MeshTopologyChanges {
                 mesh,
                 motions: vec![],
-                sequence: None,
             });
         }
         let old_counts: HashMap<_, _> = old
@@ -795,19 +792,14 @@ impl Model<'_> {
                 }
             }
         }
-        let mut sequence_update = None;
-        if let Some((member, sequence)) = member.zip(sequence) {
+        if let Some(sequence) = sequence {
             let remapped = remap_sequence(sequence, old, &mesh, &sources, control)?;
             if &remapped != sequence {
-                self.authoring_unlocked(member.target_id())?;
-                sequence_update = Some((member.target_id().to_owned(), remapped));
+                self.authoring_unlocked(&old.id)?;
+                mesh.sequence = Some(remapped);
             }
         }
         control.check()?;
-        Ok(MeshTopologyChanges {
-            mesh,
-            motions,
-            sequence: sequence_update,
-        })
+        Ok(MeshTopologyChanges { mesh, motions })
     }
 }

@@ -29,6 +29,7 @@ impl Slider {
         slots: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         duration: f32,
+        doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
         let motion = program
             .instances()
@@ -102,8 +103,13 @@ impl Slider {
                     }
                 },
                 TimelineTarget::Sequence { attachment } => {
-                    let (_, member) = rig.slot_member(attachment).ok_or_else(invalid)?;
-                    let n = member.sequence().ok_or_else(invalid)?.frames.len();
+                    rig.slot_member(attachment).ok_or_else(invalid)?;
+                    let n = doc
+                        .get_mesh(attachment)
+                        .and_then(|m| m.sequence.as_ref())
+                        .ok_or_else(invalid)?
+                        .frames
+                        .len();
                     let matching = rig
                         .slot_members()
                         .filter(|(_, m)| m.timeline_source().unwrap_or(m.target_id()) == attachment)

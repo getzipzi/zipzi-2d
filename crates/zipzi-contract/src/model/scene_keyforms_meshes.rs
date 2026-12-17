@@ -181,6 +181,9 @@ pub struct Mesh {
     /// Image-asset reference; resolved values name the asset object ID and unresolved values
     /// preserve an external texture identifier.
     pub texture_asset_id: crate::scene_reference::SceneReference,
+    /// Image frames and optional per-frame geometry in mesh vertex order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<crate::skeleton::AttachmentSequence>,
     /// Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     pub vertex_ids: Vec<VertexId>,
     /// Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
@@ -228,6 +231,22 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// Resolve setup or a shared playback index against this mesh's own table.
+    pub fn sequence_index(&self, sampled: Option<usize>) -> Option<usize> {
+        let s = self.sequence.as_ref()?;
+        Some(
+            sampled
+                .unwrap_or(s.setup)
+                .min(s.frames.len().checked_sub(1)?),
+        )
+    }
+
+    pub fn has_frame_positions(&self) -> bool {
+        self.sequence
+            .as_ref()
+            .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
+    }
+
     pub fn parent(&self) -> &str {
         self.parent_id.as_ref().map_or("", SpaceParentId::as_str)
     }
@@ -239,6 +258,7 @@ impl Default for Mesh {
             id: String::new(),
             name: String::new(),
             texture_asset_id: crate::scene_reference::SceneReference::Unspecified,
+            sequence: None,
             vertex_ids: Vec::new(),
             base_positions: Vec::new(),
             uvs: Vec::new(),

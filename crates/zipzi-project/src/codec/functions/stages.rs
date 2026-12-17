@@ -11,7 +11,7 @@ use zipzi_core::{
         Argument, Composite, Driver, FunctionDef, Instance, ScalarMapping, Stage, StageBinding,
         Target, Unit,
     },
-    skeleton::{BoneRecord, ConstraintKind, RigConstraint, SkinRecord, SkinSettings, Slot},
+    skeleton::{BoneRecord, ConstraintKind, RigConstraint, SkinRecord, SkinSettings},
 };
 type Extra = BTreeMap<String, serde_json::Value>;
 type Origins = Option<BTreeMap<String, String>>;
@@ -70,7 +70,7 @@ struct RigUse {
 #[serde(deny_unknown_fields)]
 pub(super) struct Rig {
     bones: Vec<BoneRecord>,
-    slots: Vec<Slot>,
+    slots: Vec<super::super::sequence::NativeSlot>,
     skins: Vec<SkinRecord>,
     skin_settings: Option<SkinSettings>,
     skeletal_constraints: Vec<Constraint>,
@@ -323,7 +323,7 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
         .collect::<Result<_>>()?;
     let rig = Rig {
         bones: s.bones,
-        slots: s.slots,
+        slots: super::super::sequence::encode(s.slots, &mut d.scene.meshes),
         skins: s.skins,
         skin_settings: s.skin_settings,
         skeletal_constraints,
@@ -835,7 +835,7 @@ pub(super) fn decode(mut d: Staged) -> Result<(Document, FunctionGraph)> {
         .collect::<Result<_>>()?;
     let rig = SkeletalRecords {
         bones: s.bones,
-        slots: s.slots,
+        slots: super::super::sequence::decode(s.slots, &mut d.scene.meshes)?,
         skins: s.skins,
         skin_settings: s.skin_settings,
         skeletal_constraints,

@@ -74,7 +74,18 @@ impl IndexBuilder {
         }
         for id in d.mesh_order() {
             self.checkpoint(control)?;
-            if let Some(asset) = d.get_mesh(id).unwrap().texture_asset_id.resolved_id() {
+            let mesh = d.get_mesh(id).unwrap();
+            let assets: std::collections::BTreeSet<_> = mesh
+                .texture_asset_id
+                .resolved_id()
+                .into_iter()
+                .chain(
+                    mesh.sequence
+                        .iter()
+                        .flat_map(|s| s.frames.iter().map(|f| f.asset.as_str())),
+                )
+                .collect();
+            for asset in assets {
                 self.edge(
                     object(DeletionKind::Mesh, id),
                     DeletionField::Texture,

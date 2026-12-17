@@ -279,6 +279,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `id` | `str` | Required | Stable document object ID used by references; it is distinct from the exported runtime_id. |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |
 | `texture_asset_id` | `scene.SceneReference` | Required | Image-asset reference; resolved values name the asset object ID and unresolved values<br>preserve an external texture identifier. |
+| `sequence` | `rig.AttachmentSequence \| None` | `null` (`None`) | Image frames and optional per-frame geometry in mesh vertex order. |
 | `vertex_ids` | `tuple[int, ...]` | Required | Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous. |
 | `base_positions` | `tuple[common.Vec2, ...]` | Required | Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids. |
 | `uvs` | `tuple[common.Vec2, ...]` | Required | Texture UV pairs ordered by vertex_ids; keep one UV for each position. |
@@ -298,7 +299,7 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `masks` | `tuple[str, ...]` | Required | Ordered stable mesh IDs used as clipping-mask sources, not texture IDs. |
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.AttachmentSequence](values-rig.md#zipzi-values-attachmentsequence), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-meshbindtarget"></a>
 

@@ -89,8 +89,7 @@ pub(crate) fn validate_timelines<'a, 'b>(
             && (!clip.scalars.is_empty()
                 || !clip.attachments.is_empty()
                 || !clip.physics_resets.is_empty()
-                || clip.draw_order.keys.iter().any(|k| !k.values.is_empty())
-                || !clip.sequences.is_empty())
+                || clip.draw_order.keys.iter().any(|k| !k.values.is_empty()))
         {
             return Err(Status::error(
                 "MISSING_RIG",
@@ -149,7 +148,9 @@ pub(crate) fn validate_timelines<'a, 'b>(
             }
         }
         for (id, track) in &clip.sequences {
-            if !attachments.contains_key(id.as_str()) {
+            if !attachments.contains_key(id.as_str())
+                && get_mesh(id).is_none_or(|m| m.sequence.is_none())
+            {
                 return Err(invalid("Unknown sequence target"));
             }
             times(track.keys.iter().map(|k| k.time))?;

@@ -178,7 +178,7 @@ fn sampled_sequences<'a>(
             let table = document.mesh_sequence(mesh)?;
             let (source, _) = document.sequence_source(mesh).ok()?;
             let index = pose.sequences.get(source).copied();
-            let frame = index.unwrap_or(table.setup).min(table.frames.len() - 1);
+            let frame = document.mesh(mesh)?.sequence_index(index)?;
             Some((
                 mesh.as_str(),
                 SampledSequence {

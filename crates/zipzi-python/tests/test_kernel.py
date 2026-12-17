@@ -2634,10 +2634,10 @@ class Lifecycle(AnimationCases, ObservationCases):
                 job.wait()
             def collection(kind):
                 return session.query(v.QueryCollection(kind=kind, offset=0, limit=16))
-            sequence = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
-                            if slot.members)
             target = str(uuid4())
             original, = collection(v.ObjectKind.MESH).records(v.Mesh)
+            sequence = original.sequence
+            assert sequence is not None
             asset = sequence.frames[1].asset
             self.assertNotEqual(asset, sequence.frames[sequence.setup].asset)
             geometry = v.MeshGeometry(vertex_ids=original.vertex_ids, positions=original.base_positions,
@@ -2656,10 +2656,10 @@ class Lifecycle(AnimationCases, ObservationCases):
             # The sequence mesh owns its setup page. Its own frame follows the new UVs.
             with session.draft() as draft:
                 draft.apply(v.CommandPadMeshTexture(mesh=original.id, margins=(2, 0, 0, 0)))
-            updated = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
-                           if slot.members)
             mesh = next(m for m in collection(v.ObjectKind.MESH).records(v.Mesh) if m.id == original.id)
             self.assertNotEqual(mesh.uvs, original.uvs)
+            updated = mesh.sequence
+            assert updated is not None
             self.assertEqual(updated.frames[sequence.setup].uvs, mesh.uvs)
             self.assertEqual(updated.frames[1], sequence.frames[1])
 

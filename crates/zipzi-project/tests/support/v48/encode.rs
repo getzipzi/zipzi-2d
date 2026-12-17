@@ -307,7 +307,22 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         format_version: super::LAST_LEGACY_DOCUMENT_VERSION,
         document: DocumentWire {
             rig: Present::Absent,
-            skeletal: document.skeletal(),
+            skeletal: {
+                let mut rest = document.skeletal();
+                let mut meshes: Vec<_> = document
+                    .mesh_order()
+                    .iter()
+                    .map(|id| document.get_mesh(id).unwrap().clone())
+                    .collect();
+                let slots = super::sequence::encode(std::mem::take(&mut rest.slots), &mut meshes);
+                super::sequence::LegacyRecords {
+                    slots,
+                    bones: rest.bones,
+                    skins: rest.skins,
+                    skeletal_constraints: rest.skeletal_constraints,
+                    skin_settings: rest.skin_settings,
+                }
+            },
             id: document.id().to_string(),
             export_settings: document.export_settings(),
             source_canvas: document.source_canvas(),

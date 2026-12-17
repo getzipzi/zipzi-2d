@@ -97,20 +97,30 @@ impl Model<'_> {
         }
         for (texture, relations) in textures {
             let replacement = request.texture_replacements.get(&texture.id);
+            let required = relations.iter().any(|r| {
+                self.get_mesh(&r.owner.id)
+                    .and_then(|m| m.sequence.as_ref())
+                    .is_some_and(|s| s.frames.iter().any(|f| f.asset == texture.id))
+            });
             let valid = replacement.is_some_and(|v| {
-                v.as_ref().is_none_or(|id| {
-                    self.content.assets.contains_key(id) && !deleted(DeletionKind::Texture, id)
-                })
+                (!required || v.is_some())
+                    && v.as_ref().is_none_or(|id| {
+                        self.content.assets.contains_key(id) && !deleted(DeletionKind::Texture, id)
+                    })
             });
             if !valid {
                 report.decisions.push(DeletionDecision {
                     object: texture,
                     reason: DeletionDecisionReason::TextureReplacementRequired,
-                    choices: vec![
-                        DeletionChoice::ChooseTexture,
-                        DeletionChoice::ClearTexture,
-                        DeletionChoice::Cancel,
-                    ],
+                    choices: if required {
+                        vec![DeletionChoice::ChooseTexture, DeletionChoice::Cancel]
+                    } else {
+                        vec![
+                            DeletionChoice::ChooseTexture,
+                            DeletionChoice::ClearTexture,
+                            DeletionChoice::Cancel,
+                        ]
+                    },
                 });
             } else {
                 for relation in relations {
@@ -404,12 +414,27 @@ impl Model<'_> {
                 mesh.texture_asset_id
                     .resolved_id()
                     .is_some_and(|id| deleted(DeletionKind::Texture, id))
+                    || mesh.sequence.as_ref().is_some_and(|s| {
+                        s.frames
+                            .iter()
+                            .any(|f| deleted(DeletionKind::Texture, &f.asset))
+                    })
             })
             .map(|mesh| mesh.id.clone())
             .collect();
         for id in texture_users {
             control.checkpoint()?;
             let mesh = candidate.meshes_mut(&id).unwrap();
+            for frame in mesh.sequence.iter_mut().flat_map(|s| &mut s.frames) {
+                if deleted(DeletionKind::Texture, &frame.asset) {
+                    let asset = request
+                        .texture_replacements
+                        .get(&frame.asset)
+                        .and_then(Option::as_ref)
+                        .ok_or_else(|| Status::error("DELETION_DECISION_REQUIRED", &frame.asset))?;
+                    frame.asset.clone_from(asset);
+                }
+            }
             if let Some(source) = mesh
                 .texture_asset_id
                 .resolved_id()

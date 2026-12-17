@@ -300,7 +300,6 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
             mesh_id: mesh.clone(),
             name: "Image".into(),
             region: false,
-            sequence: None,
             timeline_source: None,
         }]
         .into(),

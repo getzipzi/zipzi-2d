@@ -831,14 +831,12 @@ class SlotMemberMesh(SlotMember):
     mesh_id: Stable ID of the referenced mesh.
     name: Display name for the slot member.
     region: Marks a region attachment represented by mesh geometry.
-    sequence: Optional image sequence with per-frame texture coordinates.
     timeline_source: Member ID whose deformation timeline this member shares.
     """
     _variant = 'Mesh'
     mesh_id: str
     name: str
     region: bool = field(default_factory=lambda: _default(SlotMemberMesh, 'region'))
-    sequence: AttachmentSequence | None = None
     timeline_source: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)

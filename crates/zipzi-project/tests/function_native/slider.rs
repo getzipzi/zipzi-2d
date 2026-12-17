@@ -61,7 +61,7 @@ fn observe(doc: &DocumentState, binary: bool) {
         let actual_a = pose.worlds[bone("middle-rotation")].x_axis[0];
         let i = slot("shine/lower-side-2-shine");
         let member = selected(i);
-        let sequence = member.sequence().unwrap();
+        let sequence = doc.mesh_sequence(member.target_id()).unwrap();
         let explicit = pose
             .sequences
             .get(member.timeline_source().unwrap_or(member.target_id()))

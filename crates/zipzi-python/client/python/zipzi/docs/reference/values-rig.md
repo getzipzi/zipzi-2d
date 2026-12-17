@@ -1192,10 +1192,9 @@ An existing drawable offered as a candidate in this slot.
 | `mesh_id` | `str` | Required | Stable ID of the referenced mesh. |
 | `name` | `str` | Required | Display name for the slot member. |
 | `region` | `bool` | `false` | Marks a region attachment represented by mesh geometry. |
-| `sequence` | `AttachmentSequence \| None` | `null` (`None`) | Optional image sequence with per-frame texture coordinates. |
 | `timeline_source` | `str \| None` | `null` (`None`) | Member ID whose deformation timeline this member shares. |
 
-Related: [zipzi.values.AttachmentSequence](values-rig.md#zipzi-values-attachmentsequence), [zipzi.values.SlotMember](values-rig.md#zipzi-values-slotmember)
+Related: [zipzi.values.SlotMember](values-rig.md#zipzi-values-slotmember)
 
 <a id="zipzi-values-slotmembercontrol"></a>
 

@@ -134,7 +134,26 @@ impl DocumentBuilder {
                         .mesh(&user)
                         .cloned()
                         .ok_or_else(|| Status::error("UNSUPPORTED_REFERENCE", &user))?;
-                    mesh.texture_asset_id = target.clone();
+                    if mesh.texture_asset_id.resolved_id() == Some(id) {
+                        mesh.texture_asset_id = target.clone();
+                    }
+                    for frame in mesh
+                        .sequence
+                        .iter_mut()
+                        .flat_map(|s| &mut s.frames)
+                        .filter(|f| f.asset == id)
+                    {
+                        let image = target
+                            .resolved_id()
+                            .filter(|key| {
+                                matches!(
+                                    this.asset(key).map(|a| &a.content),
+                                    Some(AssetContent::Image { .. })
+                                )
+                            })
+                            .ok_or_else(|| Status::error("MISSING_SEQUENCE_IMAGE", id))?;
+                        frame.asset = image.to_owned();
+                    }
                     this.replace_mesh(mesh)?;
                 }
             }

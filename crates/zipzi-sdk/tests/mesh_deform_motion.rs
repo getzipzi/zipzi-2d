@@ -400,9 +400,9 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
         }],
     })
     .unwrap();
-    b.replace_member_sequence(
+    b.set_mesh_sequence(
         &mesh.id,
-        AttachmentSequence {
+        Some(AttachmentSequence {
             setup: 0,
             frames: [Some(mesh.base_positions.clone()), None]
                 .into_iter()
@@ -419,7 +419,7 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
                     positions,
                 })
                 .collect(),
-        },
+        }),
     )
     .unwrap();
     AuthoringSession::new(
@@ -444,7 +444,7 @@ fn extending_a_sequence_extrapolates_each_frames_uvs_and_positions() {
             Ok(())
         });
         let doc = session.snapshot().document();
-        let sequence = doc.slot_member(&mesh_id).unwrap().1.sequence().unwrap();
+        let sequence = doc.mesh_sequence(&mesh_id).unwrap();
         assert_eq!(sequence.frames[0].uvs[3], Vec2::new(0.5, 0.5));
         assert_eq!(
             sequence.frames[0].positions.as_ref().unwrap()[3],
@@ -493,7 +493,7 @@ fn base_vertex_entrypoints_share_skinning_sequence_and_history() {
                 .writes()
                 .records()
                 .iter()
-                .any(|r| r.domain == RecordDomain::Slot && r.id == id(6)));
+                .any(|r| r.domain == RecordDomain::Mesh && r.id == id(3)));
             s.publish(prepared).unwrap();
             assert_eq!(s.history_state().undo_steps, 1);
         }
@@ -512,7 +512,7 @@ fn base_vertex_entrypoints_share_skinning_sequence_and_history() {
             .influences;
         assert_eq!(influences[0].bind.local.x, 0.5 / scale);
         assert_eq!(influences[1].bind.local, Vec2::new(9., 9.));
-        let frames = &slot.members[0].sequence().unwrap().frames;
+        let frames = &mesh.sequence.as_ref().unwrap().frames;
         assert_eq!(frames[0].positions.as_ref().unwrap()[0].x, 0.5);
         assert!(frames[1].positions.is_none());
         let frame = |s: &AuthoringSession| {

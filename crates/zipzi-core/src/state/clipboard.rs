@@ -550,6 +550,13 @@ impl ObjectClipboard {
                 ));
             }
             m.texture_asset_id.remap(map);
+            for frame in m.sequence.iter_mut().flat_map(|s| &mut s.frames) {
+                if let Some(id) = map.get(&frame.asset) {
+                    frame.asset.clone_from(id);
+                } else if builder.asset(&frame.asset).is_none() {
+                    return Err(Status::error("MISSING_TEXTURE", &frame.asset));
+                }
+            }
             for mask in &source.mesh(old).unwrap().masks {
                 if !map.contains_key(mask) && builder.mesh(mask).is_none() {
                     return Err(Status::error(

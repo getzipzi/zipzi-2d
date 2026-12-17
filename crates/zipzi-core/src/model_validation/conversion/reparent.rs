@@ -490,7 +490,9 @@ impl Model<'_> {
                 else {
                     continue;
                 };
-                if a.has_frame_positions()
+                if self
+                    .get_mesh(mesh_id)
+                    .is_some_and(|m| m.has_frame_positions())
                     || crate::evaluation::EvaluationModel::member_has_animated_positions(self, a)
                 {
                     return Err(Status::error(

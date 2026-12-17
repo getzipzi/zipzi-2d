@@ -2207,3 +2207,49 @@ fn standalone_mesh_order_keys_can_play_without_a_rig() {
         "STALE_CLIP_BINDING"
     );
 }
+
+#[test]
+fn sequence_has_one_owner_in_v48_and_v53_and_rejects_duplicate_tables() {
+    let p = zipzi_project::ProjectImporter::default()
+        .import_spine(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/spine_compat/dating/sequence.json"),
+        )
+        .unwrap();
+    let doc = &p.document;
+    let id = doc
+        .mesh_order()
+        .iter()
+        .find(|id| doc.mesh_sequence(id).is_some())
+        .unwrap();
+    let bytes = native_bytes_with_resources(doc, &p.resources);
+    let mut wire = project_json(&bytes);
+    let scene = &mut wire["document"]["scene"];
+    let table = scene["skeletal"]["slots"][0]["members"][0]["Mesh"]["sequence"].clone();
+    assert_eq!(table["frames"].as_array().unwrap().len(), 2);
+    let meshes = scene["meshes"].as_array_mut().unwrap();
+    assert!(meshes.iter().all(|m| m.get("sequence").is_none()));
+    meshes.iter_mut().find(|m| m["id"] == *id).unwrap()["sequence"] = table.clone();
+    assert_eq!(
+        load_native(&replace_project_json(&bytes, &wire))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT"
+    );
+    let legacy = legacy_wire::v48(&bytes);
+    assert_eq!(
+        legacy["document"]["slots"][0]["members"][0]["Mesh"]["sequence"],
+        table
+    );
+    let mut bytes = replace_project_json(&bytes, &legacy);
+    for _ in 0..3 {
+        let opened = load_native_with_resources(&bytes).unwrap();
+        assert_eq!(opened.document.mesh_sequence(id), doc.mesh_sequence(id));
+        bytes = native_bytes_with_resources(&opened.document, &opened.resources);
+        assert_eq!(
+            project_json(&bytes)["document"]["scene"]["skeletal"]["slots"][0]["members"][0]["Mesh"]
+                ["sequence"],
+            table
+        );
+    }
+}

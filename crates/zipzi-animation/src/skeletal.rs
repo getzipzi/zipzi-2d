@@ -32,25 +32,25 @@ use zipzi_core::curve::sequence_frame;
 
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
-    rig: &Skeleton,
+    doc: &DocumentState,
     motion: &MotionClip,
-    member: &zipzi_core::skeleton::SlotMember,
+    mesh: &str,
     vertex_count: usize,
     time: f32,
 ) -> Result<Option<RigPoseChannels>, Status> {
-    let id = member.deform_source();
+    let id = doc
+        .slot_member(mesh)
+        .map_or(mesh, |(_, m)| m.deform_source());
     let data = motion.skeletal.as_ref().map(|motion| &motion.channels);
     let sequence = data.and_then(|tracks| tracks.sequences.get(id));
     let deform = data.and_then(|tracks| tracks.source_deforms.get(id));
-    if member.sequence().is_none() && deform.is_none() {
+    if doc.mesh_sequence(mesh).is_none() && deform.is_none() {
         return Ok(None);
     }
     let mut channels = RigPoseChannels::default();
     if let Some(frame) = sequence.and_then(|track| {
         sequence_frame(
-            rig.slot_member(id)
-                .and_then(|(_, m)| m.sequence())
-                .map_or(1, |s| s.frames.len()),
+            doc.mesh_sequence(id).map_or(1, |s| s.frames.len()),
             &track.keys,
             time,
         )
@@ -131,7 +131,10 @@ impl TrackTarget<'_> {
             }
             Self::Scalar(id, _) | Self::Attachment(id) => document.slot(id).is_some(),
             Self::MeshDeform(id) => document.mesh(id).is_some(),
-            Self::Sequence(id) | Self::SourceDeform(id) => document.slot_member(id).is_some(),
+            Self::Sequence(id) => {
+                document.mesh_sequence(id).is_some() || document.slot_member(id).is_some()
+            }
+            Self::SourceDeform(id) => document.slot_member(id).is_some(),
             Self::DrawOrder { slots, meshes } => {
                 slots.iter().all(|id| document.slot(id).is_some())
                     && meshes.iter().all(|id| {
@@ -257,10 +260,10 @@ impl SkeletalClip {
             .filter(|member| sources.iter().any(|id| id.as_str() == member.target_id()))
             .map(|m| (m.target_id(), m))
             .collect();
-        let sequence_lengths = rig
-            .into_iter()
-            .flat_map(Skeleton::members)
-            .filter_map(|m| Some((m.target_id().to_owned(), m.sequence()?.frames.len())))
+        let sequence_lengths = document
+            .mesh_order()
+            .iter()
+            .filter_map(|id| Some((id.clone(), document.mesh_sequence(id)?.frames.len())))
             .collect();
         let deforms = meshes
             .into_iter()

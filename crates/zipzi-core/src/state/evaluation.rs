@@ -142,10 +142,10 @@ impl Content {
         let model = self.model();
         self.meshes
             .get(id)
-            .is_some_and(|mesh| mesh.skinning.is_some())
-            || self.slot_member(id).is_some_and(|(_, m)| {
-                m.sequence().is_some() || model.member_has_animated_positions(m)
-            })
+            .is_some_and(|mesh| mesh.skinning.is_some() || mesh.sequence.is_some())
+            || self
+                .slot_member(id)
+                .is_some_and(|(_, m)| model.member_has_animated_positions(m))
             || model
                 .skeletal_motions()
                 .any(|motion| motion.channels.deforms.contains_key(id))

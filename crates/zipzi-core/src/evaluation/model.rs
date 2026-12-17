@@ -108,7 +108,8 @@ pub trait EvaluationModel {
                 .any(|member| member.timeline_source() == Some(id))
             || self.skeletal_motions().any(|motion| {
                 motion.channels.source_deforms.contains_key(id)
-                    || motion.channels.sequences.contains_key(id)
+                    || (motion.channels.sequences.contains_key(id)
+                        && self.get_mesh(id).is_none_or(|m| m.sequence.is_none()))
             })
     }
 

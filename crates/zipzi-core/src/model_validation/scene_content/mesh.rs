@@ -309,9 +309,6 @@ impl Model<'_> {
             plan.domain
                 .affected
                 .extend(topology.motions.iter().map(|clip| clip.id.clone()));
-            if let Some((attachment, _)) = &topology.sequence {
-                plan.domain.affected.push(attachment.clone());
-            }
             plan.topology = Some(topology);
         } else {
             plan.domain.delta.meshes.push(mesh);

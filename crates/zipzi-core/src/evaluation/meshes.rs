@@ -57,7 +57,29 @@ pub(super) fn evaluate(
         d.part_id.clone_from(&mesh.part_id);
         d.raw_blend_mode = mesh.raw_blend_mode;
         d.texture_asset_id.clear();
-        d.texture_asset_id.push_str(mesh.texture_asset_id.as_str());
+        let source = prepared
+            .rig
+            .as_ref()
+            .and_then(|r| r.mesh_timeline(mesh_index))
+            .unwrap_or(id);
+        let index = mesh.sequence_index(
+            slot_appearance
+                .and_then(|c| c.sequences.get(source))
+                .copied(),
+        );
+        let geometry = &layout.geometry[mesh_index];
+        if let Some(i) = index {
+            let (slot, uvs) = &geometry.frames[i];
+            d.texture_asset_id.push_str(&doc.asset_order()[*slot]);
+            d.texture_slot = *slot as i32;
+            d.uvs = uvs.clone();
+        } else {
+            d.texture_asset_id.push_str(mesh.texture_asset_id.as_str());
+            d.texture_slot = asset_slots
+                .get(mesh.texture_asset_id.as_str())
+                .map_or(-1, |s| *s as i32);
+            d.uvs = geometry.uvs.clone();
+        }
         d.blend_mode = mesh.blend_mode;
         d.texture_repeat = mesh.texture_repeat;
         d.double_sided = mesh.double_sided;
@@ -67,7 +89,6 @@ pub(super) fn evaluate(
         d.screen_color[3] = 1.0;
         d.dark_color = [0.0; 3];
         d.positions.clear();
-        d.uvs = layout.geometry[mesh_index].uvs.clone();
         d.indices = layout.geometry[mesh_index].indices.clone();
         let slot_order = prepared
             .rig
@@ -76,12 +97,6 @@ pub(super) fn evaluate(
             .map(|slot| state.frame.slot_draw_orders[slot]);
         let mut order = mesh.draw_order.unwrap_or(mesh_index as f32);
         let mut appearance = mesh.appearance;
-
-        let slot = asset_slots.get(mesh.texture_asset_id.as_str()).copied();
-        match slot {
-            Some(s) => d.texture_slot = s as i32,
-            None => d.texture_slot = -1,
-        }
 
         d.visible = mesh.enabled
             && part_slot.is_none_or(|slot| state.enabled_parts[slot])
@@ -252,15 +267,14 @@ pub(super) fn evaluate(
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("after_blend_shapes", &d.positions);
             }
+            match crate::skeleton::RigidMeshGeometry::resolve(mesh, source, index, channels) {
+                Ok(frame) => frame.apply(mesh, &mut d.positions),
+                Err(status) => return status,
+            }
             if let Some(rig) = &prepared.rig {
-                if let Err(status) = rig.evaluate_posed_geometry(
-                    mesh_index,
-                    mesh,
-                    bone_worlds,
-                    &mut d.positions,
-                    channels,
-                    slot_appearance,
-                ) {
+                if let Err(status) =
+                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, channels)
+                {
                     return status;
                 }
             }

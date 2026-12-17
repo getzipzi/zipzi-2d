@@ -12713,6 +12713,20 @@
           "skip": false
         },
         {
+          "default": null,
+          "doc": "Image frames and optional per-frame geometry in mesh vertex order.",
+          "name": "sequence",
+          "rust_name": "sequence",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AttachmentSequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
           "doc": "Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.",
           "name": "vertex_ids",
           "rust_name": "vertex_ids",
@@ -33631,20 +33645,6 @@
               "rust_name": "region",
               "shape": {
                 "kind": "bool"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "Optional image sequence with per-frame texture coordinates.",
-              "name": "sequence",
-              "rust_name": "sequence",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "AttachmentSequence"
-                },
-                "kind": "optional"
               },
               "skip": false
             },

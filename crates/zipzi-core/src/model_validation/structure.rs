@@ -27,6 +27,23 @@ impl Model<'_> {
         {
             return Status::error("MISSING_ASSET", "Texture asset does not exist.");
         }
+        if let Some(sequence) = &mesh.sequence {
+            if sequence.setup >= sequence.frames.len() {
+                return Status::error("INVALID_SEQUENCE_SETUP", &mesh.id);
+            }
+            let valid = |v: &[Vec2]| {
+                v.len() == mesh.vertex_ids.len()
+                    && v.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+            };
+            for frame in &sequence.frames {
+                if !self.content.assets.contains_key(&frame.asset) {
+                    return Status::error("MISSING_SEQUENCE_IMAGE", &frame.asset);
+                }
+                if !valid(&frame.uvs) || frame.positions.as_deref().is_some_and(|p| !valid(p)) {
+                    return Status::error("INVALID_SEQUENCE_FRAME", &mesh.id);
+                }
+            }
+        }
         let status = self.validate_mesh_properties(mesh);
         if !status.is_ok() {
             return status;

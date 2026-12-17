@@ -17,6 +17,7 @@ mod validation;
 
 pub use validation::validate_json_syntax;
 
+mod sequence;
 mod state_decode;
 // Only tests construct legacy archives for historical decoder coverage.
 #[cfg(test)]

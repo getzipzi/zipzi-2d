@@ -166,6 +166,7 @@ class Mesh(Value):
     name: Human-readable display name; use the stable ID for identity because names can change.
     texture_asset_id: Image-asset reference; resolved values name the asset object ID and unresolved values
     preserve an external texture identifier.
+    sequence: Image frames and optional per-frame geometry in mesh vertex order.
     vertex_ids: Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     base_positions: Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
     uvs: Texture UV pairs ordered by vertex_ids; keep one UV for each position.
@@ -193,6 +194,7 @@ class Mesh(Value):
     id: str
     name: str
     texture_asset_id: scene.SceneReference
+    sequence: rig.AttachmentSequence | None = None
     vertex_ids: tuple[int, ...]
     base_positions: tuple[common.Vec2, ...]
     uvs: tuple[common.Vec2, ...]

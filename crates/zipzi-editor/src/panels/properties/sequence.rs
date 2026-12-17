@@ -24,13 +24,8 @@ pub(super) fn row(target: &InspectorTarget, model: &DocumentState) -> Option<Row
     }
     let id = &target.object.id;
     model.mesh(id)?;
-    match target.context {
-        EditingContext::Modeling => {
-            model.slot_member(id)?;
-        }
-        EditingContext::Animation => {
-            model.sequence_source(id).ok()?;
-        }
+    if target.context == EditingContext::Animation {
+        model.sequence_source(id).ok()?;
     }
     Some(Row::Sequence(id.clone(), None))
 }

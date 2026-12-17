@@ -660,6 +660,12 @@ pub(super) fn build_normalized_setup(
                 visit(&geometry_id, None, region);
                 let mesh_id = geometry_id;
                 let mesh = Mesh {
+                    sequence: (!sequence.is_empty()).then(|| {
+                        zipzi_core::skeleton::AttachmentSequence {
+                            setup: setup_frame,
+                            frames: sequence.into_iter().map(|s| s.1).collect(),
+                        }
+                    }),
                     runtime_id: mesh_id.clone(),
                     id: mesh_id.clone(),
                     name: name.to_owned(),
@@ -699,12 +705,6 @@ pub(super) fn build_normalized_setup(
                     name: name.to_owned(),
                     region: kind == "region",
                     timeline_source,
-                    sequence: (!sequence.is_empty()).then(|| {
-                        zipzi_core::skeleton::AttachmentSequence {
-                            setup: setup_frame,
-                            frames: sequence.into_iter().map(|s| s.1).collect(),
-                        }
-                    }),
                 });
             }
         }

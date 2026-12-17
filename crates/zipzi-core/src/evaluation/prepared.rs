@@ -24,6 +24,7 @@ pub(super) struct SelectionAxis {
 
 #[derive(Debug, Clone)]
 pub(super) struct StaticGeometry {
+    pub(super) frames: Vec<(usize, Arc<[Vec2]>)>,
     pub(super) uvs: Arc<[Vec2]>,
     pub(super) indices: Arc<[u32]>,
 }
@@ -117,13 +118,31 @@ impl PreparedEvaluation {
     pub(crate) fn new(doc: &impl EvaluationModel) -> Result<Self, Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.prepare_evaluation");
+        let assets: HashMap<_, _> = doc
+            .asset_order()
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.clone(), i))
+            .collect();
         let mut geometry = Vec::new();
         for id in doc.mesh_order() {
             let mesh = doc.get_mesh(id).unwrap();
             let uvs = mesh.uvs.clone();
             let mut indices = Vec::new();
             doc.render_indices_into(id, &mut indices)?;
+            let frames = mesh
+                .sequence
+                .iter()
+                .flat_map(|s| &s.frames)
+                .map(|f| {
+                    let page = assets
+                        .get(&f.asset)
+                        .ok_or_else(|| Status::error("MISSING_SEQUENCE_IMAGE", &f.asset))?;
+                    Ok((*page, f.uvs.clone().into()))
+                })
+                .collect::<Result<_, Status>>()?;
             geometry.push(StaticGeometry {
+                frames,
                 uvs: uvs.into(),
                 indices: indices.into(),
             });
@@ -385,12 +404,7 @@ impl PreparedEvaluation {
             transform_parents,
             mesh_parents,
             transforms,
-            assets: doc
-                .asset_order()
-                .iter()
-                .enumerate()
-                .map(|(i, id)| (id.clone(), i))
-                .collect(),
+            assets,
             meshes,
             order_count: order_slots.len(),
             offscreen_slots,

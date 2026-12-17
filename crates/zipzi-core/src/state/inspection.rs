@@ -12,15 +12,14 @@ impl DocumentState {
                     .is_some_and(|other| other.texture_asset_id == mesh.texture_asset_id)
             })
             || self
-                .rig()
-                .into_iter()
-                .flat_map(|rig| rig.members())
-                .filter(|member| member.target_id() != mesh.id)
-                .any(|member| {
-                    member.sequence().is_some_and(|seq| {
-                        seq.frames.iter().any(|frame| {
-                            mesh.texture_asset_id.resolved_id() == Some(frame.asset.as_str())
-                        })
+                .mesh_order()
+                .iter()
+                .filter(|id| *id != &mesh.id)
+                .any(|id| {
+                    self.mesh_sequence(id).is_some_and(|s| {
+                        s.frames
+                            .iter()
+                            .any(|f| mesh.texture_asset_id.resolved_id() == Some(&f.asset))
                     })
                 });
         if shared {

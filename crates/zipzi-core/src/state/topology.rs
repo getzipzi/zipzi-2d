@@ -240,9 +240,6 @@ impl DocumentBuilder {
         for motion in changes.motions {
             self.replace_motion(motion)?;
         }
-        if let Some((attachment, sequence)) = changes.sequence {
-            self.replace_member_sequence(&attachment, sequence)?;
-        }
         Ok(())
     }
 
@@ -251,37 +248,37 @@ impl DocumentBuilder {
     /// this draft so a later raw Mesh write cannot bypass that requirement.
     pub(super) fn validate_attachment_layouts(&self) -> Result<(), Status> {
         let model = self.content.model();
-        if let Some(rig) = model.rig() {
-            for (id, member) in rig.members().filter_map(|m| Some((m.mesh_id()?, m))) {
-                let Some((old, new)) = self
-                    .remapped_mesh_layouts
-                    .get(id)
-                    .map(Arc::as_ref)
-                    .or_else(|| self.base.mesh(id))
-                    .zip(self.mesh(id))
-                else {
-                    continue;
-                };
-                if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
-                    continue;
-                }
-                let packed = model.member_has_animated_positions(member);
-                let sequence = member.sequence().is_some();
-                if (packed || sequence) && old.vertex_ids != new.vertex_ids {
-                    return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
-                }
-                if packed && old.skinning != new.skinning {
-                    if old
+        for id in self.mesh_order() {
+            let Some((old, new)) = self
+                .remapped_mesh_layouts
+                .get(id)
+                .map(Arc::as_ref)
+                .or_else(|| self.base.mesh(id))
+                .zip(self.mesh(id))
+            else {
+                continue;
+            };
+            if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
+                continue;
+            }
+            let packed = self
+                .slot_member(id)
+                .is_some_and(|(_, member)| model.member_has_animated_positions(member));
+            let sequence = new.sequence.is_some();
+            if (packed || sequence) && old.vertex_ids != new.vertex_ids {
+                return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
+            }
+            if packed && old.skinning != new.skinning {
+                if old
+                    .skinning
+                    .as_deref()
+                    .map(crate::skeleton::MeshSkinning::packed_layout)
+                    != new
                         .skinning
                         .as_deref()
                         .map(crate::skeleton::MeshSkinning::packed_layout)
-                        != new
-                            .skinning
-                            .as_deref()
-                            .map(crate::skeleton::MeshSkinning::packed_layout)
-                    {
-                        return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
-                    }
+                {
+                    return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
                 }
             }
         }

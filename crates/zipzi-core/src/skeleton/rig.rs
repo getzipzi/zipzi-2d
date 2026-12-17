@@ -88,10 +88,7 @@ struct SlotSetup {
 struct MemberPlan {
     id: String,
     timeline: String,
-    setup_frame: usize,
-    sequence: Vec<PreparedSequenceFrame>,
     mesh: Option<usize>,
-    uses_slot_space: bool,
     control: Option<super::ControlShape>,
     skinning: Option<super::skinning::PreparedSkinning>,
 }
@@ -101,14 +98,6 @@ struct MeshSkinningPlan {
     bind_source: std::sync::Weak<super::MeshSkinning>,
     skinning: super::skinning::PreparedSkinning,
     deform_source: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-struct PreparedSequenceFrame {
-    asset: String,
-    page: i32,
-    uvs: std::sync::Arc<[Vec2]>,
-    positions: Option<Vec<Vec2>>,
 }
 
 impl SlotSetup {
@@ -152,26 +141,47 @@ impl SlotSetup {
     }
 }
 
-impl MemberPlan {
-    fn frame(&self, channels: Option<&RigPoseChannels>) -> Option<&PreparedSequenceFrame> {
-        if self.sequence.is_empty() {
-            return None;
-        }
-        let index = channels
-            .and_then(|c| c.sequences.get(&self.timeline))
-            .copied()
-            .unwrap_or(self.setup_frame);
-        self.sequence.get(index.min(self.sequence.len() - 1))
-    }
-}
-
 /// Local geometry supplied by the active image sequence and imported deform track.
 pub struct RigidMeshGeometry<'a> {
     positions: Option<&'a [Vec2]>,
     offsets: Option<&'a [f32]>,
 }
 
-impl RigidMeshGeometry<'_> {
+impl<'a> RigidMeshGeometry<'a> {
+    pub fn resolve(
+        mesh: &'a crate::Mesh,
+        source: &str,
+        index: Option<usize>,
+        channels: Option<&'a RigPoseChannels>,
+    ) -> Result<Self, Status> {
+        // A skinned mesh always uses its bind points.
+        if mesh.skinning.is_some() {
+            return Ok(Self {
+                positions: None,
+                offsets: None,
+            });
+        }
+        let positions =
+            index.and_then(|i| mesh.sequence.as_ref()?.frames.get(i)?.positions.as_deref());
+        let offsets = channels
+            .and_then(|c| c.source_deforms.get(source))
+            .map(Vec::as_slice);
+        let count = mesh.vertex_ids.len();
+        if positions.is_some_and(|p| p.len() != count)
+            || offsets.is_some_and(|p| p.len() != count * 2)
+        {
+            return Err(Status::error("INVALID_DEFORM", &mesh.id));
+        }
+        Ok(Self { positions, offsets })
+    }
+    pub(crate) fn apply(&self, mesh: &crate::Mesh, points: &mut [Vec2]) {
+        if self.positions.is_some() || self.offsets.is_some() {
+            for (i, p) in points.iter_mut().enumerate() {
+                *p = self.position(i, mesh.base_positions[i], *p);
+            }
+        }
+    }
+
     pub fn position(&self, index: usize, setup: Vec2, shaped: Vec2) -> Vec2 {
         let mut p = self.positions.map_or(shaped, |positions| {
             let frame = positions[index];
@@ -429,10 +439,7 @@ impl PreparedRig {
                     slots[slot].members.push(MemberPlan {
                         id: id.to_owned(),
                         timeline: id.to_owned(),
-                        sequence: vec![],
-                        setup_frame: 0,
                         mesh: None,
-                        uses_slot_space: false,
                         control: Some(ctrl.clone()),
                         skinning,
                     });
@@ -472,7 +479,7 @@ impl PreparedRig {
                 mesh_members[mesh_slot] = Some((slot, local_index));
                 if let Some(plan) = &mut mesh_skinning[mesh_slot] {
                     plan.deform_source = Some(timeline.to_owned());
-                } else if (member.has_frame_positions() || source_deform_targets.contains(timeline))
+                } else if (mesh.has_frame_positions() || source_deform_targets.contains(timeline))
                     && !uses_slot_space
                 {
                     return Err(invalid(
@@ -480,40 +487,9 @@ impl PreparedRig {
                         id,
                     ));
                 }
-                let mut sequence = Vec::new();
-                let mut setup_frame = 0;
-                if let Some(seq) = member.sequence() {
-                    if seq.setup >= seq.frames.len() {
-                        return Err(invalid("Invalid sequence setup frame", id));
-                    }
-                    setup_frame = seq.setup;
-                    for f in &seq.frames {
-                        let page = doc
-                            .asset_order()
-                            .iter()
-                            .position(|k| *k == f.asset)
-                            .ok_or_else(|| invalid("Missing sequence page", &f.asset))?;
-                        let valid = |v: &[Vec2]| {
-                            v.len() == mesh.vertex_ids.len()
-                                && v.iter().all(|p| p.x.is_finite() && p.y.is_finite())
-                        };
-                        if !valid(&f.uvs) || f.positions.as_deref().is_some_and(|p| !valid(p)) {
-                            return Err(invalid("Invalid sequence geometry", id));
-                        }
-                        sequence.push(PreparedSequenceFrame {
-                            page: page as i32,
-                            asset: f.asset.clone(),
-                            uvs: f.uvs.clone().into(),
-                            positions: f.positions.clone(),
-                        });
-                    }
-                }
                 slots[slot].members.push(MemberPlan {
                     timeline: timeline.to_owned(),
-                    sequence,
-                    setup_frame,
                     id: id.to_owned(),
-                    uses_slot_space,
                     mesh: Some(mesh_slot),
                     control: None,
                     skinning: None,
@@ -1360,79 +1336,27 @@ impl PreparedRig {
         )?;
         Ok(worlds)
     }
-    /// Resolve imported contributions before applying native Mesh keys and its space parent.
-    pub fn rigid_mesh_geometry<'a>(
-        &'a self,
-        mesh: usize,
-        vertex_count: usize,
-        channels: Option<&'a RigPoseChannels>,
-    ) -> Result<Option<RigidMeshGeometry<'a>>, Status> {
-        self.rigid_geometry(mesh, vertex_count, channels, channels)
-    }
-    fn rigid_geometry<'a>(
-        &'a self,
-        mesh: usize,
-        vertex_count: usize,
-        channels: Option<&'a RigPoseChannels>,
-        appearance: Option<&'a RigPoseChannels>,
-    ) -> Result<Option<RigidMeshGeometry<'a>>, Status> {
-        let Some((slot, member)) = self.layout.mesh_members.get(mesh).copied().flatten() else {
-            return Ok(None);
-        };
-        // Skinned meshes use bone-local bind points, including on sequence frames.
-        if self.layout.mesh_skinning[mesh].is_some() {
-            return Ok(None);
-        }
-        let plan = &self.layout.slots[slot].members[member];
-        let positions = plan.frame(appearance).and_then(|f| f.positions.as_deref());
-        let offsets = channels
-            .and_then(|c| c.source_deforms.get(&plan.timeline))
-            .map(Vec::as_slice);
-        if positions.is_none() && offsets.is_none() {
-            return Ok(None);
-        }
-        if !plan.uses_slot_space {
-            return Err(Status::error("ATTACHMENT_SPACE_MISMATCH", &plan.id));
-        }
-        if positions.is_some_and(|p| p.len() != vertex_count)
-            || offsets.is_some_and(|v| v.len() != vertex_count * 2)
-        {
-            return Err(Status::error("INVALID_DEFORM", &plan.id));
-        }
-        Ok(Some(RigidMeshGeometry { positions, offsets }))
+    /// Resolve linked timeline identity once. Unslotted meshes use their own ID.
+    pub(crate) fn mesh_timeline(&self, index: usize) -> Option<&str> {
+        let (slot, member) = self.layout.mesh_members[index]?;
+        Some(&self.layout.slots[slot].members[member].timeline)
     }
 
-    /// Apply skeletal geometry before the mesh's ordinary space parent and Glue.
     pub fn evaluate_mesh_geometry(
         &self,
-        slot: usize,
+        index: usize,
         mesh: &crate::Mesh,
         worlds: &[BoneWorld],
-        positions: &mut [Vec2],
+        points: &mut [Vec2],
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
-        self.evaluate_posed_geometry(slot, mesh, worlds, positions, channels, channels)
-    }
-    pub(crate) fn evaluate_posed_geometry(
-        &self,
-        slot: usize,
-        mesh: &crate::Mesh,
-        worlds: &[BoneWorld],
-        positions: &mut [Vec2],
-        channels: Option<&RigPoseChannels>,
-        appearance: Option<&RigPoseChannels>,
-    ) -> Result<(), Status> {
-        if let Some(geometry) =
-            self.rigid_geometry(slot, mesh.vertex_ids.len(), channels, appearance)?
-        {
-            for (index, point) in positions.iter_mut().enumerate() {
-                *point = geometry.position(index, mesh.base_positions[index], *point);
-            }
-        }
-        self.skin_mesh(slot, mesh, worlds, positions, channels)
+        let source = self.mesh_timeline(index).unwrap_or(&mesh.id);
+        let frame = mesh.sequence_index(channels.and_then(|c| c.sequences.get(source)).copied());
+        RigidMeshGeometry::resolve(mesh, source, frame, channels)?.apply(mesh, points);
+        self.skin_mesh(index, mesh, worlds, points, channels)
     }
 
-    fn skin_mesh(
+    pub(crate) fn skin_mesh(
         &self,
         slot: usize,
         mesh: &crate::Mesh,
@@ -1557,11 +1481,6 @@ impl PreparedRig {
                     .copied()
                     .unwrap_or(self.slot_setup[slot_index].dark_color);
                 if d.enabled || include_hidden {
-                    if let Some(f) = plan.frame(channels) {
-                        d.texture_asset_id.clone_from(&f.asset);
-                        d.texture_slot = f.page;
-                        d.uvs = f.uvs.clone();
-                    }
                     if d.positions
                         .iter()
                         .any(|p| !p.x.is_finite() || !p.y.is_finite())

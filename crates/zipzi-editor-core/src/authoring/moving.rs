@@ -102,7 +102,7 @@ impl Document {
                 }
                 !rig.members().any(|member| {
                     member.mesh_id() == Some(source.id.as_str())
-                        && (member.has_frame_positions()
+                        && (model.mesh(&source.id).is_some_and(|m|m.has_frame_positions())
                             || zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(&*model, member))
                 })
             }

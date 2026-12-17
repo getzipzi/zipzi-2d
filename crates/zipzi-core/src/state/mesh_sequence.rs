@@ -9,17 +9,18 @@ use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
 
 document_reads! {
     pub fn mesh_sequence(&self, mesh: &str) -> Option<&AttachmentSequence> {
-        self.slot_member(mesh)?.1.sequence()
+        self.mesh(mesh)?.sequence.as_ref()
     }
 
     /// Return the address actually read by this drawable and its playback domain.
     pub fn sequence_source(&self, mesh: &str) -> Result<(&str, &AttachmentSequence), Status> {
         let missing = || Status::error("MISSING_MESH_SEQUENCE", mesh);
-        let (_, member) = self.slot_member(mesh).ok_or_else(missing)?;
-        member.sequence().ok_or_else(missing)?;
-        let source = member.deform_source();
-        let table = self.mesh_sequence(source).ok_or_else(missing)?;
-        Ok((source, table))
+        let geometry = self.mesh(mesh).ok_or_else(missing)?;
+        let table = geometry.sequence.as_ref().ok_or_else(missing)?;
+        if let Some(source) = self.slot_member(mesh).and_then(|(_, m)| m.timeline_source()) {
+            return Ok((source, self.mesh_sequence(source).ok_or_else(missing)?));
+        }
+        Ok((&geometry.id, table))
     }
 }
 
@@ -35,6 +36,20 @@ fn validate_key(count: usize, key: &SequenceKey) -> Result<(), Status> {
 }
 
 impl DocumentBuilder {
+    /// Store a table after import or a coordinated geometry/texture transfer.
+    pub fn set_mesh_sequence(
+        &mut self,
+        id: &str,
+        sequence: Option<AttachmentSequence>,
+    ) -> Result<(), Status> {
+        let mut mesh = self
+            .mesh(id)
+            .ok_or_else(|| Status::error("MISSING_MESH", id))?
+            .clone();
+        mesh.sequence = sequence;
+        self.replace_mesh(mesh)
+    }
+
     /// Native decoding and Spine admission retain their original playback rules.
     /// Validate changed bindings and key payloads, leaving unrelated legacy data alone.
     pub fn validate_sequence_edits(&self, clip: &MotionClip) -> Result<(), Status> {
@@ -84,19 +99,24 @@ impl DocumentBuilder {
     pub fn edit_mesh_sequence(&mut self, mesh: &str, edit: MeshSequenceEdit) -> Result<(), Status> {
         self.write(|this| {
             this.authoring_unlocked(mesh)?;
-            let (slot, member) = this
-                .slot_member(mesh)
-                .ok_or_else(|| Status::error("MISSING_MESH_ATTACHMENT", mesh))?;
-            this.authoring_unlocked(&slot.id)?;
+            if let Some((slot, _)) = this.slot_member(mesh) {
+                this.authoring_unlocked(&slot.id)?;
+            }
             let geometry = this
                 .mesh(mesh)
                 .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
-            let previous = member.sequence();
+            let previous = geometry.sequence.as_ref();
             let old = previous.map_or(&[][..], |s| s.frames.as_slice());
             let mut map = vec![None; old.len()];
             let mut frames = Vec::with_capacity(edit.frames.len());
             let invalid = || Status::error("INVALID_SEQUENCE_FRAME", mesh);
             for (i, input) in edit.frames.into_iter().enumerate() {
+                let old_positions = match &input {
+                    MeshSequenceFrame::Existing { index, .. } => {
+                        old.get(*index).and_then(|f| f.positions.as_ref())
+                    }
+                    _ => None,
+                };
                 let frame = match input {
                     MeshSequenceFrame::Existing { index, replacement } => {
                         if map.get_mut(index).ok_or_else(invalid)?.replace(i).is_some() {
@@ -124,6 +144,12 @@ impl DocumentBuilder {
                     v.len() == geometry.vertex_ids.len()
                         && v.iter().all(|p| p.x.is_finite() && p.y.is_finite())
                 };
+                if geometry.skinning.is_some()
+                    && frame.positions.is_some()
+                    && frame.positions.as_ref() != old_positions
+                {
+                    return Err(invalid());
+                }
                 if !valid(&frame.uvs) || frame.positions.as_deref().is_some_and(|p| !valid(p)) {
                     return Err(invalid());
                 }
@@ -164,7 +190,7 @@ impl DocumentBuilder {
             if previous.is_some() && remap {
                 this.remap_sequence_readers(mesh, &map, next.is_none())?;
             }
-            this.set_member_sequence(mesh, next)
+            this.set_mesh_sequence(mesh, next)
         })
     }
 
@@ -176,10 +202,12 @@ impl DocumentBuilder {
     ) -> Result<(), Status> {
         let doc = self.preview()?;
         let program = doc.function_snapshot()?;
-        let source = doc.slot_member(mesh).unwrap().1.deform_source();
+        let source = doc.sequence_source(mesh)?.0;
         let linked = doc.rig().is_some_and(|rig| {
             rig.members().any(|m| {
-                m.target_id() != mesh && m.deform_source() == source && m.sequence().is_some()
+                m.target_id() != mesh
+                    && m.deform_source() == source
+                    && doc.mesh_sequence(m.target_id()).is_some()
             })
         });
         if removing && source == mesh && linked {

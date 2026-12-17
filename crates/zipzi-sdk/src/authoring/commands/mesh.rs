@@ -144,9 +144,7 @@ impl Commands<'_> {
             doc.check_mesh_texture_ownership(mesh)?;
             let mut uvs = geometry.uvs.clone();
             padded.remap_uvs(&mut uvs)?;
-            let original = doc
-                .slot_member(id)
-                .and_then(|(_, member)| member.sequence());
+            let original = doc.mesh_sequence(id);
             let outcome = this.remesh_with_texture_uvs(id, geometry, uvs, limits, control)?;
             // Matching frames already follow mesh.uvs during topology transfer. Other
             // regions on this page still have their transferred UVs in the old image space.
@@ -157,8 +155,7 @@ impl Commands<'_> {
                         control.check()?;
                         let sequence = changed.get_or_insert_with(|| {
                             this.builder
-                                .slot_member(id)
-                                .and_then(|(_, m)| m.sequence())
+                                .mesh_sequence(id)
                                 .expect("transferred mesh sequence")
                                 .clone()
                         });
@@ -166,7 +163,7 @@ impl Commands<'_> {
                     }
                 }
                 if let Some(sequence) = changed {
-                    this.builder.replace_member_sequence(id, sequence)?;
+                    this.builder.set_mesh_sequence(id, Some(sequence))?;
                 }
             }
             control.check()?;

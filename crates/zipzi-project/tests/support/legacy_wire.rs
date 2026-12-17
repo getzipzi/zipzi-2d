@@ -7,6 +7,8 @@ use serde_json::Value;
 mod encode;
 #[path = "../../src/codec/motion_tracks.rs"]
 mod motion_tracks;
+#[path = "../../src/codec/sequence.rs"]
+mod sequence;
 #[path = "../../src/codec/types.rs"]
 mod types;
 #[path = "v48/view.rs"]

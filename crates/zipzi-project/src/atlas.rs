@@ -47,11 +47,10 @@ pub(crate) fn unpack_selected_images(
         unpacked_pages.insert(source_id);
     }
 
-    for member in state.rig().into_iter().flat_map(|rig| rig.members()) {
-        let Some(sequence) = member.sequence() else {
+    for id in state.mesh_order() {
+        let Some(sequence) = state.mesh_sequence(id) else {
             continue;
         };
-        let id = member.target_id();
         let mesh = state.mesh(id).unwrap();
         let mut edited = None;
         for (index, frame) in sequence.frames.iter().enumerate() {
@@ -78,7 +77,7 @@ pub(crate) fn unpack_selected_images(
             frame.uvs = uvs;
         }
         if let Some(edited) = edited {
-            builder.replace_member_sequence(id, edited)?;
+            builder.set_mesh_sequence(id, Some(edited))?;
         }
     }
     for id in unpacked_pages.difference(&retained_pages) {

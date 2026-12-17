@@ -665,11 +665,7 @@ impl ControlEdit {
                 original_points: false,
                 skin_bases: crate::mesh_edit::skin_bases(&doc, native, scene)?,
                 has_base_dependencies: matches!(&original, EditOriginal::Mesh(_))
-                    && (native.skinning.is_some()
-                        || doc.rig().is_some_and(|rig| {
-                            rig.slot_member(&native.id)
-                                .is_some_and(|(_, m)| m.has_frame_positions())
-                        })),
+                    && (native.skinning.is_some() || native.has_frame_positions()),
             };
             ControlTarget::Mesh { edit, slot }
         } else if let Some(warp) = warp {

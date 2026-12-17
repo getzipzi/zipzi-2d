@@ -146,23 +146,20 @@ fn visit_bases(
     };
     let positions = positions.as_deref().unwrap_or(&mesh.base_positions);
     let count = mesh.vertex_ids.len();
-    let channels = match (doc.rig(), doc.slot_member(id)) {
-        (Some(rig), Some((_, member))) => {
-            skeletal::sample_rigid_mesh_channels(rig, clip, member, count, time)?
-        }
-        _ => None,
-    };
-    let frame = if let Some(channels) = &channels {
-        let slot = doc.mesh_order().iter().position(|mesh| mesh == id).unwrap();
-        let rig = doc.prepared_rig().map_err(Clone::clone)?.unwrap();
-        rig.rigid_mesh_geometry(slot, count, Some(channels))?
-    } else {
-        None
-    };
+    let channels = skeletal::sample_rigid_mesh_channels(doc, clip, id, count, time)?;
+    let source = doc
+        .slot_member(id)
+        .map_or(id.as_str(), |(_, m)| m.deform_source());
+    let index = mesh.sequence_index(
+        channels
+            .as_ref()
+            .and_then(|c| c.sequences.get(source))
+            .copied(),
+    );
+    let frame =
+        zipzi_core::skeleton::RigidMeshGeometry::resolve(mesh, source, index, channels.as_ref())?;
     for i in indices {
-        let base = frame.as_ref().map_or(positions[i], |f| {
-            f.position(i, mesh.base_positions[i], positions[i])
-        });
+        let base = frame.position(i, mesh.base_positions[i], positions[i]);
         visit(mesh.vertex_ids[i], base);
     }
     Ok(())

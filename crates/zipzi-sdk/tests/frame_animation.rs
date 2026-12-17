@@ -95,7 +95,7 @@ fn observe(doc: &DocumentState) -> Result<(), Status> {
     let member = slot
         .members
         .iter()
-        .find(|m| m.sequence().is_some())
+        .find(|m| doc.mesh_sequence(m.target_id()).is_some())
         .unwrap();
     let k = member.target_id();
     let mut eval = zipzi_core::FrameEvaluator::default();
@@ -146,7 +146,7 @@ fn observe(doc: &DocumentState) -> Result<(), Status> {
         }
         if let Some(n) = expected {
             let drawable = frame.drawables.iter().find(|d| d.id == k).unwrap();
-            let image = &member.sequence().unwrap().frames[n];
+            let image = &doc.mesh_sequence(k).unwrap().frames[n];
             assert_eq!(drawable.texture_asset_id, image.asset);
             assert_eq!(&*drawable.uvs, image.uvs.as_slice());
         }
@@ -190,15 +190,9 @@ fn nested_motion_and_slider_use_target_length_and_respect_skin_after_reopen() ->
         sample.channels.sequences[&member]
     };
     let mut changed = doc.builder();
-    let mut images = doc
-        .slot_member(&member)
-        .unwrap()
-        .1
-        .sequence()
-        .unwrap()
-        .clone();
+    let mut images = doc.mesh_sequence(&member).unwrap().clone();
     images.frames.push(images.frames[1].clone());
-    changed.replace_member_sequence(&member, images)?;
+    changed.set_mesh_sequence(&member, Some(images))?;
     let three = changed.freeze()?.state;
     assert_eq!((sample_at(doc, 0.625), sample_at(&three, 0.625)), (0, 2));
     assert_eq!(
@@ -383,7 +377,12 @@ fn write_update_and_clear_preserve_ids_and_reject_a_static_target() -> Result<()
         .rig()
         .unwrap()
         .members()
-        .find(|m| m.sequence().is_none())
+        .find(|m| {
+            s.snapshot()
+                .document()
+                .mesh_sequence(m.target_id())
+                .is_none()
+        })
         .unwrap()
         .target_id()
         .to_owned();
@@ -851,5 +850,212 @@ fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Re
     observe(&s, false);
     s.undo(s.version())?;
     observe(&s, true);
+    Ok(())
+}
+
+#[test]
+fn ordinary_mesh_sequence_without_rig_survives_edit_preview_and_two_saves() -> Result<(), Status> {
+    use super::id;
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        Vec2,
+    };
+    let mut session = super::session();
+    let store = ResourceStore::default();
+    super::image(&mut session, &store, [255, 0, 0, 255]);
+    let mesh = id(3);
+    let motion = id(10);
+    let full = session.snapshot().document().mesh(&mesh).unwrap().clone();
+    let moved: Vec<_> = full
+        .base_positions
+        .iter()
+        .map(|v| Vec2::new(v.x + 3., v.y - 1.))
+        .collect();
+    let alternate: Vec<_> = full.uvs.iter().map(|v| Vec2::new(v.x * 0.5, v.y)).collect();
+    session.edit("Sprite", |c| {
+        c.create_empty_asset(id(5), "Blue".into())?;
+        c.replace_image(
+            &id(5),
+            store.prepare_rgba(1, 1, std::sync::Arc::from([0, 0, 255, 255]))?,
+        )?;
+        c.edit_mesh_sequence(
+            &mesh,
+            MeshSequenceEdit {
+                frames: vec![
+                    MeshSequenceFrame::Image {
+                        asset: id(4),
+                        uvs: None,
+                        positions: None,
+                    },
+                    MeshSequenceFrame::Image {
+                        asset: id(5),
+                        uvs: Some(alternate.clone()),
+                        positions: Some(moved.clone()),
+                    },
+                ],
+                setup: Some(1),
+                redirects: vec![],
+            },
+        )?;
+        c.edit_motion(MotionEdit::Create {
+            id: motion.clone(),
+            name: "Blink".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curves(
+            &motion,
+            vec![
+                write(&mesh, 0., 0),
+                write(&mesh, 0.5, 1),
+                write(&mesh, 1., 0),
+            ],
+        )
+    })?;
+    let original = session.snapshot().clone();
+    let doc = original.document();
+    assert!(doc.rig().is_none());
+    let mut preview = zipzi_animation::MotionEditingPreview::for_clip(doc, &motion, None)?;
+    for (t, n) in [(0., 0), (0.5, 1), (0.25, 0)] {
+        preview.sample_elapsed(&motion, t).unwrap();
+        let (frame, pose) = preview.evaluate_drawables_with_pose().unwrap();
+        assert_eq!(pose.sequences[&mesh], n);
+        let d = &frame.drawables[0];
+        assert_eq!(d.texture_asset_id, id(4 + n as u32));
+        assert_eq!(d.uvs.as_ref(), if n == 1 { &alternate } else { &full.uvs });
+        assert_eq!(
+            &d.positions,
+            if n == 1 { &moved } else { &full.base_positions }
+        );
+    }
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let mut eval = zipzi_core::FrameEvaluator::default();
+    eval.evaluate(doc, &Default::default(), &mut frame)
+        .into_result()?;
+    assert_eq!(frame.drawables[0].positions, moved);
+    let mut current = Snapshot::new(map_discrete(doc, &[&motion])?, original.resources().clone())?;
+    for _ in 0..2 {
+        current = super::support::roundtrip(&current);
+        let doc = current.document();
+        assert!(doc.rig().is_none());
+        assert_eq!(
+            doc.mesh_sequence(&mesh),
+            original.document().mesh_sequence(&mesh)
+        );
+        for (x, asset) in [(0., 4), (0.5, 5), (0.25, 4)] {
+            eval.evaluate(doc, &[(PHASE.into(), x)].into(), &mut frame)
+                .into_result()?;
+            assert_eq!(frame.drawables[0].texture_asset_id, id(asset));
+        }
+    }
+    assert!(session
+        .edit("Remove live page", |c| c.delete_asset(&id(5), None))
+        .is_err());
+    session.edit("Replace page", |c| {
+        c.delete_asset(&id(5), Some(id(4).into()))
+    })?;
+    assert_eq!(
+        session
+            .snapshot()
+            .document()
+            .mesh_sequence(&mesh)
+            .unwrap()
+            .frames[1]
+            .asset,
+        id(4)
+    );
+    Ok(())
+}
+
+#[test]
+fn eight_frames_at_twelve_fps_match_with_and_without_slot_and_after_transfer() -> Result<(), Status>
+{
+    use super::id;
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    let store = ResourceStore::default();
+    let mut bare = super::session();
+    super::image(&mut bare, &store, [250, 0, 0, 255]);
+    let (slotted, _, sprite) = session();
+    let clip = id(80);
+    for (mut s, mesh) in [(bare, id(3)), (slotted, sprite)] {
+        let doc = s.snapshot().document();
+        let slot = doc
+            .slot_for_mesh(&mesh)
+            .map(|s| (s.id.clone(), s.bone_id.clone()));
+        let mut edit = reorder(if slot.is_some() { &[0, 1] } else { &[] });
+        edit.setup = Some(0);
+        s.edit("Loop", |c| {
+            for n in edit.frames.len()..8 {
+                let asset = id(100 + n as u32);
+                c.create_empty_asset(asset.clone(), format!("flame{n}"))?;
+                c.replace_image(
+                    &asset,
+                    store.prepare_rgba(1, 1, std::sync::Arc::from([n as u8, 0, 0, 255]))?,
+                )?;
+                edit.frames.push(MeshSequenceFrame::Image {
+                    asset,
+                    uvs: None,
+                    positions: None,
+                });
+            }
+            c.edit_mesh_sequence(&mesh, edit)?;
+            c.edit_motion(MotionEdit::Create {
+                id: clip.clone(),
+                name: "Flame".into(),
+                registration_id: id(81),
+                destination: MotionContainer::Root,
+            })?;
+            let mut key = write(&mesh, 0., 0);
+            if let MotionCurveEdit::WriteSequenceKey { key, .. } = &mut key {
+                key.mode = SequenceMode::Loop;
+                key.delay = 1. / 12.;
+            }
+            c.edit_motion_curves(&clip, vec![key, write(&mesh, 1., 0)])
+        })?;
+        let original = s.snapshot().clone();
+        let table = original.document().mesh_sequence(&mesh).unwrap();
+        let track = |d: &DocumentState| {
+            d.motion(&clip)
+                .unwrap()
+                .skeletal
+                .as_ref()
+                .unwrap()
+                .channels
+                .sequences[&mesh]
+                .clone()
+        };
+        let check = |d: &DocumentState| {
+            assert_eq!(track(d), track(original.document()));
+            assert_eq!(d.mesh_sequence(&mesh), Some(table));
+            let mut preview =
+                zipzi_animation::MotionEditingPreview::for_clip(d, &clip, None).unwrap();
+            for (n, i) in [(0, 0), (1, 1), (7, 7), (8, 0), (7, 7), (7, 7), (0, 0)] {
+                preview.sample_elapsed(&clip, n as f32 / 12.).unwrap();
+                let (frame, pose) = preview.evaluate_drawables_with_pose().unwrap();
+                let draw = frame.drawables.iter().find(|d| d.id == mesh).unwrap();
+                assert_eq!(pose.sequences[&mesh], i);
+                assert_eq!(draw.texture_asset_id, table.frames[i].asset);
+                assert_eq!(
+                    d.asset_order()[draw.texture_slot as usize],
+                    draw.texture_asset_id
+                );
+                assert_eq!(draw.uvs.as_ref(), &table.frames[i].uvs);
+            }
+        };
+        check(original.document());
+        if let Some((slot, bone)) = slot {
+            for target in [&bone, &slot] {
+                s.edit("Move", |c| {
+                    c.set_mesh_attachment(&mesh, target, Default::default())
+                })?;
+                let copy = super::support::roundtrip(s.snapshot());
+                assert_eq!(
+                    copy.document().slot_member(&mesh).is_some(),
+                    target == &slot
+                );
+                check(copy.document());
+            }
+        }
+    }
     Ok(())
 }

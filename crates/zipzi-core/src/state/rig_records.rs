@@ -1,7 +1,7 @@
 use super::*;
 use crate::skeleton::{
-    AttachmentSequence, ControlKind, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord,
-    SkinSettings, Slot, SlotMember,
+    ControlKind, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord, SkinSettings, Slot,
+    SlotMember,
 };
 use std::collections::HashSet;
 
@@ -734,7 +734,6 @@ impl DocumentBuilder {
                     mesh_id: mesh.into(),
                     name,
                     region: false,
-                    sequence: None,
                     timeline_source: None,
                 },
             )
@@ -899,38 +898,6 @@ impl DocumentBuilder {
             self.put_slot(slot);
         }
         self.clear_owned_editor_objects(&controls);
-    }
-
-    /// Replace the sequence frames for a Mesh in a Slot.
-    pub fn replace_member_sequence(
-        &mut self,
-        id: &str,
-        sequence: AttachmentSequence,
-    ) -> Result<(), Status> {
-        self.set_member_sequence(id, Some(sequence))
-    }
-
-    pub(super) fn set_member_sequence(
-        &mut self,
-        id: &str,
-        sequence: Option<AttachmentSequence>,
-    ) -> Result<(), Status> {
-        self.write(|this| {
-            let (slot, member) = this
-                .content
-                .slot_member(id)
-                .ok_or_else(|| Status::error("MISSING_MESH_ATTACHMENT", id))?;
-            let mut member = member.clone();
-            let SlotMember::Mesh {
-                sequence: current, ..
-            } = &mut member
-            else {
-                return Err(Status::error("MISSING_MESH_ATTACHMENT", id));
-            };
-            *current = sequence;
-            let slot = slot.id.clone();
-            this.put_member(&slot, member)
-        })
     }
 
     fn put_member(&mut self, slot: &str, member: SlotMember) -> Result<(), Status> {

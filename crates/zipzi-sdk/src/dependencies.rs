@@ -2,15 +2,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use zipzi_contract::authoring::ObjectKind as K;
 use zipzi_core::{
-    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
     document::{AttachmentRef, ExpressionTarget, MotionTrackTarget, MotionTrackView},
     state::DocumentState,
+    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
 };
 
-use DependencyRelation as R;
 pub use zipzi_contract::authoring::reports::{
     DependencyEdge, DependencyNode, DependencyRelation, DependencyRole, DependencySpecial,
 };
+use DependencyRelation as R;
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }
@@ -99,6 +99,19 @@ impl Relations<'_> {
         for id in doc.mesh_order() {
             let m = doc.mesh(id).unwrap();
             self.space(node(K::Mesh, id), &m.parent_id);
+            if let Some(seq) = &m.sequence {
+                let mut seen = HashSet::new();
+                for frame in &seq.frames {
+                    if seen.insert(&frame.asset) {
+                        self.detail(
+                            node(K::Mesh, id),
+                            R::Reference,
+                            zipzi_core::skeleton::SkeletalNode::Texture(&frame.asset).into(),
+                            DependencyDetail::Text("sequence frame"),
+                        );
+                    }
+                }
+            }
             if let Some(skin) = &m.skinning {
                 self.skinning(node(K::Mesh, id), skin);
             }

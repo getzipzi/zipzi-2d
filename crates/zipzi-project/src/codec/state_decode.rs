@@ -78,17 +78,14 @@ pub(super) fn decode_wire<
         Present::Absent => None,
     };
     if version < 38
-        && wire
+        && (wire
             .document
             .skeletal
             .slots
             .iter()
-            .chain(
-                legacy_rig
-                    .into_iter()
-                    .flat_map(|rig| rig.skeleton.slots.iter()),
-            )
             .any(|s| !s.members.is_empty())
+            || legacy_rig
+                .is_some_and(|rig| rig.skeleton.slots.iter().any(|s| !s.members.is_empty())))
     {
         return Err(Status::error(
             "INVALID_PROJECT",
@@ -114,7 +111,13 @@ pub(super) fn decode_wire<
     };
     let mut input = OwnedDocument {
         id: doc.id,
-        skeletal: doc.skeletal,
+        skeletal: zipzi_core::skeleton::SkeletalRecords {
+            bones: doc.skeletal.bones,
+            skins: doc.skeletal.skins,
+            skin_settings: doc.skeletal.skin_settings,
+            skeletal_constraints: doc.skeletal.skeletal_constraints,
+            slots: vec![],
+        },
         setup: zipzi_core::ModelSetup {
             export: doc.export_settings,
             source_canvas: doc.source_canvas,
@@ -152,6 +155,19 @@ pub(super) fn decode_wire<
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    for m in doc.meshes {
+        let m = m.into();
+        if version < 33 && m.skinning.is_some() {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Mesh skinning requires document v33",
+            ));
+        }
+        input
+            .meshes
+            .push(super::decode::mesh_from_wire(m, version)?);
+    }
+    input.skeletal.slots = super::sequence::decode(doc.skeletal.slots, &mut input.meshes)?;
     if version < 48 {
         let slots = rig
             .as_ref()
@@ -377,18 +393,6 @@ pub(super) fn decode_wire<
         input
             .transforms
             .push(super::decode::transform_from_wire(t, version)?);
-    }
-    for m in doc.meshes {
-        let m = m.into();
-        if version < 33 && m.skinning.is_some() {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Mesh skinning requires document v33",
-            ));
-        }
-        input
-            .meshes
-            .push(super::decode::mesh_from_wire(m, version)?);
     }
     let bones: std::collections::HashSet<_> = rig
         .iter()

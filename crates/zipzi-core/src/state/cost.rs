@@ -373,7 +373,7 @@ fields! {
  interactive_source::InteractiveSource=>[preferences,breath,cursor];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
- Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
+ Mesh=>[id,name,texture_asset_id,sequence,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
  Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];
  crate::WarpTransform=>[points,bezier];
@@ -855,14 +855,6 @@ pub(crate) fn scene_payload(
         .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
 }
 
-pub(super) fn slot_payload(slot: &crate::skeleton::Slot) -> usize {
-    let mut cost = Footprint::default();
-    slot.retained(&mut cost);
-    cost.shared
-        .values()
-        .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
-}
-
 /// Only records and metadata that dependency deletion can rewrite are charged.
 pub(super) fn deletion_payload(
     model: &crate::model_validation::Model<'_>,
@@ -1060,13 +1052,11 @@ impl Retained for crate::skeleton::SlotMember {
             Self::Mesh {
                 mesh_id,
                 name,
-                sequence,
                 timeline_source,
                 ..
             } => {
                 mesh_id.retained(cost);
                 name.retained(cost);
-                sequence.retained(cost);
                 timeline_source.retained(cost);
             }
             Self::Control { id, name, shape } => {

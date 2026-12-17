@@ -131,10 +131,8 @@ impl DocumentBuilder {
         let mut seen = HashSet::new();
         let mut patches = Vec::new();
         let mut displacements = HashMap::new();
-        let slot_sequence = self
-            .slot_member(id)
-            .and_then(|(slot, member)| member.sequence().map(|sequence| (slot, sequence)));
-        let linked_positions = old.skinning.is_some() || slot_sequence.is_some();
+        let frames = old.sequence.as_ref();
+        let linked_positions = old.skinning.is_some() || frames.is_some();
         for (i, mut patch) in updates.enumerate() {
             if i % 256 == 0 {
                 control.checkpoint()?;
@@ -200,7 +198,7 @@ impl DocumentBuilder {
             }
         }
         let mut sequence = None;
-        if let Some((slot, source)) = slot_sequence.filter(|_| !displacements.is_empty()) {
+        if let Some(source) = frames.filter(|_| !displacements.is_empty()) {
             let explicit = source
                 .frames
                 .iter()
@@ -208,10 +206,7 @@ impl DocumentBuilder {
                 .count();
             if explicit != 0 {
                 if let Some(limits) = limits {
-                    work = limits.check_conversion(
-                        explicit,
-                        work.payload_bytes.saturating_add(cost::slot_payload(slot)),
-                    )?;
+                    work = limits.check_conversion(explicit, work.payload_bytes)?;
                 }
                 control.checkpoint()?;
                 let mut updated = source.clone();
@@ -268,10 +263,10 @@ impl DocumentBuilder {
             }
         }
         control.check()?;
-        self.replace_mesh(mesh)?;
-        if let Some(sequence) = sequence {
-            self.replace_member_sequence(id, sequence)?;
+        if sequence.is_some() {
+            mesh.sequence = sequence;
         }
+        self.replace_mesh(mesh)?;
         control.check()?;
         Ok(work)
     }

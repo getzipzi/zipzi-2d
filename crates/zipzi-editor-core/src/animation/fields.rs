@@ -154,16 +154,10 @@ impl Editor {
                 return None;
             }
         }
-        let table = model.mesh_sequence(mesh)?;
         let (source, _) = model.sequence_source(mesh).ok()?;
-        Some(
-            geometry
-                .sequences
-                .get(source)
-                .copied()
-                .unwrap_or(table.setup)
-                .min(table.frames.len() - 1),
-        )
+        model
+            .mesh(mesh)?
+            .sequence_index(geometry.sequences.get(source).copied())
     }
 
     pub fn motion_field_value(&self, id: &TimelineChannelId) -> Option<f32> {

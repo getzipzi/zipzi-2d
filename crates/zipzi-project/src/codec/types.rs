@@ -524,7 +524,7 @@ pub(super) struct DocumentWire<
     )]
     pub(super) rig: Present<Option<LegacyRig>>,
     #[serde(flatten)]
-    pub(super) skeletal: zipzi_core::skeleton::SkeletalRecords,
+    pub(super) skeletal: super::sequence::LegacyRecords,
     pub(super) id: String,
     pub(super) export_settings: zipzi_core::ExportSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]

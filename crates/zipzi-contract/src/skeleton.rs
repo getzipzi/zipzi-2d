@@ -101,7 +101,6 @@ impl Skeleton {
         let id = member.target_id();
         member.mesh_id().is_some()
             && !animated
-            && member.sequence().is_none()
             && member.timeline_source().is_none()
             && !self
                 .skins
@@ -195,9 +194,6 @@ pub enum SlotMember {
         /// Marks a region attachment represented by mesh geometry.
         region: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// Optional image sequence with per-frame texture coordinates.
-        sequence: Option<AttachmentSequence>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// Member ID whose deformation timeline this member shares.
         timeline_source: Option<String>,
     },
@@ -230,12 +226,6 @@ impl SlotMember {
             _ => None,
         }
     }
-    pub fn sequence(&self) -> Option<&AttachmentSequence> {
-        match self {
-            Self::Mesh { sequence, .. } => sequence.as_ref(),
-            _ => None,
-        }
-    }
     pub fn timeline_source(&self) -> Option<&str> {
         match self {
             Self::Mesh {
@@ -246,14 +236,6 @@ impl SlotMember {
     }
     pub fn deform_source(&self) -> &str {
         self.timeline_source().unwrap_or_else(|| self.target_id())
-    }
-    pub fn has_frame_positions(&self) -> bool {
-        self.sequence().is_some_and(|sequence| {
-            sequence
-                .frames
-                .iter()
-                .any(|frame| frame.positions.is_some())
-        })
     }
     pub fn target_id(&self) -> &str {
         match self {

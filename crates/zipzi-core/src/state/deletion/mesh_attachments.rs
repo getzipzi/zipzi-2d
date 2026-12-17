@@ -125,16 +125,6 @@ impl Model<'_> {
                 );
             }
         }
-        for id in rig
-            .members()
-            .filter(|m| m.sequence().is_some())
-            .map(|m| m.target_id())
-        {
-            control.checkpoint()?;
-            if attachments.contains(id) {
-                block(id, format!("Attachment {id} owns an image sequence"));
-            }
-        }
         for id in self.motion_order() {
             control.checkpoint()?;
             if removed.contains_key(&object(DeletionKind::Motion, id)) {

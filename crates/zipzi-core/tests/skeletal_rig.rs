@@ -244,7 +244,6 @@ fn mesh_member(mesh: u32) -> SlotMember {
         mesh_id: id(mesh),
         name: format!("mesh{mesh}"),
         region: false,
-        sequence: None,
         timeline_source: None,
     }
 }
@@ -1418,18 +1417,18 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         uvs: vec![Vec2::default(); 3],
         positions: Some(vec![Vec2::new(3., 4.); 3]),
     };
-    let SlotMember::Mesh {
-        sequence: frames, ..
-    } = &mut rig.slots[0].members[0]
-    else {
-        unreachable!()
-    };
-    *frames = Some(AttachmentSequence {
+    owned
+        .meshes
+        .iter_mut()
+        .find(|m| m.id == id(20))
+        .unwrap()
+        .sequence = Some(AttachmentSequence {
         setup: 0,
         frames: vec![sequence],
     });
     let mut uv_only = setup();
     uv_only.skeletal = owned.skeletal.clone();
+    uv_only.meshes = owned.meshes.clone();
     let state = DocumentState::from_owned(owned).unwrap();
     let mut channels = RigPoseChannels::default();
     channels
@@ -1459,14 +1458,14 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         bind_preserving(&state, &[20], 5).unwrap_err().code,
         "ATTACHMENT_OWNS_GEOMETRY"
     );
-    let rig = &mut uv_only.skeletal;
-    let SlotMember::Mesh {
-        sequence: Some(seq),
-        ..
-    } = &mut rig.slots[0].members[0]
-    else {
-        unreachable!()
-    };
+    let seq = uv_only
+        .meshes
+        .iter_mut()
+        .find(|m| m.id == id(20))
+        .unwrap()
+        .sequence
+        .as_mut()
+        .unwrap();
     seq.frames[0].positions = None;
     let uv_only = DocumentState::from_owned(uv_only).unwrap();
     assert!(bind_preserving(&uv_only, &[20], 5).is_ok());
@@ -1486,10 +1485,12 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         ]),
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
     };
-    let SlotMember::Mesh { sequence, .. } = &mut owned.skeletal.slots[0].members[0] else {
-        unreachable!()
-    };
-    *sequence = Some(AttachmentSequence {
+    owned
+        .meshes
+        .iter_mut()
+        .find(|m| m.id == id(20))
+        .unwrap()
+        .sequence = Some(AttachmentSequence {
         setup: 0,
         frames: vec![frame(0.), frame(10.)],
     });
@@ -1543,13 +1544,18 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
     let frozen = builder.freeze().unwrap();
     assert!(!frozen.writes.root_changed(RootDomain::SkinSettings));
     assert!(frozen.writes.records().contains(&RecordWrite {
-        domain: RecordDomain::Slot,
-        id: id(10),
+        domain: RecordDomain::Mesh,
+        id: id(20),
         change: RecordChange::Replaced,
     }));
+    assert!(!frozen
+        .writes
+        .records()
+        .iter()
+        .any(|r| r.domain == RecordDomain::Slot));
     let updated = frozen.state;
     assert_eq!(updated.mesh(&id(20)).unwrap().vertex_ids, [3, 90, 1, 2]);
-    let sequence = updated.slot_member(&id(20)).unwrap().1.sequence().unwrap();
+    let sequence = updated.mesh_sequence(&id(20)).unwrap();
     assert_eq!(
         sequence.frames[1].positions.as_ref().unwrap(),
         &[
@@ -1717,7 +1723,10 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     let cross_part = draft.freeze().unwrap().state;
     let mut draft = cross_part.builder();
     draft.add_mesh_member(&id(42), &id(30)).unwrap();
-    assert_eq!(draft.freeze().unwrap_err().code, "BONE_PARENT_PART_MISMATCH");
+    assert_eq!(
+        draft.freeze().unwrap_err().code,
+        "BONE_PARENT_PART_MISMATCH"
+    );
 
     let mut weighted = doc.mesh(&id(30)).unwrap().clone();
     weighted.skinning = Some(std::sync::Arc::new(MeshSkinning::from(

@@ -73,6 +73,7 @@ pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Statu
 
     let blend_mode = decode_blend_mode(mesh.blend_mode)?;
     Ok(Mesh {
+        sequence: None,
         id: mesh.id,
         runtime_id: mesh.runtime_id,
         name: mesh.name,

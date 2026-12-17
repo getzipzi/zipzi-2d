@@ -151,7 +151,7 @@ impl Solver {
             }
             let mut data = c.clone();
             let slider =
-                slider::Slider::bind(&mut data, rig, ids, slots, program.clone(), *duration)?;
+                slider::Slider::bind(&mut data, rig, ids, slots, program.clone(), *duration, doc)?;
             let bones = data
                 .bones
                 .iter()

@@ -80,18 +80,6 @@ impl Skeleton {
                 visit(Slot(&slot.id), Placeholder(id), "setup placeholder");
             }
             for member in &slot.members {
-                if let Some(sequence) = member.sequence() {
-                    let mut assets = HashSet::new();
-                    for frame in &sequence.frames {
-                        if assets.insert(&frame.asset) {
-                            visit(
-                                Mesh(member.target_id()),
-                                Texture(&frame.asset),
-                                "sequence frame",
-                            );
-                        }
-                    }
-                }
                 if let Some(source) = member.timeline_source() {
                     visit(
                         Mesh(member.target_id()),
