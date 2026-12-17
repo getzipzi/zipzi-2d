@@ -22,6 +22,7 @@ pub(super) struct Address {
     pub document: DocumentId,
     pub target: zipzi_editor_core::InspectionContextToken,
     pub revision: ContentId,
+    pub parameter_source: Option<zipzi_editor_core::ParameterTimelineSource>,
     pub view: PortView,
     pub at: f32,
 }
@@ -139,7 +140,9 @@ impl Address {
         }
         if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling) {
             doc.parameter_timeline().is_some_and(|p| {
-                PortView::from(p.context.clone()) == self.view && p.cursor == self.at
+                self.parameter_source.as_ref() == Some(&p.source())
+                    && PortView::from(p.context.clone()) == self.view
+                    && p.cursor == self.at
             })
         } else {
             editor
@@ -238,6 +241,64 @@ pub(super) fn confirm_action(
     w: &mut Window,
     cx: &mut App,
 ) {
+    open_call_form(
+        owner,
+        address,
+        title,
+        description,
+        field,
+        Action::Direct(Box::new(action)),
+        w,
+        cx,
+    )
+}
+
+use super::weight_grid::GridReview;
+type Prepare = Box<dyn Fn(&Document, &str) -> anyhow::Result<GridReview>>;
+enum Action {
+    Direct(Box<dyn Fn(&mut zipzi_editor_core::Editor, DocumentId, &str) -> anyhow::Result<()>>),
+    Preview {
+        prepare: Prepare,
+        candidate: Option<(String, GridReview)>,
+    },
+}
+
+/// Keep the exact draft visible in the inline form until the next input,
+/// cancellation, or publication. Never replay an edit at confirmation.
+pub(super) fn confirm_preview(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    field: Field,
+    prepare: impl Fn(&Document, &str) -> anyhow::Result<GridReview> + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    open_call_form(
+        owner,
+        address,
+        title,
+        String::new(),
+        field,
+        Action::Preview {
+            prepare: Box::new(prepare),
+            candidate: None,
+        },
+        w,
+        cx,
+    )
+}
+
+fn open_call_form(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    description: String,
+    field: Field,
+    action: Action,
+    w: &mut Window,
+    cx: &mut App,
+) {
     if w.has_active_dialog(cx) {
         return;
     }
@@ -245,6 +306,9 @@ pub(super) fn confirm_action(
         Field::Number(v, ..) | Field::Independent(v) => v.to_string(),
         Field::Name(ref name) => name.clone(),
         Field::Immediate => {
+            let Action::Direct(action) = action else {
+                unreachable!()
+            };
             let _ = owner.update(cx, |o, cx| {
                 if !address.valid(o)
                     || !o.prepare_property_inputs(address.document, w, cx)
@@ -266,6 +330,7 @@ pub(super) fn confirm_action(
         let events = cx.subscribe_in(&input, w, |this, _, event, w, cx| {
             if matches!(event, InputEvent::Change) {
                 this.state.edited();
+                this.refresh_preview(cx);
                 cx.notify();
             }
             if matches!(this.field, Field::Independent(_)) {
@@ -280,7 +345,7 @@ pub(super) fn confirm_action(
                 this.finish(true, w, cx);
             }
         });
-        CallDialog {
+        let mut dialog = CallDialog {
             title: title.clone(),
             owner,
             address,
@@ -288,9 +353,11 @@ pub(super) fn confirm_action(
             field,
             input,
             state,
-            action: Box::new(action),
+            action,
             _events: events,
-        }
+        };
+        dialog.refresh_preview(cx);
+        dialog
     });
     let d = dialog.read(cx);
     let initial_focus = d.input.read(cx).focus_handle(cx);
@@ -321,7 +388,6 @@ pub(super) fn confirm_action(
         cx,
     )
 }
-type Action = Box<dyn Fn(&mut zipzi_editor_core::Editor, DocumentId, &str) -> anyhow::Result<()>>;
 pub(super) struct CallDialog {
     title: String,
     owner: WeakEntity<EditorView>,
@@ -334,6 +400,35 @@ pub(super) struct CallDialog {
     _events: Subscription,
 }
 impl CallDialog {
+    fn refresh_preview(&mut self, cx: &App) {
+        let Action::Preview { prepare, candidate } = &mut self.action else {
+            return;
+        };
+        let text = self.input.read(cx).value().trim().to_owned();
+        if candidate
+            .as_ref()
+            .is_some_and(|(current, _)| *current == text)
+        {
+            return;
+        }
+        *candidate = None;
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let view = host.read(cx);
+        if !self.address.valid(view) {
+            return;
+        }
+        match prepare(view.editor.document().unwrap(), &text) {
+            Ok(review) => {
+                self.description = review.description.clone();
+                self.state.error = None;
+                *candidate = Some((text, review));
+            }
+            Err(error) => self.state.error = Some(error.to_string()),
+        }
+    }
+
     fn panel(&self, cx: &App) -> Option<Entity<FunctionEditor>> {
         Some(
             self.owner
@@ -367,6 +462,41 @@ impl CallDialog {
     fn inline(&self, cx: &Context<Self>) -> AnyElement {
         use gpui_kit::component::input::{Escape, Input};
         let name = matches!(self.field, Field::Name(_));
+        let more = matches!(
+            self.action,
+            Action::Preview {
+                candidate: Some(_),
+                ..
+            }
+        )
+        .then(|| {
+            let form = cx.weak_entity();
+            Button::new("weight-grid-continue")
+                .small()
+                .label(t!("timeline.grid_continue"))
+                .dropdown_menu(move |menu, _, cx| {
+                    let Some(form) = form.upgrade() else {
+                        return menu;
+                    };
+                    form.update(cx, |this, cx| {
+                        this.refresh_preview(cx);
+                        let Some(panel) = this.panel(cx) else {
+                            return menu;
+                        };
+                        if panel.read(cx).call_form.as_ref() != Some(&form) {
+                            return menu;
+                        }
+                        let Action::Preview {
+                            candidate: Some((_, review)),
+                            ..
+                        } = &this.action
+                        else {
+                            return menu;
+                        };
+                        review.menu(menu, &this.address, &this.owner, &panel.downgrade())
+                    })
+                })
+        });
         div()
             .id("function-inline")
             .test_support()
@@ -419,6 +549,7 @@ impl CallDialog {
                     .label(t!("timeline.apply_change"))
                     .on_click(cx.listener(|this, _, w, cx| this.finish(true, w, cx))),
             )
+            .children(more)
             .child(
                 Button::new("function-cancel")
                     .ghost()
@@ -454,6 +585,9 @@ impl FormDialogView for CallDialog {
         e.to_string()
     }
     fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        // Text input can be committed before GPUI delivers the queued Change.
+        // Reuse the cached plan whenever the displayed text is already current.
+        self.refresh_preview(cx);
         let text = self.input.read(cx).value();
         let range = match self.field {
             Field::Number(_, lo, hi) => Some((lo, hi)),
@@ -470,7 +604,23 @@ impl FormDialogView for CallDialog {
         }
         self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
             anyhow::ensure!(self.address.valid(o), "{}", t!("timeline.call_stale"));
-            (self.action)(&mut o.editor, self.address.document, text.trim())?;
+            match &self.action {
+                Action::Direct(run) => run(&mut o.editor, self.address.document, text.trim())?,
+                Action::Preview { candidate, .. } => {
+                    let Some((_, review)) = candidate.as_ref().filter(|(s, _)| s == text.trim())
+                    else {
+                        anyhow::bail!(
+                            "{}",
+                            self.state
+                                .error
+                                .clone()
+                                .unwrap_or_else(|| t!("timeline.call_stale").into_owned())
+                        );
+                    };
+                    o.editor
+                        .execute_function(self.address.document, &review.plan)?;
+                }
+            }
             o.redraw(cx);
             Ok(())
         })??;
@@ -706,6 +856,7 @@ impl FunctionEditor {
         let document = e.active_id()?;
         let enabled = self.can_edit(cx);
         let address = Address {
+            parameter_source: None,
             target: e.inspection_context_token().unwrap(),
             document,
             revision: model.content_id(),

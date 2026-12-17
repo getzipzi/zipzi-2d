@@ -55,14 +55,23 @@ pub struct CellCoordinate {
     pub value: f32,
     pub insert: bool,
 }
+impl CellCoordinate {
+    pub(crate) fn insertion(&self) -> Option<zipzi_core::document::GridOperation> {
+        self.insert
+            .then(|| zipzi_core::document::GridOperation::InsertSample {
+                axis_id: self.axis.clone(),
+                id: self.sample.clone(),
+                value: self.value,
+            })
+    }
+}
 #[derive(Debug, Clone)]
 pub struct GridCellEdit {
-    pub(crate) view: Uuid,
-    pub(crate) version: zipzi_sdk::Version,
-    pub(crate) preview_revision: u64,
+    pub(crate) source: ParameterTimelineSource,
     pub(crate) row: GridRow,
     pub(crate) coordinates: Vec<CellCoordinate>,
     pub(crate) new_size: usize,
+    pub new_dimensions: Vec<usize>,
 }
 impl GridCellEdit {
     pub fn row(&self) -> &GridRow {
@@ -95,14 +104,24 @@ pub struct ParameterTimeline {
     pub rows: Arc<[GridRow]>,
     pub selected: Option<usize>,
     pub fixed_names: BTreeMap<String, String>,
-    view: Uuid,
-    version: zipzi_sdk::Version,
-    preview_revision: u64,
+    source: ParameterTimelineSource,
     // One entry for each active dimension, in row order; no mesh data.
     samples: Vec<Vec<Option<usize>>>,
 }
 
+/// Also distinguishes Undo back to identical content and reopening the same tab.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParameterTimelineSource {
+    view: Uuid,
+    pub(crate) version: zipzi_sdk::Version,
+    preview_revision: u64,
+    selection_revision: u64,
+    linked: bool,
+}
 impl ParameterTimeline {
+    pub fn source(&self) -> ParameterTimelineSource {
+        self.source
+    }
     pub fn interpolated_slice(&self, row: usize) -> bool {
         self.samples[row]
             .iter()
@@ -115,11 +134,9 @@ impl ParameterTimeline {
             return None;
         }
         let row = self.rows.get(index)?;
-        let mut size = 1usize;
         let mut coordinates = vec![];
         for (n, axis) in row.axes.iter().enumerate() {
             let stored = self.samples[index][n].map(|i| &axis.samples[i]);
-            size = size.checked_mul(axis.samples.len() + usize::from(stored.is_none()))?;
             let value = if n == row.horizontal {
                 self.cursor
             } else {
@@ -133,10 +150,12 @@ impl ParameterTimeline {
                 insert: stored.is_none(),
             });
         }
+        let (new_dimensions, size) = zipzi_core::function::GridLayout::new(&row.axes)
+            .preview_insertions(coordinates.iter().filter_map(CellCoordinate::insertion))
+            .ok()?;
         Some(GridCellEdit {
-            view: self.view,
-            version: self.version,
-            preview_revision: self.preview_revision,
+            new_dimensions,
+            source: self.source,
             row: row.clone(),
             coordinates,
             new_size: size,
@@ -233,9 +252,20 @@ impl Document {
         self.parameter_timeline.as_ref().map(|a| a.id)
     }
 
+    pub(crate) fn parameter_timeline_source(&self) -> Option<ParameterTimelineSource> {
+        let session = self.parameter_timeline.as_ref()?;
+        Some(ParameterTimelineSource {
+            view: session.id,
+            version: self.session.version(),
+            preview_revision: self.preview_revision(),
+            selection_revision: self.context().selection_revision,
+            linked: session.linked_preview,
+        })
+    }
+
     pub fn parameter_timeline(&self) -> Option<ParameterTimeline> {
         let session = self.parameter_timeline.as_ref()?;
-        let version = self.session.version();
+        let source = self.parameter_timeline_source()?;
         let snapshot = self.view();
         let model = snapshot.model();
         let parameter = model.parameter(&session.parameter)?;
@@ -244,7 +274,7 @@ impl Document {
         let mut cache = session.rows.lock().ok()?;
         if cache
             .as_ref()
-            .is_none_or(|(revision, _)| *revision != version.revision)
+            .is_none_or(|(revision, _)| *revision != source.version.revision)
         {
             let rows = model
                 .binding_order()
@@ -301,11 +331,11 @@ impl Document {
                         output: source.definition.output_id.clone(),
                         axes,
                         horizontal,
-                        size: source.definition.keyforms.len(),
+                        size: source.definition.table.rows.len(),
                     })
                 })
                 .collect::<Vec<_>>();
-            *cache = Some((version.revision, rows.into()));
+            *cache = Some((source.version.revision, rows.into()));
         }
         let rows = cache.as_ref()?.1.clone();
         drop(cache);
@@ -376,9 +406,7 @@ impl Document {
             rows,
             selected,
             fixed_names,
-            view: session.id,
-            version,
-            preview_revision: self.preview_revision(),
+            source,
             samples,
         })
     }

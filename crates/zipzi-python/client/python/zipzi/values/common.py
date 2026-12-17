@@ -339,6 +339,31 @@ class FunctionEditInsertScalarSample(FunctionEdit):
     sample: bindings.BindingSample
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditReorderScalarAxes(FunctionEdit):
+    """Reorder every declared axis, including pending axes, by stable ID.
+    """
+    _variant = 'reorder_scalar_axes'
+    function: str
+    axis_ids: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveScalarSample(FunctionEdit):
+    """Move a sample and its entire slice without resampling.
+    """
+    _variant = 'move_scalar_sample'
+    function: str
+    sample_id: str
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDeleteScalarSample(FunctionEdit):
+    """Remove a slice, leaving at least one sample on the active axis.
+    """
+    _variant = 'delete_scalar_sample'
+    function: str
+    sample_id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditSetArguments(FunctionEdit):
     """Replace all arguments, including added or removed input ports.
     """
@@ -959,22 +984,23 @@ __all__ = [
     'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditSetProperty', 'FunctionEditMapProperty',
     'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
     'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
-    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
-    'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
-    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditApplyRotation', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression',
-    'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight',
-    'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
-    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
-    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
-    'SolverSourceConstant', 'Status', 'Unit', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample', 'FunctionEditSetArguments',
+    'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall',
+    'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
+    'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditApplyRotation',
+    'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression',
+    'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue', 'FunctionValueInput',
+    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
+    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress',
+    'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint',
+    'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
+    'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

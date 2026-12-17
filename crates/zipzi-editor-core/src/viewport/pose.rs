@@ -8,7 +8,6 @@ use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::SceneTrackEvaluation;
 use zipzi_sdk::Version;
 
 pub(crate) struct PoseDrag {

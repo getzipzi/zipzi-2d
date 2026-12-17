@@ -435,11 +435,9 @@ fn mesh_draw_order_updates_bounds_and_reuses_layout_for_base_and_keyforms() {
         assert_eq!(fast.evaluation_layout_id(), base.evaluation_layout_id());
         assert_eq!(fast.canvas_topology_id(), base.canvas_topology_id());
         assert_ne!(fast.frame_input_id(), base.frame_input_id());
-        assert!(
-            crate::draw_order::resolved_groups(&fast)
-                .iter()
-                .any(|g| g.min_order == -420)
-        );
+        assert!(crate::draw_order::resolved_groups(&fast)
+            .iter()
+            .any(|g| g.min_order == -420));
         let mut evaluator = FrameEvaluator::default();
         for value in [0., 0.5, 1.] {
             assert_eq!(
@@ -1521,12 +1519,12 @@ fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows()
     let grid = base.mesh_grid_for_target(&id(6)).unwrap();
     assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
     assert_eq!(
-        grid.call.arguments[&grid.definition.axes[0].id]
+        grid.call.arguments[&grid.definition.table.axes[0].id]
             .input()
             .unwrap(),
         id(3)
     );
-    assert!(grid.definition.keyforms.iter().all(|f| f.keys.is_empty()));
+    assert!(grid.definition.table.rows.iter().all(|f| f.keys.is_empty()));
     let FunctionRecord::Published { view, .. } = base.content.bindings.get(&id(7)).unwrap() else {
         panic!("missing mesh function");
     };
@@ -1543,7 +1541,7 @@ fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows()
     let result = builder.freeze().unwrap();
     let new = result.state.mesh_grid(&id(7)).unwrap();
     assert_eq!(new.call, grid.call);
-    assert_eq!(new.definition.keyforms, grid.definition.keyforms);
+    assert_eq!(new.definition.table.rows, grid.definition.table.rows);
     assert_eq!(new.definition.vertex_ids, [10, 11, 12]);
     assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
     assert!(result
@@ -1555,4 +1553,82 @@ fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows()
         base.scene_function(&id(9)).unwrap(),
         result.state.scene_function(&id(9)).unwrap()
     ));
+}
+
+#[test]
+fn grid_writes_normalize_only_the_source_before_resolving_slots() {
+    let base = fixture(true);
+    let mut builder = base.builder();
+    let mut mesh = base.binding(&id(7)).unwrap().clone();
+    let mut form = mesh.keyforms[0].clone();
+    form.appearance.opacity = 0.25;
+    mesh.keyforms.swap(0, 1);
+    builder.replace_binding(mesh).unwrap();
+
+    let mut scene = base.scene_binding(&id(8)).unwrap().clone();
+    let SceneTrack::Rotation { keyforms, .. } = &mut scene.track else {
+        unreachable!()
+    };
+    let mut rotation = keyforms[1].clone();
+    rotation.rotation.angle = 45.;
+    keyforms.swap(0, 1);
+    builder.replace_scene_binding(scene).unwrap();
+    builder.set_mesh_keyform(&id(7), form.clone()).unwrap();
+    builder
+        .set_scene_keyform(&id(8), SceneKeyform::Rotation(rotation.clone()))
+        .unwrap();
+    let edited = builder.freeze().unwrap().state;
+    let actual = edited.binding(&id(7)).unwrap();
+    assert_eq!(actual.keyforms[0], form);
+    assert_eq!(
+        actual.keyforms[1],
+        base.binding(&id(7)).unwrap().keyforms[1]
+    );
+    let SceneTrack::Rotation { keyforms, .. } = &edited.scene_binding(&id(8)).unwrap().track else {
+        unreachable!()
+    };
+    assert_eq!(keyforms[1], rotation);
+    assert_eq!(keyforms[0].rotation.angle, 0.);
+}
+
+#[test]
+fn grid_conversion_normalizes_numeric_input_and_rejects_inconsistent_coordinates() {
+    use crate::document::{AxisReduction, BindingGridEdit, GridOperation};
+    let base = fixture(true);
+    let mut binding = base.binding(&id(7)).unwrap().clone();
+    binding.keyforms[1].appearance.opacity = 0.25;
+    let reduce = BindingGridEdit::Edit {
+        owner: id(7),
+        operation: GridOperation::RemoveAxis {
+            axis_id: binding.axes[0].id.clone(),
+            reduction: Some(AxisReduction::Slice(1.)),
+            keep_pending: false,
+        },
+    };
+    let mut invalid = base.builder();
+    let mut conflicting = binding.clone();
+    conflicting.axes[0].keys[0] = 0.1;
+    invalid.replace_binding(conflicting).unwrap();
+    assert_eq!(
+        invalid
+            .edit_binding_grid(reduce.clone(), Default::default(), &Default::default())
+            .unwrap_err()
+            .code
+            .as_str(),
+        "STALE_SAMPLE_VALUES"
+    );
+    assert!(invalid.freeze().is_err());
+
+    binding.axes[0].samples.clear();
+    for form in &mut binding.keyforms {
+        form.samples.clear();
+    }
+    let mut builder = base.builder();
+    builder.replace_binding(binding).unwrap();
+    builder
+        .edit_binding_grid(reduce, Default::default(), &Default::default())
+        .unwrap();
+    let edited = builder.freeze().unwrap().state;
+    assert_eq!(edited.mesh(&id(6)).unwrap().appearance.opacity, 0.25);
+    assert!(edited.binding(&id(7)).unwrap().keyforms.is_empty());
 }

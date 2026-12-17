@@ -33,9 +33,9 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
     else {
         panic!("missing rotation function")
     };
-    assert!(pending.definition.axes[0].unassigned);
+    assert!(pending.definition.table.axes[0].unassigned);
     assert!(pending.call.arguments.is_empty());
-    assert!(pending.definition.keyforms.is_empty());
+    assert!(pending.definition.table.rows.is_empty());
     assert!(s
         .snapshot()
         .document()
@@ -63,9 +63,9 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
         panic!("missing rotation function")
     };
     assert_eq!(source.call.function_id, pending.call.function_id);
-    assert!(!source.definition.axes[0].unassigned);
+    assert!(!source.definition.table.axes[0].unassigned);
     assert_eq!(source.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
-    assert_eq!(source.definition.keyforms[1].rotation.angle, 42.);
+    assert_eq!(source.definition.table.rows[1].rotation.angle, 42.);
     assert_eq!(roundtrip(&s).scene_function(&binding), active);
     let mut f = match &b.track {
         SceneTrack::Rotation { keyforms, .. } => keyforms[1].clone(),

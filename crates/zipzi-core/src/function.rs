@@ -1,12 +1,15 @@
 //! Validate the source graph and bind its outputs to one frozen scene.
 //! This layer has no clock, session, history or native-format policy.
 use crate::document::{maximum_motion_curve_end_time, validate_parameter_range, MotionSourceRange};
-use crate::evaluation::function_grid::{validate_cells, validate_grid};
+use crate::evaluation::function_grid::validate_grid;
 pub use crate::evaluation::function_grid::{GridPoint, MeshSample, PreparedMeshGrid};
 use crate::model_validation::{bindings, motions, Model};
 use crate::{Mesh, SceneSamples, Status};
+pub(crate) use layout::validate_cells;
+pub use layout::{GridDimension, GridLayout, GridRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
+mod layout;
 mod program;
 mod slider;
 pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
@@ -160,17 +163,17 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
     .into_result()
 }
 
-fn validate_ordinary_grid<K>(
+fn validate_ordinary_grid<K: GridRow>(
     id: &str,
     grid: &OrdinaryGrid<K>,
-    coordinates: impl Fn(&K) -> (&[f32], &[String]),
     validate: impl Fn(&K) -> Status,
 ) -> Result<(), Status> {
     if grid.output_id.is_empty() {
         return Err(Status::error("INVALID_FUNCTION_PORT", id));
     }
-    validate_cells(id, &grid.axes, &grid.keyforms, coordinates)?;
-    grid.keyforms
+    validate_cells(id, &grid.table)?;
+    grid.table
+        .rows
         .iter()
         .try_for_each(|form| validate(form).into_result())
 }
@@ -292,53 +295,32 @@ fn routes<'a>(
                 }
             }
             FunctionDef::Delta(grid) => weights::validate_delta(id, grid)?,
-            FunctionDef::GlueGrid(grid) => validate_ordinary_grid(
-                id,
-                grid,
-                |f| (&[], &f.samples),
-                |f| {
-                    if f.intensity.is_finite() {
-                        Status::ok()
-                    } else {
-                        Status::error("INVALID_GLUE", id)
-                    }
-                },
-            )?,
-            FunctionDef::PartGrid(grid) => validate_ordinary_grid(
-                id,
-                grid,
-                |f| (&f.keys, &f.samples),
-                |f| crate::document::validate_draw_order(f.draw_order, id),
-            )?,
-            FunctionDef::RotationGrid(grid) => validate_ordinary_grid(
-                id,
-                grid,
-                |f| (&f.keys, &f.samples),
-                |f| bindings::validate_rotation_keyform_payload(id, f),
-            )?,
-            FunctionDef::WarpGrid(grid) => validate_ordinary_grid(
-                id,
-                grid,
-                |f| (&f.keys, &f.samples),
-                |f| {
-                    if f.positions.len() != grid.keyforms[0].positions.len() {
-                        return Status::error("INVALID_LENGTH", id);
-                    }
-                    bindings::validate_warp_row(id, f)
-                },
-            )?,
-            FunctionDef::BoneGrid(grid) => validate_ordinary_grid(
-                id,
-                grid,
-                |f| (&f.keys, &f.samples),
-                |f| {
-                    if f.local.is_finite() {
-                        Status::ok()
-                    } else {
-                        Status::error("INVALID_BONE_KEYFORM", id)
-                    }
-                },
-            )?,
+            FunctionDef::GlueGrid(grid) => validate_ordinary_grid(id, grid, |f| {
+                if f.intensity.is_finite() {
+                    Status::ok()
+                } else {
+                    Status::error("INVALID_GLUE", id)
+                }
+            })?,
+            FunctionDef::PartGrid(grid) => validate_ordinary_grid(id, grid, |f| {
+                crate::document::validate_draw_order(f.draw_order, id)
+            })?,
+            FunctionDef::RotationGrid(grid) => validate_ordinary_grid(id, grid, |f| {
+                bindings::validate_rotation_keyform_payload(id, f)
+            })?,
+            FunctionDef::WarpGrid(grid) => validate_ordinary_grid(id, grid, |f| {
+                if f.positions.len() != grid.table.rows[0].positions.len() {
+                    return Status::error("INVALID_LENGTH", id);
+                }
+                bindings::validate_warp_row(id, f)
+            })?,
+            FunctionDef::BoneGrid(grid) => validate_ordinary_grid(id, grid, |f| {
+                if f.local.is_finite() {
+                    Status::ok()
+                } else {
+                    Status::error("INVALID_BONE_KEYFORM", id)
+                }
+            })?,
             FunctionDef::MappedAppearance(mapping) => {
                 if mapping.output_id.is_empty() {
                     return Err(Status::error("INVALID_FUNCTION_PORT", id));
@@ -566,14 +548,35 @@ fn link<'a>(
                 }
                 1
             }
-            FunctionDef::ScalarGrid(ScalarGrid { axes, .. })
-            | FunctionDef::MeshGrid(MeshGrid { axes, .. })
-            | FunctionDef::WarpGrid(OrdinaryGrid { axes, .. })
-            | FunctionDef::RotationGrid(OrdinaryGrid { axes, .. })
-            | FunctionDef::BoneGrid(OrdinaryGrid { axes, .. })
-            | FunctionDef::GlueGrid(OrdinaryGrid { axes, .. })
-            | FunctionDef::PartGrid(OrdinaryGrid { axes, .. }) => {
-                for axis in axes.iter().filter(|a| !a.unassigned) {
+            FunctionDef::ScalarGrid(ScalarGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::MeshGrid(MeshGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::WarpGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::RotationGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::BoneGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::GlueGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            })
+            | FunctionDef::PartGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            }) => {
+                for axis in GridLayout::new(axes).active() {
                     check_argument(call, &axis.id, Unit::Control, None)?;
                     let Some(input) = direct(call, &axis.id) else {
                         if let Some(Argument::Constant { value, .. }) = call.arguments.get(&axis.id)
@@ -604,7 +607,7 @@ fn link<'a>(
                         return Err(Status::error("INVALID_KEYS", &axis.id));
                     }
                 }
-                axes.iter().filter(|a| !a.unassigned).count()
+                GridLayout::new(axes).active().count()
             }
             FunctionDef::RigSolver(_)
             | FunctionDef::AutoEyeBlink(_)
@@ -668,10 +671,8 @@ fn link<'a>(
                 computed: true,
                 weights: None,
                 source_id: target,
-                inputs: grid
-                    .axes
-                    .iter()
-                    .filter(|a| !a.unassigned)
+                inputs: GridLayout::new(&grid.table.axes)
+                    .active()
                     .filter_map(|a| direct(call, &a.id))
                     .collect(),
             },
@@ -715,29 +716,40 @@ fn link<'a>(
                 inputs: Vec::new(),
             },
             FunctionDef::MeshGrid(MeshGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             })
             | FunctionDef::WarpGrid(OrdinaryGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             })
             | FunctionDef::RotationGrid(OrdinaryGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             })
             | FunctionDef::BoneGrid(OrdinaryGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             })
             | FunctionDef::GlueGrid(OrdinaryGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             })
             | FunctionDef::PartGrid(OrdinaryGrid {
-                axes, output_id, ..
+                table: Grid { axes, .. },
+                output_id,
+                ..
             }) if output == output_id => Route {
                 computed,
                 weights: None,
                 source_id: target,
-                inputs: axes
-                    .iter()
-                    .filter(|a| !a.unassigned)
+                inputs: GridLayout::new(axes)
+                    .active()
                     .filter_map(|a| direct(call, &a.id))
                     .collect(),
             },
@@ -1163,9 +1175,9 @@ impl<'a> FunctionPlan<'a> {
                         if !part_ids.contains(part_id.as_str()) {
                             return Err(Status::error("MISSING_PART", part_id));
                         }
-                        part_counts.insert(part_id.as_str(), grid.keyforms.len().max(1));
+                        part_counts.insert(part_id.as_str(), grid.table.rows.len().max(1));
                         BoundOutput::Scene {
-                            samples: SceneSamples::Part(&grid.keyforms),
+                            samples: SceneSamples::Part(&grid.table.rows),
                             inputs: bind_inputs(part_id)?,
                         }
                     }
@@ -1176,12 +1188,12 @@ impl<'a> FunctionPlan<'a> {
                             .get(transform_id.as_str())
                             .filter(|t| t.warp().is_some())
                             .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", transform_id))?;
-                        for form in &grid.keyforms {
+                        for form in &grid.table.rows {
                             bindings::validate_warp_keyform_payload(route.source_id, target, form)
                                 .into_result()?;
                         }
                         BoundOutput::Scene {
-                            samples: SceneSamples::Warp(&grid.keyforms),
+                            samples: SceneSamples::Warp(&grid.table.rows),
                             inputs: bind_inputs(transform_id)?,
                         }
                     }
@@ -1195,7 +1207,7 @@ impl<'a> FunctionPlan<'a> {
                             return Err(Status::error("INVALID_BINDING_TARGET", transform_id));
                         }
                         BoundOutput::Scene {
-                            samples: SceneSamples::Rotation(&grid.keyforms),
+                            samples: SceneSamples::Rotation(&grid.table.rows),
                             inputs: bind_inputs(transform_id)?,
                         }
                     }
@@ -1204,7 +1216,7 @@ impl<'a> FunctionPlan<'a> {
                             return Err(Status::error("INVALID_BINDING_TARGET", bone_id));
                         }
                         BoundOutput::Scene {
-                            samples: SceneSamples::Bone(&grid.keyforms),
+                            samples: SceneSamples::Bone(&grid.table.rows),
                             inputs: bind_inputs(bone_id)?,
                         }
                     }

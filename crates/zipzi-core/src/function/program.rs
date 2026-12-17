@@ -222,6 +222,26 @@ impl FunctionProgram {
         &self.graph.instances
     }
 
+    /// Include call sites in library definitions with no active instance.
+    pub fn call_sites<'a>(
+        &'a self,
+        function: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a Call)> {
+        self.graph
+            .functions
+            .iter()
+            .filter_map(|(owner, def)| match def {
+                FunctionDef::Composite(c) => Some((owner.as_str(), c)),
+                _ => None,
+            })
+            .flat_map(move |(owner, c)| {
+                c.calls
+                    .iter()
+                    .filter(move |call| call.function_id == function)
+                    .map(move |call| (owner, call))
+            })
+    }
+
     pub fn caller_count(&self, id: &str) -> usize {
         self.callers.get(id).copied().unwrap_or_default()
     }

@@ -72,6 +72,43 @@ fn body<'a>(program: &'a FunctionProgram, id: &str) -> Result<&'a FunctionDef, S
         .ok_or_else(|| Status::error("MISSING_FUNCTION", id))
 }
 
+// QueryFunctionDefinition exposes the public flat fields. Borrow the rows so
+// bounded() can measure the reply before allocating its JSON representation.
+fn serialize_body<S: serde::Serializer>(
+    body: &FunctionDef,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    macro_rules! ordinary {
+        ($kind:literal, $grid:ident $(, $extra:ident)?) => {{
+            let mut record = serializer.serialize_map(None)?;
+            record.serialize_entry("kind", $kind)?;
+            record.serialize_entry("output_id", &$grid.output_id)?;
+            record.serialize_entry("axes", &$grid.table.axes)?;
+            $(record.serialize_entry(stringify!($extra), &$grid.$extra)?;)?
+            record.serialize_entry("keyforms", &$grid.table.rows)?;
+            record.end()
+        }};
+    }
+    match body {
+        FunctionDef::MeshGrid(g) => ordinary!("mesh_grid", g, vertex_ids),
+        FunctionDef::PartGrid(g) => ordinary!("part_grid", g),
+        FunctionDef::WarpGrid(g) => ordinary!("warp_grid", g),
+        FunctionDef::RotationGrid(g) => ordinary!("rotation_grid", g),
+        FunctionDef::BoneGrid(g) => ordinary!("bone_grid", g),
+        FunctionDef::GlueGrid(g) => ordinary!("glue_grid", g),
+        FunctionDef::ScalarGrid(g) => {
+            let mut record = serializer.serialize_map(Some(4))?;
+            record.serialize_entry("kind", "scalar_grid")?;
+            record.serialize_entry("unit", &g.unit)?;
+            record.serialize_entry("axes", &g.table.axes)?;
+            record.serialize_entry("cells", &g.table.rows)?;
+            record.end()
+        }
+        _ => body.serialize(serializer),
+    }
+}
+
 pub(super) fn definition(
     s: &DocumentState,
     id: &str,
@@ -79,6 +116,7 @@ pub(super) fn definition(
 ) -> Result<Value, Status> {
     #[derive(Serialize)]
     struct Detail<'a> {
+        #[serde(serialize_with = "serialize_body")]
         body: &'a FunctionDef,
         #[serde(skip_serializing_if = "Option::is_none")]
         output_names: Option<&'a std::collections::BTreeMap<String, String>>,

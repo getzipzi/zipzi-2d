@@ -154,7 +154,7 @@ pub use zipzi_contract::model::SceneTrack;
 pub trait SceneTrackEvaluation {
     fn sample(&self, index: usize) -> SceneSample<'_>;
     fn reorder(&mut self, order: &[usize]);
-    fn replace(&mut self, form: SceneKeyform) -> Status;
+    fn replace(&mut self, slot: usize, form: SceneKeyform) -> Status;
     fn samples(&self) -> impl ExactSizeIterator<Item = SceneSample<'_>>;
 }
 /// Borrow the same rows from a frozen Function or a transient authoring track.
@@ -246,9 +246,12 @@ impl SceneTrackEvaluation for SceneTrack {
             Self::Bone { keyforms, .. } => apply(keyforms, order),
         }
     }
-    fn replace(&mut self, form: SceneKeyform) -> Status {
-        fn update<T>(forms: &mut [T], form: T, keys: impl Fn(&T) -> &[f32]) -> Status {
-            if let Some(slot) = forms.iter_mut().find(|v| keys(v) == keys(&form)) {
+    fn replace(&mut self, slot: usize, form: SceneKeyform) -> Status {
+        fn update<T: crate::function::GridRow>(slot: usize, forms: &mut [T], form: T) -> Status {
+            if let Some(slot) = forms
+                .get_mut(slot)
+                .filter(|v| v.samples() == form.samples())
+            {
                 *slot = form;
                 Status::ok()
             } else {
@@ -256,18 +259,12 @@ impl SceneTrackEvaluation for SceneTrack {
             }
         }
         match (self, form) {
-            (Self::Warp { keyforms, .. }, SceneKeyform::Warp(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
+            (Self::Warp { keyforms, .. }, SceneKeyform::Warp(f)) => update(slot, keyforms, f),
             (Self::Rotation { keyforms, .. }, SceneKeyform::Rotation(f)) => {
-                update(keyforms, f, |f| &f.keys)
+                update(slot, keyforms, f)
             }
-            (Self::Part { keyforms, .. }, SceneKeyform::Part(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
-            (Self::Bone { keyforms, .. }, SceneKeyform::Bone(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
+            (Self::Part { keyforms, .. }, SceneKeyform::Part(f)) => update(slot, keyforms, f),
+            (Self::Bone { keyforms, .. }, SceneKeyform::Bone(f)) => update(slot, keyforms, f),
             _ => Status::error("INVALID_KEYFORM_TYPE", "Keyform must match its track"),
         }
     }

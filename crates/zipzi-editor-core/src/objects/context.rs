@@ -3,6 +3,8 @@ use super::{ObjectIndex, ObjectRef};
 
 #[derive(Clone, Debug, Default)]
 pub struct PanelContext {
+    // Invalidate captured edits even if navigation returns to the same objects.
+    pub(crate) selection_revision: u64,
     /// Ordered object selection; `selection` is the primary (last) object.
     pub selections: Vec<ObjectRef>,
     pub selection: Option<ObjectRef>,
@@ -20,6 +22,14 @@ pub struct NavigationContext {
     pub inspected: Option<ObjectRef>,
 }
 impl PanelContext {
+    pub(crate) fn set_selection(&mut self, selections: Vec<ObjectRef>, primary: Option<ObjectRef>) {
+        if self.selections != selections || self.selection != primary {
+            self.selection_revision += 1;
+            self.selections = selections;
+            self.selection = primary;
+        }
+    }
+
     pub fn remember(&mut self) {
         self.back.push(NavigationContext {
             selections: self.selections.clone(),
@@ -33,18 +43,21 @@ impl PanelContext {
         }
     }
     pub fn reconcile(&mut self, index: &ObjectIndex) {
+        let old_len = self.selections.len();
         self.selections.retain(|r| index.get(r).is_some());
-        for r in [
-            &mut self.selection,
-            &mut self.parameter_focus,
-            &mut self.inspected,
-        ] {
+        let primary = self
+            .selection
+            .as_ref()
+            .filter(|r| index.get(r).is_some())
+            .or_else(|| self.selections.last());
+        if self.selections.len() != old_len || primary != self.selection.as_ref() {
+            self.selection_revision += 1;
+            self.selection = primary.cloned();
+        }
+        for r in [&mut self.parameter_focus, &mut self.inspected] {
             if r.as_ref().is_some_and(|r| index.get(r).is_none()) {
                 *r = None;
             }
-        }
-        if self.selection.is_none() {
-            self.selection = self.selections.last().cloned();
         }
         if self.active_binding.as_ref().is_some_and(|r| {
             index

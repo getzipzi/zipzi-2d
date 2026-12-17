@@ -3,7 +3,7 @@
 use super::*;
 use crate::GridCellEdit;
 use anyhow::{Result, ensure};
-use zipzi_core::document::{BindingGridEdit, GridOperation};
+use zipzi_core::document::BindingGridEdit;
 
 impl Document {
     pub fn write_grid_cell(
@@ -15,9 +15,8 @@ impl Document {
         ensure!(
             !self.linked_preview()
                 && !self.has_pending_edit()
-                && self.parameter_timeline_id() == Some(plan.view)
-                && self.session.version() == plan.version
-                && self.preview_revision() == plan.preview_revision
+                && self.parameter_timeline_source() == Some(plan.source)
+                && self.context().selections.as_slice() == std::slice::from_ref(&plan.row.mesh)
                 && self.context().selection.as_ref() == Some(&plan.row.mesh),
             "The Timeline path, selection or pose has changed"
         );
@@ -30,19 +29,18 @@ impl Document {
             ObjectRef::new(ObjectKind::MeshBinding, &plan.row.binding),
         ])?;
         let source = self.session.capture_authoring();
-        ensure!(source.version() == plan.version, "The document changed");
+        ensure!(
+            source.version() == plan.source.version,
+            "The document changed"
+        );
         let mut draft = source.begin_draft("Set mesh function key")?;
         let id = &plan.row.binding;
         draft.apply(|commands| {
-            for c in plan.coordinates.iter().filter(|c| c.insert) {
+            for operation in plan.coordinates.iter().filter_map(|c| c.insertion()) {
                 commands.edit_binding_grid(
                     BindingGridEdit::Edit {
                         owner: id.clone(),
-                        operation: GridOperation::InsertSample {
-                            axis_id: c.axis.clone(),
-                            id: c.sample.clone(),
-                            value: c.value,
-                        },
+                        operation,
                     },
                     Default::default(),
                     &Default::default(),
@@ -53,16 +51,23 @@ impl Document {
                 .binding(id)
                 .ok_or_else(|| anyhow::anyhow!("Binding disappeared"))?;
             ensure!(binding.keyforms.len() == plan.new_size, "Grid size changed");
-            let mut form = binding
-                .keyforms
+            let source = candidate
+                .mesh_grid(id)
+                .ok_or_else(|| anyhow::anyhow!("Grid source disappeared"))?;
+            ensure!(
+                source.call.id == plan.row.call
+                    && source.call.function_id == plan.row.definition
+                    && source.definition.output_id == plan.row.output,
+                "Grid source changed"
+            );
+            let samples = plan
+                .coordinates
                 .iter()
-                .find(|f| {
-                    f.samples
-                        .iter()
-                        .eq(plan.coordinates.iter().map(|c| &c.sample))
-                })
-                .ok_or_else(|| anyhow::anyhow!("Grid coordinate disappeared"))?
-                .clone();
+                .map(|c| (c.axis.clone(), c.sample.clone()))
+                .collect();
+            let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+                .resolve(&samples, &binding.keyforms)?;
+            let mut form = binding.keyforms[slot].clone();
             if let Some(value) = opacity
                 && form.appearance.opacity != value
             {

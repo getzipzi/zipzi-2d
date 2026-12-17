@@ -42,9 +42,9 @@ fn nearby_part_preserves_the_inserted_sample_id() -> anyhow::Result<()> {
     let original = before.part_grid(&binding.id).unwrap();
     let edited = after.part_grid(&binding.id).unwrap();
     assert_eq!(original.call, edited.call);
-    assert_eq!(original.definition.axes, edited.definition.axes);
+    assert_eq!(original.definition.table.axes, edited.definition.table.axes);
     let mut expected_grid = original.clone();
-    let row = &mut expected_grid.definition.keyforms[1];
+    let row = &mut expected_grid.definition.table.rows[1];
     assert_eq!(row.samples, ["88946933-592a-4292-b932-f206e34ddbd4"]);
     row.draw_order = 12.;
     assert_eq!(*edited, expected_grid);
@@ -102,14 +102,17 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     let transferred = editor.document().unwrap().skeletal_document();
     let new_grid = transferred.mesh_grid_for_target(&target.id).unwrap();
     assert_eq!(new_grid.call, old_grid.call);
-    assert_eq!(new_grid.definition.axes, old_grid.definition.axes);
+    assert_eq!(
+        new_grid.definition.table.axes,
+        old_grid.definition.table.axes
+    );
     assert_eq!(
         new_grid.definition.vertex_ids,
         transferred.mesh(&target.id).unwrap().vertex_ids
     );
     assert_eq!(new_grid.definition.vertex_ids.len(), 25);
     assert_eq!(
-        new_grid.definition.keyforms[1].positions[12],
+        new_grid.definition.table.rows[1].positions[12],
         zipzi_core::Vec2::new(138., 133.)
     );
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));

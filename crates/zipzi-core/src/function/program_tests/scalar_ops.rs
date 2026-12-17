@@ -509,8 +509,10 @@ fn weighted_grid() -> FunctionGraph {
         "table".into(),
         FunctionDef::ScalarGrid(ScalarGrid {
             unit: Unit::Weight,
-            axes: vec![x, y],
-            cells,
+            table: Grid {
+                axes: vec![x, y],
+                rows: cells,
+            },
         }),
     );
     graph
@@ -566,13 +568,13 @@ fn scalar_grid_rejects_invalid_cells_and_units_before_sampling() {
     for (code, change) in [
         (
             "INVALID_GRID_VALUE",
-            (|g: &mut ScalarGrid| g.cells[0].value = 1.01) as fn(&mut ScalarGrid),
+            (|g: &mut ScalarGrid| g.table.rows[0].value = 1.01) as fn(&mut ScalarGrid),
         ),
-        ("INVALID_GRID_VALUE", |g| g.cells[0].value = f32::NAN),
+        ("INVALID_GRID_VALUE", |g| g.table.rows[0].value = f32::NAN),
         ("INVALID_LENGTH", |g| {
-            g.cells.pop();
+            g.table.rows.pop();
         }),
-        ("INVALID_KEY_COMBINATION", |g| g.cells.swap(1, 2)),
+        ("INVALID_KEY_COMBINATION", |g| g.table.rows.swap(1, 2)),
         ("INCOMPATIBLE_FUNCTION_OUTPUT", |g| g.unit = Unit::Seconds),
     ] {
         let mut graph = weighted_grid();

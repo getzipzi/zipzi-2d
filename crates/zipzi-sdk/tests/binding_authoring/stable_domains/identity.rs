@@ -211,8 +211,8 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
             .unwrap()
     }
     for (kind, path) in [
-        ("glue_grid", "/axes/0/id"),
-        ("glue_grid", "/axes/0/samples/0/id"),
+        ("glue_grid", "/table/axes/0/id"),
+        ("glue_grid", "/table/axes/0/samples/0/id"),
         ("sample_weights", "/base_sample_id"),
         ("sample_weights", "/samples/0/id"),
         ("weight_constraint", "/samples/0/id"),
@@ -229,7 +229,7 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
         );
     }
     let mut invalid = wire.clone();
-    definition(&mut invalid, "glue_grid")["keyforms"][0]["samples"] = serde_json::json!([]);
+    definition(&mut invalid, "glue_grid")["table"]["rows"][0]["samples"] = serde_json::json!([]);
     assert!(
         crate::support::archive::load_native(&crate::support::archive::replace_project_json(
             &bytes, &invalid

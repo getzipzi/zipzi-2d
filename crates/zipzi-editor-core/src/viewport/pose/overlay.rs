@@ -126,26 +126,22 @@ impl Editor {
                 model
                     .scene_binding(&binding)
                     .and_then(|b| {
-                        b.track
-                            .samples()
-                            .enumerate()
-                            .find(|(i, _)| b.track.sample_ids(*i) == samples.as_slice())
-                            .map(|(_, s)| {
-                                b.axes
-                                    .iter()
-                                    .filter(|axis| !axis.parameter_id.is_empty())
-                                    .zip(s.keys)
-                                    .map(|(axis, value)| {
-                                        let name = model
-                                            .parameter(&axis.parameter_id)
-                                            .map_or(axis.parameter_id.as_str(), |param| {
-                                                param.name.as_str()
-                                            });
-                                        format!("{name} = {value}")
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            })
+                        let layout = zipzi_core::function::GridLayout::new(&b.axes);
+                        let slot = layout.scene_slot(&samples, &b.track)?;
+                        Some(
+                            layout
+                                .coordinates(slot)?
+                                .map(|(axis, sample)| {
+                                    let name = model
+                                        .parameter(&axis.parameter_id)
+                                        .map_or(axis.parameter_id.as_str(), |param| {
+                                            param.name.as_str()
+                                        });
+                                    format!("{name} = {}", sample.value)
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        )
                     })
                     .unwrap_or_else(|| "Parameter keyform".into())
             }

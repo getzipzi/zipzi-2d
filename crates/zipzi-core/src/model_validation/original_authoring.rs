@@ -315,9 +315,9 @@ impl Model<'_> {
                 self.authoring_unlocked(binding_id)?;
                 match &binding.track {
                     SceneTrack::Warp { keyforms, .. } => {
-                        let form = keyforms
-                            .iter()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get(slot))
                             .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                         let mut warp = t
                             .warp()
@@ -328,9 +328,9 @@ impl Model<'_> {
                         Ok(TransformData::Warp(warp))
                     }
                     SceneTrack::Rotation { keyforms, .. } => {
-                        let form = keyforms
-                            .iter()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get(slot))
                             .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                         let mut rotation = t
                             .rotation()
@@ -437,7 +437,4 @@ impl Model<'_> {
             )),
         }
     }
-}
-fn same_samples(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().all(|id| b.contains(id))
 }

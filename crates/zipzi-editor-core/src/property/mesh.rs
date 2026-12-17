@@ -198,12 +198,9 @@ pub(crate) fn keyform<'a>(
         .binding_for_mesh(id)
         .filter(|b| b.id == *binding)
         .ok_or_else(|| anyhow::anyhow!("Mesh binding changed"))?;
-    let form = b
-        .keyforms
-        .iter()
-        .find(|f| {
-            f.samples.len() == samples.len() && f.samples.iter().all(|id| samples.contains(id))
-        })
+    let form = zipzi_core::function::GridLayout::new(&b.axes)
+        .sample_slot(samples, &b.keyforms)
+        .and_then(|slot| b.keyforms.get(slot))
         .ok_or_else(|| anyhow::anyhow!("Keyform no longer exists"))?;
     Ok(Some((&b.id, form)))
 }

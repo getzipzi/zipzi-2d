@@ -146,7 +146,7 @@ fn inserting_an_interpolated_shape_preserves_motion_and_the_other_mesh() {
     let FunctionDef::MeshGrid(grid) = &doc.function_graph.functions[&source] else {
         unreachable!()
     };
-    let axis = grid.axes[0].id.clone();
+    let axis = grid.table.axes[0].id.clone();
     let lid = mesh_grid(&plan, &doc.meshes[0]);
     let original = lid.sample(&preview).unwrap();
     let lash = mesh_grid(&plan, &doc.meshes[1]).sample(&preview).unwrap();
@@ -169,18 +169,20 @@ fn inserting_an_interpolated_shape_preserves_motion_and_the_other_mesh() {
             &Default::default(),
         )
         .unwrap();
-    assert_eq!(inserted.keyforms[1].samples, [sample.id.clone()]);
+    assert_eq!(inserted.table.rows[1].samples, [sample.id.clone()]);
     *doc.grid(&source) = inserted;
     let plan = doc.plan().unwrap();
     let lid = mesh_grid(&plan, &doc.meshes[0]);
     assert_eq!(lid.sample(&preview).unwrap(), original);
     let address = lid.locate(&preview).unwrap().unwrap();
     assert_eq!(address.samples[&axis], sample.id);
-    address
-        .resolve_mut(&mut doc.function_graph)
-        .unwrap()
-        .appearance
-        .opacity = 0.2;
+    {
+        let grid = doc.grid(&source);
+        address.row_mut(&source, &grid.output_id, &mut grid.table)
+    }
+    .unwrap()
+    .appearance
+    .opacity = 0.2;
 
     let doc = doc.roundtrip();
     let plan = doc.plan().unwrap();
@@ -222,7 +224,7 @@ fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
             },
         );
     let grid = doc.grid(&source);
-    let x_axis = grid.axes[0].id.clone();
+    let x_axis = grid.table.axes[0].id.clone();
     let rows = vec![
         BindingSample {
             id: id(202),
@@ -233,15 +235,15 @@ fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
             value: 1.,
         },
     ];
-    let first_row = std::mem::take(&mut grid.keyforms);
+    let first_row = std::mem::take(&mut grid.table.rows);
     for (index, row) in rows.iter().enumerate() {
         for mut form in first_row.clone() {
             form.samples.push(row.id.clone());
             form.positions[0].y += 10. * index as f32;
-            grid.keyforms.push(form);
+            grid.table.rows.push(form);
         }
     }
-    grid.axes.push(GridAxis {
+    grid.table.axes.push(GridAxis {
         unassigned: false,
         id: id(201),
         samples: rows,
@@ -265,21 +267,30 @@ fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
     let lid = mesh_grid(&plan, &doc.meshes[0]);
     assert_eq!(lid.sample(&pose).unwrap(), old);
     assert_eq!(lid.locate(&pose).unwrap(), Some(point.clone()));
-    let form = point.resolve_mut(&mut doc.function_graph).unwrap();
+    let form = {
+        let grid = doc.grid(&source);
+        point.row_mut(&source, &grid.output_id, &mut grid.table)
+    }
+    .unwrap();
     assert_eq!(form.samples[0], id(202));
     form.appearance.opacity = 0.35;
-    assert_eq!(doc.grid(&source).keyforms[2].appearance.opacity, 0.35);
+    assert_eq!(doc.grid(&source).table.rows[2].appearance.opacity, 0.35);
     // Replacing a sample at the very same numeric value invalidates its address.
     let grid = doc.grid(&source);
-    grid.axes[0].samples[0].id = id(999);
-    for form in &mut grid.keyforms {
+    grid.table.axes[0].samples[0].id = id(999);
+    for form in &mut grid.table.rows {
         if form.samples[0] == id(202) {
             form.samples[0] = id(999);
         }
     }
     let mut doc = doc.roundtrip();
     assert_eq!(
-        point.resolve_mut(&mut doc.function_graph).unwrap_err().code,
+        {
+            let grid = doc.grid(&source);
+            point.row_mut(&source, &grid.output_id, &mut grid.table)
+        }
+        .unwrap_err()
+        .code,
         "MISSING_SAMPLE"
     );
 }
@@ -414,13 +425,13 @@ fn grid_validation_rejects_layout_mismatches_and_ambiguous_cells() {
     doc.meshes[0].vertex_ids.swap(0, 1);
     assert_eq!(error(&doc), "INCOMPATIBLE_MESH_LAYOUT");
     let mut doc = original.clone();
-    doc.grid(&source).keyforms.swap(0, 1);
+    doc.grid(&source).table.rows.swap(0, 1);
     assert_eq!(error(&doc), "INVALID_KEY_COMBINATION");
     let mut doc = original.clone();
-    doc.grid(&source).keyforms.pop();
+    doc.grid(&source).table.rows.pop();
     assert_eq!(error(&doc), "INVALID_LENGTH");
     let mut doc = original.clone();
-    doc.grid(&source).keyforms[0].positions.pop();
+    doc.grid(&source).table.rows[0].positions.pop();
     assert_eq!(error(&doc), "INVALID_LENGTH");
     let mut doc = original.clone();
     doc.function_graph
@@ -517,7 +528,7 @@ fn part_function_and_appearance_link_in_either_order() {
             matches!(apps[index].output, BoundOutput::Offscreen(mapping) if mapping == &appearance.definition)
         );
         assert!(
-            matches!(&apps[1-index].output, BoundOutput::Scene {samples:zipzi_core::SceneSamples::Part(g), inputs} if *g == grid.definition.keyforms && inputs == &[input])
+            matches!(&apps[1-index].output, BoundOutput::Scene {samples:zipzi_core::SceneSamples::Part(g), inputs} if *g == grid.definition.table.rows && inputs == &[input])
         );
         reopened
             .instances
@@ -563,7 +574,7 @@ fn pending_mesh_axes_keep_their_samples_without_contributing_a_coordinate() {
         .locate(&preview)
         .unwrap()
         .unwrap();
-    doc.grid(&source).axes.insert(
+    doc.grid(&source).table.axes.insert(
         0,
         GridAxis {
             id: id(311),
@@ -583,11 +594,15 @@ fn pending_mesh_axes_keep_their_samples_without_contributing_a_coordinate() {
     let sorted = bound
         .reorder_axes(order, Default::default(), &Default::default())
         .unwrap();
-    assert!(sorted.axes[1].unassigned);
+    assert!(sorted.table.axes[1].unassigned);
     *doc.grid(&source) = sorted;
-    point.resolve_mut(&mut doc.function_graph).unwrap();
-    doc.grid(&source).axes[0].unassigned = true;
-    doc.grid(&source).keyforms.clear();
+    {
+        let grid = doc.grid(&source);
+        point.row_mut(&source, &grid.output_id, &mut grid.table)
+    }
+    .unwrap();
+    doc.grid(&source).table.axes[0].unassigned = true;
+    doc.grid(&source).table.rows.clear();
     doc.composite(CHARACTER).calls[0].arguments.clear();
     let mut doc = doc.roundtrip();
     let plan = doc.plan().unwrap();
@@ -598,7 +613,12 @@ fn pending_mesh_axes_keep_their_samples_without_contributing_a_coordinate() {
         doc.meshes[0].base_positions
     );
     assert_eq!(
-        point.resolve_mut(&mut doc.function_graph).unwrap_err().code,
+        {
+            let grid = doc.grid(&source);
+            point.row_mut(&source, &grid.output_id, &mut grid.table)
+        }
+        .unwrap_err()
+        .code,
         "INVALID_GRID_ADDRESS"
     );
 }

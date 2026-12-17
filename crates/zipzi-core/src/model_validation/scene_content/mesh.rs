@@ -67,10 +67,9 @@ impl Model<'_> {
                         .filter(|b| b.mesh_id == *id)
                         .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?
                         .clone();
-                    let f = b
-                        .keyforms
-                        .iter_mut()
-                        .find(|f| same_samples(&f.samples, samples))
+                    let f = crate::function::GridLayout::new(&b.axes)
+                        .sample_slot(samples, &b.keyforms)
+                        .and_then(|slot| b.keyforms.get_mut(slot))
                         .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                     for (u, &i) in updates.iter().zip(&slots) {
                         if let Some(p) = u.position {
@@ -319,11 +318,6 @@ impl Model<'_> {
         }
         Ok(())
     }
-}
-pub(super) fn same_samples(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len()
-        && a.iter().collect::<HashSet<_>>() == b.iter().collect()
-        && a.iter().collect::<HashSet<_>>().len() == a.len()
 }
 fn check_seed(old: &Mesh, v: &NewMeshVertex) -> Result<(), Status> {
     if [v.position, v.uv]

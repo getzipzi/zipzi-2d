@@ -244,6 +244,7 @@ fn motion(e: &Editor, model: &DocumentState, p: &TimelineProjection, time: f32) 
         return vec![];
     };
     let address = calls::Address {
+        parameter_source: None,
         document,
         target,
         revision: model.content_id(),
@@ -504,6 +505,7 @@ impl FunctionEditor {
             let (view, at) = calls::PortView::definition(v);
             let model = document.skeletal_document();
             let address = calls::Address {
+                parameter_source: None,
                 document: doc,
                 target: token,
                 revision: model.content_id(),

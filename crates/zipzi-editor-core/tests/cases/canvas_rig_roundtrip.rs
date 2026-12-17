@@ -201,7 +201,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     else {
         panic!("missing forearm function");
     };
-    assert_eq!(initial.definition.keyforms[1].local.rotation, 30.);
+    assert_eq!(initial.definition.table.rows[1].local.rotation, 30.);
     let origin = editor.overlay_for_viewport(modeling).bones[1].origin;
     let token = press(&mut editor, modeling, grip(origin, 30.))?
         .capture
@@ -278,7 +278,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         panic!("expected a local bone pose function");
     };
     assert_eq!(
-        source.call.arguments[&source.definition.axes[0].id]
+        source.call.arguments[&source.definition.table.axes[0].id]
             .input()
             .unwrap(),
         id(100)
@@ -289,11 +289,11 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     );
     assert_eq!(source.call, initial.call);
     assert_eq!(
-        source.definition.keyforms[0],
-        initial.definition.keyforms[0]
+        source.definition.table.rows[0],
+        initial.definition.table.rows[0]
     );
-    assert!((source.definition.keyforms[1].local.rotation - 45.).abs() < 1e-4);
-    assert!(source.definition.keyforms[1].keys.is_empty());
+    assert!((source.definition.table.rows[1].local.rotation - 45.).abs() < 1e-4);
+    assert!(source.definition.table.rows[1].keys.is_empty());
     let before = baseline.motion(&clip).unwrap();
     let channels = &before.skeletal.as_ref().unwrap().channels;
     assert_eq!(channels.scalars[0].keys().count(), 2);

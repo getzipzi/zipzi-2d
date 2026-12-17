@@ -10,6 +10,7 @@ pub use report::*;
 mod control;
 pub use control::ConversionControl;
 mod deltas;
+pub(crate) mod grid_plan;
 pub(crate) mod lattice;
 pub(crate) mod reparent;
 use crate::model_validation::organization::SceneWorkspace;

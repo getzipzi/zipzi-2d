@@ -103,7 +103,14 @@ impl FunctionEditor {
                     },
                 );
                 menu = super::weight_grid::GridSetup::start(menu, &model, &id, &at, panel.clone());
-                menu = super::weight_grid::edit_table(menu, &model, &binding.current, &at, &host);
+                menu = super::weight_grid::edit_table(
+                    menu,
+                    &model,
+                    &binding.current,
+                    &at,
+                    &host,
+                    &panel,
+                );
                 if let Some(original) = &binding.before_mapping {
                     menu = offer(
                         menu,

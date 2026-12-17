@@ -522,20 +522,24 @@ impl FunctionEditor {
             });
             return;
         }
-        let shape = |expanded: bool| {
-            plan.row()
-                .axes
-                .iter()
-                .zip(plan.coordinates())
-                .map(|(a, c)| (a.samples.len() + usize::from(expanded && c.insert)).to_string())
-                .collect::<Vec<_>>()
-                .join(" × ")
-        };
+        let before = plan
+            .row()
+            .axes
+            .iter()
+            .map(|a| a.samples.len().to_string())
+            .collect::<Vec<_>>()
+            .join(" × ");
+        let after = plan
+            .new_dimensions
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(" × ");
         let title = format!(
             "{} · {} → {}  (+{})",
             t!("timeline.keyform"),
-            shape(false),
-            shape(true),
+            before,
+            after,
             extra
         );
         let description = plan

@@ -550,10 +550,10 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     else {
         panic!()
     };
-    assert_eq!(table.cells.len(), 9);
-    for cell in &table.cells {
+    assert_eq!(table.table.rows.len(), 9);
+    for cell in &table.table.rows {
         if let FunctionDef::ScalarGrid(old) = &original.function_graph.functions["eye-weight"] {
-            if let Some(prior) = old.cells.iter().find(|c| c.samples == cell.samples) {
+            if let Some(prior) = old.table.rows.iter().find(|c| c.samples == cell.samples) {
                 assert_eq!(prior, cell);
             }
         }
@@ -577,7 +577,7 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     else {
         panic!()
     };
-    assert_eq!(table.cells[4].value, 1.);
+    assert_eq!(table.table.rows[4].value, 1.);
     assert_eq!(
         reopened.document.function_data().unwrap(),
         session.snapshot().document().function_data().unwrap()
@@ -1507,4 +1507,179 @@ fn property_batch_keeps_source_and_weight_in_either_order() {
         (row.value, row.weight, row.before, row.after),
         (Some(0.5), Some(0.), Some(0.), Some(0.))
     );
+}
+
+#[test]
+fn scalar_grid_draft_preserves_addresses_and_rejects_stale_and_shared_edits() {
+    use smile::grid_id as id;
+    use zipzi_core::BindingSample;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/grid-v53.zipzi");
+    let (mut session, _) = AuthoringSession::open(&io, &input, || true).unwrap();
+    let start = session.snapshot().document().function_data().unwrap();
+    let point = GridPoint {
+        function_id: "eye-weight".into(),
+        output_id: "value".into(),
+        samples: [(id(11), id(13)), (id(21), id(22))].into(),
+    };
+    let inspect = |doc: &DocumentState, slot: usize, expected: &[f32]| {
+        let graph = doc.function_program().unwrap().graph();
+        assert_eq!(point.resolve_slot(graph).unwrap(), slot);
+        let FunctionDef::ScalarGrid(g) = &graph.functions["eye-weight"] else {
+            panic!()
+        };
+        assert_eq!(g.table.rows.len(), expected.len());
+        for (row, &value) in g.table.rows.iter().zip(expected) {
+            assert!((row.value - value).abs() < 1e-6);
+        }
+        let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
+        let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap().id.clone();
+        let mut values =
+            Arguments::from([(joy, 1.), (eye.clone(), 1.), (id(10), 0.), (id(20), 0.)]);
+        let frame = doc.apply_character_controls(&mut values).unwrap().unwrap();
+        let row = frame
+            .contributions
+            .iter()
+            .find(|r| r.application == "apply-NarrowEyes")
+            .unwrap();
+        assert!((row.weight.unwrap() - 0.4).abs() < 1e-6);
+        assert!((values[&eye] - 0.92).abs() < 1e-6);
+        assert_eq!(values[CHEEK], 0.4);
+    };
+    let insert = |n: u32| FunctionEdit::InsertScalarSample {
+        function: "eye-weight".into(),
+        axis: id(n + 1),
+        sample: BindingSample {
+            id: id(n + 4),
+            value: 0.,
+        },
+    };
+    let reorder = FunctionEdit::ReorderScalarAxes {
+        function: "eye-weight".into(),
+        axis_ids: vec![id(21), id(11)],
+    };
+    let nine = [0., 0.3, 0.6, 0.1, 0.4, 0.7, 0.2, 0.5, 0.8];
+    inspect(session.snapshot().document(), 1, &[0., 0.2, 0.6, 0.8]);
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(insert(10))?;
+        inspect(&c.read_document()?, 2, &[0., 0.1, 0.2, 0.6, 0.7, 0.8]);
+        c.edit_function(insert(20))?;
+        inspect(
+            &c.read_document()?,
+            2,
+            &[0., 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+        );
+        c.edit_function(reorder.clone())?;
+        inspect(&c.read_document()?, 6, &nine);
+        Ok(())
+    })
+    .unwrap();
+    let (_, stale) = prepared(&session, |c| c.edit_function(insert(10))).unwrap();
+    session.publish(change).unwrap();
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        start
+    );
+    assert!(session.publish(stale).is_err());
+    session.redo(session.version()).unwrap();
+    let version = session.version();
+    let (_, noop) = prepared(&session, |c| c.edit_function(reorder)).unwrap();
+    session.publish(noop).unwrap();
+    assert_eq!(session.version(), version);
+    let path = dir.path().join("grid.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    inspect(session.snapshot().document(), 6, &nine);
+    let move_to = |n, value| FunctionEdit::MoveScalarSample {
+        function: "eye-weight".into(),
+        sample_id: id(n),
+        value,
+    };
+    let delete = |n| FunctionEdit::DeleteScalarSample {
+        function: "eye-weight".into(),
+        sample_id: id(n),
+    };
+    let (_, change) = prepared(&session, |c| c.edit_function(move_to(14, 10.))).unwrap();
+    session.publish(change).unwrap();
+    let sample = |x| {
+        let doc = session.snapshot().document();
+        let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
+        let mut values = Arguments::from([(joy, 1.), (id(10), x), (id(20), 0.)]);
+        let frame = doc.apply_character_controls(&mut values).unwrap().unwrap();
+        frame
+            .contributions
+            .iter()
+            .find(|r| r.application == "apply-NarrowEyes")
+            .unwrap()
+            .weight
+            .unwrap()
+    };
+    assert!((sample(10.) - 0.4).abs() < 1e-6);
+    assert!((sample(0.) - 0.375).abs() < 1e-6);
+    let (_, change) = prepared(&session, |c| c.edit_function(delete(14))).unwrap();
+    session.publish(change).unwrap();
+    inspect(
+        session.snapshot().document(),
+        3,
+        &[0., 0.3, 0.6, 0.2, 0.5, 0.8],
+    );
+    let gone = FunctionEdit::SetScalarCell {
+        function: "eye-weight".into(),
+        samples: [(id(11), id(14)), (id(21), id(24))].into(),
+        value: 1.,
+    };
+    assert!(prepared(&session, |c| c.edit_function(gone)).is_err());
+
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function_batch(vec![
+            FunctionEdit::CreateComposite {
+                id: "unused".into(),
+                name: "Unused".into(),
+                inputs: vec![],
+            },
+            FunctionEdit::AddCall {
+                owner: "unused".into(),
+                id: "other".into(),
+                function: "eye-weight".into(),
+                arguments: [11, 21]
+                    .map(|n| FunctionArgument {
+                        port: id(n),
+                        value: FunctionValue::Constant {
+                            unit: Unit::Control,
+                            value: -30.,
+                        },
+                    })
+                    .into(),
+            },
+            FunctionEdit::ExportOutput {
+                owner: "unused".into(),
+                id: "weight".into(),
+                call: "other".into(),
+                output: "value".into(),
+            },
+        ])
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let version = session.version();
+    let before = session.snapshot().document().function_data().unwrap();
+    assert_eq!(before.function_references("eye-weight").len(), 2);
+    for op in [move_to(12, -20.), delete(12)] {
+        let err = prepared(&session, |c| c.edit_function_batch(vec![insert(10), op]))
+            .err()
+            .unwrap();
+        assert_eq!(err.code, "INVALID_FUNCTION_CONSTANT");
+        assert!(
+            err.message.contains("unused/other") && err.message.contains(&id(11)),
+            "{err:?}"
+        );
+        assert_eq!(session.version(), version);
+        assert_eq!(
+            session.snapshot().document().function_data().unwrap(),
+            before
+        );
+    }
 }

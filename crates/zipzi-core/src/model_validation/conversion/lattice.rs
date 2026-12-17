@@ -3,44 +3,19 @@ use crate::{Appearance, BindingSample, RotationPose, WarpBezier};
 
 pub use zipzi_contract::document::GridOperation;
 
-pub(crate) struct Lattice {
-    pub axes: Vec<BindingAxis>,
-    pub weights: Vec<Vec<(usize, f32)>>,
-    pub coordinates: Vec<Vec<String>>,
+use super::grid_plan::{edit_axes, Change, GridEditPlan};
+use crate::function::GridLayout;
+
+pub(crate) struct BindingConversion {
+    pub plan: GridEditPlan<BindingAxis>,
     pub cost: ConversionWork,
     pub guarantee: GridGuarantee,
 }
-pub(super) fn active(axes: &[BindingAxis]) -> Vec<&BindingAxis> {
-    axes.iter().filter(|a| !a.parameter_id.is_empty()).collect()
+pub(super) fn active(axes: &[BindingAxis]) -> impl Iterator<Item = &BindingAxis> {
+    GridLayout::new(axes).active()
 }
-pub(super) fn selection(axes: &[BindingAxis], values: &[f32]) -> Vec<(usize, f32)> {
-    let mut weights = vec![(0, 1.0)];
-    let mut stride = 1;
-    for (a, &value) in active(axes).into_iter().zip(values) {
-        let hi = a.keys.partition_point(|k| *k < value).min(a.keys.len() - 1);
-        let lo = if a.keys[hi] <= value || hi == 0 {
-            hi
-        } else {
-            hi - 1
-        };
-        let t = if lo == hi {
-            0.0
-        } else {
-            (value - a.keys[lo]) / (a.keys[hi] - a.keys[lo])
-        };
-        let len = weights.len();
-        for i in 0..len {
-            let (slot, w) = weights[i];
-            weights[i] = (slot + lo * stride, w * (1.0 - t));
-            if t != 0.0 {
-                weights.push((slot + hi * stride, w * t));
-            }
-        }
-        stride *= a.keys.len();
-    }
-    weights
-}
-impl Lattice {
+
+impl BindingConversion {
     pub(crate) fn convert<'a>(
         parameter: impl Fn(&str) -> Option<&'a Parameter>,
         old: &[BindingAxis],
@@ -48,7 +23,7 @@ impl Lattice {
         bytes_per_form: usize,
         limits: ConversionLimits,
         control: &ConversionControl,
-    ) -> Result<Lattice, Status> {
+    ) -> Result<Self, Status> {
         let mut axes = old.to_vec();
         let mut removed = None;
         let mut guarantee = GridGuarantee::PreservedOnDomain;
@@ -57,25 +32,20 @@ impl Lattice {
                 .position(|a| a.id == id)
                 .ok_or_else(|| Status::error("MISSING_AXIS", id))
         };
-        let sample_index = |id: &str| {
-            old.iter()
-                .enumerate()
-                .find_map(|(i, a)| a.samples.iter().position(|s| s.id == id).map(|j| (i, j)))
-                .ok_or_else(|| Status::error("MISSING_SAMPLE", id))
-        };
         let reduce = |a: &BindingAxis, policy: Option<AxisReduction>| -> Result<f32, Status> {
             let policy = policy.ok_or_else(|| Status::error("AXIS_REDUCTION_REQUIRED", &a.id))?;
             let value = match policy {
                 AxisReduction::Slice(v) | AxisReduction::Resample(v) => v,
             };
             if !value.is_finite()
-                || a.keys.is_empty()
-                || value < a.keys[0]
-                || value > *a.keys.last().unwrap()
+                || a.samples.first().is_none_or(|s| value < s.value)
+                || a.samples.last().is_none_or(|s| value > s.value)
             {
                 return Err(Status::error("OUTSIDE_GRID_DOMAIN", &a.id));
             }
-            if matches!(policy, AxisReduction::Slice(_)) && !a.keys.contains(&value) {
+            if matches!(policy, AxisReduction::Slice(_))
+                && !a.samples.iter().any(|s| s.value == value)
+            {
                 return Err(Status::error("MISSING_SAMPLE", &a.id));
             }
             Ok(value)
@@ -145,53 +115,6 @@ impl Lattice {
                     axes[i].keys = keys;
                 }
             }
-            GridOperation::ReorderAxes { axis_ids } => {
-                if axis_ids.len() != axes.len() {
-                    return Err(Status::error(
-                        "INVALID_AXIS_ORDER",
-                        "Every axis is required",
-                    ));
-                }
-                axes = axis_ids
-                    .iter()
-                    .map(|id| Ok(old[axis_index(id)?].clone()))
-                    .collect::<Result<_, Status>>()?;
-            }
-            GridOperation::InsertSample { axis_id, id, value } => {
-                let i = axis_index(&axis_id)?;
-                if !valid_uuid(&id) || old.iter().any(|a| a.samples.iter().any(|s| s.id == id)) {
-                    return Err(Status::error("DUPLICATE_ID", id));
-                }
-                if !value.is_finite() {
-                    return Err(Status::error("INVALID_KEYS", axis_id));
-                }
-                if axes[i].keys.contains(&value) {
-                    return Err(Status::error("DUPLICATE_KEY", axis_id));
-                }
-                axes[i].samples.push(BindingSample { id, value });
-                axes[i].samples.sort_by(|a, b| a.value.total_cmp(&b.value));
-                guarantee = GridGuarantee::InterpolantPreserved {
-                    parameter_id: axes[i].parameter_id.clone(),
-                    value,
-                };
-            }
-            GridOperation::MoveSample { sample_id, value } => {
-                let (i, j) = sample_index(&sample_id)?;
-                axes[i].samples[j].value = value;
-                axes[i].samples.sort_by(|a, b| a.value.total_cmp(&b.value));
-                guarantee = GridGuarantee::ParameterPlacementChanged;
-            }
-            GridOperation::DeleteSample { sample_id } => {
-                let (i, j) = sample_index(&sample_id)?;
-                if axes[i].samples.len() == 1 && !axes[i].parameter_id.is_empty() {
-                    return Err(Status::error("AXIS_REDUCTION_REQUIRED", &axes[i].id));
-                }
-                let sample = axes[i].samples.remove(j);
-                guarantee = GridGuarantee::SamplesRemoved {
-                    parameter_id: axes[i].parameter_id.clone(),
-                    value: sample.value,
-                };
-            }
             GridOperation::RemoveAxis {
                 axis_id,
                 reduction,
@@ -211,6 +134,20 @@ impl Lattice {
                 } else {
                     axes.remove(i);
                 }
+            }
+            shared => {
+                guarantee = match edit_axes(&mut axes, shared)? {
+                    Change::Reorder => GridGuarantee::PreservedOnDomain,
+                    Change::Move => GridGuarantee::ParameterPlacementChanged,
+                    Change::Insert(i, value) => GridGuarantee::InterpolantPreserved {
+                        parameter_id: axes[i].parameter_id.clone(),
+                        value,
+                    },
+                    Change::Delete(i, value) => GridGuarantee::SamplesRemoved {
+                        parameter_id: axes[i].parameter_id.clone(),
+                        value,
+                    },
+                };
             }
         }
         let mut ids = std::collections::HashSet::new();
@@ -234,82 +171,37 @@ impl Lattice {
                 }
                 check_keys(p, &a.keys)?;
             }
-            for (i, s) in a.samples.iter().enumerate() {
-                if i > 0 && s.value <= a.samples[i - 1].value {
-                    return Err(Status::error("INVALID_KEYS", &a.id));
-                }
-                if !valid_uuid(&s.id) || !s.value.is_finite() || !ids.insert(s.id.clone()) {
-                    return Err(Status::error("INVALID_SAMPLE_ID", &s.id));
-                }
-            }
         }
-        let dims: Vec<_> = active(&axes).iter().map(|a| a.samples.len()).collect();
-        // Inventories/provenance coexist with old and new coordinates. Each edit
-        // changes at most one sampled dimension, hence at most two source slots.
-        let address_bytes = old
-            .len()
-            .max(axes.len())
-            .checked_mul(80)
-            .and_then(|n| n.checked_add(192))
-            .and_then(|n| n.checked_mul(8))
-            .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", "Conversion addresses"))?;
-        let bytes_per_form = bytes_per_form
-            .checked_add(address_bytes)
-            .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", "Conversion payload"))?;
-        let cost = limits.check_grid(&dims, bytes_per_form)?;
-        let new_active = active(&axes);
-        let old_active = active(old);
-        let mut weights = Vec::with_capacity(cost.sample_combinations);
-        let mut coordinates = Vec::with_capacity(cost.sample_combinations);
-        for mut slot in 0..cost.sample_combinations {
-            control.checkpoint()?;
-            let combination: Vec<_> = new_active
-                .iter()
-                .map(|a| {
-                    let i = slot % a.samples.len();
-                    slot /= a.samples.len();
-                    &a.samples[i]
-                })
-                .collect();
-            let values: Vec<_> = old_active
-                .iter()
-                .map(|a| {
-                    if let Some((_, value)) = removed.as_ref().filter(|(id, _)| *id == a.id) {
-                        return *value;
-                    }
-                    let i = new_active
-                        .iter()
-                        .position(|n| n.id == a.id)
-                        .expect("active old axis must be retained or explicitly reduced");
-                    a.samples
-                        .iter()
-                        .find(|s| s.id == combination[i].id)
-                        .map_or(combination[i].value, |s| s.value)
-                })
-                .collect();
-            weights.push(selection(old, &values));
-            coordinates.push(combination.iter().map(|s| s.id.clone()).collect());
-        }
-        Ok(Lattice {
-            axes,
-            weights,
-            coordinates,
+        let (plan, cost) = GridEditPlan::ordinary(old, axes, removed, bytes_per_form, limits)?;
+        control.checkpoint()?;
+        Ok(Self {
+            plan,
             cost,
             guarantee,
         })
     }
+}
 
+impl<A: crate::function::GridDimension> GridEditPlan<A> {
     pub(crate) fn mesh_forms<'a>(
         &self,
         form: impl Fn(usize) -> &'a MeshKeyform,
         fallback: f32,
         control: &ConversionControl,
     ) -> Result<Vec<MeshKeyform>, Status> {
-        let mut forms = Vec::new();
-        for (w, coordinates) in self.weights.iter().zip(&self.coordinates) {
+        let mut forms = Vec::with_capacity(self.count);
+        for (slot, source) in self.sources().enumerate() {
+            let weights = source.weights();
+            let w = weights.slice();
             control.checkpoint()?;
             let f = if w.len() == 1 {
-                form(w[0].0).clone()
+                let old = form(w[0].0);
+                MeshKeyform {
+                    positions: old.positions.clone(),
+                    appearance: old.appearance,
+                    draw_order: old.draw_order,
+                    ..Default::default()
+                }
             } else {
                 MeshKeyform {
                     positions: points(w, |i| form(i).positions.as_slice())?,
@@ -328,7 +220,7 @@ impl Lattice {
             };
             forms.push(MeshKeyform {
                 keys: vec![],
-                samples: coordinates.clone(),
+                samples: self.coordinates(slot),
                 ..f
             });
         }

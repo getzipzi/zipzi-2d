@@ -4,6 +4,7 @@ use super::*;
 mod extract;
 use crate::document::{MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
+use crate::state::ConversionControl;
 use std::collections::HashSet;
 
 fn id() -> String {
@@ -19,6 +20,18 @@ fn argument(value: FunctionValue) -> Argument {
             output_id: output,
         },
     }
+}
+
+fn edit_scalar(
+    control: &ConversionControl,
+    graph: &mut FunctionGraph,
+    function: String,
+    op: crate::document::GridOperation,
+) -> Result<(), Status> {
+    let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
+        return Err(Status::error("MISSING_SCALAR_GRID", function));
+    };
+    crate::evaluation::function_grid::edit_scalar_grid(control, &function, grid, op)
 }
 
 fn definition<'a>(graph: &'a FunctionGraph, owner: &str) -> Result<&'a Composite, Status> {
@@ -413,6 +426,7 @@ fn apply_character(
 }
 
 fn apply(
+    control: &ConversionControl,
     update: ApplicationUpdate,
     writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
@@ -477,6 +491,13 @@ fn apply(
             grid,
             arguments,
         } => {
+            let grid = ScalarGrid {
+                unit: grid.unit,
+                table: Grid {
+                    axes: grid.axes,
+                    rows: grid.cells,
+                },
+            };
             crate::evaluation::function_grid::validate_scalar_grid(&function, &grid)?;
             insert(graph, function.clone(), FunctionDef::ScalarGrid(grid))?;
             definition_mut(graph, &owner)?.calls.push(Call {
@@ -496,22 +517,52 @@ fn apply(
                 output_id: ScalarGrid::OUTPUT.into(),
                 samples,
             };
-            let slot = address.resolve_slot(graph)?;
             let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
                 return Err(Status::error("MISSING_SCALAR_GRID", function));
             };
-            grid.cells[slot].value = value;
+            address
+                .row_mut(&function, ScalarGrid::OUTPUT, &mut grid.table)?
+                .value = value;
         }
         InsertScalarSample {
             function,
             axis,
             sample,
-        } => {
-            let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
-                return Err(Status::error("MISSING_SCALAR_GRID", function));
-            };
-            crate::evaluation::function_grid::insert_scalar_sample(&function, grid, &axis, sample)?;
-        }
+        } => edit_scalar(
+            control,
+            graph,
+            function,
+            crate::document::GridOperation::InsertSample {
+                axis_id: axis,
+                id: sample.id,
+                value: sample.value,
+            },
+        )?,
+        ReorderScalarAxes { function, axis_ids } => edit_scalar(
+            control,
+            graph,
+            function,
+            crate::document::GridOperation::ReorderAxes { axis_ids },
+        )?,
+        MoveScalarSample {
+            function,
+            sample_id,
+            value,
+        } => edit_scalar(
+            control,
+            graph,
+            function,
+            crate::document::GridOperation::MoveSample { sample_id, value },
+        )?,
+        DeleteScalarSample {
+            function,
+            sample_id,
+        } => edit_scalar(
+            control,
+            graph,
+            function,
+            crate::document::GridOperation::DeleteSample { sample_id },
+        )?,
         AddScalarOp {
             owner,
             id,
@@ -1245,6 +1296,14 @@ impl DocumentBuilder {
     /// Validate a group of dependent edits as one graph. Multiple views of
     /// one source key must agree on its new value and coordinate.
     pub fn edit_function_batch(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+        self.edit_function_batch_controlled(edits, &ConversionControl::default())
+    }
+
+    pub fn edit_function_batch_controlled(
+        &mut self,
+        edits: Vec<FunctionEdit>,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
         use FunctionEdit::*;
         let (stages, ordinary) = edits.into_iter().partition(|edit| {
             matches!(
@@ -1259,12 +1318,19 @@ impl DocumentBuilder {
         self.write(|this| {
             // edit_functions takes a preview before changing the library. Install
             // stage references afterwards so they only see the finished graph.
-            this.apply_ordinary_edits(ordinary)?;
-            this.apply_stage_edits(stages)
+            control.check()?;
+            this.apply_ordinary_edits(ordinary, control)?;
+            control.check()?;
+            this.apply_stage_edits(stages)?;
+            control.check()
         })
     }
 
-    fn apply_ordinary_edits(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+    fn apply_ordinary_edits(
+        &mut self,
+        edits: Vec<FunctionEdit>,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
         use FunctionEdit::*;
         if edits.is_empty() {
             return Ok(());
@@ -1288,6 +1354,7 @@ impl DocumentBuilder {
         self.edit_functions(|graph, catalog| {
             let mut writes = BatchWrites::default();
             for edit in edits {
+                control.check()?;
                 let (address, plan) = match edit {
                     MapProperty {
                         address,
@@ -1305,6 +1372,7 @@ impl DocumentBuilder {
                     }
                     edit => {
                         apply(
+                            control,
                             ApplicationUpdate::Whole,
                             &mut writes,
                             graph,
@@ -1328,9 +1396,10 @@ impl DocumentBuilder {
                     _ => ApplicationUpdate::Whole,
                 };
                 for edit in plan {
-                    apply(update, &mut writes, graph, catalog, edit, &names)?;
+                    apply(control, update, &mut writes, graph, catalog, edit, &names)?;
                 }
             }
+            control.check()?;
             writes.finish(graph)
         })
     }

@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "08315deecb6d14360dd70927da72400738501e3ea0a97d93b99e18e6cdb9d6a5"
+      "sha256": "44dde5d0509f3ea2ea3b3c24ce8d060519a7052f1482045843865c5fca683340"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -54,7 +54,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "bd55ea447037f7bdfcf35918022b165a2814138b2ceae398b11250d68b98d0a6"
+      "sha256": "f86886ba27254933241419476ff159a391385381a590401de353ada6ec763383"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-deletion.md",
@@ -139,7 +139,7 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "b90b811c7f8a67685ee12cc71336c4835cf30600678aca6b5b09deba6e030fb3"
+      "sha256": "60f2d9fdd6e905d2858b7eb017df958f8ecf204e7c8d5e16cdde15a79c67ca71"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
@@ -159,7 +159,7 @@
     {
       "path": "client/python/zipzi/values/common.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "4f4e6b6cced251e681dc8ffc1a990430a1b0c37299c021aa90adea3e22638723"
+      "sha256": "9745c7042c22008213416604118225d2fd131a032e113e5dd3f3be222894db93"
     },
     {
       "path": "client/python/zipzi/values/deletion.py",

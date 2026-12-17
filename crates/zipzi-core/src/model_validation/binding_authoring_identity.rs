@@ -118,66 +118,31 @@ impl Model<'_> {
         c.weights = weights;
         self.check_binding_ids(&c.id, c.samples.iter().map(|s| s.id.clone()))
     }
-    pub(crate) fn normalize_glue_forms(&self, g: &mut Glue) -> Result<(), Status> {
+    pub(crate) fn normalize_glue_binding(&self, g: &mut Glue) -> Result<(), Status> {
         let Some(b) = &mut g.binding else {
             return Ok(());
         };
-        let active: Vec<_> = b
-            .axes
-            .iter()
-            .filter(|a| !a.parameter_id.is_empty())
-            .collect();
-        if active.is_empty() {
-            return if b.keyforms.is_empty() {
-                Ok(())
-            } else {
-                Err(Status::error("ZERO_AXIS_KEYFORMS", &g.id))
-            };
+        self.normalize_owner_axes(&g.id, &mut b.axes)?;
+        let layout = crate::function::GridLayout::new(&b.axes);
+        let total = layout
+            .row_count()
+            .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &g.id))?;
+        if total == 0 && !b.keyforms.is_empty() {
+            return Err(Status::error("ZERO_AXIS_KEYFORMS", &g.id));
         }
-        let total = active.iter().try_fold(1usize, |n, a| {
-            n.checked_mul(a.samples.len())
-                .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", &g.id))
-        })?;
         if b.keyforms.len() != total {
             return Err(Status::error("INCOMPLETE_KEYFORMS", &g.id));
         }
         let mut ordered: Vec<Option<crate::GlueKeyform>> = vec![None; total];
         for (implicit, mut f) in std::mem::take(&mut b.keyforms).into_iter().enumerate() {
             if f.samples.is_empty() {
-                let mut slot = implicit;
-                f.samples = active
-                    .iter()
-                    .map(|a| {
-                        let i = slot % a.samples.len();
-                        slot /= a.samples.len();
-                        a.samples[i].id.clone()
-                    })
+                f.samples = layout
+                    .coordinates_at(implicit)
+                    .map(|(_, s)| s.id.clone())
                     .collect();
             }
-            if f.samples.len() != active.len() {
-                return Err(Status::error("INVALID_KEY_COMBINATION", &g.id));
-            }
-            f.samples = active
-                .iter()
-                .map(|axis| {
-                    f.samples
-                        .iter()
-                        .find(|id| axis.samples.iter().any(|s| &s.id == *id))
-                        .cloned()
-                        .ok_or_else(|| Status::error("MISSING_SAMPLE", &axis.id))
-                })
-                .collect::<Result<_, _>>()?;
-            let mut slot = 0;
-            let mut stride = 1;
-            for (a, id) in active.iter().zip(&f.samples) {
-                slot += a
-                    .samples
-                    .iter()
-                    .position(|s| &s.id == id)
-                    .ok_or_else(|| Status::error("MISSING_SAMPLE", id))?
-                    * stride;
-                stride *= a.samples.len();
-            }
+            super::binding_coordinates::coordinates(&b.axes, &mut Vec::new(), &mut f.samples)?;
+            let slot = layout.ordered_slot(&f.samples)?;
             if ordered[slot].is_some() {
                 return Err(Status::error("DUPLICATE_KEYFORM", &g.id));
             }

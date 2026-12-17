@@ -23,9 +23,11 @@ impl FunctionPayload for MeshBinding {
             output_id: previous
                 .as_ref()
                 .map_or_else(|| "mesh".into(), |f| f.definition.output_id.clone()),
-            axes,
             vertex_ids,
-            keyforms: self.keyforms,
+            table: crate::function::Grid {
+                axes,
+                rows: self.keyforms,
+            },
         };
         ShapeFunction::new(
             previous.as_deref(),
@@ -43,8 +45,8 @@ impl FunctionPayload for MeshBinding {
         let Target::Mesh { mesh_id } = &source.application.target else {
             unreachable!()
         };
-        let axes = project_axes(&source.definition.axes, &source.call);
-        let mut keyforms = source.definition.keyforms.clone();
+        let axes = project_axes(&source.definition.table.axes, &source.call);
+        let mut keyforms = source.definition.table.rows.clone();
         for (slot, form) in keyforms.iter_mut().enumerate() {
             form.keys = coordinates(&axes, slot);
         }

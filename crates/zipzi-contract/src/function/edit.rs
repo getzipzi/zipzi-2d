@@ -4,6 +4,22 @@ use super::{Argument, ControlDomain, Input, ScalarOp, Unit};
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
 
+/// Authoring inputs are independent of the native Function definition layout.
+pub mod input {
+    use super::super::{GridAxis, ScalarCell, Unit};
+
+    /// A bounded scalar lookup. The first active Control axis varies fastest.
+    #[derive(
+        Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape,
+    )]
+    #[serde(deny_unknown_fields)]
+    pub struct ScalarGrid {
+        pub unit: Unit,
+        pub axes: Vec<GridAxis>,
+        pub cells: Vec<ScalarCell>,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionValue {
@@ -152,7 +168,7 @@ pub enum FunctionEdit {
         owner: String,
         id: String,
         function: String,
-        grid: super::ScalarGrid,
+        grid: input::ScalarGrid,
         arguments: Vec<FunctionArgument>,
     },
     /// Set a cell by axis ID to sample ID. Addresses survive insertion.
@@ -166,6 +182,22 @@ pub enum FunctionEdit {
         function: String,
         axis: String,
         sample: crate::model::BindingSample,
+    },
+    /// Reorder every declared axis, including pending axes, by stable ID.
+    ReorderScalarAxes {
+        function: String,
+        axis_ids: Vec<String>,
+    },
+    /// Move a sample and its entire slice without resampling.
+    MoveScalarSample {
+        function: String,
+        sample_id: String,
+        value: f32,
+    },
+    /// Remove a slice, leaving at least one sample on the active axis.
+    DeleteScalarSample {
+        function: String,
+        sample_id: String,
     },
     /// Replace all arguments, including added or removed input ports.
     SetArguments {

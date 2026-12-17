@@ -428,3 +428,98 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
     assert_eq!(grid.call.function_id, "Lid");
     assert_eq!(grid.definition.output_id, "opacity-and-shape");
 }
+
+#[test]
+fn grid_v53_all_seven_variants_share_one_table_and_validate_unused_rows() {
+    use std::collections::BTreeSet;
+    use zipzi_core::{BoneKeyform, MeshKeyform, PartKeyform, RotationKeyform, WarpKeyform};
+    let seed = include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi");
+    let mut raw = project_json(seed);
+    let functions = &mut raw["document"]["function_graph"]["functions"];
+    let scalar = functions["eye-weight"].clone();
+    let cells = scalar["table"]["rows"].as_array().unwrap();
+    let mut names = vec!["eye-weight"];
+    // Inject dormant definitions using the actual v53 field names. Deliberately
+    // do not serialize a Grid here: a simultaneous reader/writer rename must fail.
+    for (name, mut payload) in [
+        ("mesh_grid", json!(MeshKeyform::default())),
+        ("part_grid", json!(PartKeyform::default())),
+        ("warp_grid", json!(WarpKeyform::default())),
+        ("rotation_grid", json!(RotationKeyform::default())),
+        ("bone_grid", json!(BoneKeyform::default())),
+        ("glue_grid", json!({"intensity":0.5})),
+    ] {
+        let rows = cells
+            .iter()
+            .map(|cell| {
+                payload["samples"] = cell["samples"].clone();
+                payload.clone()
+            })
+            .collect::<Vec<_>>();
+        functions[name] = json!({"kind":name,"output_id":"value","table":{"axes":scalar["table"]["axes"],"rows":rows}});
+        if name == "mesh_grid" {
+            functions[name]["vertex_ids"] = json!([]);
+        }
+        names.push(name);
+    }
+    let mut bytes = replace_project_json(seed, &raw);
+    for _ in 0..2 {
+        let project = load_native_with_resources(&bytes).unwrap();
+        bytes = upgrade(&project.document, &project.resources);
+        let wire = project_json(&bytes);
+        assert_eq!(wire["format_version"], 53);
+        for name in &names {
+            let expected = &raw["document"]["function_graph"]["functions"][*name];
+            let actual = &wire["document"]["function_graph"]["functions"][*name];
+            let keys = |v: &serde_json::Value| {
+                v.as_object()
+                    .unwrap()
+                    .keys()
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+            };
+            assert_eq!(keys(actual), keys(expected));
+            assert_eq!(
+                keys(&actual["table"]),
+                BTreeSet::from(["axes".into(), "rows".into()])
+            );
+            assert_eq!(actual["table"]["axes"], scalar["table"]["axes"]);
+            for (i, cell) in cells.iter().enumerate() {
+                assert_eq!(actual["table"]["rows"][i]["samples"], cell["samples"]);
+            }
+        }
+    }
+    for name in names {
+        let mut corrupt = raw.clone();
+        let defs = &mut corrupt["document"]["function_graph"]["functions"];
+        defs["unused"] = defs[name].clone();
+        defs["unused"]["table"]["rows"]
+            .as_array_mut()
+            .unwrap()
+            .swap(0, 1);
+        assert!(
+            load_native(&replace_project_json(seed, &corrupt)).is_err(),
+            "{name}"
+        );
+        let mut mixed = raw.clone();
+        let def = &mut mixed["document"]["function_graph"]["functions"][name];
+        def["axes"] = def["table"]["axes"].clone();
+        def[if name == "eye-weight" {
+            "cells"
+        } else {
+            "keyforms"
+        }] = def["table"]["rows"].clone();
+        assert!(
+            load_native(&replace_project_json(seed, &mixed)).is_err(),
+            "{name}"
+        );
+        mixed["document"]["function_graph"]["functions"][name]
+            .as_object_mut()
+            .unwrap()
+            .remove("table");
+        assert!(
+            load_native(&replace_project_json(seed, &mixed)).is_err(),
+            "{name}"
+        );
+    }
+}

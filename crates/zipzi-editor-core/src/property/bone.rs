@@ -212,18 +212,20 @@ fn keyform<'a>(
     let PropertyScope::BoneKeyform { binding, samples } = scope else {
         return Ok(None);
     };
-    let Some(SceneTrack::Bone {
+    let binding = model
+        .scene_binding(binding)
+        .ok_or_else(|| anyhow!("Bone binding no longer exists"))?;
+    let SceneTrack::Bone {
         target_id,
         keyforms,
-    }) = model.scene_binding(binding).map(|binding| &binding.track)
+    } = &binding.track
     else {
         bail!("Bone binding no longer exists");
     };
     ensure!(target_id == id, "Bone binding target changed");
-    keyforms
-        .iter()
-        .find(|form| form.samples == *samples)
-        .map(Some)
+    zipzi_core::function::GridLayout::new(&binding.axes)
+        .sample_slot(samples, keyforms)
+        .map(|slot| Some(&keyforms[slot]))
         .ok_or_else(|| anyhow!("Bone keyform no longer exists"))
 }
 

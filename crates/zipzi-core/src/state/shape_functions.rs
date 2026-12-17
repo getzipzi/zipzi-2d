@@ -104,14 +104,10 @@ pub(super) fn project_axes(axes: &[GridAxis], call: &Call) -> Vec<BindingAxis> {
 
 /// Reconstruct display coordinates in grid order. IDs, not these floats, are
 /// the source of truth. Admission has already checked the Cartesian product.
-pub(super) fn coordinates(axes: &[BindingAxis], mut slot: usize) -> Vec<f32> {
-    axes.iter()
-        .filter(|axis| !axis.parameter_id.is_empty())
-        .map(|axis| {
-            let key = axis.keys[slot % axis.keys.len()];
-            slot /= axis.keys.len();
-            key
-        })
+pub(super) fn coordinates(axes: &[BindingAxis], slot: usize) -> Vec<f32> {
+    crate::function::GridLayout::new(axes)
+        .coordinates_at(slot)
+        .map(|(_, s)| s.value)
         .collect()
 }
 
@@ -144,10 +140,10 @@ impl SceneFunction {
             _ => unreachable!("validated scene function target"),
         };
         let axes = match self {
-            Self::Part(f) => GridAxes::Function(&f.definition.axes, &f.call),
-            Self::Warp(f) => GridAxes::Function(&f.definition.axes, &f.call),
-            Self::Rotation(f) => GridAxes::Function(&f.definition.axes, &f.call),
-            Self::Bone(f) => GridAxes::Function(&f.definition.axes, &f.call),
+            Self::Part(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
+            Self::Warp(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
+            Self::Rotation(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
+            Self::Bone(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
         };
         SceneLayout {
             target,
@@ -158,10 +154,10 @@ impl SceneFunction {
 
     pub(super) fn samples(&self) -> SceneSamples<'_> {
         match self {
-            Self::Part(f) => SceneSamples::Part(&f.definition.keyforms),
-            Self::Warp(f) => SceneSamples::Warp(&f.definition.keyforms),
-            Self::Rotation(f) => SceneSamples::Rotation(&f.definition.keyforms),
-            Self::Bone(f) => SceneSamples::Bone(&f.definition.keyforms),
+            Self::Part(f) => SceneSamples::Part(&f.definition.table.rows),
+            Self::Warp(f) => SceneSamples::Warp(&f.definition.table.rows),
+            Self::Rotation(f) => SceneSamples::Rotation(&f.definition.table.rows),
+            Self::Bone(f) => SceneSamples::Bone(&f.definition.table.rows),
         }
     }
 }
@@ -184,8 +180,7 @@ impl FunctionPayload for SceneBinding {
                 let grid = OrdinaryGrid {
                     output_id: old
                         .map_or_else(|| $output.into(), |f| f.definition.output_id.clone()),
-                    axes,
-                    keyforms: $forms,
+                    table: crate::function::Grid { axes, rows: $forms },
                 };
                 SceneFunction::$kind(ShapeFunction::new(
                     old, "scene", self.id, grid, inputs, $target,
@@ -236,8 +231,8 @@ impl FunctionPayload for SceneBinding {
     fn project(source: &Self::Source) -> Self {
         macro_rules! project {
             ($f:ident, $kind:ident, $target:expr) => {{
-                let axes = project_axes(&$f.definition.axes, &$f.call);
-                let mut keyforms = $f.definition.keyforms.clone();
+                let axes = project_axes(&$f.definition.table.axes, &$f.call);
+                let mut keyforms = $f.definition.table.rows.clone();
                 for (slot, form) in keyforms.iter_mut().enumerate() {
                     form.keys = coordinates(&axes, slot);
                 }

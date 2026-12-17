@@ -33,8 +33,10 @@ impl FunctionPayload for Glue {
                 OrdinaryGrid {
                     output_id: old
                         .map_or_else(|| "intensity".into(), |f| f.definition.output_id.clone()),
-                    axes,
-                    keyforms: binding.keyforms,
+                    table: crate::function::Grid {
+                        axes,
+                        rows: binding.keyforms,
+                    },
                 },
                 arguments,
                 Target::Glue {
@@ -64,8 +66,8 @@ impl FunctionPayload for Glue {
             pairs: source.pairs.clone(),
             intensity: source.intensity,
             binding: source.function.as_ref().map(|f| GlueBinding {
-                axes: project_axes(&f.definition.axes, &f.call),
-                keyforms: f.definition.keyforms.clone(),
+                axes: project_axes(&f.definition.table.axes, &f.call),
+                keyforms: f.definition.table.rows.clone(),
             }),
         }
     }
@@ -86,8 +88,8 @@ impl DocumentState {
             intensity: source.intensity,
             binding: source.function.as_ref().map(|f| {
                 (
-                    GridAxes::Function(&f.definition.axes, &f.call),
-                    f.definition.keyforms.as_slice(),
+                    GridAxes::Function(&f.definition.table.axes, &f.call),
+                    f.definition.table.rows.as_slice(),
                 )
             }),
         })

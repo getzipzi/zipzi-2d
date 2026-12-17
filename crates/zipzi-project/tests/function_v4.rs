@@ -231,7 +231,8 @@ fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
     let original = project_json(bytes);
     for key in ["rows", "value", "id"] {
         let mut damaged = original.clone();
-        let cells = &mut damaged["document"]["function_graph"]["functions"]["eye-weight"]["cells"];
+        let cells =
+            &mut damaged["document"]["function_graph"]["functions"]["eye-weight"]["table"]["rows"];
         assert_eq!(cells.as_array().unwrap().len(), 4);
         match key {
             "rows" => cells.as_array_mut().unwrap().swap(1, 2),
@@ -247,6 +248,7 @@ fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
     let bytes = replace_project_json(seed, &dormant);
     let loaded = load_native_with_resources(&bytes).unwrap();
     support::verify_function_archive(&loaded.document, &loaded.resources);
-    dormant["document"]["function_graph"]["functions"]["unused"]["cells"][0]["value"] = json!(1.1);
+    dormant["document"]["function_graph"]["functions"]["unused"]["table"]["rows"][0]["value"] =
+        json!(1.1);
     assert!(load_native(&replace_project_json(seed, &dormant)).is_err());
 }

@@ -159,18 +159,11 @@ pub(super) fn sample(
     forms: &DeltaKeyforms,
     value: f32,
 ) -> Result<DeltaVector, Status> {
+    let weights = super::grid_plan::segment(&table.samples, value)?.weights();
     let n = pack(forms, 0).values.len();
-    let axis = BindingAxis {
-        id: String::new(),
-        // Conversion samples source data even while its driver is pending.
-        parameter_id: "conversion".into(),
-        keys: table.keys.clone(),
-        samples: table.samples.clone(),
-    };
-    let weights = super::lattice::selection(&[axis], &[value]);
     let mut out = DeltaVector::zero(n);
     let mut chosen = None;
-    for (i, w) in weights {
+    for &(i, w) in weights.slice() {
         if i == table.base_key_idx {
             continue;
         }

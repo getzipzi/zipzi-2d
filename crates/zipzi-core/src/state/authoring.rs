@@ -43,15 +43,20 @@ impl DocumentBuilder {
         let mut preserve_validation = false;
         self.write(|this| {
             this.authoring_unlocked(id)?;
+            if matches!(validation, CandidateValidation::NeedsValidation) {
+                this.normalize_grid_source(id)?;
+            }
             let mut binding = this
                 .binding(id)
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_BINDING", id))?;
             coordinates(&binding.axes, &mut form.keys, &mut form.samples)?;
+            let slot =
+                crate::function::GridLayout::new(&binding.axes).ordered_slot(&form.samples)?;
             let existing = binding
                 .keyforms
-                .iter_mut()
-                .find(|f| f.samples == form.samples)
+                .get_mut(slot)
+                .filter(|f| f.samples == form.samples)
                 .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", id))?;
             // A validated candidate already proves all identities, references,
             // grids and untouched forms. Position/appearance edits cannot change
@@ -93,6 +98,9 @@ impl DocumentBuilder {
         let mut preserve_validation = false;
         self.write(|this| {
             this.authoring_unlocked(id)?;
+            if matches!(validation, CandidateValidation::NeedsValidation) {
+                this.normalize_grid_source(id)?;
+            }
             let mut binding = this
                 .scene_binding(id)
                 .cloned()
@@ -104,6 +112,7 @@ impl DocumentBuilder {
                 SceneKeyform::Bone(f) => (&mut f.keys, &mut f.samples),
             };
             coordinates(&binding.axes, keys, samples)?;
+            let slot = crate::function::GridLayout::new(&binding.axes).ordered_slot(samples)?;
 
             // Coordinates resolve to an existing slot in the admitted grid.
             // Pose payload edits leave that grid and its layout intact.
@@ -130,7 +139,7 @@ impl DocumentBuilder {
                     preserve_validation = true;
                 }
             }
-            binding.track.replace(form).into_result()?;
+            binding.track.replace(slot, form).into_result()?;
             if !preserve_validation {
                 this.canonicalize_scene_binding(&mut binding)?;
             }

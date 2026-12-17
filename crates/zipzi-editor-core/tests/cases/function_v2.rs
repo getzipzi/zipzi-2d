@@ -84,9 +84,9 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     let edited = doc.skeletal_document();
     let grid = edited.mesh_grid(id).unwrap();
     assert_eq!(grid.call, before.call);
-    assert_eq!(grid.definition.keyforms.len(), 16);
-    for old in &before.definition.keyforms {
-        assert!(grid.definition.keyforms.contains(old));
+    assert_eq!(grid.definition.table.rows.len(), 16);
+    for old in &before.definition.table.rows {
+        assert!(grid.definition.table.rows.contains(old));
     }
     doc.open_parameter_timeline(Y)?;
     let y = doc.parameter_timeline().unwrap();
@@ -1243,5 +1243,23 @@ fn caller_return_is_scoped_to_the_drilled_tab_and_restores_its_camera() -> anyho
     assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
     assert!(!e.can_return_to_function_source());
     assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn mesh_cell_rejects_a_changed_selection_even_with_the_same_primary() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open("face")?;
+    doc.open_parameter_timeline(X)?;
+    let mesh = doc.parameter_timeline().unwrap().rows[0].mesh.clone();
+    doc.select_object(mesh.clone())?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let view = doc.parameter_timeline().unwrap();
+    let edit = view.cell(view.selected.unwrap()).unwrap();
+    doc.select_objects(vec![ObjectRef::new(ObjectKind::Parameter, Y), mesh.clone()])?;
+    assert!(doc.parameter_timeline().unwrap().selected.is_none());
+    assert!(doc.write_grid_cell(&edit, Some(0.25)).is_err());
+    doc.select_object(mesh)?;
+    assert!(doc.write_grid_cell(&edit, Some(0.25)).is_err());
+    assert_eq!(doc.history_lengths(), (0, 0));
     Ok(())
 }

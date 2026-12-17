@@ -269,7 +269,8 @@ fn v53_rejects_numeric_coordinates_beside_sample_ids() {
         .call
         .function_id;
     let mut wire = project_json(&bytes);
-    wire["document"]["function_graph"]["functions"][name]["keyforms"][0]["keys"] = json!([0.78]);
+    wire["document"]["function_graph"]["functions"][name]["table"]["rows"][0]["keys"] =
+        json!([0.78]);
     assert_eq!(
         load_native(&replace_project_json(&bytes, &wire))
             .unwrap_err()

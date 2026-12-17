@@ -27,7 +27,7 @@ a historical file leaves it unchanged and allows immediate editing. Save
 and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
-Function v1 through v4 share one native format. The [v53 codec](src/codec/functions.rs)
+Function v1 through v5 share one native format. The [v53 codec](src/codec/functions.rs)
 reads the complete layout, including the required `function_catalog` and
 stage registrations. Intermediate development layouts have no reader.
 The legacy reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)
@@ -39,6 +39,13 @@ Call arguments reference parent inputs, typed constants or local outputs.
 The catalog stores reusable composite names, output labels and suggested
 targets. Unused definitions, shared references and scalar grids survive
 a round trip.
+
+All seven grid definitions store their axes and rows in `table.axes` and
+`table.rows`. The first assigned axis varies fastest. Unassigned axes retain
+their samples without contributing a row coordinate. Ordinary output IDs,
+Mesh vertex IDs and the Scalar unit stay on the definition. The reader
+rejects flat or mixed development layouts, including unused definitions.
+The SDK command and query fields are independent of this archive layout.
 
 Character control applications default to a full-strength overwrite. Their
 optional `control` field carries an explicit blend and weight. Delta bindings

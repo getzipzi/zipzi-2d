@@ -879,9 +879,8 @@ impl Document {
         index: &crate::ObjectIndex,
     ) {
         let primary = unique.last().cloned();
-        self.context.selections = unique;
+        self.context.set_selection(unique, primary.clone());
         self.context.inspected = primary.clone();
-        self.context.selection = primary.clone();
         self.selected = primary
             .as_ref()
             .filter(|r| r.kind == crate::ObjectKind::Mesh)
@@ -934,8 +933,7 @@ impl Document {
     pub fn navigate_back(&mut self) -> Result<()> {
         self.finish_context_edit()?;
         if let Some(n) = self.context.back.pop() {
-            self.context.selections = n.selections;
-            self.context.selection = n.selection;
+            self.context.set_selection(n.selections, n.selection);
             self.context.parameter_focus = n.parameter_focus;
             self.context.active_binding = n.active_binding;
             self.context.inspected = n.inspected;

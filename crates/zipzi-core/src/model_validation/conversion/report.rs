@@ -326,7 +326,7 @@ impl Inventory {
             );
         }
         let samples: Vec<_> = b
-            .filter(|b| !lattice::active(&b.axes).is_empty())
+            .filter(|b| lattice::active(&b.axes).next().is_some())
             .map_or_else(
                 || vec![vec![]],
                 |b| {
@@ -348,7 +348,7 @@ impl Inventory {
                     mapped_slot: Some(
                         o.keyform_index(
                             i,
-                            b.filter(|b| !lattice::active(&b.axes).is_empty())
+                            b.filter(|b| lattice::active(&b.axes).next().is_some())
                                 .map(|b| b.track.len()),
                         )
                         .ok()
@@ -567,7 +567,7 @@ impl Model<'_> {
             if let Some(o) = self.get_offscreen(id) {
                 let binding = self
                     .binding_for_scene(&o.part_id)
-                    .filter(|b| !lattice::active(&b.axes).is_empty());
+                    .filter(|b| lattice::active(&b.axes).next().is_some());
                 dimensions = dimensions.max(binding.map_or(0, |b| b.axes.len()));
                 let mappings = binding.map_or(1, |b| b.track.len());
                 count = count

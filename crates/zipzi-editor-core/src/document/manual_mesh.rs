@@ -134,8 +134,8 @@ impl Document {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        self.context.selection = selection.contains(active).then(|| active.clone());
-        self.context.selections = selection;
+        let primary = selection.contains(active).then(|| active.clone());
+        self.context.set_selection(selection, primary);
         self.context.inspected = self.context.selection.clone();
         self.context.active_binding = None;
         self.context.parameter_focus = None;

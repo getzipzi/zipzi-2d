@@ -107,10 +107,9 @@ pub(crate) fn values(
             glue.binding
                 .as_ref()
                 .and_then(|binding| {
-                    binding
-                        .keyforms
-                        .iter()
-                        .find(|form| form.samples == *samples)
+                    let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .sample_slot(samples, &binding.keyforms)?;
+                    binding.keyforms.get(slot)
                 })
                 .ok_or_else(|| anyhow!("Glue keyform no longer exists"))?
                 .intensity
@@ -170,10 +169,9 @@ pub(crate) fn apply_intensity(
                 .binding
                 .as_mut()
                 .and_then(|binding| {
-                    binding
-                        .keyforms
-                        .iter_mut()
-                        .find(|form| form.samples == *samples)
+                    let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .sample_slot(samples, &binding.keyforms)?;
+                    binding.keyforms.get_mut(slot)
                 })
                 .ok_or_else(|| anyhow!("Glue keyform no longer exists"))?;
             form.intensity = value;

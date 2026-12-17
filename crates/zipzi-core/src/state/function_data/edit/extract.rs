@@ -82,10 +82,8 @@ fn ports(def: &FunctionDef) -> Vec<(&str, Unit)> {
             .map(|p| (p.id.as_str(), p.domain.unit()))
             .collect(),
         FunctionDef::ScalarOp(op) => op.ports().collect(),
-        FunctionDef::ScalarGrid(g) => g
-            .axes
-            .iter()
-            .filter(|a| !a.unassigned)
+        FunctionDef::ScalarGrid(g) => GridLayout::new(&g.table.axes)
+            .active()
             .map(|a| (a.id.as_str(), Unit::Control))
             .collect(),
         FunctionDef::Curve(c) => vec![(&c.input_id, c.signature.unwrap().domain.unit())],

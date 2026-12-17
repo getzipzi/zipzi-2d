@@ -38,6 +38,10 @@ impl DocumentBuilder {
         control: &ConversionControl,
     ) -> Result<ConversionOutcome, Status> {
         self.write(|this| {
+            if let BindingGridEdit::Edit { owner, .. } = &edit {
+                control.check()?;
+                this.normalize_grid_source(owner)?;
+            }
             let changes = this
                 .content
                 .model()

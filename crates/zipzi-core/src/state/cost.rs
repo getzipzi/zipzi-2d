@@ -1119,9 +1119,9 @@ fields! {
     crate::function::DeltaGrid => [output_id, rows];
     crate::function::Application => [id, output_id, target, control];
     crate::function::ControlMix => [weight];
-    crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
+    crate::function::MeshGrid => [output_id, vertex_ids, table];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
-    crate::function::ScalarGrid => [axes, cells];
+    crate::function::ScalarGrid => [table];
     crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
@@ -1271,8 +1271,14 @@ impl Retained for crate::function::Target {
 impl<K: Retained> Retained for crate::function::OrdinaryGrid<K> {
     fn retained(&self, cost: &mut Footprint) {
         self.output_id.retained(cost);
+        self.table.retained(cost);
+    }
+}
+
+impl<R: Retained> Retained for crate::function::Grid<R> {
+    fn retained(&self, cost: &mut Footprint) {
         self.axes.retained(cost);
-        self.keyforms.retained(cost);
+        self.rows.retained(cost);
     }
 }
 

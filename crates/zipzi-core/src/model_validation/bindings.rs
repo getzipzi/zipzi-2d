@@ -225,26 +225,11 @@ impl Model<'_> {
             if !s.is_ok() {
                 return s;
             }
-            let mut index = 0usize;
-            let mut stride = 1usize;
-            for (a, axis) in b
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .enumerate()
+            let index = match crate::function::GridLayout::new(&b.axes).ordered_slot(&form.samples)
             {
-                let key_pos = match axis.keys.iter().position(|&k| k == form.keys[a]) {
-                    Some(idx) => idx,
-                    None => {
-                        return Status::error(
-                            "INVALID_KEY_COMBINATION",
-                            format!("{}.keyforms: unknown key value", b.id),
-                        );
-                    }
-                };
-                index += key_pos * stride;
-                stride *= axis.keys.len();
-            }
+                Ok(i) => i,
+                Err(status) => return status,
+            };
             if occupied[index] {
                 return Status::error(
                     "DUPLICATE_KEYFORM",
@@ -380,52 +365,40 @@ impl Model<'_> {
                 }
             }
         }
-        let normalize = |keys: &mut Vec<f32>, samples: &mut Vec<String>| {
-            crate::model_validation::binding_coordinates::coordinates(&b.axes, keys, samples)
+        let layout = crate::function::GridLayout::new(&b.axes);
+        let mut ordered = vec![usize::MAX; total];
+        let mut normalize = |source_slot: usize,
+                             keys: &mut Vec<f32>,
+                             samples: &mut Vec<String>|
+         -> Result<(), Status> {
+            crate::model_validation::binding_coordinates::coordinates(&b.axes, keys, samples)?;
+            let index = layout.ordered_slot(samples)?;
+            if ordered[index] != usize::MAX {
+                return Err(Status::error("DUPLICATE_KEYFORM", &b.id));
+            }
+            ordered[index] = source_slot;
+            Ok(())
         };
-        let status: Result<(), Status> = match &mut b.track {
+        let status = match &mut b.track {
             SceneTrack::Warp { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Rotation { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Part { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Bone { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
         };
         if let Err(s) = status {
             return s;
-        }
-        let mut ordered = vec![0; total];
-        let mut occupied = vec![false; total];
-        for (source_slot, f) in b.track.samples().enumerate() {
-            if f.keys.len() != b.axes.iter().filter(|a| !a.parameter_id.is_empty()).count() {
-                return Status::error("INVALID_LENGTH", &b.id);
-            }
-            let mut index = 0usize;
-            let mut stride = 1usize;
-            for (a, axis) in b
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .enumerate()
-            {
-                let key_pos = match axis.keys.iter().position(|&k| k == f.keys[a]) {
-                    Some(pos) => pos,
-                    None => return Status::error("INVALID_KEY_COMBINATION", &b.id),
-                };
-                index += key_pos * stride;
-                stride *= axis.keys.len();
-            }
-            if occupied[index] {
-                return Status::error("DUPLICATE_KEYFORM", &b.id);
-            }
-            occupied[index] = true;
-            ordered[index] = source_slot;
         }
         if let Some(os) = self.offscreen_for_part(b.target_id()) {
             if !os.part_keyform_indices.is_empty() && os.part_keyform_indices.len() != total {

@@ -195,9 +195,9 @@ impl Model<'_> {
                 .get_binding(binding_id)
                 .filter(|b| b.mesh_id == owner)
                 .and_then(|b| {
-                    b.keyforms
-                        .iter()
-                        .find(|f| super::mesh::same_samples(&f.samples, samples))
+                    crate::function::GridLayout::new(&b.axes)
+                        .sample_slot(samples, &b.keyforms)
+                        .and_then(|slot| b.keyforms.get(slot))
                 })
                 .map(|f| f.positions.as_slice()),
             ShapeTarget::Blend {
@@ -237,9 +237,9 @@ impl Model<'_> {
                 .filter(|b| b.target_id() == owner)
                 .and_then(|b| {
                     if let crate::SceneTrack::Warp { keyforms, .. } = &b.track {
-                        keyforms
-                            .iter()
-                            .find(|f| super::mesh::same_samples(&f.samples, samples))
+                        crate::function::GridLayout::new(&b.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get(slot))
                             .map(|f| (f.positions.as_slice(), f.bezier.as_ref()))
                     } else {
                         None

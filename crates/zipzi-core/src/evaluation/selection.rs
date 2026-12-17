@@ -1,3 +1,4 @@
+use crate::function::GridLayout;
 use std::collections::HashMap;
 
 use crate::evaluation::EvaluationModel;
@@ -62,18 +63,11 @@ pub fn stored_keyform_slot(
     values: &super::PreviewValues,
     axes: &[crate::BindingAxis],
 ) -> Option<usize> {
-    let mut slot: Option<usize> = None;
-    for axis in axes.iter().rev().filter(|a| !a.parameter_id.is_empty()) {
+    GridLayout::new(axes).index_slot(|_, axis| {
         let parameter = doc.control_domain(&axis.parameter_id)?;
         let value = *values.get(&axis.parameter_id)?;
-        let index = stored_axis_index(&axis.keys, value, 0.1f32.powi(parameter.decimal_places))?;
-        slot = Some(
-            slot.unwrap_or(0)
-                .checked_mul(axis.keys.len())?
-                .checked_add(index)?,
-        );
-    }
-    slot
+        stored_axis_index(&axis.keys, value, 0.1f32.powi(parameter.decimal_places))
+    })
 }
 
 pub(super) fn stored_axis_index(keys: &[f32], value: f32, epsilon: f32) -> Option<usize> {
@@ -96,17 +90,14 @@ pub(super) fn select<'a>(
     out: &'a mut Selection,
 ) -> &'a Selection {
     select_grid(
-        binding
-            .iter()
-            .filter(|a| !a.parameter_id.is_empty())
-            .map(|axis| {
-                let p = doc.control_domain(&axis.parameter_id).unwrap();
-                (
-                    &axis.keys[..],
-                    values[&axis.parameter_id],
-                    0.1f32.powi(p.decimal_places),
-                )
-            }),
+        GridLayout::new(binding).active().map(|axis| {
+            let p = doc.control_domain(&axis.parameter_id).unwrap();
+            (
+                &axis.keys[..],
+                values[&axis.parameter_id],
+                0.1f32.powi(p.decimal_places),
+            )
+        }),
         out,
     );
     out

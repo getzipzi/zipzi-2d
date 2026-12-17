@@ -1785,6 +1785,30 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertEqual(session.query(sample).value, nested)
 
+    def test_grid_commands_and_queries_keep_their_public_fields(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v4/grid-v53.zipzi') as job:
+                job.wait(timeout=15)
+            mesh = session.query(v.QueryFunctionDefinition(
+                definition='mesh/1d234209-b6fe-4dfe-b2d2-a3b798f93be5')).value['body']
+            self.assertEqual(set(mesh), {'kind', 'output_id', 'vertex_ids', 'axes', 'keyforms'})
+            self.assertEqual(mesh['keyforms'][0]['samples'][0], mesh['axes'][0]['samples'][0]['id'])
+            axis, sample = str(uuid4()), str(uuid4())
+            grid = v.ScalarGrid(unit=v.Unit.WEIGHT, axes=(v.GridAxis(
+                id=axis, samples=(v.BindingSample(id=sample, value=0.),)),),
+                cells=(v.ScalarCell(samples=(sample,), value=.25),))
+            add = v.FunctionEditAddScalarGrid(
+                owner='character', id='probe', function='constant-weight', grid=grid,
+                arguments=(v.FunctionArgument(port=axis, value=v.FunctionValueConstant(
+                    unit=v.Unit.CONTROL, value=0.)),))
+            with session.draft('Create a scalar grid') as draft:
+                draft.apply(v.CommandFunction(edits=(add,)))
+                body = draft.query(v.QueryFunctionDefinition(definition='constant-weight')).value['body']
+                self.assertEqual(set(body), {'kind', 'unit', 'axes', 'cells'})
+                self.assertEqual(body['cells'][0]['samples'], (sample,))
+                self.assertEqual(body['cells'][0]['value'], .25)
+
     def test_scalar_grid_expands_a_slice_and_reopens_by_sample_identity(self):
         def gid(n):
             return f'58000000-0000-4000-8000-{n:012}'
@@ -1803,6 +1827,13 @@ class Lifecycle(ObservationCases):
                 cells = draft.query(table).value['body']['cells']
                 self.assertEqual(len(cells), 9)
                 self.assertAlmostEqual(cells[4]['value'], .4)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditReorderScalarAxes(
+                    function='eye-weight', axis_ids=(gid(21), gid(11))),)))
+                body = draft.query(table).value['body']
+                self.assertEqual(set(body), {'kind', 'axes', 'unit', 'cells'})
+                self.assertEqual([a['id'] for a in body['axes']], [gid(21), gid(11)])
+                self.assertEqual(body['cells'][6]['samples'], (gid(22), gid(13)))
+                self.assertAlmostEqual(body['cells'][6]['value'], .2)
                 draft.apply(v.CommandFunction(edits=(v.FunctionEditSetScalarCell(
                     function='eye-weight', samples={gid(11): gid(14), gid(21): gid(24)},
                     value=.75),)))
@@ -1815,6 +1846,17 @@ class Lifecycle(ObservationCases):
             with session.open(path) as job:
                 job.wait(timeout=15)
             self.assertEqual(session.query(table).value['body']['cells'][4]['value'], .75)
+            with session.draft('Move and delete a slice') as draft:
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditMoveScalarSample(
+                    function='eye-weight', sample_id=gid(14), value=10.),)))
+                body = draft.query(table).value['body']
+                self.assertEqual(body['axes'][1]['samples'][1]['value'], 10.)
+                self.assertEqual(body['cells'][4]['value'], .75)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditDeleteScalarSample(
+                    function='eye-weight', sample_id=gid(14)),)))
+            cells = session.query(table).value['body']['cells']
+            self.assertEqual(len(cells), 6)
+            self.assertTrue(all(gid(14) not in c['samples'] for c in cells))
 
     def test_stage_upgrade_copy_preserves_original_and_history(self):
         import shutil

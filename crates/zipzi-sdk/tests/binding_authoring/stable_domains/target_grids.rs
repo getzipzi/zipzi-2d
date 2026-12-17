@@ -2,6 +2,37 @@ use super::*;
 use zipzi_core::BindingAxisEditing;
 use zipzi_core::WarpBezierEvaluation;
 
+fn rejected_insertion(
+    session: &AuthoringSession,
+    owner: &str,
+    axis: &str,
+    sample: String,
+    code: &str,
+) {
+    let version = session.version();
+    let history = session.history_state();
+    let before = session.snapshot().document().function_data().unwrap();
+    let error = crate::support::binding(
+        session,
+        E::Grid(G::Edit {
+            owner: owner.into(),
+            operation: O::InsertSample {
+                axis_id: axis.into(),
+                id: sample,
+                value: 0.5,
+            },
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(error.code.as_str(), code);
+    assert_eq!(session.version(), version);
+    assert_eq!(session.history_state(), history);
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        before
+    );
+}
+
 #[test]
 fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
     let mut s = base();
@@ -51,6 +82,22 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         SceneTrack::Warp { keyforms, .. } => keyforms[1].clone(),
         _ => panic!(),
     };
+    for controller in [
+        None,
+        Some(f.bezier.as_ref().unwrap().resized(WarpBezierGrid {
+            rows: 2,
+            columns: 2,
+        })),
+    ] {
+        let mut other = f.clone();
+        other.bezier = controller;
+        s.edit("mismatched controller", |e| {
+            e.set_scene_keyform(&b, SceneKeyform::Warp(other))
+        })
+        .unwrap();
+        rejected_insertion(&s, &b, &axis, id(1622), "BEZIER_NOT_REPRESENTABLE");
+        s.undo(s.version()).unwrap();
+    }
     for p in &mut f.positions {
         p.x += 0.4;
     }
@@ -84,7 +131,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         panic!("expected a Warp source");
     };
     assert_eq!(warp.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
-    let row = &warp.definition.keyforms[1];
+    let row = &warp.definition.table.rows[1];
     assert!(row.keys.is_empty());
     assert_eq!(row.samples, [id(1622)]);
     assert!(row.bezier.is_some());
@@ -199,7 +246,7 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     .unwrap();
     let before = s.snapshot().document().clone();
     let original = before.part_grid(&b).unwrap();
-    let primary = original.definition.axes[0].id.clone();
+    let primary = original.definition.table.axes[0].id.clone();
     assert_eq!(
         original.call.arguments[&primary].input().unwrap(),
         PARAMETER_ID
@@ -210,9 +257,24 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     );
     assert!(original
         .definition
-        .keyforms
+        .table
+        .rows
         .iter()
         .all(|k| k.keys.is_empty()));
+    let mut flags = before.editor_state().clone();
+    flags.objects.insert(
+        os.clone(),
+        zipzi_core::document::ObjectEditorState {
+            locked: true,
+            ..Default::default()
+        },
+    );
+    s.edit("lock dependent offscreen", |e| {
+        e.replace_editor_state(flags)
+    })
+    .unwrap();
+    rejected_insertion(&s, &b, &primary, id(1633), "OBJECT_LOCKED");
+    s.undo(s.version()).unwrap();
     op(
         &mut s,
         &b,
@@ -225,8 +287,8 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     let after = s.snapshot().document().clone();
     let grid = after.part_grid(&b).unwrap();
     assert_eq!(grid.call, original.call);
-    assert_eq!(grid.definition.keyforms[1].samples, [id(1633)]);
-    assert_eq!(grid.definition.keyforms[1].draw_order, 10.);
+    assert_eq!(grid.definition.table.rows[1].samples, [id(1633)]);
+    assert_eq!(grid.definition.table.rows[1].draw_order, 10.);
     let mapped = &after.offscreen_function(&os).unwrap().definition;
     assert_eq!(mapped.part_keyform_indices, [1, 2, 0]);
     assert!((mapped.keyforms[2].opacity - 0.5).abs() < 1e-6);
@@ -366,8 +428,8 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
     );
     let created = roundtrip(&s);
     let empty = created.glue_grid(&g).unwrap();
-    assert!(empty.definition.axes.is_empty());
-    assert!(empty.definition.keyforms.is_empty());
+    assert!(empty.definition.table.axes.is_empty());
+    assert!(empty.definition.table.rows.is_empty());
     op(
         &mut s,
         &g,
@@ -402,8 +464,8 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
     let grid = sampled.glue_grid(&g).unwrap();
     assert_eq!(grid.call.function_id, empty.call.function_id);
     assert_eq!(grid.call.arguments[&a].input().unwrap(), PARAMETER_ID);
-    assert_eq!(grid.definition.keyforms[1].samples, [id(1641)]);
-    assert!((grid.definition.keyforms[1].intensity - 0.75).abs() < 1e-6);
+    assert_eq!(grid.definition.table.rows[1].samples, [id(1641)]);
+    assert!((grid.definition.table.rows[1].intensity - 0.75).abs() < 1e-6);
     assert_eq!(roundtrip(&s).glue_grid(&g), Some(grid));
     assert!(
         (s.snapshot()
@@ -448,4 +510,93 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
             .len(),
         3
     );
+}
+
+#[test]
+fn glue_replacement_and_grid_conversion_share_one_normalized_source() {
+    let mut session = base();
+    let owner = id(1650);
+    let x = BindingAxis::new(PARAMETER_ID, vec![0., 0.5, 1.]);
+    let y = BindingAxis::new(id(1600), vec![-1., 1.]);
+    let mut glue = Glue {
+        id: owner.clone(),
+        runtime_id: "glue".into(),
+        name: "glue".into(),
+        mesh_a_id: MESH_ID.into(),
+        mesh_b_id: MESH_ID.into(),
+        ..Default::default()
+    };
+    session
+        .edit("create", |c| crate::support::insert_glue(c, glue.clone()))
+        .unwrap();
+    let keyforms = (0..6)
+        .map(|i| GlueKeyform {
+            samples: vec![x.samples[i % 3].id.clone(), y.samples[i / 3].id.clone()],
+            intensity: i as f32 / 10.,
+        })
+        .collect();
+    let axes = vec![x.clone(), y.clone()];
+    glue.binding = Some(GlueBinding { axes, keyforms });
+    // Deserialized binding axes contain samples, without derived numeric keys.
+    let mut raw: Glue = serde_json::from_value(serde_json::to_value(&glue).unwrap()).unwrap();
+    assert!(raw.binding.as_ref().unwrap().axes[0].keys.is_empty());
+    let apply = |c: &mut zipzi_sdk::Commands<'_>, glue, operation| {
+        c.replace_glue(glue)?;
+        c.edit_binding_grid(
+            G::Edit {
+                owner: owner.clone(),
+                operation,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    };
+    session
+        .edit("reorder", |c| {
+            apply(
+                c,
+                raw.clone(),
+                O::ReorderAxes {
+                    axis_ids: vec![y.id.clone(), x.id.clone()],
+                },
+            )
+        })
+        .unwrap();
+    let values = |s: &AuthoringSession| {
+        roundtrip(s)
+            .glue(&owner)
+            .unwrap()
+            .binding
+            .as_ref()
+            .unwrap()
+            .keyforms
+            .iter()
+            .map(|row| row.intensity)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values(&session), [0., 0.3, 0.1, 0.4, 0.2, 0.5]);
+
+    let binding = raw.binding.as_mut().unwrap();
+    binding.axes[0].samples.clear();
+    binding.axes[0].keys = x.keys;
+    for row in &mut binding.keyforms {
+        row.samples.clear();
+    }
+    session
+        .edit("slice", |c| {
+            apply(
+                c,
+                raw,
+                O::RemoveAxis {
+                    axis_id: x.id.clone(),
+                    reduction: Some(R::Slice(0.5)),
+                    keep_pending: false,
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(values(&session), [0.1, 0.4]);
+    session.undo(session.version()).unwrap();
+    assert_eq!(values(&session), [0., 0.3, 0.1, 0.4, 0.2, 0.5]);
 }

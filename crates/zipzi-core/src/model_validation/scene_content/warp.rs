@@ -143,9 +143,9 @@ impl Model<'_> {
                     let SceneTrack::Warp { keyforms, .. } = &mut b.track else {
                         return Err(Status::error("WRONG_SHAPE_TARGET", binding_id));
                     };
-                    let f = keyforms
-                        .iter_mut()
-                        .find(|f| super::mesh::same_samples(&f.samples, samples))
+                    let f = crate::function::GridLayout::new(&b.axes)
+                        .sample_slot(samples, keyforms)
+                        .and_then(|slot| keyforms.get_mut(slot))
                         .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                     edit_shape(
                         &mut f.positions,

@@ -272,7 +272,7 @@ impl Commands<'_> {
                     None
                 }
                 Command::Function { edits } => {
-                    this.edit_function_batch(edits)?;
+                    this.run(|this| this.builder.edit_function_batch_controlled(edits, control))?;
                     None
                 }
                 Command::MotionCurve { clip, edit } => {

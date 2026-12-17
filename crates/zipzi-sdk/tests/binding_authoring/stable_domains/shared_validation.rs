@@ -269,8 +269,8 @@ fn noop_shared_edits_preserve_redo_and_native_invalid_ids_are_rejected() {
         s.snapshot().resources(),
     );
     let mut wire = crate::support::archive::project_json(&bytes);
-    wire["document"]["function_graph"]["functions"][format!("mesh/{BINDING_ID}")]["axes"][0]
-        ["id"] = serde_json::json!("");
+    wire["document"]["function_graph"]["functions"][format!("mesh/{BINDING_ID}")]["table"]
+        ["axes"][0]["id"] = serde_json::json!("");
     assert!(
         crate::support::archive::load_native(&crate::support::archive::replace_project_json(
             &bytes, &wire

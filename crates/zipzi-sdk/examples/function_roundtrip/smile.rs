@@ -200,7 +200,7 @@ pub fn grid(c: &mut Commands) -> Result<(), Status> {
             owner: CHARACTER_INSTANCE.into(),
             id: "eye-table".into(),
             function: "eye-weight".into(),
-            grid: ScalarGrid {
+            grid: zipzi_core::function::input::ScalarGrid {
                 unit: Unit::Weight,
                 axes,
                 cells,

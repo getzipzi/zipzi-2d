@@ -10326,6 +10326,96 @@
           "rust_name": "InsertScalarSample"
         },
         {
+          "doc": "Reorder every declared axis, including pending axes, by stable ID.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axis_ids",
+              "rust_name": "axis_ids",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "reorder_scalar_axes",
+          "rust_name": "ReorderScalarAxes"
+        },
+        {
+          "doc": "Move a sample and its entire slice without resampling.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "sample_id",
+              "rust_name": "sample_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_scalar_sample",
+          "rust_name": "MoveScalarSample"
+        },
+        {
+          "doc": "Remove a slice, leaving at least one sample on the active axis.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "sample_id",
+              "rust_name": "sample_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "delete_scalar_sample",
+          "rust_name": "DeleteScalarSample"
+        },
+        {
           "doc": "Replace all arguments, including added or removed input ports.",
           "fields": [
             {
@@ -28993,7 +29083,7 @@
         }
       ],
       "kind": "serde_record",
-      "name": "zipzi_contract::function::ScalarGrid",
+      "name": "zipzi_contract::function::edit::input::ScalarGrid",
       "transparent": false,
       "tuple": false
     },

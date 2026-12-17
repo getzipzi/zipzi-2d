@@ -62,18 +62,20 @@ fn independent() -> FunctionGraph {
         "grid".into(),
         FunctionDef::ScalarGrid(ScalarGrid {
             unit: Unit::Control,
-            cells: samples
-                .iter()
-                .map(|s| ScalarCell {
-                    samples: vec![s.id.clone()],
-                    value: s.value,
-                })
-                .collect(),
-            axes: vec![GridAxis {
-                id: axis.clone(),
-                unassigned: false,
-                samples,
-            }],
+            table: Grid {
+                rows: samples
+                    .iter()
+                    .map(|s| ScalarCell {
+                        samples: vec![s.id.clone()],
+                        value: s.value,
+                    })
+                    .collect(),
+                axes: vec![GridAxis {
+                    id: axis.clone(),
+                    unassigned: false,
+                    samples,
+                }],
+            },
         }),
     );
     let grid = Call {

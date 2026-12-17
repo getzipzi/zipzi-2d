@@ -28,12 +28,12 @@ impl GridAxes<'_> {
     pub(crate) fn visit_parameters(&self, mut visit: impl FnMut(&str)) {
         match self {
             Self::Binding(axes) => {
-                for axis in axes.iter().filter(|a| !a.parameter_id.is_empty()) {
+                for axis in crate::function::GridLayout::new(*axes).active() {
                     visit(&axis.parameter_id);
                 }
             }
             Self::Function(axes, call) => {
-                for axis in axes.iter().filter(|a| !a.unassigned) {
+                for axis in crate::function::GridLayout::new(*axes).active() {
                     visit(
                         call.arguments[&axis.id]
                             .input()
@@ -461,10 +461,10 @@ impl EvaluationModel for crate::state::DocumentState {
     }
     fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
         let source = self.mesh_grid_for_target(mesh)?;
-        (!source.definition.keyforms.is_empty()).then_some(MeshRows {
+        (!source.definition.table.rows.is_empty()).then_some(MeshRows {
             id: &source.application.id,
-            axes: GridAxes::Function(&source.definition.axes, &source.call),
-            keyforms: &source.definition.keyforms,
+            axes: GridAxes::Function(&source.definition.table.axes, &source.call),
+            keyforms: &source.definition.table.rows,
         })
     }
     fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {

@@ -9,6 +9,8 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod edit;
+mod grid;
+pub use grid::*;
 mod scalar;
 pub use edit::*;
 pub use scalar::ScalarOp;
@@ -574,19 +576,6 @@ pub struct ScalarCell {
     pub value: f32,
 }
 
-/// A bounded scalar lookup. The first active Control axis varies fastest.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
-#[serde(deny_unknown_fields)]
-pub struct ScalarGrid {
-    pub unit: Unit,
-    pub axes: Vec<GridAxis>,
-    pub cells: Vec<ScalarCell>,
-}
-
-impl ScalarGrid {
-    pub const OUTPUT: &'static str = "value";
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(deny_unknown_fields)]
 pub struct GridAxis {
@@ -597,16 +586,6 @@ pub struct GridAxis {
     pub samples: Vec<BindingSample>,
 }
 
-/// The first assigned axis varies fastest. With no assigned axis the target
-/// retains its base value and the grid has no keyforms.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OrdinaryGrid<K> {
-    pub output_id: String,
-    pub axes: Vec<GridAxis>,
-    pub keyforms: Vec<K>,
-}
-
 /// Map the owning Part's selection to independent Offscreen appearance rows.
 /// A negative entry means neutral appearance. Repeated entries share a row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -615,18 +594,6 @@ pub struct MappedAppearance {
     pub output_id: String,
     pub part_keyform_indices: Vec<i32>,
     pub keyforms: Vec<OffscreenKeyform>,
-}
-
-/// Absolute mesh-local shapes. The first axis varies fastest. Vertex identities
-/// include their order so a same-sized, incompatible mesh cannot consume a row.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MeshGrid {
-    pub output_id: String,
-    pub axes: Vec<GridAxis>,
-    pub vertex_ids: Vec<VertexId>,
-    /// Numeric key coordinates are derived from the axes, never persisted here.
-    pub keyforms: Vec<MeshKeyform>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

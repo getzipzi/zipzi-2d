@@ -436,6 +436,36 @@ impl Content {
     }
 }
 impl DocumentBuilder {
+    /// A raw record may precede an edit in the same batch. Admit just that
+    /// source before using its row order, including for conversion reports.
+    /// Unrelated records may still be incomplete until the batch is finished.
+    pub(super) fn normalize_grid_source(&mut self, id: &str) -> Result<(), Status> {
+        if let Some(FunctionRecord::Domain(raw)) = self.content.bindings.get(id) {
+            let mut binding = (**raw).clone();
+            self.canonicalize_binding(&mut binding)?;
+            if binding != **raw {
+                self.content.bindings.insert(id.to_owned(), binding.into());
+            }
+        } else if let Some(FunctionRecord::Domain(raw)) = self.content.scene_bindings.get(id) {
+            let mut binding = (**raw).clone();
+            self.canonicalize_scene_binding(&mut binding)?;
+            if binding != **raw {
+                self.content
+                    .scene_bindings
+                    .insert(id.to_owned(), binding.into());
+            }
+        } else if let Some(FunctionRecord::Domain(raw)) = self.content.glues.get(id) {
+            let mut glue = (**raw).clone();
+            let model = self.content.model();
+            model.normalize_glue_binding(&mut glue)?;
+            model.validate_glue(&glue).into_result()?;
+            if glue != **raw {
+                self.content.glues.insert(id.to_owned(), glue.into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn normalize_touched(&mut self) -> Result<(), Status> {
         // Rotation display preferences are owned by that transform's type.
         // A replacement or removal must not leave them pointing at a Warp.
@@ -527,10 +557,7 @@ impl DocumentBuilder {
             model.canonicalize_scene_binding(&mut value).into_result()?;
         });
         normalize!(Glue, glues, |model, value| {
-            if let Some(binding) = &mut value.binding {
-                model.normalize_owner_axes(&value.id, &mut binding.axes)?;
-            }
-            model.normalize_glue_forms(&mut value)?;
+            model.normalize_glue_binding(&mut value)?;
         });
         normalize!(BlendBinding, blend_bindings, |model, value| {
             model.normalize_blend_forms(&mut value)?;

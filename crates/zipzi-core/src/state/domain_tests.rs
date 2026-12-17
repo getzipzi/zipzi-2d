@@ -1042,7 +1042,7 @@ fn glue_grid_links_only_to_its_declared_scene_target() {
     else {
         unreachable!()
     };
-    grid.keyforms[0].intensity = f32::NAN;
+    grid.table.rows[0].intensity = f32::NAN;
     assert_eq!(
         FunctionPlan::compile_scene(&graph, "actor", &[], targets)
             .err()

@@ -35,6 +35,7 @@ impl FunctionEditor {
         };
         let (context, at) = calls::PortView::definition(view);
         let address = &Address {
+            parameter_source: None,
             target: editor.inspection_context_token().unwrap(),
             document,
             revision: model.content_id(),
@@ -64,7 +65,7 @@ impl FunctionEditor {
                 };
                 let name = input.name.clone();
                 let range = match input.domain {
-                    Domain::Value {unit} => super::scalar::unit_name(unit),
+                    Domain::Value { unit } => super::scalar::unit_name(unit),
                     _ => format!("{} … {}", min * scale, max * scale),
                 };
                 let id = input.id.clone();

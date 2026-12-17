@@ -20,13 +20,9 @@ impl DocumentBuilder {
                             .filter(|v| v.mesh_id == id)
                             .cloned()
                             .ok_or_else(|| missing(&binding))?;
-                        let form = value
-                            .keyforms
-                            .iter_mut()
-                            .find(|f| {
-                                f.samples.len() == samples.len()
-                                    && f.samples.iter().all(|id| samples.contains(id))
-                            })
+                        let form = crate::function::GridLayout::new(&value.axes)
+                            .sample_slot(&samples, &value.keyforms)
+                            .and_then(|i| value.keyforms.get_mut(i))
                             .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", &binding))?;
                         form.appearance = appearance;
                         form.draw_order = draw_order;

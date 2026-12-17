@@ -291,6 +291,7 @@ impl FunctionEditor {
                 }
                 let projection = editor.timeline_projection()?;
                 let address = calls::Address {
+                    parameter_source: None,
                     target: editor.inspection_context_token()?,
                     document: editor.active_id()?,
                     revision: model.content_id(),

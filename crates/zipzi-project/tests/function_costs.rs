@@ -1,5 +1,8 @@
 //! Run with --release -- --nocapture. Only the calling thread is measured.
 //! Timed passes never run inside the allocation window.
+#[allow(dead_code)]
+#[path = "function_v1/fixture.rs"]
+mod fixture;
 mod support;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -15,15 +18,19 @@ use zipzi_core::function::*;
 struct Cost {
     calls: usize,
     bytes: usize,
+    live: isize,
+    peak: isize,
 }
 thread_local! {
     static COST: Cell<Option<Cost>> = const { Cell::new(None) };
 }
 struct Counter;
-fn charge(bytes: usize) {
+fn charge(bytes: usize, released: usize) {
     let _ = COST.try_with(|c| {
         if let Some(mut n) = c.get() {
-            n.calls += 1;
+            n.calls += usize::from(bytes > 0);
+            n.live += bytes as isize - released as isize;
+            n.peak = n.peak.max(n.live);
             n.bytes += bytes;
             c.set(Some(n));
         }
@@ -31,18 +38,19 @@ fn charge(bytes: usize) {
 }
 unsafe impl GlobalAlloc for Counter {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        charge(layout.size());
+        charge(layout.size(), 0);
         System.alloc(layout)
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        charge(layout.size());
+        charge(layout.size(), 0);
         System.alloc_zeroed(layout)
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
-        charge(bytes);
+        charge(bytes, layout.size());
         System.realloc(ptr, layout, bytes)
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        charge(0, layout.size());
         System.dealloc(ptr, layout)
     }
 }
@@ -429,4 +437,177 @@ fn rotation_expression_and_ordered_pose_costs() {
         assert_eq!(pose.worlds, traced.worlds);
         println!("{name} cache {:?}", p.seek_cache_stats());
     }
+}
+
+fn grid_axis(prefix: u128, count: usize) -> GridAxis {
+    GridAxis {
+        id: uuid::Uuid::from_u128(prefix).to_string(),
+        unassigned: false,
+        samples: (0..count)
+            .map(|i| zipzi_core::BindingSample {
+                id: uuid::Uuid::from_u128(prefix + 1 + i as u128).to_string(),
+                value: i as f32 / (count - 1) as f32,
+            })
+            .collect(),
+    }
+}
+
+fn measure_edit<T>(name: &str, mut edit: impl FnMut() -> T) -> T {
+    let cost = count(|| {
+        black_box(edit());
+    });
+    let start = Instant::now();
+    let result = edit();
+    println!("{name} {cost:?} elapsed {:?}", start.elapsed());
+    result
+}
+
+#[test]
+fn grid_scalar_playback_reuses_the_workspace() {
+    let doc = support::load_native(include_bytes!(
+        "../../../fixtures/function_v4/grid-v53.zipzi"
+    ))
+    .unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    let mut advance = || {
+        preview.advance(1. / 60.).unwrap();
+    };
+    advance();
+    assert_eq!(count(&mut advance), Cost::default());
+    report("Grid steady playback", advance);
+}
+
+#[test]
+fn grid_scalar_capacity() {
+    let doc = support::load_native(SMILE).unwrap();
+    let axes = vec![grid_axis(1000, 255), grid_axis(2000, 256)];
+    let cells = axes[1]
+        .samples
+        .iter()
+        .flat_map(|y| {
+            axes[0].samples.iter().map(move |x| ScalarCell {
+                samples: vec![x.id.clone(), y.id.clone()],
+                value: x.value,
+            })
+        })
+        .collect();
+    let insert = |n, value| FunctionEdit::InsertScalarSample {
+        function: "capacity".into(),
+        axis: uuid::Uuid::from_u128(1000).to_string(),
+        sample: zipzi_core::BindingSample {
+            id: uuid::Uuid::from_u128(n).to_string(),
+            value,
+        },
+    };
+    let doc = support::prepare(&doc, |b| {
+        b.edit_function_batch(vec![FunctionEdit::AddScalarGrid {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "large".into(),
+            function: "capacity".into(),
+            arguments: axes
+                .iter()
+                .map(|axis| FunctionArgument {
+                    port: axis.id.clone(),
+                    value: FunctionValue::Constant {
+                        unit: Unit::Control,
+                        value: 0.,
+                    },
+                })
+                .collect(),
+            grid: zipzi_core::function::input::ScalarGrid {
+                unit: Unit::Weight,
+                axes,
+                cells,
+            },
+        }])
+    });
+    let next = measure_edit("Scalar 255x256 + 256", || {
+        support::prepare(&doc, |b| b.edit_function_batch(vec![insert(3000, 0.001)]))
+    });
+    let Some(FunctionDef::ScalarGrid(g)) = next.function_definition("capacity") else {
+        panic!()
+    };
+    assert_eq!(g.table.rows.len(), 65536);
+    // Interrupt first the interpolation pass and then the relocation pass.
+    for at in [32, 300] {
+        let control = zipzi_core::state::ConversionControl::with_progress(move |n| n < at);
+        let mut cancelled = doc.builder();
+        assert_eq!(
+            cancelled
+                .edit_function_batch_controlled(vec![insert(3000, 0.001)], &control)
+                .unwrap_err()
+                .code,
+            "AUTHORING_CANCELLED"
+        );
+        assert_eq!(control.checkpoints(), at);
+        assert!(cancelled.freeze().is_err());
+    }
+    let mut builder = doc.builder();
+    assert_eq!(
+        builder
+            .edit_function_batch(vec![insert(3000, 0.001), insert(3001, 0.002)])
+            .unwrap_err()
+            .code,
+        "RESOURCE_LIMIT"
+    );
+    assert!(builder.freeze().is_err());
+    let Some(FunctionDef::ScalarGrid(original)) = doc.function_definition("capacity") else {
+        panic!()
+    };
+    assert_eq!(original.table.rows.len(), 255 * 256);
+}
+
+#[test]
+fn grid_mesh_reorder() {
+    use fixture::*;
+    let mut doc = example();
+    let source = doc.plan().unwrap().applications(ACTOR).unwrap()[0]
+        .source_id
+        .to_owned();
+    let mut axes = vec![grid_axis(1000, 48), grid_axis(2000, 48)];
+    let actor = doc.composite(CHARACTER);
+    let mut y = actor.inputs[0].clone();
+    y.id = uuid::Uuid::from_u128(3000).to_string();
+    y.name = "Y".into();
+    actor.inputs.push(y.clone());
+    actor.calls[0]
+        .arguments
+        .insert(axes[1].id.clone(), y.id.clone().into());
+    doc.function_graph
+        .instances
+        .get_mut(ACTOR)
+        .unwrap()
+        .drivers
+        .insert(
+            y.id,
+            Driver::Control {
+                runtime_id: "Y".into(),
+                classification: zipzi_core::ParameterKind::Normal,
+            },
+        );
+    let grid = doc.grid(&source);
+    axes[0].id = grid.table.axes[0].id.clone();
+    let f = &grid.table.rows[0];
+    grid.table.rows = axes[1]
+        .samples
+        .iter()
+        .flat_map(|y| {
+            axes[0]
+                .samples
+                .iter()
+                .map(move |x| zipzi_core::MeshKeyform {
+                    samples: vec![x.id.clone(), y.id.clone()],
+                    ..f.clone()
+                })
+        })
+        .collect();
+    let ids: Vec<_> = axes.iter().rev().map(|a| a.id.clone()).collect();
+    grid.table.axes = axes;
+    let plan = doc.plan().unwrap();
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    let result = measure_edit("Mesh 48x48 reorder", || {
+        lid.reorder_axes(ids.clone(), Default::default(), &Default::default())
+            .unwrap()
+    });
+    assert_eq!(result.table.rows.len(), 48 * 48);
 }

@@ -234,9 +234,8 @@ impl PreparedEvaluation {
         let mut selection_slots = HashMap::new();
         let mut intern = |axes: GridAxes<'_>| {
             let key: Vec<(usize, Vec<u32>)> = match axes {
-                GridAxes::Binding(axes) => axes
-                    .iter()
-                    .filter(|a| !a.parameter_id.is_empty())
+                GridAxes::Binding(axes) => crate::function::GridLayout::new(axes)
+                    .active()
                     .map(|axis| {
                         (
                             parameter_slots[axis.parameter_id.as_str()],
@@ -244,9 +243,8 @@ impl PreparedEvaluation {
                         )
                     })
                     .collect(),
-                GridAxes::Function(axes, call) => axes
-                    .iter()
-                    .filter(|a| !a.unassigned)
+                GridAxes::Function(axes, call) => crate::function::GridLayout::new(axes)
+                    .active()
                     .map(|axis| {
                         (
                             parameter_slots[call.arguments[&axis.id]
