@@ -59,7 +59,7 @@ impl Editor {
                         projection
                             .tracks
                             .get(&key.track_id)
-                            .is_some_and(|track| track.curve().is_some())
+                            .is_some_and(|track| track.copyable())
                     })
             }
             TimelineDelete => {

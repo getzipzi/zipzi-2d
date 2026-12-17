@@ -138,6 +138,23 @@ impl Editor {
         )
     }
 
+    /// Read the frame already sent to the viewport, including Slider overrides.
+    pub fn presented_sequence_frame(&self, mesh: &str) -> Option<usize> {
+        let frame = self.viewport_presentation(self.primary_viewport_id()?)?;
+        let geometry = &frame.animation_geometry.as_ref()?.0;
+        let model = &geometry.model;
+        let table = model.mesh_sequence(mesh)?;
+        let (source, _) = model.sequence_source(mesh).ok()?;
+        Some(
+            geometry
+                .sequences
+                .get(source)
+                .copied()
+                .unwrap_or(table.setup)
+                .min(table.frames.len() - 1),
+        )
+    }
+
     pub fn motion_field_value(&self, id: &TimelineChannelId) -> Option<f32> {
         let a = self.animation()?;
         if !self.motion_head_editable() {

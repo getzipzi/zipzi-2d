@@ -46,7 +46,7 @@ impl ClipFilter {
                 matches!(c.target, MotionTrackTarget::Parameter { .. })
             }
             MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
-            MotionTrackView::Attachment(_) => true,
+            MotionTrackView::Attachment(_) | MotionTrackView::Sequence(..) => true,
             _ => false,
         }
     }
@@ -120,6 +120,7 @@ impl ClipFilter {
                             channel: Channel::Bone(_),
                             ..
                         } | TimelineTarget::Attachment { .. }
+                            | TimelineTarget::Sequence { .. }
                     }
             );
             if !supported && (only || selected) {

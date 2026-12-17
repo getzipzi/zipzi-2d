@@ -13,6 +13,7 @@ pub(crate) mod physics;
 mod rich_controls;
 mod rows;
 mod selection;
+mod sequence;
 mod slot_skin;
 mod table;
 mod texture;
@@ -417,6 +418,7 @@ impl PropertiesPanel {
             Row::BindingNavigate { object, .. } => {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
+            Row::Sequence(..) => Some("mesh-sequence".into()),
             Row::Navigation => Some("property-navigation".into()),
             Row::Constraint(row) => Some(row.key().into()),
             Row::Rig(row) => Some(row.id().into()),
@@ -520,6 +522,7 @@ impl PropertiesPanel {
             ),
             Row::Navigation => self.render_navigation(cx),
             Row::Constraint(row) => self.constraint_row(*row, window, cx),
+            Row::Sequence(mesh, key) => self.sequence_button(mesh, key.clone(), cx),
             Row::Rig(row) => self.slot_skin_row(row, window, cx),
             Row::WarpGrid => self.warp_density_fields(false, window, cx),
             Row::WarpBezierGrid => self.warp_density_fields(true, window, cx),

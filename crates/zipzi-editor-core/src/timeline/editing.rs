@@ -107,6 +107,13 @@ pub enum TimelineCommand {
         slot: String,
         color: [f32; 3],
     },
+    WriteSequence {
+        mesh: String,
+        selected_key: Option<TimelineKeyRef>,
+        index: usize,
+        mode: zipzi_core::skeleton::SequenceMode,
+        delay: f32,
+    },
     WriteSlotAttachment {
         slot: String,
         placeholder_id: Option<String>,
@@ -192,6 +199,7 @@ enum TimelineEditTarget<'a> {
     BoneTranslation(&'a str, &'a [Option<TimelineKeyRef>; 2]),
     SlotColor(&'a str),
     SlotDarkColor(&'a str),
+    Sequence(&'a str, Option<&'a TimelineKeyRef>),
     SlotAttachment(&'a str),
     MeshDeform(
         &'a str,
@@ -237,6 +245,9 @@ impl TimelineCommand {
             } => T::BoneTranslation(bone, selected_keys),
             Self::WriteSlotColor { slot, .. } => T::SlotColor(slot),
             Self::WriteSlotDarkColor { slot, .. } => T::SlotDarkColor(slot),
+            Self::WriteSequence {
+                mesh, selected_key, ..
+            } => T::Sequence(mesh, selected_key.as_ref()),
             Self::WriteSlotAttachment { slot, .. } => T::SlotAttachment(slot),
             Self::WriteMeshDeform {
                 mesh,
@@ -501,6 +512,46 @@ impl TimelineEdit {
                         value: Some(value),
                     });
                 }
+            }
+            TimelineCommand::WriteSequence {
+                mesh,
+                index,
+                mode,
+                delay,
+                selected_key,
+            } => {
+                let time = match selected_key {
+                    Some(key) => {
+                        validate_key(key)?;
+                        let track = clip
+                            .skeletal
+                            .as_ref()
+                            .and_then(|s| s.channels.sequences.get(mesh))
+                            .filter(|t| t.id == key.track_id)
+                            .ok_or_else(|| anyhow::anyhow!("Missing sequence track"))?;
+                        let time = projection.key(key).unwrap().time as f32;
+                        ensure!(
+                            track
+                                .keys
+                                .iter()
+                                .any(|k| k.id == key.key_id && k.time == time),
+                            "Missing sequence key"
+                        );
+                        time
+                    }
+                    None => timeline_time(self.local_time, projection.fps, snap)?,
+                };
+                curves.push(MotionCurveEdit::WriteSequenceKey {
+                    mesh: mesh.clone(),
+                    track_id: None,
+                    key: zipzi_core::skeleton::SequenceKey {
+                        id: String::new(),
+                        time,
+                        index: *index,
+                        mode: *mode,
+                        delay: *delay,
+                    },
+                });
             }
             TimelineCommand::WriteSlotAttachment {
                 slot,
@@ -1740,6 +1791,7 @@ impl Editor {
                     | TimelineCommand::WriteBoneTranslation { .. }
                     | TimelineCommand::WriteSlotColor { .. }
                     | TimelineCommand::WriteSlotDarkColor { .. }
+                    | TimelineCommand::WriteSequence { .. }
                     | TimelineCommand::WriteSlotAttachment { .. }
                     | TimelineCommand::InsertKey { .. }
                     | TimelineCommand::WriteMeshDeform { .. }

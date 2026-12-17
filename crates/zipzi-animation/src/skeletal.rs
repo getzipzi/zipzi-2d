@@ -553,6 +553,13 @@ impl SkeletalClip {
             channels.mesh_draw_order.clone_from(&order[i].mesh_values);
         }
         for (id, track) in &data.sequences {
+            if self
+                .filter
+                .as_ref()
+                .is_some_and(|f| !f.includes_track(&track.id))
+            {
+                continue;
+            }
             if let Some(index) = sequence_frame(
                 self.sequence_lengths.get(id).copied().unwrap_or(1),
                 &track.keys,

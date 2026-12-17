@@ -500,3 +500,64 @@ fn cancelled_or_locked_frame_edits_leave_the_published_snapshot_untouched() -> R
     assert_eq!(session.version(), version);
     Ok(())
 }
+
+#[test]
+fn preview_isolates_sequence_tracks_and_nested_calls_and_restores_on_reset() -> Result<(), Status> {
+    use zipzi_animation::MotionEditingPreview;
+    use zipzi_contract::kernel_tasks::{
+        ClipSelection, ClipSelectionItem as Item, ClipSelectionMode::*,
+    };
+    let (session, seq, mesh) = session();
+    let doc = session.snapshot().document();
+    let hide = &doc.skeletal_motion_by_name("hide").unwrap().id;
+    let nested = bind(doc, &seq, &doc.motion_source(hide).unwrap().function_id)?;
+    let track = doc
+        .motion(&seq)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .sequences[&mesh]
+        .id
+        .clone();
+    for (id, item) in [
+        (&seq, Item::Track { track }),
+        (
+            hide,
+            Item::Call {
+                instance: hide.clone(),
+                path: vec!["try".into()],
+            },
+        ),
+    ] {
+        for (mode, expected) in [(Only, 1), (Exclude, 0)] {
+            let mut preview = MotionEditingPreview::for_clip(
+                &nested,
+                id,
+                Some(&ClipSelection {
+                    mode,
+                    items: vec![item.clone()],
+                }),
+            )
+            .unwrap();
+            let read = |preview: &mut MotionEditingPreview| {
+                preview
+                    .sample_elapsed(id, if id == hide { 0. } else { 0.5 })
+                    .unwrap();
+                preview
+                    .evaluate_drawables_with_pose()
+                    .unwrap()
+                    .1
+                    .sequences
+                    .get(&mesh)
+                    .copied()
+                    .unwrap_or(0)
+            };
+            assert_eq!(read(&mut preview), expected, "{item:?}");
+            preview.set_clip_filter(None);
+            assert_eq!(read(&mut preview), 1);
+        }
+    }
+    Ok(())
+}

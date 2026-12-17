@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Row {
+    Sequence(String, Option<zipzi_editor_core::TimelineKeyRef>),
     Driver(ObjectRef, String),
     TextureAction {
         object: ObjectRef,
@@ -167,6 +168,9 @@ impl PropertiesPanel {
         let index = view.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
+        if let Some(row) = super::sequence::row(target, view.model()) {
+            rows.push(row);
+        }
         if target.motion_object() && role == R::Deformer {
             let drivers = index
                 .bindings

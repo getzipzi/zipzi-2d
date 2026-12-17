@@ -139,6 +139,7 @@ pub struct AnimationEvaluated {
 #[derive(Clone)]
 pub struct AnimationCanvasGeometry {
     pub(crate) model: zipzi_core::state::DocumentState,
+    pub(crate) sequences: std::collections::HashMap<String, usize>,
     pub(crate) constraint_values: std::collections::HashMap<
         String,
         std::collections::BTreeMap<zipzi_core::skeleton::ConstraintChannel, f32>,
@@ -204,6 +205,7 @@ impl AnimationEvaluator {
         });
         Arc::new(AnimationCanvasGeometry {
             model: model.clone(),
+            sequences: pose.sequences,
             constraint_values,
             skeleton,
             meshes,
@@ -473,6 +475,7 @@ impl AnimationEvaluator {
             if let Some(geometry) = frame.geometry.take() {
                 frame.geometry = Some(Arc::new(AnimationCanvasGeometry {
                     model: frame.model.clone(),
+                    sequences: geometry.sequences.clone(),
                     constraint_values: geometry.constraint_values.clone(),
                     skeleton: geometry.skeleton.clone(),
                     meshes: geometry.meshes.clone(),

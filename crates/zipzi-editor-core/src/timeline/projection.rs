@@ -97,6 +97,7 @@ pub struct TimelineBezierHandles {
 #[derive(Debug, Clone)]
 enum TimelineTrackData {
     Timed,
+    Sequence,
     Curve(CompiledCurve),
     Skeletal {
         curve: ScalarCurve,
@@ -128,6 +129,13 @@ impl TimelineTrack {
             .keys
             .iter()
             .map(|key| (key.reference.key_id.as_str(), key.time)))
+    }
+
+    pub(crate) fn copyable(&self) -> bool {
+        matches!(
+            self.data,
+            TimelineTrackData::Curve(_) | TimelineTrackData::Sequence
+        )
     }
 
     pub fn curve(&self) -> Option<&CompiledCurve> {

@@ -476,6 +476,14 @@ impl TimelineProjection {
                 key.set_scalar_segment(scalar, segment);
             }
             scalar_track_data(curve, scalar)
+        } else if let TimelineChannelId::ObjectTrack { owner, .. } = &channel.id
+            && model
+                .motion(&self.clip_id)
+                .and_then(|m| m.skeletal.as_ref())
+                .and_then(|s| s.channels.sequences.get(&owner.id))
+                .is_some_and(|t| t.id == id)
+        {
+            TimelineTrackData::Sequence
         } else {
             TimelineTrackData::Timed
         };
@@ -491,7 +499,8 @@ impl TimelineProjection {
         }
         self.display_end = self.display_end.max(keys.last().map_or(0., |key| key.time));
         let channel_id = channel.id.clone();
-        let editable = channel.editable;
+        let editable =
+            channel.editable || (track_unlocked && matches!(data, TimelineTrackData::Sequence));
         self.push_channel(channel);
         self.tracks.insert(
             id.into(),
