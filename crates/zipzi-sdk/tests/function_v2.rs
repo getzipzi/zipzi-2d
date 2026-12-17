@@ -1667,3 +1667,57 @@ fn automatic_slider_owns_its_time_even_when_the_source_is_a_valid_constant() {
         .edit_function(FunctionEdit::SetProperty { address, source })
         .is_err());
 }
+
+#[test]
+fn bone_track_trace_reports_the_pose_after_motion_fading() {
+    use zipzi_animation::Participation;
+    use zipzi_core::evaluation::EvaluatedRigPose;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = source(&io, "blink");
+    let (_, change) = prepared(&session, |c| {
+        let mut clip = c.read_document()?.motion(BLINK).unwrap().clone();
+        clip.fade_in = Some(0.5);
+        c.replace_motion(clip)
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let index = doc
+        .rig()
+        .unwrap()
+        .bones
+        .iter()
+        .position(|b| b.id == LID)
+        .unwrap();
+    for fading in [false, true] {
+        let mut preview = MotionPreview::new(doc);
+        preview.set_motion_fades_enabled(fading);
+        preview.schedule_motion(BLINK, 0.).unwrap();
+        let mut pose = EvaluatedRigPose::default();
+        preview.seek(0.2).unwrap();
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        let angle = pose.locals[index].rotation;
+        let (_, trace) = preview
+            .observe_with_trace(0.2, LID, |_, _| true, Some(&mut pose), None)
+            .unwrap();
+        assert_eq!(angle, pose.locals[index].rotation);
+        let track = trace
+            .sources
+            .iter()
+            .position(|s| s.owner == BLINK && s.record == id(8))
+            .unwrap();
+        assert_eq!(trace.participation[track], Participation::Applied);
+        let row = trace
+            .contributions
+            .iter()
+            .find(|c| c.source == track)
+            .unwrap();
+        assert_eq!(
+            (row.activation, row.before, row.after),
+            (Some(0), Some(0.), Some(angle))
+        );
+        assert_eq!(row.weight.unwrap() < 1., fading);
+        assert!((row.value.unwrap() * row.weight.unwrap() - angle).abs() < 1e-5);
+    }
+}

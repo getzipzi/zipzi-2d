@@ -2,7 +2,7 @@
 //! corresponding input, never recursive calls into the character.
 use super::*;
 use crate::document::ExpressionBlend;
-use std::collections::VecDeque;
+use std::{cmp::Reverse, collections::BinaryHeap};
 #[path = "playback.rs"]
 mod playback;
 pub use playback::ControlWorkspace;
@@ -275,9 +275,10 @@ impl ControlPlan {
         }
         schedule.propagate_demand(c, &mut ports, schedules, |_, _| {});
         // An occurrence can have an output that feeds a parameter and
-        // another one that reads the updated parameter. Merge ports with
-        // identical predecessors only. Each upstream slot is still shared.
+        // another one that reads the updated parameter. Keep their dependency
+        // edges separate until we know which ports can run together.
         let mut groups: Vec<(usize, Vec<String>)> = Vec::new();
+        let mut siblings = vec![Vec::new(); c.calls.len()];
         let mut producer = HashMap::new();
         for &i in &schedule.order {
             let call = &c.calls[i];
@@ -308,6 +309,7 @@ impl ControlPlan {
                     let index = deps.len();
                     deps.push(reads);
                     groups.push((i, Vec::new()));
+                    siblings[i].push(index);
                     index
                 });
                 groups[node - n].1.push(port.to_owned());
@@ -317,19 +319,26 @@ impl ControlPlan {
         for (node, edges) in sources.into_iter().enumerate() {
             deps[node].extend(edges.iter().map(|edge| producer[edge]));
         }
-        // Visit only predecessors of control applications. Ordinary shape
-        // calls and their dependencies remain in the geometry pass.
+        // Once an occurrence is used by a control, retain all its demanded
+        // pure ports, including the extra predecessors of later consumers.
+        // Unrelated calls remain in the geometry pass.
         let mut used = vec![false; deps.len()];
         let mut readers = vec![Vec::new(); deps.len()];
         let mut count = vec![0usize; deps.len()];
-        let mut ready = VecDeque::new();
+        // Calls are numbered in schedule order. Drain ready calls before
+        // writes so siblings with different pure predecessors run together.
+        let priority = |i: usize| Reverse((i < n, i));
+        let mut ready = BinaryHeap::new();
         while let Some(i) = pending.pop() {
             if std::mem::replace(&mut used[i], true) {
                 continue;
             }
+            if i >= n {
+                pending.append(&mut siblings[groups[i - n].0]);
+            }
             count[i] = deps[i].len();
             if count[i] == 0 {
-                ready.push_back(i);
+                ready.push(priority(i));
             }
             for &j in &deps[i] {
                 readers[j].push(i);
@@ -337,17 +346,22 @@ impl ControlPlan {
             }
         }
         let mut steps = Vec::new();
-        while let Some(i) = ready.pop_front() {
+        while let Some(Reverse((_, i))) = ready.pop() {
             if i >= n {
                 let (call, requested) = &mut groups[i - n];
-                steps.push(Step::Call(*call, std::mem::take(requested)));
+                match steps.last_mut() {
+                    Some(Step::Call(previous, ports)) if previous == call => {
+                        ports.append(requested)
+                    }
+                    _ => steps.push(Step::Call(*call, std::mem::take(requested))),
+                }
             } else if let Target::Control { input_id, .. } = &apps[i].target {
                 steps.push(Step::Apply(i, domains[input_id.as_str()]));
             }
             for &reader in &readers[i] {
                 count[reader] -= 1;
                 if count[reader] == 0 {
-                    ready.push_back(reader);
+                    ready.push(priority(reader));
                 }
             }
         }

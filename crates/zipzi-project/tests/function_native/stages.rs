@@ -362,3 +362,58 @@ fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
         );
     }
 }
+
+#[test]
+fn locked_expression_calls_roundtrip_and_still_reject_edits() {
+    use zipzi_core::function::FunctionEdit;
+    let mut loaded = load_native_with_resources(include_bytes!(
+        "../../../../fixtures/function_v5/happy-v53.zipzi"
+    ))
+    .unwrap();
+    let original = loaded.document.clone();
+    let expression = &original.expression_order()[0];
+    let link = original.expression_calls(expression).next().unwrap();
+    let entry = link.outputs.keys().next().unwrap();
+    for locked in [expression, entry] {
+        let mut editor = original.editor_state().clone();
+        editor.objects.entry(locked.clone()).or_default().locked = true;
+        loaded.document = prepare(&original, |b| b.set_editor_state(editor));
+        check_copy(&loaded);
+        let copy = load_native(&upgrade(&loaded.document, &loaded.resources)).unwrap();
+        assert_eq!(copy.expression_calls(expression).next(), Some(link));
+        assert_eq!(
+            copy.builder()
+                .edit_function(FunctionEdit::DisconnectExpression {
+                    entry: entry.clone(),
+                })
+                .unwrap_err()
+                .code,
+            "OBJECT_LOCKED"
+        );
+    }
+}
+
+#[test]
+fn duplicating_after_disconnect_copies_the_remaining_expression_outputs() {
+    use zipzi_core::{document::ExpressionEdit, function::FunctionEdit};
+    let loaded = load_native_with_resources(include_bytes!(
+        "../../../../fixtures/function_v5/happy-v53.zipzi"
+    ))
+    .unwrap();
+    let id = |i| format!("60000000-0000-4000-8000-{i:012}");
+    let mut b = loaded.document.builder();
+    b.edit_function(FunctionEdit::DisconnectExpression { entry: id(11) })
+        .unwrap();
+    b.edit_expression(ExpressionEdit::Duplicate {
+        source: id(10),
+        id: id(30),
+        name: "Copy".into(),
+        entry_ids: vec![id(31), id(32)],
+    })
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    for (owner, entry) in [(10, 12), (30, 32)] {
+        let link = doc.expression_calls(&id(owner)).next().unwrap();
+        assert_eq!(link.outputs.keys().collect::<Vec<_>>(), [&id(entry)]);
+    }
+}

@@ -296,6 +296,12 @@ impl DocumentState {
 }
 
 impl DocumentBuilder {
+    fn current_links(&self, id: &str) -> Option<&BTreeMap<String, ExpressionCall>> {
+        self.expression_calls
+            .get(id)
+            .or_else(|| self.base.expression_function(id).map(|s| &s.links))
+    }
+
     fn editable_links(&mut self, id: &str) -> &mut BTreeMap<String, ExpressionCall> {
         self.touched
             .entry(RecordDomain::Expression)
@@ -324,12 +330,7 @@ impl DocumentBuilder {
                 return Err(Status::error("OBJECT_LOCKED", key));
             }
         }
-        if let Some(old) = self
-            .expression_calls
-            .get(id)
-            .and_then(|c| c.get(&link.id))
-            .or_else(|| self.base.expression_calls(id).find(|c| c.id == link.id))
-        {
+        if let Some(old) = self.current_links(id).and_then(|links| links.get(&link.id)) {
             for entry in old.outputs.keys() {
                 if self.editor_state().get(entry).locked
                     && (old.arguments != link.arguments
@@ -372,38 +373,49 @@ impl DocumentBuilder {
     // of its entries is copied. Library definitions remain shared.
     pub(in crate::state) fn copy_expression_links(
         &mut self,
-        from: &DocumentState,
+        clipboard: Option<&DocumentState>,
         map: &BTreeMap<String, String>,
     ) -> Result<(), Status> {
         if map.is_empty() {
             return Ok(());
         }
-        for id in from.expression_order() {
-            for link in from.expression_calls(id) {
-                let mut groups: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-                for (old, output) in &link.outputs {
-                    let Some(new) = map.get(old) else { continue };
-                    let (asset, _) = self.expression_entry(new).ok_or_else(|| invalid(new))?;
-                    groups
-                        .entry(asset.id.clone())
-                        .or_default()
-                        .insert(new.clone(), output.clone());
+        // Copy from the live candidate on duplicate and the captured snapshot
+        // on paste. Collect before installing copies in the same expression.
+        let order = clipboard.map_or_else(|| self.expression_order(), |doc| doc.expression_order());
+        let links: Vec<_> = order
+            .iter()
+            .filter_map(|id| match clipboard {
+                Some(doc) => doc.expression_function(id).map(|s| &s.links),
+                None => self.current_links(id),
+            })
+            .flat_map(|links| links.values())
+            .filter(|link| link.outputs.keys().any(|key| map.contains_key(key)))
+            .cloned()
+            .collect();
+        for link in links {
+            let mut groups: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+            for (old, output) in &link.outputs {
+                let Some(new) = map.get(old) else { continue };
+                let (asset, _) = self.expression_entry(new).ok_or_else(|| invalid(new))?;
+                groups
+                    .entry(asset.id.clone())
+                    .or_default()
+                    .insert(new.clone(), output.clone());
+            }
+            for (owner, outputs) in groups {
+                let mut copy = link.clone();
+                if self.editable_links(&owner).contains_key(&link.id) {
+                    copy.id = uuid::Uuid::new_v4().to_string();
                 }
-                for (owner, outputs) in groups {
-                    let mut copy = link.clone();
-                    if self.editable_links(&owner).contains_key(&link.id) {
-                        copy.id = uuid::Uuid::new_v4().to_string();
-                    }
-                    copy.outputs = outputs;
-                    for input in copy.arguments.values_mut() {
-                        if let ExpressionInput::Curve { segments, .. } = input {
-                            for segment in segments {
-                                segment.end.id = uuid::Uuid::new_v4().to_string();
-                            }
+                copy.outputs = outputs;
+                for input in copy.arguments.values_mut() {
+                    if let ExpressionInput::Curve { segments, .. } = input {
+                        for segment in segments {
+                            segment.end.id = uuid::Uuid::new_v4().to_string();
                         }
                     }
-                    self.bind_expression(&owner, copy)?;
                 }
+                self.bind_expression(&owner, copy)?;
             }
         }
         Ok(())

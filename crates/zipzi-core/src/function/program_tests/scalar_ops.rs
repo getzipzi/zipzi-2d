@@ -599,8 +599,32 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
     );
     let eye = &mut edit(&mut g, "smile").calls[0];
     eye.arguments.insert("a".into(), literal(Unit::Degrees, 0.));
-    eye.arguments
-        .insert("b".into(), literal(Unit::Degrees, 20.));
+    // Only the bone output needs this extra producer. It must not split
+    // the shared invocation or move the read of drive past physics.
+    eye.arguments.insert("b".into(), "end".into());
+    edit(&mut g, "smile").inputs.push(Input {
+        id: "end".into(),
+        name: "End".into(),
+        domain: Domain::Value {
+            unit: Unit::Degrees,
+        },
+    });
+    g.functions.insert(
+        "twenty".into(),
+        FunctionDef::ScalarOp(ScalarOp::Constant {
+            unit: Unit::Degrees,
+            value: 20.,
+        }),
+    );
+    let root = edit(&mut g, CHARACTER_INSTANCE);
+    root.calls[0].arguments.insert(
+        "end".into(),
+        Argument::Output {
+            call_id: "twenty".into(),
+            output_id: "value".into(),
+        },
+    );
+    root.calls.push(op_call("twenty", &[]));
     let app = &mut g
         .instances
         .get_mut(CHARACTER_INSTANCE)
@@ -628,8 +652,8 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
     let detailed = p.apply_controls(&mut args).unwrap();
     assert_eq!(
         INVOCATIONS.get(),
-        4,
-        "mix, smile, eye and cheek each run once"
+        5,
+        "twenty, mix, smile, eye and cheek each run once"
     );
     let app = &p.instances()[CHARACTER_INSTANCE].applications[0];
     args.insert("drive".into(), 0.);

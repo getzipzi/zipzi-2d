@@ -129,18 +129,22 @@ impl FunctionTrace {
                 }
             }
             item.source = i;
-            let zero = matches!(kind, K::Bone | K::RigConstraint) && item.weight == Some(0.);
             self.push(item);
-            if zero {
-                self.participation[i] = Participation::ZeroWeight;
-            }
         }
     }
 
     fn push(&mut self, item: Contribution) {
         // Limit expansion before Runtime serializes a task result.
         if self.contributions.len() <= 100_000 {
-            self.participation[item.source] = Participation::Applied;
+            self.participation[item.source] = match self.sources[item.source].kind {
+                K::Control if item.value.is_none() || item.weight.is_none() => {
+                    Participation::Inactive
+                }
+                K::Control | K::Bone | K::RigConstraint if item.weight == Some(0.) => {
+                    Participation::ZeroWeight
+                }
+                _ => Participation::Applied,
+            };
             self.contributions.push(item);
         }
     }
@@ -201,7 +205,10 @@ impl FunctionTrace {
                 K::Slider | K::RigConstraint | K::ConstraintInput | K::Bone
             ) || matches!(
                 s.channel,
-                Some(zipzi_core::skeleton::Channel::Constraint(_))
+                Some(
+                    zipzi_core::skeleton::Channel::Constraint(_)
+                        | zipzi_core::skeleton::Channel::Bone(_)
+                )
             )
         })
     }

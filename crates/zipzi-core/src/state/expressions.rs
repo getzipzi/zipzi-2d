@@ -224,7 +224,7 @@ impl DocumentBuilder {
                 }
             }
             if !copied.is_empty() {
-                this.copy_expression_links(&this.base.clone(), &copied)?;
+                this.copy_expression_links(None, &copied)?;
             }
             Ok(())
         })

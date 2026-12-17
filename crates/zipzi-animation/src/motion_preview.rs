@@ -753,17 +753,23 @@ impl MotionPreview {
         if !dt.is_finite() || dt < 0.0 || !(self.snapshot.time + dt).is_finite() {
             return Err(AnimationError::InvalidTime);
         }
-        if self.skeletal_physics && dt > 1. / 60. {
-            let steps = crate::replay::ReplaySteps::new(dt)?;
-            let canonical_step = self.canonical_step;
-            let before = self.checkpoint(canonical_step.unwrap_or_default());
-            if let Err(error) = self.advance_skeletal_steps(steps) {
+        let substeps = self.skeletal_physics && dt > 1. / 60.;
+        let canonical_step = self.canonical_step;
+        // A linked expression can fail after motion has consumed inputs and
+        // events. Keep the whole operation atomic, including the queue cursors.
+        let before = (substeps || self.expressions.has_links())
+            .then(|| self.checkpoint(canonical_step.unwrap_or_default()));
+        let result = if substeps {
+            self.advance_skeletal_steps(crate::replay::ReplaySteps::new(dt)?)
+        } else {
+            self.advance_frame(dt, false)
+        };
+        if let Err(error) = result {
+            if let Some(before) = before {
                 self.restore_checkpoint(before);
                 self.canonical_step = canonical_step;
-                return Err(error);
             }
-        } else {
-            self.advance_frame(dt, false)?;
+            return Err(error);
         }
         self.commit_operation(MotionOperationKind::Advance { dt });
         Ok(&self.snapshot)
@@ -1264,6 +1270,17 @@ impl MotionPreview {
         if !progress(0, total) {
             return Err(AnimationError::SeekCancelled);
         }
+        // Keep one rollback point for the request, not one per replay step.
+        // Explicit cancellation still retains completed canonical steps.
+        let rollback = self.expressions.has_links().then(|| {
+            (
+                self.checkpoint(start),
+                self.canonical_step,
+                self.fractional_base.clone(),
+                self.operation.clone(),
+                self.cache.clone(),
+            )
+        });
         if let Some(base) = self.fractional_base.take() {
             self.restore_checkpoint(base);
         }
@@ -1272,7 +1289,16 @@ impl MotionPreview {
             let step = start + index as u32 + 1;
             let fractional_base = (next != step as f32 / 60.0).then(|| self.checkpoint(step - 1));
             let dt = (next - self.snapshot.time).max(0.0);
-            self.advance_frame(dt, false)?;
+            if let Err(error) = self.advance_frame(dt, false) {
+                if let Some((before, canonical, fractional, operation, cache)) = rollback {
+                    self.restore_checkpoint(before);
+                    self.canonical_step = canonical;
+                    self.fractional_base = fractional;
+                    self.operation = operation;
+                    self.cache = cache;
+                }
+                return Err(error);
+            }
             self.commit_operation(MotionOperationKind::Advance { dt });
             self.canonical_step = (next == step as f32 / 60.0).then_some(step);
             if self.canonical_step.is_some() && step.is_multiple_of(60) {

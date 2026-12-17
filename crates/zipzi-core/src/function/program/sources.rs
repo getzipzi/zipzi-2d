@@ -2,7 +2,7 @@
 //! Host records keep their native addresses even when their program is transient.
 use super::*;
 use crate::document::{ExpressionTarget, MotionTrackTarget, PosePartRef};
-use crate::skeleton::Channel;
+use crate::skeleton::{BoneChannel, Channel, ConstraintKind, RigConstraint};
 use crate::state::DocumentState;
 use serde::Serialize;
 use std::collections::{BTreeSet, VecDeque};
@@ -86,6 +86,46 @@ struct Index {
     addresses: HashMap<String, Vec<usize>>,
 }
 
+// A solver has a single pose application, potentially writing several
+// channels. Narrow it only for a channel lookup, not for whole-pose traces.
+fn writes_channel(step: &RigConstraint, bone: &str, channel: BoneChannel) -> bool {
+    use crate::skeleton::{PathRotation, ScaleYMode, TransformProperty as P};
+    use BoneChannel::*;
+    match &step.kind {
+        ConstraintKind::Ik { scale_y } => {
+            channel == Rotation
+                || (step.bones.first().is_some_and(|id| id == bone)
+                    && (channel == ScaleX || (channel == ScaleY && *scale_y != ScaleYMode::None)))
+        }
+        ConstraintKind::Transform { mappings, .. } => mappings.iter().any(|m| {
+            channel
+                == match m.to {
+                    P::Rotate => Rotation,
+                    P::X => X,
+                    P::Y => Y,
+                    P::ScaleX => ScaleX,
+                    P::ScaleY => ScaleY,
+                    P::ShearY => ShearY,
+                }
+        }),
+        ConstraintKind::Path { rotation, .. } => {
+            matches!(channel, X | Y | Rotation)
+                || (channel == ScaleX && *rotation == PathRotation::ChainScale)
+        }
+        ConstraintKind::Physics(cfg) => match channel {
+            X => cfg.translation[0] != 0.,
+            Y => cfg.translation[1] != 0.,
+            Rotation => cfg.rotate != 0.,
+            ShearX => cfg.shear != 0.,
+            ShearY => false,
+            ScaleX => cfg.scale != 0.,
+            ScaleY => cfg.scale != 0. && cfg.scale_y != ScaleYMode::None,
+        },
+        // These steps have explicit channel applications of their own.
+        ConstraintKind::Function { .. } | ConstraintKind::Slider { .. } => false,
+    }
+}
+
 impl Index {
     fn push(&mut self, row: FunctionSource) {
         let i = self.records.len();
@@ -108,16 +148,29 @@ impl Index {
 
     // Only the initial lookup may be by authoring address. Following inputs
     // must never pull in unrelated outputs on the same instance.
-    fn upstream(self, object: &str, channel: Option<Channel>) -> Vec<FunctionSource> {
+    fn upstream(
+        mut self,
+        doc: &DocumentState,
+        object: &str,
+        channel: Option<Channel>,
+    ) -> Vec<FunctionSource> {
         let mut queue = VecDeque::new();
-        queue.extend(
-            self.writers
-                .get(object)
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|&i| channel.is_none() || self.records[i].channel == channel),
-        );
+        for &i in self.writers.get(object).into_iter().flatten() {
+            let row = &mut self.records[i];
+            if let Some(Channel::Bone(ch)) = channel {
+                if row.kind == SourceKind::RigConstraint
+                    && row.channel.is_none()
+                    && doc
+                        .skeletal_constraint(&row.owner)
+                        .is_some_and(|s| writes_channel(s, object, ch))
+                {
+                    row.channel = channel;
+                }
+            }
+            if channel.is_none() || row.channel == channel {
+                queue.push_back(i);
+            }
+        }
         if channel.is_none() {
             queue.extend(self.addresses.get(object).into_iter().flatten().copied());
         }
@@ -623,6 +676,6 @@ impl DocumentState {
         let program = self.function_snapshot()?;
         index.graph(self, &program)?;
         index.hosts(self, &program);
-        Ok(index.upstream(object, channel))
+        Ok(index.upstream(self, object, channel))
     }
 }

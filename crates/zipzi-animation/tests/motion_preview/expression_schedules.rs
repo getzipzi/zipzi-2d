@@ -236,3 +236,107 @@ fn shared_expression_call_samples_pre_queue_inputs_and_each_activation_clock() {
         }
     }
 }
+
+#[test]
+fn linked_expression_failure_preserves_frame_queue_and_motion_history() {
+    use zipzi_core::function::{FunctionEdit::*, *};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function_v5/happy-v53.zipzi");
+    let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+        .load(&path, || true)
+        .unwrap();
+    let id = |i| format!("60000000-0000-4000-8000-{i:012}");
+    let mut b = loaded.document.builder();
+    let arg = |port: &str, value| FunctionArgument {
+        port: port.into(),
+        value,
+    };
+    let val = |unit, value| FunctionValue::Constant { unit, value };
+    // A valid graph whose range collapses when the second activation starts.
+    // The expression and its new definition belong to one authoring batch.
+    b.edit_function_batch(vec![
+        CreateComposite {
+            id: "dynamic".into(),
+            name: "Dynamic".into(),
+            inputs: vec![Input {
+                id: "t".into(),
+                name: "Time".into(),
+                domain: Domain::Value {
+                    unit: Unit::Seconds,
+                },
+            }],
+        },
+        AddScalarOp {
+            owner: "dynamic".into(),
+            id: "map".into(),
+            function: "dynamic-map".into(),
+            operation: ScalarOp::Remap {
+                input: Unit::Seconds,
+                unit: Unit::Control,
+            },
+            arguments: vec![
+                arg("x", val(Unit::Seconds, 0.1)),
+                arg("from", val(Unit::Seconds, 0.)),
+                arg("to", FunctionValue::Input { input: "t".into() }),
+                arg("start", val(Unit::Control, 0.)),
+                arg("end", val(Unit::Control, 1.)),
+            ],
+        },
+        ExportOutput {
+            owner: "dynamic".into(),
+            id: "mapped".into(),
+            call: "map".into(),
+            output: "value".into(),
+        },
+        BindExpression {
+            expression: id(20),
+            call: ExpressionCall {
+                id: "face".into(),
+                function: "dynamic".into(),
+                arguments: [("t".into(), ExpressionInput::Elapsed)].into(),
+                outputs: [(id(22), "mapped".into())].into(),
+            },
+        },
+    ])
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let key = |name| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let eye = key("EyeOpen");
+    let mut motion = MotionPreview::new(&doc);
+    let mut solo = zipzi_animation::ExpressionPreview::new(&doc);
+    macro_rules! check {
+        ($preview:ident) => {{
+            $preview.set_base_parameter(&key("Smile"), 0.8).unwrap();
+            $preview.set_base_parameter(&eye, 1.).unwrap();
+            $preview.schedule_expression(&id(10), 0.).unwrap();
+            $preview.schedule_expression(&id(20), 1.).unwrap();
+            let before = $preview.advance(0.5).unwrap().clone();
+            assert_eq!(before.parameters[&eye], 0.8);
+            assert!(matches!(
+                $preview.advance(0.5),
+                Err(zipzi_animation::AnimationError::Evaluation(_))
+            ));
+            assert_eq!($preview.snapshot(), &before);
+            assert!($preview.seek(1.).is_err());
+            assert_eq!($preview.snapshot(), &before);
+            let retry = $preview.advance(0.25).unwrap().clone();
+            assert!((retry.parameters[&eye] - 0.7).abs() < 1e-6);
+        }};
+    }
+    check!(solo);
+    check!(motion);
+    for time in [0.5, 0.501] {
+        let before = motion.seek(time).unwrap().clone();
+        let operation = motion.operation().clone();
+        let cache = motion.seek_cache_stats();
+        assert!(motion.advance_to_with_progress(1., |_, _| true).is_err());
+        assert_eq!(motion.snapshot(), &before);
+        assert_eq!(motion.operation(), &operation);
+        assert_eq!(motion.seek_cache_stats(), cache);
+        let retry = motion
+            .advance_to_with_progress(0.75, |_, _| true)
+            .unwrap()
+            .clone();
+        assert_eq!(motion.seek(0.75).unwrap(), &retry);
+    }
+}

@@ -131,7 +131,8 @@ impl DocumentState {
         if b.contribution_edits.is_empty() && b.expression_calls.is_empty() {
             Ok(self)
         } else {
-            Ok(b.freeze()?.state)
+            // Links are part of the saved document, including on locked entries.
+            Ok(b.freeze_inner(FreezeMode::Load)?.state)
         }
     }
 }

@@ -1103,6 +1103,18 @@ fn ordered_look_at_reads_the_current_local_and_updates_the_next_world_solver() {
     let mut session = joy(&io, dir.path());
     let (_, change) = prepared(&session, look::create).unwrap();
     session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    for (bone, solver) in [(2, 10), (4, 11), (6, 12)] {
+        let rotation = Some(Channel::Bone(BoneChannel::Rotation));
+        let writers = doc.function_sources_for(&id(bone), rotation).unwrap();
+        assert!(writers
+            .iter()
+            .any(|s| s.owner == id(solver) && s.channel == rotation));
+        assert!(doc
+            .function_sources_for(&id(bone), Some(Channel::Bone(BoneChannel::X)))
+            .unwrap()
+            .is_empty());
+    }
     let check = |doc: &DocumentState, pos: usize, head: f32, eye: f32| {
         let mut preview = MotionPreview::new(doc);
         let mut pose = EvaluatedRigPose::default();
@@ -1394,4 +1406,105 @@ fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_paramete
         .observe_with_trace(0., &id(4), |_, _| true, Some(&mut pose), None)
         .unwrap();
     assert_eq!(trace.rig.unwrap().function_steps[0].outputs[1].after, 16.);
+}
+
+#[test]
+fn property_batch_keeps_source_and_weight_in_either_order() {
+    use smile::{AMOUNT, HEAD};
+    use zipzi_core::document::ExpressionBlend;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::turn).unwrap();
+    session.publish(change).unwrap();
+    let set = |address, unit, value| FunctionEdit::SetProperty {
+        address,
+        source: Some(FunctionValue::Constant { unit, value }),
+    };
+    for reverse in [false, true] {
+        let mut edits = vec![
+            set(
+                PropertyAddress::BoneRotation {
+                    bone: HEAD.into(),
+                    application: Some("turn-link".into()),
+                },
+                Unit::Degrees,
+                12.,
+            ),
+            set(
+                PropertyAddress::Parameter {
+                    parameter: AMOUNT.into(),
+                    application: Some("amount-link".into()),
+                    blend: ExpressionBlend::Overwrite,
+                },
+                Unit::Control,
+                0.8,
+            ),
+            set(
+                PropertyAddress::ApplicationWeight {
+                    application: "turn-link".into(),
+                },
+                Unit::Weight,
+                0.25,
+            ),
+            set(
+                PropertyAddress::ApplicationWeight {
+                    application: "amount-link".into(),
+                },
+                Unit::Weight,
+                0.25,
+            ),
+        ];
+        if reverse {
+            edits.reverse();
+        }
+        let (_, change) = prepared(&session, |c| c.edit_function_batch(edits)).unwrap();
+        session.publish(change).unwrap();
+        let doc = session.snapshot().document();
+        let mut preview = MotionPreview::new(doc);
+        preview.seek(0.).unwrap();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        let index = doc
+            .rig()
+            .unwrap()
+            .bones
+            .iter()
+            .position(|b| b.id == HEAD)
+            .unwrap();
+        assert_eq!(pose.locals[index].rotation, 13.);
+        assert_eq!(preview.snapshot().parameters[AMOUNT], 0.2);
+        session.undo(session.version()).unwrap();
+    }
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(set(
+            PropertyAddress::ApplicationWeight {
+                application: "amount-link".into(),
+            },
+            Unit::Weight,
+            0.,
+        ))
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let mut preview = MotionPreview::new(session.snapshot().document());
+    let trace = preview.seek_with_trace(0., AMOUNT, |_, _| true).unwrap();
+    let index = trace
+        .sources
+        .iter()
+        .position(|s| s.record == "amount-link")
+        .unwrap();
+    let row = trace
+        .contributions
+        .iter()
+        .find(|c| c.source == index)
+        .unwrap();
+    assert_eq!(
+        trace.participation[index],
+        zipzi_animation::Participation::ZeroWeight
+    );
+    assert_eq!(
+        (row.value, row.weight, row.before, row.after),
+        (Some(0.5), Some(0.), Some(0.), Some(0.))
+    );
 }

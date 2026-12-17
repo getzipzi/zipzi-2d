@@ -44,12 +44,17 @@ struct Components {
 #[derive(Clone, Default)]
 pub(crate) struct ExpressionRuntime {
     activations: Vec<Activation>,
+    has_links: bool,
     next_activation: usize,
     playing: Vec<PlayingExpression>,
     projection_source: Option<zipzi_core::state::ContentId>,
     projections: BTreeMap<String, std::sync::Arc<zipzi_core::state::ExpressionProjection>>,
 }
 impl ExpressionRuntime {
+    pub(crate) fn has_links(&self) -> bool {
+        self.has_links
+    }
+
     pub(crate) fn first_schedule_difference(&self, other: &Self) -> Option<f32> {
         let common = self
             .activations
@@ -68,6 +73,7 @@ impl ExpressionRuntime {
     /// Only valid when the applied prefix is unchanged at this runtime's time.
     pub(crate) fn copy_schedule_from(&mut self, other: &Self) {
         self.activations.clone_from(&other.activations);
+        self.has_links = other.has_links;
     }
 
     pub(crate) fn heap_bytes(&self) -> usize {
@@ -115,6 +121,7 @@ impl ExpressionRuntime {
             .expression(id)
             .ok_or_else(|| AnimationError::MissingExpression(id.into()))?;
         let insertion = self.activations.partition_point(|item| item.time <= time);
+        self.has_links |= document.expression_calls(id).next().is_some();
         self.activations.insert(
             insertion,
             Activation {

@@ -353,3 +353,92 @@ fn registration_fades_are_per_activation_and_track_fades_take_precedence() {
     preview.advance(1.0).unwrap();
     assert_eq!(preview.advance(0.3).unwrap().active_motions.len(), 2);
 }
+
+#[test]
+fn turn_uses_the_control_input_even_when_only_rotation_reads_an_extra_node() {
+    use zipzi_core::{evaluation::EvaluatedRigPose, function::*};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function_v5/turn-v53.zipzi");
+    let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+        .load(&path, || true)
+        .unwrap();
+    let doc = &loaded.document;
+    let key = |name| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let head = "59000000-0000-4000-8000-000000000002";
+    let index = doc
+        .rig()
+        .unwrap()
+        .bones
+        .iter()
+        .position(|b| b.id == head)
+        .unwrap();
+    let y = key("ParamY");
+    for indirect in [false, true] {
+        let mut b = doc.builder();
+        b.edit_functions(|g, _| {
+            let unit = Unit::Degrees;
+            g.functions.insert(
+                "const20".into(),
+                FunctionDef::ScalarOp(ScalarOp::Constant { unit, value: 20. }),
+            );
+            let Some(FunctionDef::Composite(turn)) = g.functions.get_mut("HeadTurn") else {
+                unreachable!()
+            };
+            turn.inputs.push(Input {
+                id: "end".into(),
+                name: "End".into(),
+                domain: Domain::Value { unit },
+            });
+            let angle = turn.calls.iter_mut().find(|c| c.id == "angle").unwrap();
+            angle
+                .arguments
+                .insert("b".into(), Argument::Input("end".into()));
+            let Some(FunctionDef::Composite(root)) = g.functions.get_mut(CHARACTER_INSTANCE) else {
+                unreachable!()
+            };
+            root.calls.push(Call {
+                id: "twenty".into(),
+                function_id: "const20".into(),
+                ..Default::default()
+            });
+            let call = root.calls.iter_mut().find(|c| c.id == "head").unwrap();
+            call.arguments
+                .insert("x".into(), Argument::Input(y.clone()));
+            call.arguments.insert(
+                "end".into(),
+                if indirect {
+                    Argument::Output {
+                        call_id: "twenty".into(),
+                        output_id: "value".into(),
+                    }
+                } else {
+                    Argument::Constant { unit, value: 20. }
+                },
+            );
+            Ok(())
+        })
+        .unwrap();
+        let state = b.freeze().unwrap().state;
+        let mut preview = MotionPreview::new(&state);
+        preview.set_base_parameter(&y, 0.5).unwrap();
+        preview.set_base_parameter(&key("EyeOpen"), 0.).unwrap();
+        let mut pose = EvaluatedRigPose::default();
+        let snapshot = preview.seek(0.5).unwrap().clone();
+        assert_ne!(
+            snapshot.parameters[&y], 0.5,
+            "physics must change the shared input"
+        );
+        assert_eq!(snapshot.parameters[&key("Amount")], 0.5);
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        assert_eq!(pose.locals[index].rotation, 15.);
+        let (_, trace) = preview
+            .observe_with_trace(0.5, head, |_, _| true, Some(&mut pose), None)
+            .unwrap();
+        assert_eq!(preview.snapshot(), &snapshot);
+        assert_eq!(pose.locals[index].rotation, 15.);
+        assert!(trace
+            .contributions
+            .iter()
+            .any(|row| trace.sources[row.source].record == "turn-link" && row.value == Some(10.)));
+    }
+}

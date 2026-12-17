@@ -440,30 +440,38 @@ impl SkeletalClip {
         let data = &self.channels;
         let mut locals = base.to_vec();
         let mut channels = RigPoseChannels::default();
+        let mut observe = |record: &str, value, before, after| {
+            if let Some((t, slot, weight)) = &mut observation {
+                t.write(
+                    zipzi_core::function::SourceKind::Motion,
+                    &self.motion_id,
+                    record,
+                    crate::Contribution {
+                        activation: t.pose_activations.get(*slot).copied(),
+                        value: Some(value),
+                        weight: Some(*weight),
+                        before,
+                        after: Some(after),
+                        ..Default::default()
+                    },
+                );
+            }
+        };
         let mut apply_scalar =
             |record: &str, channel: Channel, target: &String, index: usize, v: f32| match channel {
-                Channel::Bone(c) => c.set(&mut locals[index], c.compose(c.value(base[index]), v)),
+                Channel::Bone(c) => {
+                    let before = c.value(locals[index]);
+                    let after = c.compose(c.value(base[index]), v);
+                    c.set(&mut locals[index], after);
+                    observe(record, v, Some(before), after);
+                }
                 Channel::Constraint(p) => {
                     let before = channels
                         .constraints
                         .entry(target.clone())
                         .or_default()
                         .insert(p, v);
-                    if let Some((t, slot, weight)) = &mut observation {
-                        t.write(
-                            zipzi_core::function::SourceKind::Motion,
-                            &self.motion_id,
-                            record,
-                            crate::Contribution {
-                                activation: t.pose_activations.get(*slot).copied(),
-                                value: Some(v),
-                                weight: Some(*weight),
-                                before,
-                                after: Some(v),
-                                ..Default::default()
-                            },
-                        );
-                    }
+                    observe(record, v, before, v);
                 }
                 Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue => {
                     let slot = &rig.expect("validated slot channel").slots[index];
@@ -911,6 +919,15 @@ impl SkeletalLibrary {
                 .sample_rig(rig, *time, base, trace.map(|t| (t, *slot, 1.)))
                 .map(Some);
         }
+        // For blended clips report the actual incoming and outgoing pose,
+        // including shortest-angle interpolation and earlier activations.
+        let bone_indices = trace.as_ref().map(|_| {
+            rig.into_iter()
+                .flat_map(|r| &r.bones)
+                .enumerate()
+                .map(|(i, bone)| (bone.id.as_str(), i))
+                .collect::<std::collections::HashMap<_, _>>()
+        });
         let mut result = SkeletalSample::from_base(base.to_vec());
         for (id, time, w, slot) in selected {
             let start = trace.as_ref().map_or(0, |t| t.contributions.len());
@@ -923,7 +940,14 @@ impl SkeletalLibrary {
             if let Some(t) = trace.as_deref_mut() {
                 for c in &mut t.contributions[start..] {
                     let source = &t.sources[c.source];
-                    if let (Some(target), Some(Channel::Constraint(ch))) =
+                    if let (Some(target), Some(Channel::Bone(ch))) =
+                        (&source.target, source.channel)
+                    {
+                        c.before = bone_indices
+                            .as_ref()
+                            .and_then(|indices| indices.get(target.as_str()))
+                            .map(|&i| ch.value(result.locals[i]));
+                    } else if let (Some(target), Some(Channel::Constraint(ch))) =
                         (&source.target, source.channel)
                     {
                         c.before = result
@@ -946,7 +970,14 @@ impl SkeletalLibrary {
             if let Some(t) = trace.as_deref_mut() {
                 for c in &mut t.contributions[start..] {
                     let source = &t.sources[c.source];
-                    if let (Some(target), Some(Channel::Constraint(ch))) =
+                    if let (Some(target), Some(Channel::Bone(ch))) =
+                        (&source.target, source.channel)
+                    {
+                        c.after = bone_indices
+                            .as_ref()
+                            .and_then(|indices| indices.get(target.as_str()))
+                            .map(|&i| ch.value(result.locals[i]));
+                    } else if let (Some(target), Some(Channel::Constraint(ch))) =
                         (&source.target, source.channel)
                     {
                         c.after = result

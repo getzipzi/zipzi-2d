@@ -307,19 +307,32 @@ fn apply_preset(
     Ok(())
 }
 
+// Property planning produces a complete application. Only the addressed
+// field may replace an earlier write to the same application in this batch.
+#[derive(Clone, Copy, PartialEq)]
+enum ApplicationUpdate {
+    Whole,
+    Source,
+    Weight,
+}
+
 fn apply_character(
+    update: ApplicationUpdate,
     graph: &mut FunctionGraph,
     writes: &mut BatchWrites,
     app_id: String,
     call: String,
     output: String,
     target: Target,
-    control: Option<ControlMix>,
-    rotation_weight: Option<Argument>,
+    mut control: Option<ControlMix>,
+    mut rotation_weight: Option<Argument>,
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.id == app_id);
     let mut output_id = None;
+    if previous.is_none() && update != ApplicationUpdate::Whole {
+        return Err(Status::error("MISSING_FUNCTION_APPLICATION", &app_id));
+    }
     if let Some(i) = previous {
         if !matches!(
             (&apps[i].target, &target),
@@ -330,6 +343,29 @@ fn apply_character(
         }
         let old = &apps[i];
         writes.release_weight(old);
+        match update {
+            ApplicationUpdate::Whole => {}
+            ApplicationUpdate::Source => {
+                if let Some(mix) = &mut control {
+                    if let Some(weight) = old.weight() {
+                        mix.weight = weight.clone();
+                    }
+                } else {
+                    rotation_weight = old.rotation_weight.clone();
+                }
+            }
+            ApplicationUpdate::Weight => {
+                if let Some(mut mix) = control {
+                    if let Some(current) = &old.control {
+                        mix.blend = current.blend;
+                    }
+                    apps[i].control = Some(mix);
+                } else {
+                    apps[i].rotation_weight = rotation_weight;
+                }
+                return Ok(());
+            }
+        }
         let export = exports
             .iter_mut()
             .find(|e| e.id == old.output_id)
@@ -377,6 +413,7 @@ fn apply_character(
 }
 
 fn apply(
+    update: ApplicationUpdate,
     writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
     catalog: &mut FunctionCatalog,
@@ -742,6 +779,7 @@ fn apply(
             weight,
         } => {
             apply_character(
+                update,
                 graph,
                 writes,
                 app_id,
@@ -772,6 +810,7 @@ fn apply(
                 },
             };
             apply_character(
+                update,
                 graph,
                 writes,
                 id,
@@ -1141,43 +1180,10 @@ impl DocumentBuilder {
         self.edit_function_batch(vec![edit])
     }
 
-    fn apply_stage_edits(&mut self, edits: Vec<FunctionEdit>) -> Result<Vec<FunctionEdit>, Status> {
+    fn apply_stage_edits(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
         use FunctionEdit::*;
-        let mut remaining = Vec::new();
         let mut stages = BTreeMap::new();
-        let properties = edits
-            .iter()
-            .any(|e| matches!(e, MapProperty { .. } | SetProperty { .. }))
-            .then(|| self.preview())
-            .transpose()?;
         for edit in edits {
-            if let MapProperty {
-                address,
-                source,
-                input,
-                from,
-                to,
-            } = edit
-            {
-                remaining.extend(
-                    properties
-                        .as_ref()
-                        .unwrap()
-                        .property_slot(&address)?
-                        .remap(source, input, from, to)?,
-                );
-                continue;
-            }
-            if let SetProperty { address, source } = edit {
-                remaining.extend(
-                    properties
-                        .as_ref()
-                        .unwrap()
-                        .property_slot(&address)?
-                        .edits(source)?,
-                );
-                continue;
-            }
             match edit {
                 BindExpression { expression, call } => {
                     self.bind_expression(&expression, call)?;
@@ -1192,10 +1198,7 @@ impl DocumentBuilder {
             let id = match &edit {
                 SharePhysics { group, .. } | IndependentPhysics { group, .. } => group.clone(),
                 ExpressionCurve { entry, .. } => entry.clone(),
-                _ => {
-                    remaining.push(edit);
-                    continue;
-                }
+                _ => unreachable!("ordinary edit"),
             };
 
             if stages.get(&id).is_some_and(|prior| prior != &edit) {
@@ -1236,21 +1239,41 @@ impl DocumentBuilder {
                 _ => unreachable!(),
             }
         }
-        Ok(remaining)
+        Ok(())
     }
 
     /// Validate a group of dependent edits as one graph. Multiple views of
     /// one source key must agree on its new value and coordinate.
     pub fn edit_function_batch(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
-        let mut ordinary = Vec::new();
+        use FunctionEdit::*;
+        let (stages, ordinary) = edits.into_iter().partition(|edit| {
+            matches!(
+                edit,
+                BindExpression { .. }
+                    | DisconnectExpression { .. }
+                    | ExpressionCurve { .. }
+                    | SharePhysics { .. }
+                    | IndependentPhysics { .. }
+            )
+        });
         self.write(|this| {
-            ordinary = this.apply_stage_edits(edits)?;
-            Ok(())
-        })?;
-        let edits = ordinary;
+            // edit_functions takes a preview before changing the library. Install
+            // stage references afterwards so they only see the finished graph.
+            this.apply_ordinary_edits(ordinary)?;
+            this.apply_stage_edits(stages)
+        })
+    }
+
+    fn apply_ordinary_edits(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+        use FunctionEdit::*;
         if edits.is_empty() {
             return Ok(());
         }
+        let properties = edits
+            .iter()
+            .any(|e| matches!(e, MapProperty { .. } | SetProperty { .. }))
+            .then(|| self.preview())
+            .transpose()?;
         let mut names = HashMap::new();
         if edits
             .iter()
@@ -1265,7 +1288,48 @@ impl DocumentBuilder {
         self.edit_functions(|graph, catalog| {
             let mut writes = BatchWrites::default();
             for edit in edits {
-                apply(&mut writes, graph, catalog, edit, &names)?;
+                let (address, plan) = match edit {
+                    MapProperty {
+                        address,
+                        source,
+                        input,
+                        from,
+                        to,
+                    } => {
+                        let slot = properties.as_ref().unwrap().property_slot(&address)?;
+                        (address, slot.remap(source, input, from, to)?)
+                    }
+                    SetProperty { address, source } => {
+                        let slot = properties.as_ref().unwrap().property_slot(&address)?;
+                        (address, slot.edits(source)?)
+                    }
+                    edit => {
+                        apply(
+                            ApplicationUpdate::Whole,
+                            &mut writes,
+                            graph,
+                            catalog,
+                            edit,
+                            &names,
+                        )?;
+                        continue;
+                    }
+                };
+                let update = match address {
+                    PropertyAddress::ApplicationWeight { .. } => ApplicationUpdate::Weight,
+                    PropertyAddress::BoneRotation {
+                        application: Some(_),
+                        ..
+                    }
+                    | PropertyAddress::Parameter {
+                        application: Some(_),
+                        ..
+                    } => ApplicationUpdate::Source,
+                    _ => ApplicationUpdate::Whole,
+                };
+                for edit in plan {
+                    apply(update, &mut writes, graph, catalog, edit, &names)?;
+                }
             }
             writes.finish(graph)
         })
