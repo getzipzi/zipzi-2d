@@ -642,26 +642,21 @@ class QueryFunctionCall(Query):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionConnections(Query):
-    """Page input and local output candidates for a call argument on this source.
-    Limit is 1 to 32. Each row includes unit, session requirement, edit
-    error and an optional explicit mapping for incompatible units.
+    """Resolve a property and page compatible sources, mappings and rejection reasons.
+    Each page accepts 1 to 32 records.
     """
     _variant = 'function_connections'
-    owner: str
-    call: str
-    port: str
+    address: common.PropertyAddress
     offset: int
     limit: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class QueryFunctionWeightConnections(Query):
-    """Page sources for an existing character application's Weight.
-    Includes suggested mappings and feedback errors. Limit is 1 to 32.
+class QueryFunctionSourcePlan(Query):
+    """Check a property edit on a disposable candidate and list the concrete changes.
     """
-    _variant = 'function_weight_connections'
-    application: str
-    offset: int
-    limit: int
+    _variant = 'function_source_plan'
+    address: common.PropertyAddress
+    source: common.FunctionValue | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionSamples(Query):
@@ -897,7 +892,7 @@ __all__ = [
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionInstances',
     'QueryFunctionInstance', 'QueryFunctionLocations', 'QueryFunctionCall', 'QueryFunctionConnections',
-    'QueryFunctionWeightConnections', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources',
+    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources',
     'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
     'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
     'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',

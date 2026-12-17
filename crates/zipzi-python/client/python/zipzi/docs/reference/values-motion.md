@@ -127,6 +127,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
 - [zipzi.values.ScalarGrid](values-motion.md#zipzi-values-scalargrid)
 - [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
+- [zipzi.values.ScalarOpIdentity](values-motion.md#zipzi-values-scalaropidentity)
 - [zipzi.values.ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant)
 - [zipzi.values.ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp)
 - [zipzi.values.ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd)
@@ -2175,7 +2176,23 @@ class ScalarOp(Value)
 
 ScalarOp variants; inspect subclasses for constructors.
 
-Variants: [ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant), [ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp), [ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd), [ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract), [ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply), [ScalarOpMin](values-motion.md#zipzi-values-scalaropmin), [ScalarOpMax](values-motion.md#zipzi-values-scalaropmax), [ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp), [ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
+Variants: [ScalarOpIdentity](values-motion.md#zipzi-values-scalaropidentity), [ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant), [ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp), [ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd), [ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract), [ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply), [ScalarOpMin](values-motion.md#zipzi-values-scalaropmin), [ScalarOpMax](values-motion.md#zipzi-values-scalaropmax), [ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp), [ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
+
+<a id="zipzi-values-scalaropidentity"></a>
+
+## zipzi.values.ScalarOpIdentity
+
+```python
+class ScalarOpIdentity(ScalarOp)
+```
+
+Identity variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-scalaropconstant"></a>
 

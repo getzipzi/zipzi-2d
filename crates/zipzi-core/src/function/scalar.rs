@@ -79,6 +79,7 @@ pub(super) fn sample(
         }
     }
     let value = match op {
+        ScalarOp::Identity { .. } => input(0),
         ScalarOp::Constant { value, .. } => value,
         ScalarOp::Add { .. } => input(0) + input(1),
         ScalarOp::Subtract { .. } => input(0) - input(1),

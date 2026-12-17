@@ -26,6 +26,7 @@ mod parameter_axis;
 mod playback_speed;
 mod ports;
 mod scalar;
+pub(crate) mod source_picker;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;

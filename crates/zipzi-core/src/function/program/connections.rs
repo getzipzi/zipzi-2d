@@ -1,4 +1,4 @@
-//! Source discovery for an existing local argument or control weight. Only the requested page
+//! Source discovery for a resolved property. Only the requested page
 //! performs edit validation. No trial builder is published or retained.
 use super::*;
 use crate::state::DocumentState;
@@ -6,8 +6,8 @@ use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct FunctionConnections {
-    pub unit: Unit,
-    pub current: FunctionValue,
+    #[serde(flatten)]
+    pub slot: PropertySlot,
     pub records: Vec<ConnectionSource>,
     pub next_offset: Option<usize>,
 }
@@ -222,34 +222,60 @@ impl FunctionBinding {
         from: [f32; 2],
         to: [f32; 2],
     ) -> Vec<FunctionEdit> {
-        let unit = self.unit;
-        let literal = |port: &str, unit, value| FunctionArgument {
-            port: port.into(),
-            value: FunctionValue::Constant { unit, value },
-        };
-        let id = uuid::Uuid::new_v4().to_string();
-        vec![
-            FunctionEdit::AddScalarOp {
-                owner: self.owner().into(),
-                id: id.clone(),
-                function: uuid::Uuid::new_v4().to_string(),
-                operation: ScalarOp::Remap { input, unit },
-                arguments: vec![
-                    FunctionArgument {
-                        port: "x".into(),
-                        value: source,
-                    },
-                    literal("from", input, from[0]),
-                    literal("to", input, from[1]),
-                    literal("start", unit, to[0]),
-                    literal("end", unit, to[1]),
-                ],
-            },
-            self.connect(FunctionValue::Output {
-                call: id,
-                output: ScalarOp::OUTPUT.into(),
-            }),
-        ]
+        let (op, output) = mapping(self.owner(), self.unit, source, input, from, to);
+        vec![op, self.connect(output)]
+    }
+}
+
+fn mapping(
+    owner: &str,
+    unit: Unit,
+    source: FunctionValue,
+    input: Unit,
+    from: [f32; 2],
+    to: [f32; 2],
+) -> (FunctionEdit, FunctionValue) {
+    let literal = |port: &str, unit, value| FunctionArgument {
+        port: port.into(),
+        value: FunctionValue::Constant { unit, value },
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    (
+        FunctionEdit::AddScalarOp {
+            owner: owner.into(),
+            id: id.clone(),
+            function: uuid::Uuid::new_v4().to_string(),
+            operation: ScalarOp::Remap { input, unit },
+            arguments: vec![
+                FunctionArgument {
+                    port: "x".into(),
+                    value: source,
+                },
+                literal("from", input, from[0]),
+                literal("to", input, from[1]),
+                literal("start", unit, to[0]),
+                literal("end", unit, to[1]),
+            ],
+        },
+        FunctionValue::Output {
+            call: id,
+            output: ScalarOp::OUTPUT.into(),
+        },
+    )
+}
+
+impl PropertySlot {
+    pub fn remap(
+        &self,
+        source: FunctionValue,
+        input: Unit,
+        from: [f32; 2],
+        to: [f32; 2],
+    ) -> Result<Vec<FunctionEdit>, Status> {
+        let (op, output) = mapping(self.owner(), self.unit, source, input, from, to);
+        let mut edits = vec![op];
+        edits.extend(self.edits(Some(output))?);
+        Ok(edits)
     }
 }
 
@@ -356,34 +382,21 @@ impl FunctionProgram {
 }
 
 impl DocumentState {
+    pub fn plan_function_source(
+        &self,
+        address: &PropertyAddress,
+        source: Option<FunctionValue>,
+    ) -> Result<Vec<FunctionEdit>, Status> {
+        let edits = self.property_slot(address)?.edits(source)?;
+        let mut trial = self.builder();
+        trial.edit_function_batch(edits.clone())?;
+        trial.preview()?;
+        Ok(edits)
+    }
+
     pub fn function_connections(
         &self,
-        owner: &str,
-        call: &str,
-        port: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<FunctionConnections, Status> {
-        let program = self.function_snapshot()?;
-        let binding = program.argument_binding(owner, call, port)?;
-        self.connection_page(&program, binding, offset, limit)
-    }
-
-    pub fn weight_connections(
-        &self,
-        application: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<FunctionConnections, Status> {
-        let program = self.function_snapshot()?;
-        let binding = program.weight_binding(application)?;
-        self.connection_page(&program, binding, offset, limit)
-    }
-
-    fn connection_page(
-        &self,
-        program: &FunctionProgram,
-        binding: FunctionBinding,
+        address: &PropertyAddress,
         offset: usize,
         limit: usize,
     ) -> Result<FunctionConnections, Status> {
@@ -393,58 +406,47 @@ impl DocumentState {
                 "Connection page size must be 1–32",
             ));
         }
-        let owner = binding.owner();
+        let program = self.function_snapshot()?;
+        let slot = self.resolve_property(&program, address)?;
+        let owner = slot.owner();
         let Some(FunctionDef::Composite(scope)) = program.definition(owner) else {
             return Err(Status::error("MISSING_COMPOSITE", owner));
         };
-        let unit = binding.unit;
+        let unit = slot.unit;
         let mut sources = program.scalar_sources(owner, scope).skip(offset);
         let mut records = Vec::new();
         for mut source in sources.by_ref().take(limit) {
-            if unit != source.unit {
+            let mismatch = unit != source.unit;
+            let plan = if mismatch {
                 source.error = Some(Status::error(
                     "INCOMPATIBLE_FUNCTION_INPUT",
-                    match &binding.destination {
-                        Destination::Argument { call, port, .. } => {
-                            format!("{owner}/{call}/{port} ({:?} → {unit:?})", source.unit)
-                        }
-                        Destination::Weight { id, .. } => {
-                            format!("{owner}/{id}/weight ({:?} → {unit:?})", source.unit)
-                        }
-                    },
+                    format!("{address:?} ({:?} → {unit:?})", source.unit),
                 ));
-                if !source.requires_session {
-                    source.suggested_mapping = Some(ScalarOp::Remap {
-                        input: source.unit,
-                        unit,
-                    });
-                    // A unit conversion cannot fix cycles or a locked target.
-                    // Probe a valid interval before offering the mapping.
-                    let mut trial = self.builder();
-                    let edits =
-                        binding.remap(source.value.clone(), source.unit, [0., 1.], [0., 1.]);
-                    if let Err(e) = trial
-                        .edit_function_batch(edits)
-                        .and_then(|_| trial.preview())
-                    {
-                        source.suggested_mapping = None;
-                        source.error = Some(e);
-                    }
-                }
+                source.suggested_mapping = Some(ScalarOp::Remap {
+                    input: source.unit,
+                    unit,
+                });
+                slot.remap(source.value.clone(), source.unit, [0., 1.], [0., 1.])
             } else {
-                let mut builder = self.builder();
-                source.error = builder
-                    .edit_function(binding.connect(source.value.clone()))
-                    .and_then(|_| builder.preview())
-                    .err();
+                slot.edits(Some(source.value.clone()))
+            };
+            let mut trial = self.builder();
+            if let Err(error) = plan
+                .and_then(|edits| trial.edit_function_batch(edits))
+                .and_then(|_| trial.preview())
+            {
+                source.suggested_mapping = None;
+                source.error = Some(error);
+            }
+            if source.requires_session {
+                source.suggested_mapping = None;
             }
             records.push(source);
         }
         let next_offset = sources.next().map(|_| offset + records.len());
         drop(sources);
         Ok(FunctionConnections {
-            unit,
-            current: binding.current,
+            slot,
             records,
             next_offset,
         })

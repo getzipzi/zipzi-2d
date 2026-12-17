@@ -403,7 +403,7 @@ class Session:
             | v.QueryFunctionLocations
             | v.QueryFunctionCall
             | v.QueryFunctionConnections
-            | v.QueryFunctionWeightConnections
+            | v.QueryFunctionSourcePlan
             | v.QueryFunctionSamples
             | v.QueryFunctionControls
             | v.QueryMeshDeformSample
@@ -922,7 +922,7 @@ class Draft:
             | v.QueryFunctionLocations
             | v.QueryFunctionCall
             | v.QueryFunctionConnections
-            | v.QueryFunctionWeightConnections
+            | v.QueryFunctionSourcePlan
             | v.QueryFunctionSamples
             | v.QueryFunctionControls
             | v.QueryMeshDeformSample

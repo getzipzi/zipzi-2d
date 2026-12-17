@@ -17,6 +17,7 @@ pub(super) enum ConstraintRow {
     Path,
     Physics,
     Mappings,
+    Source(zipzi_core::skeleton::ConstraintChannel),
 }
 impl ConstraintRow {
     pub(super) fn rows(c: &RigConstraint) -> Vec<Self> {
@@ -36,6 +37,11 @@ impl ConstraintRow {
             rows.push(Self::Reference(Reference::Driver));
         }
         rows.push(Self::Skin);
+        for (channel, _) in c.setup_channels() {
+            if zipzi_core::function::constraint_input_unit(&c.kind, channel).is_some() {
+                rows.push(Self::Source(channel));
+            }
+        }
         match c.kind {
             ConstraintKind::Transform { ref mappings, .. } if mappings.is_empty() => {
                 rows.push(Self::Mappings)
@@ -53,6 +59,7 @@ impl ConstraintRow {
             Self::Path => "constraint-active-path".into(),
             Self::Physics => "constraint-audition".into(),
             Self::Mappings => "constraint-mapping-add".into(),
+            Self::Source(channel) => format!("source-{channel:?}"),
         }
     }
 }
@@ -82,6 +89,37 @@ impl PropertiesPanel {
             let field = FieldTarget::new(context, record);
             let owner = owner.downgrade();
             let controls = match row {
+                ConstraintRow::Source(channel) => {
+                    use gpui_kit::component::menu::DropdownMenu;
+                    use zipzi_core::function::PropertyAddress;
+                    let address = PropertyAddress::Constraint {
+                        constraint: record.id.clone(),
+                        channel,
+                    };
+                    let id =
+                        SharedString::from(format!("property-source-{}-{channel:?}", record.id));
+                    let name = crate::panels::timeline::constraint_channel_name(channel);
+                    let connected = model
+                        .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
+                        .any(|a| {
+                            zipzi_core::function::constraint_input(a)
+                                == Some((record.id.as_str(), channel))
+                        });
+                    let button = compact::button(Button::new(id))
+                        .disabled(disabled)
+                        .selected(connected)
+                        .label(t!("timeline.property_source"))
+                        .dropdown_menu(move |menu, w, cx| {
+                            crate::panels::timeline::source_picker::menu(
+                                menu,
+                                owner.clone(),
+                                address.clone(),
+                                w,
+                                cx,
+                            )
+                        });
+                    compact::property_row(name, button, cx).into_any_element()
+                }
                 ConstraintRow::Reference(r) => {
                     fields::reference_row(r, &field, doc, owner, disabled, window, cx)
                 }

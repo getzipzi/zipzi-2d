@@ -34,6 +34,8 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal)
 - [zipzi.values.FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
 - [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+- [zipzi.values.FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty)
+- [zipzi.values.FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty)
 - [zipzi.values.FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure)
 - [zipzi.values.FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate)
 - [zipzi.values.FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite)
@@ -64,6 +66,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics)
 - [zipzi.values.FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics)
 - [zipzi.values.FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+- [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput)
 - [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
 - [zipzi.values.FunctionValueInput](values-common.md#zipzi-values-functionvalueinput)
 - [zipzi.values.FunctionValueConstant](values-common.md#zipzi-values-functionvalueconstant)
@@ -77,6 +80,11 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ObjectTargetMesh](values-common.md#zipzi-values-objecttargetmesh)
 - [zipzi.values.ObjectTargetPart](values-common.md#zipzi-values-objecttargetpart)
 - [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2)
+- [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+- [zipzi.values.PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument)
+- [zipzi.values.PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight)
+- [zipzi.values.PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint)
+- [zipzi.values.PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
@@ -516,7 +524,44 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+Variants: [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+
+<a id="zipzi-values-functioneditsetproperty"></a>
+
+## zipzi.values.FunctionEditSetProperty
+
+```python
+class FunctionEditSetProperty(FunctionEdit)
+```
+
+Connect a source or explicitly disconnect according to the resolved property.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `PropertyAddress` | Required |  |
+| `source` | `FunctionValue \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-functioneditmapproperty"></a>
+
+## zipzi.values.FunctionEditMapProperty
+
+```python
+class FunctionEditMapProperty(FunctionEdit)
+```
+
+Insert a Remap with explicit input and output intervals before connecting.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `PropertyAddress` | Required |  |
+| `source` | `FunctionValue` | Required |  |
+| `input` | `Unit` | Required |  |
+| `from_` | `tuple[float, ...]` | Required |  |
+| `to` | `tuple[float, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-functioneditextractpure"></a>
 
@@ -879,9 +924,9 @@ A missing source disconnects it, revealing the unchanged setup value.
 | --- | --- | --- | --- |
 | `constraint` | `str` | Required |  |
 | `channel` | `rig.ConstraintChannel` | Required |  |
-| `source` | `FunctionValue \| None` | `null` (`None`) |  |
+| `source` | `FunctionOutput \| None` | `null` (`None`) |  |
 
-Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput)
 
 <a id="zipzi-values-functioneditapplycontrol"></a>
 
@@ -1087,6 +1132,21 @@ An empty tail returns to a constant. Time is local to each activation.
 | `segments` | `tuple[motion.MotionSegment, ...]` | Required |  |
 
 Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
+
+<a id="zipzi-values-functionoutput"></a>
+
+## zipzi.values.FunctionOutput
+
+```python
+class FunctionOutput(Value)
+```
+
+A confirmed local producer. A raw input or literal must be adapted first.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
 
 <a id="zipzi-values-functionvalue"></a>
 
@@ -1342,6 +1402,88 @@ imported f32 runtime position must remain reversible before evaluation.
 | --- | --- | --- | --- |
 | `x` | `float` | Required | Horizontal coordinate; its space and units are determined by the containing geometry or<br>pose. |
 | `y` | `float` | Required | Vertical coordinate; its space and units are determined by the containing geometry or pose. |
+
+<a id="zipzi-values-propertyaddress"></a>
+
+## zipzi.values.PropertyAddress
+
+```python
+class PropertyAddress(Value)
+```
+
+An address is resolved against the current document. Omit application
+when adding a new contribution to a parameter.
+
+Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint), [PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
+
+<a id="zipzi-values-propertyaddressargument"></a>
+
+## zipzi.values.PropertyAddressArgument
+
+```python
+class PropertyAddressArgument(PropertyAddress)
+```
+
+Argument variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `port` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressapplicationweight"></a>
+
+## zipzi.values.PropertyAddressApplicationWeight
+
+```python
+class PropertyAddressApplicationWeight(PropertyAddress)
+```
+
+ApplicationWeight variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressconstraint"></a>
+
+## zipzi.values.PropertyAddressConstraint
+
+```python
+class PropertyAddressConstraint(PropertyAddress)
+```
+
+Constraint variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `channel` | `rig.ConstraintChannel` | Required |  |
+
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressparameter"></a>
+
+## zipzi.values.PropertyAddressParameter
+
+```python
+class PropertyAddressParameter(PropertyAddress)
+```
+
+Parameter variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+| `application` | `str \| None` | `null` (`None`) |  |
+| `blend` | `expressions.ExpressionBlend` | Required |  |
+
+Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 
 <a id="zipzi-values-querysource"></a>
 

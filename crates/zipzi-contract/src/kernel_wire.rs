@@ -137,22 +137,17 @@ pub enum Query {
         offset: usize,
         limit: usize,
     },
-    /// Page input and local output candidates for a call argument on this source.
-    /// Limit is 1 to 32. Each row includes unit, session requirement, edit
-    /// error and an optional explicit mapping for incompatible units.
+    /// Resolve a property and page compatible sources, mappings and rejection reasons.
+    /// Each page accepts 1 to 32 records.
     FunctionConnections {
-        owner: String,
-        call: String,
-        port: String,
+        address: crate::function::PropertyAddress,
         offset: usize,
         limit: usize,
     },
-    /// Page sources for an existing character application's Weight.
-    /// Includes suggested mappings and feedback errors. Limit is 1 to 32.
-    FunctionWeightConnections {
-        application: String,
-        offset: usize,
-        limit: usize,
+    /// Check a property edit on a disposable candidate and list the concrete changes.
+    FunctionSourcePlan {
+        address: crate::function::PropertyAddress,
+        source: Option<crate::function::FunctionValue>,
     },
     /// Sample a composite without playback or events. Supply every declared
     /// input in native units. An empty outputs list requests all outputs.
@@ -328,7 +323,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("FunctionLocations", Record),
         ("FunctionCall", Record),
         ("FunctionConnections", Record),
-        ("FunctionWeightConnections", Record),
+        ("FunctionSourcePlan", Record),
         ("FunctionSamples", Record),
         ("FunctionControls", Record),
         ("FunctionSources", Records),

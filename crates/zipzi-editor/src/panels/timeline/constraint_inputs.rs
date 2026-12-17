@@ -112,8 +112,27 @@ impl FunctionEditor {
                 ))))
                 .label(name)
                 .selected(linked)
-                .dropdown_menu(move |menu, _, _| {
+                .dropdown_menu(move |menu, w, cx| {
                     let mut menu = compact::menu(menu).scrollable(true);
+                    let address = zipzi_core::function::PropertyAddress::Constraint {
+                        constraint: target.clone(),
+                        channel: ch,
+                    };
+                    let prop_owner = host.clone();
+                    menu = menu.submenu(
+                        t!("timeline.property_source").into_owned(),
+                        w,
+                        cx,
+                        move |m, w, cx| {
+                            super::source_picker::menu(
+                                m,
+                                prop_owner.clone(),
+                                address.clone(),
+                                w,
+                                cx,
+                            )
+                        },
+                    );
                     let current = current(&model, &target, ch);
                     let setup = t!("timeline.constraint_setup").into_owned();
                     let old = current
@@ -127,9 +146,11 @@ impl FunctionEditor {
                                  source: Option<FunctionValue>| {
                         let summary = format!("{label}   {old} → {text}{masks}");
                         let (panel, at, key) = (panel.clone(), at.clone(), SharedString::from(key));
-                        edits.push(FunctionEdit::SetConstraintInput {
-                            constraint: target.clone(),
-                            channel: ch,
+                        edits.push(FunctionEdit::SetProperty {
+                            address: zipzi_core::function::PropertyAddress::Constraint {
+                                constraint: target.clone(),
+                                channel: ch,
+                            },
                             source,
                         });
                         menu.item(

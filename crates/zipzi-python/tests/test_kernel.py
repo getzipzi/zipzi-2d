@@ -1747,7 +1747,8 @@ class Lifecycle(ObservationCases):
                 leaf = draft.query(v.QueryFunctionDefinition(definition='mix-eye')).value
                 self.assertEqual(dict(leaf['scalar_inputs']), {'a': 'ratio', 'b': 'ratio', 'k': 'weight'})
                 self.assertEqual(dict(leaf['scalar_outputs']), {'value': 'ratio'})
-                page = v.QueryFunctionConnections(owner='response', call='eye', port='a',
+                page = v.QueryFunctionConnections(address=v.PropertyAddressArgument(
+                    owner='response', call='eye', port='a'),
                                                   offset=0, limit=2)
                 options = draft.query(page).value
                 self.assertEqual(options['unit'], 'ratio')
@@ -1962,6 +1963,7 @@ class Lifecycle(ObservationCases):
     def test_function_v5_paged_occurrences_and_scoped_readers(self):
         with self.factory() as runtime:
             self.assertIn('function_inspection_v5', runtime.capabilities())
+            self.assertIn('function_properties_v5', runtime.capabilities())
             session = runtime.sessions.create()
             with session.open(ROOT / 'fixtures/function_v4/smile-v53.zipzi') as job:
                 job.wait(timeout=15)
@@ -2030,21 +2032,31 @@ class Lifecycle(ObservationCases):
             self.assertEqual(existing['kind'], 'constraint_input')
             self.assertTrue(existing['inputs'])
             self.assertFalse(session.query(source(v.ConstraintChannel.MIX)).value)
-            def edits(channel, unit, value):
-                name = channel.value + '-fixed'
-                return (v.FunctionEditAddScalarOp(owner='character', id=name, function=name,
-                            operation=v.ScalarOpConstant(unit=unit, value=value), arguments=()),
-                        v.FunctionEditSetConstraintInput(constraint=slider, channel=channel,
-                            source=v.FunctionValueOutput(call=name, output='value')))
-            command = v.CommandFunction(edits=edits(v.ConstraintChannel.TIME, v.Unit.SECONDS, .4)
-                                        + edits(v.ConstraintChannel.MIX, v.Unit.WEIGHT, .5))
+            def edit(channel, unit, value):
+                address = v.PropertyAddressConstraint(constraint=slider, channel=channel)
+                source = v.FunctionValueConstant(unit=unit, value=value)
+                return v.FunctionEditSetProperty(address=address, source=source)
+            time = edit(v.ConstraintChannel.TIME, v.Unit.SECONDS, .4)
+            command = v.CommandFunction(edits=(time, edit(v.ConstraintChannel.MIX, v.Unit.WEIGHT, .5)))
+            props = v.QueryFunctionConnections(address=time.address, offset=0, limit=8)
+            initial = session.query(props).value
+            self.assertEqual(initial['unit'], 'seconds')
+            self.assertEqual(initial['disconnect'], 'setup')
+            self.assertEqual(initial['current']['kind'], 'output')
+            preflight = v.QueryFunctionSourcePlan(address=time.address, source=time.source)
+            steps = session.query(preflight).value
+            self.assertEqual([e['kind'] for e in steps], ['add_scalar_op', 'set_constraint_input'])
+            self.assertEqual(steps[0]['operation']['op'], 'constant')
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(replace(preflight, source=v.FunctionValueConstant(
+                    unit=v.Unit.DEGREES, value=.4)))
             with session.draft('Preview two channels') as draft:
                 draft.apply(command)
                 candidate, = draft.query(query).value
                 self.assertFalse(candidate['inputs'])
-                self.assertEqual(candidate['path'], ('time-fixed',))
+                self.assertEqual(candidate['path'], (draft.query(props).value['current']['call'],))
                 mix, = draft.query(source(v.ConstraintChannel.MIX)).value
-                self.assertEqual(mix['path'], ('mix-fixed',))
+                self.assertNotEqual(mix['path'], candidate['path'])
                 draft.cancel()
             self.assertEqual(session.query(query).value, (existing,))
             with session.draft('Set two channels') as draft:
@@ -2080,7 +2092,8 @@ class Lifecycle(ObservationCases):
             inputs = {joy: 1., smile: 0., eye: 1.}
             outputs = ('apply-NarrowEyes',)
             query = v.QueryFunctionControls(inputs=inputs, outputs=outputs)
-            weights = v.QueryFunctionWeightConnections(application=outputs[0], offset=0, limit=32)
+            weights = v.QueryFunctionConnections(address=v.PropertyAddressApplicationWeight(
+                application=outputs[0]), offset=0, limit=32)
 
             def check(reader, delta):
                 options = reader.query(weights).value

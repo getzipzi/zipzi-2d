@@ -6,6 +6,8 @@ use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
 use crate::evaluation::function_grid::{GridScratch, ScalarSelection};
 use std::sync::Arc;
 mod connections;
+mod properties;
+pub use properties::{DisconnectPolicy, PropertySlot, ReadPosition};
 #[path = "controls.rs"]
 mod controls;
 pub use connections::{ConnectionSource, FunctionBinding, FunctionConnections};

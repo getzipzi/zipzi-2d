@@ -26,9 +26,54 @@ pub enum ExtractionScope {
     Upstream,
 }
 
+/// A confirmed local producer. A raw input or literal must be adapted first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct FunctionOutput {
+    pub call: String,
+    pub output: String,
+}
+
+/// An address is resolved against the current document. Omit application
+/// when adding a new contribution to a parameter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PropertyAddress {
+    Argument {
+        owner: String,
+        call: String,
+        port: String,
+    },
+    ApplicationWeight {
+        application: String,
+    },
+    Constraint {
+        constraint: String,
+        channel: crate::skeleton::ConstraintChannel,
+    },
+    Parameter {
+        parameter: String,
+        application: Option<String>,
+        blend: crate::document::ExpressionBlend,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
+    /// Connect a source or explicitly disconnect according to the resolved property.
+    SetProperty {
+        address: PropertyAddress,
+        source: Option<FunctionValue>,
+    },
+    /// Insert a Remap with explicit input and output intervals before connecting.
+    MapProperty {
+        address: PropertyAddress,
+        source: FunctionValue,
+        input: Unit,
+        from: [f32; 2],
+        to: [f32; 2],
+    },
     /// Move selected pure calls, optionally including upstream calls, into
     /// a named definition. Preserve the original public inputs and outputs.
     ExtractPure {
@@ -163,7 +208,7 @@ pub enum FunctionEdit {
     SetConstraintInput {
         constraint: String,
         channel: crate::skeleton::ConstraintChannel,
-        source: Option<FunctionValue>,
+        source: Option<FunctionOutput>,
     },
     /// Create or retarget one application of a character call's scalar result.
     ApplyControl {

@@ -352,6 +352,11 @@ impl Editor {
         result
     }
 
+    /// Keep the originating inspector selection and playhead on the return path.
+    pub fn open_property_definition(&mut self, doc: DocumentId, definition: &str) -> Result<()> {
+        self.follow_source(|editor| editor.open_function_definition(doc, definition))
+    }
+
     pub fn open_function_source(&mut self, doc: DocumentId, route: &SourceRoute) -> Result<()> {
         self.follow_source(|this| this.open_source_route(doc, route))
     }

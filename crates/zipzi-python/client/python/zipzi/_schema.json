@@ -9656,6 +9656,102 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Connect a source or explicitly disconnect according to the resolved property.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "address",
+              "rust_name": "address",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyAddress"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionValue"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_property",
+          "rust_name": "SetProperty"
+        },
+        {
+          "doc": "Insert a Remap with explicit input and output intervals before connecting.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "address",
+              "rust_name": "address",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyAddress"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "FunctionValue"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "input",
+              "rust_name": "input",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "from",
+              "rust_name": "from",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 2
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "to",
+              "rust_name": "to",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 2
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "map_property",
+          "rust_name": "MapProperty"
+        },
+        {
           "doc": "Move selected pure calls, optionally including upstream calls, into\na named definition. Preserve the original public inputs and outputs.",
           "fields": [
             {
@@ -10529,7 +10625,7 @@
               "shape": {
                 "item": {
                   "kind": "ref",
-                  "name": "FunctionValue"
+                  "name": "FunctionOutput"
                 },
                 "kind": "optional"
               },
@@ -10972,6 +11068,33 @@
           "rust_name": "ExpressionCurve"
         }
       ]
+    },
+    "FunctionOutput": {
+      "doc": "A confirmed local producer. A raw input or literal must be adapted first.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "call",
+          "rust_name": "call",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "output",
+          "rust_name": "output",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::edit::FunctionOutput",
+      "transparent": false,
+      "tuple": false
     },
     "FunctionValue": {
       "content": null,
@@ -23643,6 +23766,130 @@
       "transparent": false,
       "tuple": false
     },
+    "PropertyAddress": {
+      "content": null,
+      "doc": "An address is resolved against the current document. Omit application\nwhen adding a new contribution to a parameter.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::edit::PropertyAddress",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "port",
+              "rust_name": "port",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "argument",
+          "rust_name": "Argument"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "application_weight",
+          "rust_name": "ApplicationWeight"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "ConstraintChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "constraint",
+          "rust_name": "Constraint"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "blend",
+              "rust_name": "blend",
+              "shape": {
+                "kind": "ref",
+                "name": "ExpressionBlend"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter",
+          "rust_name": "Parameter"
+        }
+      ]
+    },
     "PropertyPatch": {
       "content": null,
       "kind": "serde_enum",
@@ -24165,32 +24412,15 @@
           "rust_name": "FunctionCall"
         },
         {
-          "doc": "Page input and local output candidates for a call argument on this source.\nLimit is 1 to 32. Each row includes unit, session requirement, edit\nerror and an optional explicit mapping for incompatible units.",
+          "doc": "Resolve a property and page compatible sources, mappings and rejection reasons.\nEach page accepts 1 to 32 records.",
           "fields": [
             {
               "doc": "",
-              "name": "owner",
-              "rust_name": "owner",
+              "name": "address",
+              "rust_name": "address",
               "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "call",
-              "rust_name": "call",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "port",
-              "rust_name": "port",
-              "shape": {
-                "kind": "string"
+                "kind": "ref",
+                "name": "PropertyAddress"
               },
               "skip": false
             },
@@ -24218,39 +24448,36 @@
           "rust_name": "FunctionConnections"
         },
         {
-          "doc": "Page sources for an existing character application's Weight.\nIncludes suggested mappings and feedback errors. Limit is 1 to 32.",
+          "doc": "Check a property edit on a disposable candidate and list the concrete changes.",
           "fields": [
             {
               "doc": "",
-              "name": "application",
-              "rust_name": "application",
+              "name": "address",
+              "rust_name": "address",
               "shape": {
-                "kind": "string"
+                "kind": "ref",
+                "name": "PropertyAddress"
               },
               "skip": false
             },
             {
+              "default": null,
               "doc": "",
-              "name": "offset",
-              "rust_name": "offset",
+              "name": "source",
+              "rust_name": "source",
               "shape": {
-                "kind": "usize"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "limit",
-              "rust_name": "limit",
-              "shape": {
-                "kind": "usize"
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionValue"
+                },
+                "kind": "optional"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "function_weight_connections",
-          "rust_name": "FunctionWeightConnections"
+          "name": "function_source_plan",
+          "rust_name": "FunctionSourcePlan"
         },
         {
           "doc": "Sample a composite without playback or events. Supply every declared\ninput in native units. An empty outputs list requests all outputs.\nEach result includes the leaf ID, call path, arguments and typed value.",
@@ -28401,6 +28628,23 @@
       "name": "zipzi_contract::function::scalar::ScalarOp",
       "tag": "op",
       "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "identity",
+          "rust_name": "Identity"
+        },
         {
           "fields": [
             {
@@ -34267,7 +34511,7 @@
         }
       ],
       [
-        "FunctionWeightConnections",
+        "FunctionSourcePlan",
         {
           "shape": "record"
         }

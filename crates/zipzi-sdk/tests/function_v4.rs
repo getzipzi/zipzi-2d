@@ -314,9 +314,17 @@ fn connection_pages_explain_type_and_control_cycles_without_an_edit() {
     let doc = session.snapshot().document();
     let history = session.history_state();
     let first = doc
-        .function_connections(RESPONSE, "eyeRatio", "b", 0, 2)
+        .function_connections(
+            &PropertyAddress::Argument {
+                owner: RESPONSE.into(),
+                call: "eyeRatio".into(),
+                port: "b".into(),
+            },
+            0,
+            2,
+        )
         .unwrap();
-    assert_eq!(first.unit, Unit::Ratio);
+    assert_eq!(first.slot.unit, Unit::Ratio);
     assert_eq!(first.next_offset, Some(2));
     assert_eq!(
         first.records[0].error.as_ref().unwrap().code,
@@ -330,17 +338,33 @@ fn connection_pages_explain_type_and_control_cycles_without_an_edit() {
         })
     );
     let rest = doc
-        .function_connections(RESPONSE, "eyeRatio", "b", 2, 8)
+        .function_connections(
+            &PropertyAddress::Argument {
+                owner: RESPONSE.into(),
+                call: "eyeRatio".into(),
+                port: "b".into(),
+            },
+            2,
+            8,
+        )
         .unwrap();
     assert_eq!(rest.next_offset, None);
-    assert_eq!(rest.records[0].value, first.current);
+    assert_eq!(Some(rest.records[0].value.clone()), first.slot.current);
     assert!(rest.records[0].error.is_none());
     assert_eq!(
         rest.records[1].error.as_ref().unwrap().code,
         "FUNCTION_OUTPUT_CYCLE"
     );
     let links = doc
-        .function_connections(CHARACTER_INSTANCE, USE, "smile", 0, 32)
+        .function_connections(
+            &PropertyAddress::Argument {
+                owner: CHARACTER_INSTANCE.into(),
+                call: USE.into(),
+                port: "smile".into(),
+            },
+            0,
+            32,
+        )
         .unwrap();
     let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap();
     let cycle = links
@@ -350,10 +374,26 @@ fn connection_pages_explain_type_and_control_cycles_without_an_edit() {
         .unwrap();
     assert_eq!(cycle.error.as_ref().unwrap().code, "CONTROL_CYCLE");
     assert!(doc
-        .function_connections(RESPONSE, "eyeRatio", "b", 0, 33)
+        .function_connections(
+            &PropertyAddress::Argument {
+                owner: RESPONSE.into(),
+                call: "eyeRatio".into(),
+                port: "b".into()
+            },
+            0,
+            33
+        )
         .is_err());
     assert!(doc
-        .function_connections(RESPONSE, "eyeRatio", "ghost", 0, 1)
+        .function_connections(
+            &PropertyAddress::Argument {
+                owner: RESPONSE.into(),
+                call: "eyeRatio".into(),
+                port: "ghost".into()
+            },
+            0,
+            1
+        )
         .is_err());
     assert_eq!(session.history_state(), history);
 }
@@ -370,8 +410,16 @@ fn property_driver_maps_a_control_to_weight_and_rejects_feedback() {
     let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap().id.clone();
     let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
     let application = "apply-NarrowEyes";
-    let page = doc.weight_connections(application, 0, 32).unwrap();
-    assert_eq!(page.unit, Unit::Weight);
+    let page = doc
+        .function_connections(
+            &PropertyAddress::ApplicationWeight {
+                application: application.into(),
+            },
+            0,
+            32,
+        )
+        .unwrap();
+    assert_eq!(page.slot.unit, Unit::Weight);
     let source = |id: &str| {
         page.records
             .iter()
@@ -387,23 +435,17 @@ fn property_driver_maps_a_control_to_weight_and_rejects_feedback() {
             unit: Unit::Weight
         })
     );
-    let binding = doc
-        .function_program()
-        .unwrap()
-        .weight_binding(application)
-        .unwrap();
-    let plan = |id: &str| {
-        binding.remap(
-            source(id).value.clone(),
-            source(id).unit,
-            [0., 1.],
-            [0., 0.5],
-        )
+    let plan = |id: &str| FunctionEdit::MapProperty {
+        address: page.slot.address.clone(),
+        source: source(id).value.clone(),
+        input: source(id).unit,
+        from: [0., 1.],
+        to: [0., 0.5],
     };
     let baseline = session.history_state();
-    assert!(prepared(&session, |c| c.edit_function_batch(plan(&eye))).is_err());
+    assert!(prepared(&session, |c| c.edit_function(plan(&eye))).is_err());
     assert_eq!(session.history_state(), baseline);
-    let (_, change) = prepared(&session, |c| c.edit_function_batch(plan(&joy))).unwrap();
+    let (_, change) = prepared(&session, |c| c.edit_function(plan(&joy))).unwrap();
     session.publish(change).unwrap();
     let doc = session.snapshot().document();
     let value = |joy_value| {
@@ -426,7 +468,10 @@ fn property_driver_maps_a_control_to_weight_and_rejects_feedback() {
         .unwrap();
     assert!(mapped.before_mapping.is_none());
     let (_, change) = prepared(&session, |c| {
-        c.edit_function(mapped.connect(binding.current))
+        c.edit_function(FunctionEdit::SetProperty {
+            address: page.slot.address,
+            source: None,
+        })
     })
     .unwrap();
     session.publish(change).unwrap();
@@ -766,4 +811,71 @@ fn exact_and_upstream_extraction_keep_the_same_pose_and_distinct_boundaries() {
         session.redo(session.version()).unwrap();
         verify(session.snapshot().document());
     }
+}
+
+#[test]
+fn parameter_property_add_replace_and_remove_are_independent() {
+    use zipzi_core::document::ExpressionBlend;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let original = doc.function_data().unwrap();
+    let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
+    let address = |application| PropertyAddress::Parameter {
+        parameter: CHEEK.into(),
+        application,
+        blend: ExpressionBlend::Add,
+    };
+    let input = |id: &str| Some(FunctionValue::Input { input: id.into() });
+    assert!(doc
+        .plan_function_source(&address(None), input(CHEEK))
+        .is_err());
+    let edits = doc
+        .plan_function_source(&address(None), input(&joy))
+        .unwrap();
+    let [FunctionEdit::AddScalarOp {
+        operation: ScalarOp::Identity {
+            unit: Unit::Control,
+        },
+        ..
+    }, FunctionEdit::ApplyControl { id, .. }] = edits.as_slice()
+    else {
+        panic!("{edits:?}")
+    };
+    let dest = address(Some(id.clone()));
+    let (_, change) = prepared(&session, |c| c.edit_function_batch(edits)).unwrap();
+    session.publish(change).unwrap();
+    for (source, expected) in [
+        (
+            Some(FunctionValue::Constant {
+                unit: Unit::Control,
+                value: 0.25,
+            }),
+            0.45,
+        ),
+        (None, 0.2),
+    ] {
+        let (_, change) = prepared(&session, |c| {
+            c.edit_function(FunctionEdit::SetProperty {
+                address: dest.clone(),
+                source,
+            })
+        })
+        .unwrap();
+        session.publish(change).unwrap();
+        let doc = session.snapshot().document();
+        let mut args = Arguments::from([(joy.clone(), 0.5)]);
+        doc.apply_character_controls(&mut args).unwrap();
+        assert!((args[CHEEK] - expected).abs() < 1e-6);
+    }
+    for _ in 0..3 {
+        session.undo(session.version()).unwrap();
+    }
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        original
+    );
 }

@@ -1332,6 +1332,13 @@ class ScalarOp(Value):
     _type = 'ScalarOp'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpIdentity(ScalarOp):
+    """Identity variant of ScalarOp.
+    """
+    _variant = 'identity'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarOpConstant(ScalarOp):
     """Constant variant of ScalarOp.
     """
@@ -1553,10 +1560,11 @@ __all__ = [
     'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind', 'MotionTrackSummary',
     'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetParameter',
     'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCell',
-    'ScalarCurve', 'ScalarGrid', 'ScalarOp', 'ScalarOpConstant',
-    'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply',
-    'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap',
-    'ScalarSegment', 'ScalarTrack', 'SequenceKey', 'SequenceMode',
-    'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey',
-    'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalMotion', 'ConstraintChannel',
+    'ScalarCurve', 'ScalarGrid', 'ScalarOp', 'ScalarOpIdentity',
+    'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract',
+    'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp',
+    'ScalarOpRemap', 'ScalarSegment', 'ScalarTrack', 'SequenceKey',
+    'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey',
+    'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalMotion',
+    'ConstraintChannel',
 ]

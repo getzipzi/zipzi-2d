@@ -34,6 +34,7 @@ pub(super) fn unit_name(unit: Unit) -> String {
 pub(super) fn label(op: ScalarOp) -> String {
     use ScalarOp::*;
     match op {
+        Identity { .. } => t!("timeline.scalar_identity"),
         Constant { .. } => t!("timeline.scalar_constant"),
         Lerp { .. } => t!("timeline.scalar_lerp"),
         Add { .. } => t!("timeline.scalar_add"),
@@ -56,6 +57,7 @@ fn operations(unit: Unit, input: Unit) -> Vec<ScalarOp> {
         Clamp { unit },
         Remap { input, unit },
         Constant { unit, value: 0. },
+        Identity { unit },
     ];
     if !matches!(unit, Unit::Weight | Unit::Seconds) {
         ops.extend([Add { unit }, Subtract { unit }, Multiply { unit }]);

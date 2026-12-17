@@ -239,6 +239,25 @@ class FunctionEdit(Value):
     _type = 'FunctionEdit'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetProperty(FunctionEdit):
+    """Connect a source or explicitly disconnect according to the resolved property.
+    """
+    _variant = 'set_property'
+    address: PropertyAddress
+    source: FunctionValue | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMapProperty(FunctionEdit):
+    """Insert a Remap with explicit input and output intervals before connecting.
+    """
+    _variant = 'map_property'
+    address: PropertyAddress
+    source: FunctionValue
+    input: Unit
+    from_: tuple[float, ...]
+    to: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditExtractPure(FunctionEdit):
     """Move selected pure calls, optionally including upstream calls, into
     a named definition. Preserve the original public inputs and outputs.
@@ -430,7 +449,7 @@ class FunctionEditSetConstraintInput(FunctionEdit):
     _variant = 'set_constraint_input'
     constraint: str
     channel: rig.ConstraintChannel
-    source: FunctionValue | None = None
+    source: FunctionOutput | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditApplyControl(FunctionEdit):
@@ -537,6 +556,14 @@ class FunctionEditExpressionCurve(FunctionEdit):
     entry: str
     fps: float
     segments: tuple[motion.MotionSegment, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionOutput(Value):
+    """A confirmed local producer. A raw input or literal must be adapted first.
+    """
+    _type = 'FunctionOutput'
+    call: str
+    output: str
 
 class FunctionValue(Value):
     """FunctionValue variants; inspect subclasses for constructors.
@@ -696,6 +723,45 @@ class PreciseVec2(Value):
     x: float
     y: float
 
+class PropertyAddress(Value):
+    """An address is resolved against the current document. Omit application
+    when adding a new contribution to a parameter.
+    """
+    _type = 'PropertyAddress'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressArgument(PropertyAddress):
+    """Argument variant of PropertyAddress.
+    """
+    _variant = 'argument'
+    owner: str
+    call: str
+    port: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressApplicationWeight(PropertyAddress):
+    """ApplicationWeight variant of PropertyAddress.
+    """
+    _variant = 'application_weight'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressConstraint(PropertyAddress):
+    """Constraint variant of PropertyAddress.
+    """
+    _variant = 'constraint'
+    constraint: str
+    channel: rig.ConstraintChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressParameter(PropertyAddress):
+    """Parameter variant of PropertyAddress.
+    """
+    _variant = 'parameter'
+    parameter: str
+    application: str | None = None
+    blend: expressions.ExpressionBlend
+
 class QuerySource(Value):
     """Queries preserve whether they observed formal or candidate content.
     """
@@ -821,18 +887,20 @@ __all__ = [
     'DependencySpecial', 'Domain', 'DomainValue', 'DomainControl',
     'DomainDegrees', 'DomainWeight', 'DomainSeconds', 'DraftSource',
     'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress', 'FunctionCallAddressLocal',
-    'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate',
-    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid',
-    'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
-    'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditApplyPreset',
-    'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
-    'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
-    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditSetProperty', 'FunctionEditMapProperty',
+    'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
+    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
+    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
+    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint',
+    'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
     'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
     'Status', 'Unit', 'Vec2', 'Version',
     'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',

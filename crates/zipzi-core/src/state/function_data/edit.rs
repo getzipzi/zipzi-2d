@@ -324,7 +324,11 @@ fn apply(
 ) -> Result<(), Status> {
     use FunctionEdit::*;
     match edit {
-        SharePhysics { .. } | IndependentPhysics { .. } | ExpressionCurve { .. } => {
+        MapProperty { .. }
+        | SetProperty { .. }
+        | SharePhysics { .. }
+        | IndependentPhysics { .. }
+        | ExpressionCurve { .. } => {
             unreachable!("stage edits are dispatched to the owning record")
         }
         Create {
@@ -762,7 +766,7 @@ fn apply(
                 }
             }
             match source {
-                Some(FunctionValue::Output { call, output }) => {
+                Some(FunctionOutput { call, output }) => {
                     let key = if let Some(slot) = export {
                         exports[slot].call_id = call;
                         exports[slot].output_id = output;
@@ -792,7 +796,6 @@ fn apply(
                         .ok_or_else(|| Status::error("MISSING_CONSTRAINT_INPUT", &constraint))?;
                     apps.remove(i);
                 }
-                _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &constraint)),
             }
         }
         MoveControl { id, before } => {
@@ -1076,7 +1079,39 @@ impl DocumentBuilder {
         use FunctionEdit::*;
         let mut remaining = Vec::new();
         let mut stages = BTreeMap::new();
+        let properties = edits
+            .iter()
+            .any(|e| matches!(e, MapProperty { .. } | SetProperty { .. }))
+            .then(|| self.preview())
+            .transpose()?;
         for edit in edits {
+            if let MapProperty {
+                address,
+                source,
+                input,
+                from,
+                to,
+            } = edit
+            {
+                remaining.extend(
+                    properties
+                        .as_ref()
+                        .unwrap()
+                        .property_slot(&address)?
+                        .remap(source, input, from, to)?,
+                );
+                continue;
+            }
+            if let SetProperty { address, source } = edit {
+                remaining.extend(
+                    properties
+                        .as_ref()
+                        .unwrap()
+                        .property_slot(&address)?
+                        .edits(source)?,
+                );
+                continue;
+            }
             let id = match &edit {
                 SharePhysics { group, .. } | IndependentPhysics { group, .. } => group.clone(),
                 ExpressionCurve { entry, .. } => entry.clone(),

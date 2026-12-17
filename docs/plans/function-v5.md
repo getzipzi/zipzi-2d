@@ -508,6 +508,8 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　手动 Slider.Time 可从属性直接设为 0.4 秒，查询能定位生成的来源。改成曲线、被动画覆盖、解除和撤销都保持 Setup。权重反馈、角度直连秒数、自动 Slider.Time 等不可用操作在候选、提交和重开检查中结论一致。
 
+**5.3 实施记录**　[属性解析](../../crates/zipzi-core/src/function/program/properties.rs)按地址返回当前来源、单位、读取位置、解除方式及可能覆盖约束的轨道。约束检查器、参数菜单、连接视图和权重菜单共用[来源选择器](../../crates/zipzi-editor/src/panels/timeline/source_picker.rs)。直接转发 Control 用 Identity，跨单位转换需明确选择 Remap 和区间。底层 SetConstraintInput 只接收 FunctionOutput 或断开。见 [Python 属性预检](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#connect-a-property)和 [Slider 面板测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)。
+
 ### 5.4　多目标应用与纯周期运算
 
 1. **按目标声明混合策略。** 参数既有三种模式先通过新规划器，保留精度和顺序。单独扩展局部旋转偏移和权重。更新源路径、选择性重接、锁判断、复制、删除影响和导出预检。

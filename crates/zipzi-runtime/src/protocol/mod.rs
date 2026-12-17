@@ -193,6 +193,7 @@ impl Protocol {
             "sourced_queries",
             "function_inspection_v5",
             "function_values_v5",
+            "function_properties_v5",
             "isolated_drafts",
             "sessions",
             "jobs",

@@ -894,6 +894,9 @@ fn nested_model_effect_matches_source() {
 }
 
 fn nested_lid_motion(slider: bool) -> (DocumentState, String) {
+    lid_motion(slider, false)
+}
+fn lid_motion(slider: bool, automatic: bool) -> (DocumentState, String) {
     let doc = DocumentState::new(id(999), Default::default()).unwrap();
     let mut b = doc.builder();
     let part = id(898);
@@ -915,6 +918,9 @@ fn nested_lid_motion(slider: bool) -> (DocumentState, String) {
     if slider {
         source["constraints"] =
             serde_json::json!([{"type":"slider","name":"pose","animation":"dst","time":0,"mix":1}]);
+    }
+    if automatic {
+        source["constraints"][0] = serde_json::json!({"type":"slider","name":"pose","animation":"dst","bone":"root","property":"rotate","local":true,"scale":0.01});
     }
     zipzi_spine::import_animation(&mut b, part.into(), source.to_string(), &Default::default())
         .unwrap();
@@ -1176,7 +1182,7 @@ fn constraint_curve(
         FunctionEdit::SetConstraintInput {
             constraint: constraint.into(),
             channel,
-            source: Some(FunctionValue::Output {
+            source: Some(FunctionOutput {
                 call,
                 output: "value".into(),
             }),
@@ -1202,7 +1208,7 @@ fn fixed_input(
         FunctionEdit::SetConstraintInput {
             constraint: constraint.into(),
             channel,
-            source: Some(FunctionValue::Output {
+            source: Some(FunctionOutput {
                 call,
                 output: "value".into(),
             }),
@@ -1310,16 +1316,58 @@ fn constraint_input_combines_preceding_slider_writes_and_distinguishes_zero_mix(
 fn constraint_input_constant_is_consumed_without_a_parameter_or_a_pose_change_on_replay() {
     let (doc, _) = nested_lid_motion(true);
     let slider = doc.rig().unwrap().constraints[0].id.clone();
+    let address = PropertyAddress::Constraint {
+        constraint: slider.clone(),
+        channel: ConstraintChannel::Time,
+    };
+    let setup = doc.skeletal_constraint(&slider).unwrap().setup.clone();
+    let source = Some(FunctionValue::Constant {
+        unit: Unit::Seconds,
+        value: 0.4,
+    });
+    let edits = doc.plan_function_source(&address, source.clone()).unwrap();
+    assert!(matches!(
+        &edits[..],
+        [
+            FunctionEdit::AddScalarOp {
+                operation: ScalarOp::Constant {
+                    unit: Unit::Seconds,
+                    ..
+                },
+                ..
+            },
+            FunctionEdit::SetConstraintInput { .. }
+        ]
+    ));
+    assert!(doc
+        .plan_function_source(
+            &address,
+            Some(FunctionValue::Constant {
+                unit: Unit::Degrees,
+                value: 0.4
+            })
+        )
+        .is_err());
     let mut builder = doc.builder();
     builder
-        .edit_function_batch(fixed_input(
-            &slider,
-            ConstraintChannel::Time,
-            Unit::Seconds,
-            0.4,
-        ))
+        .edit_function(FunctionEdit::SetProperty {
+            address: address.clone(),
+            source,
+        })
         .unwrap();
     let doc = builder.freeze().unwrap().state;
+    let slot = doc.property_slot(&address).unwrap();
+    assert!(matches!(slot.current, Some(FunctionValue::Output { .. })));
+    let mut clear = doc.builder();
+    clear
+        .edit_function(FunctionEdit::SetProperty {
+            address: address.clone(),
+            source: None,
+        })
+        .unwrap();
+    let cleared = clear.freeze().unwrap().state;
+    assert_eq!(cleared.skeletal_constraint(&slider).unwrap().setup, setup);
+    assert_eq!(cleared.property_slot(&address).unwrap().current, None);
     let mut preview = MotionPreview::new(&doc);
     for time in [0., 0.1, 0.1, 0.] {
         let expected = preview.seek(time).unwrap().clone();
@@ -1595,4 +1643,27 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
     sample(0.5);
     assert_eq!(windy, sample(1.));
     assert_eq!(calm, sample(0.));
+}
+
+#[test]
+fn automatic_slider_owns_its_time_even_when_the_source_is_a_valid_constant() {
+    let (doc, _) = lid_motion(true, true);
+    let constraint = doc.rig().unwrap().constraints[0].id.clone();
+    let address = PropertyAddress::Constraint {
+        constraint,
+        channel: ConstraintChannel::Time,
+    };
+    let source = Some(FunctionValue::Constant {
+        unit: Unit::Seconds,
+        value: 0.4,
+    });
+    assert_eq!(
+        doc.function_connections(&address, 0, 8).unwrap_err().code,
+        "UNSUPPORTED_CONSTRAINT_INPUT"
+    );
+    assert!(doc.plan_function_source(&address, source.clone()).is_err());
+    assert!(doc
+        .builder()
+        .edit_function(FunctionEdit::SetProperty { address, source })
+        .is_err());
 }

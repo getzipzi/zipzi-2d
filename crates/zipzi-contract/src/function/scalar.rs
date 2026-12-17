@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScalarOp {
+    Identity { unit: Unit },
     Constant { unit: Unit, value: f32 },
     Lerp { unit: Unit },
     Add { unit: Unit },
@@ -21,7 +22,8 @@ impl ScalarOp {
 
     pub fn unit(self) -> Unit {
         match self {
-            Self::Constant { unit, .. }
+            Self::Identity { unit }
+            | Self::Constant { unit, .. }
             | Self::Lerp { unit }
             | Self::Add { unit }
             | Self::Subtract { unit }
@@ -36,6 +38,7 @@ impl ScalarOp {
     /// Stable operand order, independent of how the caller stored its arguments.
     pub fn ports(self) -> impl ExactSizeIterator<Item = (&'static str, Unit)> {
         let names: &[&'static str] = match self {
+            Self::Identity { .. } => &["x"],
             Self::Constant { .. } => &[],
             Self::Lerp { .. } => &["a", "b", "k"],
             Self::Add { .. }

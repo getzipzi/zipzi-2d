@@ -506,23 +506,16 @@ pub(crate) fn read(
             limit,
         } => functions::call(s, &address, offset, limit, &mut remaining)?,
         Query::FunctionConnections {
-            owner,
-            call,
-            port,
+            address,
             offset,
             limit,
         } => bounded(
-            &s.function_connections(&owner, &call, &port, offset, limit)?,
+            &s.function_connections(&address, offset, limit)?,
             &mut remaining,
         )?,
-        Query::FunctionWeightConnections {
-            application,
-            offset,
-            limit,
-        } => bounded(
-            &s.weight_connections(&application, offset, limit)?,
-            &mut remaining,
-        )?,
+        Query::FunctionSourcePlan { address, source } => {
+            bounded(&s.plan_function_source(&address, source)?, &mut remaining)?
+        }
         Query::FunctionSamples {
             definition,
             inputs,

@@ -381,3 +381,28 @@ fn seconds_only_clamp_at_the_curve_and_empty_calls_need_no_axis() {
     assert_eq!(sample["out"].arguments, x(2.));
     assert_eq!(sample["out"].scalar(), Some(1.));
 }
+
+#[test]
+fn identity_forwards_negative_and_out_of_axis_values() {
+    let mut g = FunctionGraph::default();
+    let unit = Unit::Control;
+    g.functions.insert(
+        "id".into(),
+        FunctionDef::ScalarOp(ScalarOp::Identity { unit }),
+    );
+    g.functions.insert(
+        "root".into(),
+        composite(
+            Domain::Value { unit },
+            vec![call("pass", "id", "x".into())],
+            &[("out", "pass", "value")],
+        ),
+    );
+    let program = compile(g);
+    for v in [-0.8, 1.4] {
+        assert_eq!(
+            program.sample("root", &x(v)).unwrap()["out"].scalar(),
+            Some(v)
+        );
+    }
+}

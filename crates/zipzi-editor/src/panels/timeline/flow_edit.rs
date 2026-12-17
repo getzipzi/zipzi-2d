@@ -74,6 +74,12 @@ impl Destination {
         sources: Rc<Vec<Source>>,
     ) -> impl IntoElement {
         let id = format!("{}-{port}", self.call);
+        let host_menu = host.clone();
+        let address = zipzi_core::function::PropertyAddress::Argument {
+            owner: self.at.view.definition.clone(),
+            call: self.call.clone(),
+            port: port.into(),
+        };
         let check = self.clone();
         let highlight = self.clone();
         let drop = self.clone();
@@ -115,7 +121,8 @@ impl Destination {
                 ))))
                 .label(format!("← {current}"))
                 .tooltip(unit_name(unit))
-                .dropdown_menu(move |menu, _, _| {
+                .dropdown_menu(move |menu, w, cx| {
+                    let (address, owner) = (address.clone(), host_menu.clone());
                     let mut menu = compact::menu(menu);
                     for src in sources.iter().filter(|s| self.accepts(s)) {
                         let src = src.clone();
@@ -126,7 +133,17 @@ impl Destination {
                                 .on_click(move |_, _, cx| dest.connect(&src, cx)),
                         );
                     }
-                    menu
+                    menu.submenu(
+                        t!("timeline.property_source").into_owned(),
+                        w,
+                        cx,
+                        move |m, _, cx| {
+                            let (owner, address) = (owner.clone(), address.clone());
+                            super::source_picker::deferred(m, cx, move |m, w, cx| {
+                                super::source_picker::menu(m, owner, address, w, cx)
+                            })
+                        },
+                    )
                 }),
             )
             .child(

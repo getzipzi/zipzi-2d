@@ -52,7 +52,7 @@ impl FunctionEditor {
             .icon(IconName::SlidersHorizontal)
             .tooltip(t!("timeline.weight_source"))
             .accessibility_label(t!("timeline.weight_source").into_owned())
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, w, cx| {
                 let offer =
                     |menu: PopupMenu, key: String, label: String, edits: Vec<FunctionEdit>| {
                         let key = SharedString::from(key);
@@ -85,7 +85,23 @@ impl FunctionEditor {
                             }),
                         )
                     };
-                let mut menu = compact::menu(menu);
+                let (owner, application) = (host.clone(), id.clone());
+                let mut menu = compact::menu(menu).submenu(
+                    t!("timeline.property_source").into_owned(),
+                    w,
+                    cx,
+                    move |m, w, cx| {
+                        super::source_picker::menu(
+                            m,
+                            owner.clone(),
+                            zipzi_core::function::PropertyAddress::ApplicationWeight {
+                                application: application.clone(),
+                            },
+                            w,
+                            cx,
+                        )
+                    },
+                );
                 menu = super::weight_grid::GridSetup::start(menu, &model, &id, &at, panel.clone());
                 menu = super::weight_grid::edit_table(menu, &model, &binding.current, &at, &host);
                 if let Some(original) = &binding.before_mapping {

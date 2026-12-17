@@ -2037,3 +2037,69 @@ fn constraint_workflow_slider_menu_binds_motion_and_optional_driver(cx: &mut Tes
         cx.run_until_parked();
     }
 }
+
+#[gpui_kit::test]
+fn constraint_property_connects_constant_without_parameter_and_disconnects(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let (h, _, _) = arm_with(cx, |s| {
+        s["constraints"] =
+            serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":15}]}}}});
+    });
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[0]
+            .clone()
+    });
+    let button = format!("property-source-{id}-Time");
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
+    super::super::properties::show(&h, &button, cx);
+    for (choice, expected) in [("property-fixed", Some(0.4)), ("property-disconnect", None)] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(button.clone(), cx);
+            w.render_frame(cx);
+            w.click(choice, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            if expected.is_some() {
+                w.click("property-source-number", cx);
+                w.press("cmd-a", cx);
+                w.input("0.4", cx);
+                w.render_frame(cx);
+            }
+            w.click("property-source-apply", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.read_with(cx, |v, _| {
+            let doc = v.editor.document().unwrap().skeletal_document();
+            assert_eq!(
+                doc.skeletal_constraint(&id).unwrap().setup[&ConstraintChannel::Time],
+                0.2
+            );
+            let value = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
+                .unwrap()
+                .and_then(|m| m.get(&id)?.get(&ConstraintChannel::Time).copied());
+            assert_eq!(value, expected, "{:?}", v.feedback.error);
+        });
+    }
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        let doc = v.editor.document().unwrap().skeletal_document();
+        let values = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(values[&id][&ConstraintChannel::Time], 0.4);
+    });
+}

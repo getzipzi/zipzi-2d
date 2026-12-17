@@ -305,7 +305,7 @@ fn management_menu(
     document: Option<DocumentId>,
     actions: Vec<ParameterAction>,
     window: &mut Window,
-    cx: &mut App,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     menu = crate::ui::compact::menu(menu);
     if window.has_active_dialog(cx) {
@@ -367,6 +367,11 @@ fn management_menu(
         _ => None,
     }) {
         if let Some(document) = document {
+            if object.kind == zipzi_editor_core::ObjectKind::Parameter {
+                menu = crate::panels::timeline::source_picker::parameter(
+                    menu, &owner, &object.id, window, cx,
+                );
+            }
             menu = crate::authoring::object_clipboard::append_menu(
                 menu.separator(),
                 &owner,

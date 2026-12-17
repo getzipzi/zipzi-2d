@@ -5,7 +5,7 @@ use zipzi_core::function::FunctionEdit;
 
 /// A hosted draft can survive a tab change without a document revision change.
 #[derive(Clone, Debug)]
-pub struct FunctionTarget(u64, Option<String>);
+pub struct FunctionTarget(u64, Option<String>, bool);
 
 impl Document {
     pub fn plan_function(&self, edit: FunctionEdit) -> Result<EditPreview<FunctionTarget>> {
@@ -17,6 +17,13 @@ impl Document {
             !self.has_pending_edit(),
             "Finish the pending edit before changing calls"
         );
+        let property = !edits.is_empty()
+            && edits.iter().all(|e| {
+                matches!(
+                    e,
+                    FunctionEdit::SetProperty { .. } | FunctionEdit::MapProperty { .. }
+                )
+            });
         let expression = match edits.as_slice() {
             [FunctionEdit::ExpressionCurve { entry, .. }] => self
                 .model()
@@ -30,7 +37,7 @@ impl Document {
             None,
             |c| {
                 c.edit_function_batch(edits)
-                    .map(|_| FunctionTarget(self.tabs.generation, expression))
+                    .map(|_| FunctionTarget(self.tabs.generation, expression, property))
             },
         )?)
     }
@@ -106,8 +113,9 @@ impl crate::Editor {
                 crate::EditTarget::Motion
                     | crate::EditTarget::Character
                     | crate::EditTarget::Definition
-            ) || (self.expression_target().is_some()
-                && self.expression_target() == plan.outcome.1.as_deref()),
+            ) || (plan.outcome.2 && self.edit_target() == crate::EditTarget::Setup)
+                || (self.expression_target().is_some()
+                    && self.expression_target() == plan.outcome.1.as_deref()),
             "Choose an editable function"
         );
         self.active_session_mut()
@@ -157,7 +165,7 @@ impl Document {
             None,
             |c| {
                 c.edit_motion_curve(&mapping.source.clip, edit)
-                    .map(|_| FunctionTarget(self.tabs.generation, None))
+                    .map(|_| FunctionTarget(self.tabs.generation, None, false))
             },
         )?)
     }
@@ -244,7 +252,7 @@ impl Document {
             |commands| {
                 commands
                     .replace_blend_binding(binding)
-                    .map(|_| FunctionTarget(self.tabs.generation, None))
+                    .map(|_| FunctionTarget(self.tabs.generation, None, false))
             },
         )?)
     }
@@ -275,7 +283,7 @@ impl Document {
             |commands| {
                 commands
                     .replace_editor_state(state)
-                    .map(|_| FunctionTarget(self.tabs.generation, None))
+                    .map(|_| FunctionTarget(self.tabs.generation, None, false))
             },
         )?)
     }

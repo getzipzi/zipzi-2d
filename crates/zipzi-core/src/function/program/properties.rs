@@ -1,0 +1,311 @@
+//! Resolve an authoring address against one frozen document. Capability
+//! queries and the committing command lower to the same concrete edits.
+use super::*;
+use crate::state::DocumentState;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadPosition {
+    Local,
+    Control,
+    Constraint,
+    Physics,
+}
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisconnectPolicy {
+    Replace,
+    RestoreSource,
+    FullWeight,
+    Setup,
+    RemoveApplication,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PropertySlot {
+    pub address: PropertyAddress,
+    pub unit: Unit,
+    pub domain: Option<Domain>,
+    pub read_at: ReadPosition,
+    pub current: Option<FunctionValue>,
+    pub before_mapping: Option<FunctionValue>,
+    pub setup: Option<f32>,
+    pub disconnect: DisconnectPolicy,
+    pub application: Option<String>,
+    pub tracks: Vec<String>,
+    #[serde(skip)]
+    binding: Option<FunctionBinding>,
+    #[serde(skip)]
+    weight: Option<FunctionValue>,
+}
+
+fn full() -> FunctionValue {
+    FunctionValue::Constant {
+        unit: Unit::Weight,
+        value: 1.,
+    }
+}
+
+impl PropertySlot {
+    pub fn owner(&self) -> &str {
+        match &self.address {
+            PropertyAddress::Argument { owner, .. } => owner,
+            _ => CHARACTER_INSTANCE,
+        }
+    }
+
+    /// The generated commands carry their own local IDs. An editor can
+    /// stage these exact edits, show the new records and publish once.
+    pub fn edits(&self, source: Option<FunctionValue>) -> Result<Vec<FunctionEdit>, Status> {
+        let Some(source) = source else {
+            let invalid = || Status::error("INVALID_PROPERTY_ADDRESS", self.owner());
+            let edit = match self.disconnect {
+                DisconnectPolicy::Replace => {
+                    return Err(Status::error("FUNCTION_SOURCE_REQUIRED", self.owner()))
+                }
+                DisconnectPolicy::RestoreSource => self
+                    .binding
+                    .as_ref()
+                    .ok_or_else(invalid)?
+                    .connect(self.before_mapping.clone().ok_or_else(invalid)?),
+                DisconnectPolicy::FullWeight => {
+                    self.binding.as_ref().ok_or_else(invalid)?.connect(full())
+                }
+                DisconnectPolicy::Setup => {
+                    let PropertyAddress::Constraint {
+                        constraint,
+                        channel,
+                    } = &self.address
+                    else {
+                        return Err(invalid());
+                    };
+                    FunctionEdit::SetConstraintInput {
+                        constraint: constraint.clone(),
+                        channel: *channel,
+                        source: None,
+                    }
+                }
+                DisconnectPolicy::RemoveApplication => FunctionEdit::RemoveControl {
+                    id: self.application.clone().ok_or_else(|| {
+                        Status::error("MISSING_CONTROL_APPLICATION", self.owner())
+                    })?,
+                },
+            };
+            return Ok(vec![edit]);
+        };
+        if let FunctionValue::Constant { unit, value } = &source {
+            if *unit != self.unit {
+                return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", self.owner()));
+            }
+            if !unit.accepts(*value) {
+                return Err(Status::error("INVALID_FUNCTION_CONSTANT", self.owner()));
+            }
+        }
+        if let Some(binding) = &self.binding {
+            return Ok(vec![binding.connect(source)]);
+        }
+        let mut edits = vec![];
+        let unit = self.unit;
+        let (call, output) = match source {
+            FunctionValue::Output { call, output } => (call, output),
+            value => {
+                let (operation, arguments) = match value {
+                    FunctionValue::Constant { value, .. } => {
+                        (ScalarOp::Constant { unit, value }, vec![])
+                    }
+                    FunctionValue::Input { .. } if unit == Unit::Control => (
+                        ScalarOp::Identity { unit },
+                        vec![FunctionArgument {
+                            port: "x".into(),
+                            value,
+                        }],
+                    ),
+                    _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", self.owner())),
+                };
+                let id = uuid::Uuid::new_v4().to_string();
+                edits.push(FunctionEdit::AddScalarOp {
+                    owner: self.owner().into(),
+                    id: id.clone(),
+                    function: uuid::Uuid::new_v4().to_string(),
+                    operation,
+                    arguments,
+                });
+                (id, ScalarOp::OUTPUT.to_owned())
+            }
+        };
+        let edit = match &self.address {
+            PropertyAddress::Parameter {
+                parameter, blend, ..
+            } => FunctionEdit::ApplyControl {
+                id: self
+                    .application
+                    .clone()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                call,
+                output,
+                parameter: parameter.clone(),
+                blend: *blend,
+                weight: self.weight.clone().unwrap_or_else(full),
+            },
+            PropertyAddress::Constraint {
+                constraint,
+                channel,
+            } => FunctionEdit::SetConstraintInput {
+                constraint: constraint.clone(),
+                channel: *channel,
+                source: Some(FunctionOutput { call, output }),
+            },
+            _ => return Err(Status::error("INVALID_PROPERTY_ADDRESS", self.owner())),
+        };
+        edits.push(edit);
+        Ok(edits)
+    }
+}
+
+impl DocumentState {
+    pub fn property_slot(&self, address: &PropertyAddress) -> Result<PropertySlot, Status> {
+        self.resolve_property(self.function_snapshot()?.as_ref(), address)
+    }
+    pub(super) fn resolve_property(
+        &self,
+        p: &FunctionProgram,
+        address: &PropertyAddress,
+    ) -> Result<PropertySlot, Status> {
+        let mut slot = PropertySlot {
+            address: address.clone(),
+            unit: Unit::Control,
+            domain: None,
+            read_at: ReadPosition::Local,
+            current: None,
+            before_mapping: None,
+            setup: None,
+            disconnect: DisconnectPolicy::Replace,
+            application: None,
+            tracks: vec![],
+            binding: None,
+            weight: None,
+        };
+        let actor = || {
+            p.instances()
+                .get(CHARACTER_INSTANCE)
+                .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))
+        };
+        let value = |app: &Application| -> Result<FunctionValue, Status> {
+            let Some(FunctionDef::Composite(c)) = p.definition(CHARACTER_INSTANCE) else {
+                return Err(Status::error("MISSING_COMPOSITE", CHARACTER_INSTANCE));
+            };
+            let output = c
+                .outputs
+                .iter()
+                .find(|e| e.id == app.output_id)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+            Ok(FunctionValue::Output {
+                call: output.call_id.clone(),
+                output: output.output_id.clone(),
+            })
+        };
+        match address {
+            PropertyAddress::Argument { owner, call, port } => {
+                slot.binding = Some(p.argument_binding(owner, call, port)?);
+                let callee = p.definition_at(owner, std::slice::from_ref(call))?;
+                slot.domain = match p.definition(callee) {
+                    Some(FunctionDef::Composite(body)) => {
+                        body.inputs.iter().find(|i| i.id == *port).map(|i| i.domain)
+                    }
+                    Some(FunctionDef::Curve(curve)) => curve.signature.map(|s| s.domain),
+                    _ => None,
+                };
+            }
+            PropertyAddress::ApplicationWeight { application } => {
+                slot.binding = Some(p.weight_binding(application)?);
+                slot.application = Some(application.clone());
+                slot.read_at = ReadPosition::Control;
+                slot.disconnect = DisconnectPolicy::FullWeight;
+                slot.setup = Some(1.);
+            }
+            PropertyAddress::Constraint {
+                constraint,
+                channel,
+            } => {
+                let c = self
+                    .skeletal_constraint(constraint)
+                    .ok_or_else(|| Status::error("MISSING_CONSTRAINT", constraint))?;
+                slot.unit = constraint_input_unit(&c.kind, *channel)
+                    .ok_or_else(|| Status::error("UNSUPPORTED_CONSTRAINT_INPUT", constraint))?;
+                slot.setup = c
+                    .setup_channels()
+                    .into_iter()
+                    .find(|(ch, _)| ch == channel)
+                    .map(|(_, v)| v);
+                slot.read_at = if matches!(c.kind, crate::skeleton::ConstraintKind::Physics(_)) {
+                    ReadPosition::Physics
+                } else {
+                    ReadPosition::Constraint
+                };
+                slot.disconnect = DisconnectPolicy::Setup;
+                if let Some(app) = actor()?
+                    .applications
+                    .iter()
+                    .find(|a| constraint_input(a) == Some((constraint.as_str(), *channel)))
+                {
+                    slot.application = Some(app.id.clone());
+                    slot.current = Some(value(app)?);
+                }
+                slot.tracks = self
+                    .motion_order()
+                    .iter()
+                    .filter(|id| {
+                        self.motion(id).is_some_and(|m| {
+                            m.skeletal.as_ref().is_some_and(|s| {
+                                s.channels.scalars.iter().any(|t| {
+                                    t.target == *constraint
+                                        && t.channel
+                                            == crate::skeleton::Channel::Constraint(*channel)
+                                })
+                            })
+                        }) || self
+                            .function_applications(id)
+                            .any(|a| constraint_input(a) == Some((constraint.as_str(), *channel)))
+                    })
+                    .cloned()
+                    .collect();
+            }
+            PropertyAddress::Parameter {
+                parameter,
+                application,
+                blend,
+            } => {
+                let param = self
+                    .parameter(parameter)
+                    .ok_or_else(|| Status::error("MISSING_PARAMETER", parameter))?;
+                slot.setup = Some(param.default_value);
+                slot.read_at = ReadPosition::Control;
+                slot.unit = if *blend == crate::document::ExpressionBlend::Multiply {
+                    Unit::Ratio
+                } else {
+                    Unit::Control
+                };
+                slot.disconnect = DisconnectPolicy::RemoveApplication;
+                if let Some(id) = application {
+                    let app = actor()?.applications.iter().find(|a| {
+                        a.id == *id && matches!(&a.target, Target::Control { input_id, .. } if input_id == parameter)
+                    }).ok_or_else(||Status::error("MISSING_CONTROL_APPLICATION", id))?;
+                    slot.application = Some(id.clone());
+                    slot.current = Some(value(app)?);
+                    slot.weight = app.control.as_ref().map(|m| (&m.weight).into());
+                }
+            }
+        }
+        if let Some(b) = &slot.binding {
+            slot.unit = b.unit;
+            slot.current = Some(b.current.clone());
+            slot.before_mapping = b.before_mapping.clone();
+            if slot.before_mapping.is_some() && matches!(address, PropertyAddress::Argument { .. })
+            {
+                slot.disconnect = DisconnectPolicy::RestoreSource;
+            }
+        }
+        Ok(slot)
+    }
+}

@@ -324,6 +324,33 @@ instance. Select by application ID. Omit the selection to use all eligible
 presets. Multiple applications can share one exported value. An empty preset
 list on a definition still allows calling it and wiring its outputs.
 
+### Connect a property
+
+Check for `function_properties_v5` in the runtime capabilities. Resolve the
+address against the session or draft you intend to edit. For a manual Slider
+identified by `slider`, inspect the unit, current output and disconnection
+policy before creating a constant in seconds.
+
+```python
+address = v.PropertyAddressConstraint(constraint=slider, channel=v.ConstraintChannel.TIME)
+page = session.query(v.QueryFunctionConnections(address=address, offset=0, limit=16)).value
+assert page["unit"] == "seconds" and page["disconnect"] == "setup"
+source = v.FunctionValueConstant(unit=v.Unit.SECONDS, value=0.4)
+steps = session.query(v.QueryFunctionSourcePlan(address=address, source=source)).value
+assert steps[0]["operation"]["op"] == "constant"
+with session.draft("Drive slider time") as draft:
+    draft.apply(v.CommandFunction(edits=(
+        v.FunctionEditSetProperty(address=address, source=source),
+    )))
+```
+
+The preflight query creates no records. Query the draft after applying the
+command for the actual generated identities. Passing `None` restores Setup for
+a constraint, removes the selected parameter contribution or restores full
+weight. A required argument needs a replacement unless its mapping can be
+removed. Use `FunctionEditMapProperty` with explicit input and output intervals
+to convert units. A rejected direct connection never inserts a mapping.
+
 ### Inspect a function and its uses
 
 Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same
