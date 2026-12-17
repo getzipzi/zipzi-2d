@@ -2,7 +2,7 @@
 use super::Unit;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScalarOp {
     Constant { unit: Unit, value: f32 },

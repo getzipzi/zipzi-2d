@@ -1311,6 +1311,76 @@ class ScalarCurve(Value):
     initial: MotionPoint
     segments: tuple[ScalarSegment, ...]
 
+class ScalarOp(Value):
+    """ScalarOp variants; inspect subclasses for constructors.
+    """
+    _type = 'ScalarOp'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpConstant(ScalarOp):
+    """Constant variant of ScalarOp.
+    """
+    _variant = 'constant'
+    unit: common.Unit
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpLerp(ScalarOp):
+    """Lerp variant of ScalarOp.
+    """
+    _variant = 'lerp'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpAdd(ScalarOp):
+    """Add variant of ScalarOp.
+    """
+    _variant = 'add'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpSubtract(ScalarOp):
+    """Subtract variant of ScalarOp.
+    """
+    _variant = 'subtract'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpMultiply(ScalarOp):
+    """Multiply variant of ScalarOp.
+    """
+    _variant = 'multiply'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpMin(ScalarOp):
+    """Min variant of ScalarOp.
+    """
+    _variant = 'min'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpMax(ScalarOp):
+    """Max variant of ScalarOp.
+    """
+    _variant = 'max'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpClamp(ScalarOp):
+    """Clamp variant of ScalarOp.
+    """
+    _variant = 'clamp'
+    unit: common.Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ScalarOpRemap(ScalarOp):
+    """Remap variant of ScalarOp.
+    """
+    _variant = 'remap'
+    input: common.Unit
+    unit: common.Unit
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarSegment(Value):
     """Interior time coordinates can reverse on exported cubic curves. Keep their source order.
@@ -1468,7 +1538,10 @@ __all__ = [
     'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind', 'MotionTrackSummary',
     'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetParameter',
     'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCurve',
-    'ScalarSegment', 'ScalarTrack', 'SequenceKey', 'SequenceMode',
-    'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey',
-    'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalMotion', 'ConstraintChannel',
+    'ScalarOp', 'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd',
+    'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax',
+    'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment', 'ScalarTrack',
+    'SequenceKey', 'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload',
+    'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey',
+    'SkeletalMotion', 'ConstraintChannel',
 ]

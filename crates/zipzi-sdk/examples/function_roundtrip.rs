@@ -1,6 +1,8 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|edit-add|edit-physics|edit-pose|edit-slider]
+//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
+#[path = "function_roundtrip/smile.rs"]
+mod smile;
 #[path = "function_roundtrip/stages.rs"]
 mod stages;
 use std::{path::PathBuf, sync::Arc};
@@ -60,6 +62,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut draft = session.begin_draft();
             draft.batch(draft.source(), |c| c.replace_motion(blink))?;
             session.publish(draft.prepare("Change Blink eyelid angle")?)?;
+        }
+        Some(mode @ ("smile" | "dynamic")) => {
+            let mut draft = session.begin_draft();
+            let edit = if mode == "smile" {
+                smile::create
+            } else {
+                smile::dynamic
+            };
+            draft.batch(draft.source(), edit)?;
+            session.publish(draft.prepare(mode)?)?;
         }
         Some("edit-narrow") => {
             use zipzi_core::function::{FunctionEdit, Unit};

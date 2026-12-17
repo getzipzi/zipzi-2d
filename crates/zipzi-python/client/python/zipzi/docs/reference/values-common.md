@@ -19,10 +19,22 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.DependencyRoleObject](values-common.md#zipzi-values-dependencyroleobject)
 - [zipzi.values.DependencyRoleSpecial](values-common.md#zipzi-values-dependencyrolespecial)
 - [zipzi.values.DependencySpecial](values-common.md#zipzi-values-dependencyspecial)
+- [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+- [zipzi.values.DomainControl](values-common.md#zipzi-values-domaincontrol)
+- [zipzi.values.DomainDegrees](values-common.md#zipzi-values-domaindegrees)
+- [zipzi.values.DomainWeight](values-common.md#zipzi-values-domainweight)
+- [zipzi.values.DomainSeconds](values-common.md#zipzi-values-domainseconds)
 - [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource)
 - [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument)
 - [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 - [zipzi.values.FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate)
+- [zipzi.values.FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite)
+- [zipzi.values.FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs)
+- [zipzi.values.FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop)
+- [zipzi.values.FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments)
+- [zipzi.values.FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput)
+- [zipzi.values.FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput)
+- [zipzi.values.FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput)
 - [zipzi.values.FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall)
 - [zipzi.values.FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs)
 - [zipzi.values.FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument)
@@ -46,6 +58,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionValueOutput](values-common.md#zipzi-values-functionvalueoutput)
 - [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
 - [zipzi.values.InfluenceReport](values-common.md#zipzi-values-influencereport)
+- [zipzi.values.Input](values-common.md#zipzi-values-input)
 - [zipzi.values.ObjectAddress](values-common.md#zipzi-values-objectaddress)
 - [zipzi.values.ObjectKind](values-common.md#zipzi-values-objectkind)
 - [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget)
@@ -259,6 +272,80 @@ DependencySpecial choices.
 | `GLUE_BINDING` | `'glue_binding'` |  |
 | `UNRESOLVED` | `'unresolved'` |  |
 
+<a id="zipzi-values-domain"></a>
+
+## zipzi.values.Domain
+
+```python
+class Domain(Value)
+```
+
+Domain variants; inspect subclasses for constructors.
+
+Variants: [DomainControl](values-common.md#zipzi-values-domaincontrol), [DomainDegrees](values-common.md#zipzi-values-domaindegrees), [DomainWeight](values-common.md#zipzi-values-domainweight), [DomainSeconds](values-common.md#zipzi-values-domainseconds)
+
+<a id="zipzi-values-domaincontrol"></a>
+
+## zipzi.values.DomainControl
+
+```python
+class DomainControl(Domain)
+```
+
+Control variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ControlDomain` | Required |  |
+
+Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domaindegrees"></a>
+
+## zipzi.values.DomainDegrees
+
+```python
+class DomainDegrees(Domain)
+```
+
+Degrees variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ControlDomain` | Required |  |
+
+Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domainweight"></a>
+
+## zipzi.values.DomainWeight
+
+```python
+class DomainWeight(Domain)
+```
+
+Weight variant of Domain.
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domainseconds"></a>
+
+## zipzi.values.DomainSeconds
+
+```python
+class DomainSeconds(Domain)
+```
+
+Seconds variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `duration` | `float` | Required |  |
+| `fps` | `float` | Required |  |
+| `restricted_beziers` | `bool` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
 <a id="zipzi-values-draftsource"></a>
 
 ## zipzi.values.DraftSource
@@ -304,7 +391,7 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
 
 <a id="zipzi-values-functioneditcreate"></a>
 
@@ -324,6 +411,134 @@ Create a named, single-axis control function. The input ID is x.
 | `unit` | `Unit` | Required |  |
 
 Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functioneditcreatecomposite"></a>
+
+## zipzi.values.FunctionEditCreateComposite
+
+```python
+class FunctionEditCreateComposite(FunctionEdit)
+```
+
+Create a reusable composite with ordered, stable input IDs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `inputs` | `tuple[Input, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Input](values-common.md#zipzi-values-input)
+
+<a id="zipzi-values-functionediteditinputs"></a>
+
+## zipzi.values.FunctionEditEditInputs
+
+```python
+class FunctionEditEditInputs(FunctionEdit)
+```
+
+Replace the signature. Update every affected caller in the same batch.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `inputs` | `tuple[Input, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Input](values-common.md#zipzi-values-input)
+
+<a id="zipzi-values-functioneditaddscalarop"></a>
+
+## zipzi.values.FunctionEditAddScalarOp
+
+```python
+class FunctionEditAddScalarOp(FunctionEdit)
+```
+
+Declare a unit-specialized scalar operation and one local call to it.
+Reuse the definition in another occurrence with AddCall.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `operation` | `motion.ScalarOp` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
+
+<a id="zipzi-values-functioneditsetarguments"></a>
+
+## zipzi.values.FunctionEditSetArguments
+
+```python
+class FunctionEditSetArguments(FunctionEdit)
+```
+
+Replace all arguments, including added or removed input ports.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditrenameoutput"></a>
+
+## zipzi.values.FunctionEditRenameOutput
+
+```python
+class FunctionEditRenameOutput(FunctionEdit)
+```
+
+Set an export label without changing its ID. None restores the ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `name` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditreplaceoutput"></a>
+
+## zipzi.values.FunctionEditReplaceOutput
+
+```python
+class FunctionEditReplaceOutput(FunctionEdit)
+```
+
+Change the producer for an existing export while preserving its ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremoveoutput"></a>
+
+## zipzi.values.FunctionEditRemoveOutput
+
+```python
+class FunctionEditRemoveOutput(FunctionEdit)
+```
+
+Remove an export. References must be resolved in the same batch.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 
 <a id="zipzi-values-functioneditaddcall"></a>
 
@@ -749,6 +964,24 @@ InfluenceReport contract value.
 | `next_offset` | `int \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
+
+<a id="zipzi-values-input"></a>
+
+## zipzi.values.Input
+
+```python
+class Input(Value)
+```
+
+Input contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `domain` | `Domain` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
 
 <a id="zipzi-values-objectaddress"></a>
 

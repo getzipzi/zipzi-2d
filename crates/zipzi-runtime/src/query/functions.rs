@@ -62,6 +62,10 @@ pub(super) fn definition(
     struct Detail<'a> {
         body: &'a FunctionDef,
         #[serde(skip_serializing_if = "Option::is_none")]
+        output_names: Option<&'a std::collections::BTreeMap<String, String>>,
+        scalar_inputs: Vec<(&'a str, zipzi_core::function::Unit)>,
+        scalar_outputs: Vec<(&'a str, zipzi_core::function::Unit)>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         binding: Option<&'a zipzi_core::function::StageBinding>,
         #[serde(skip_serializing_if = "Option::is_none")]
         drivers: Option<&'a std::collections::BTreeMap<String, zipzi_core::function::Driver>>,
@@ -94,6 +98,26 @@ pub(super) fn definition(
     bounded(
         &Detail {
             body,
+            output_names: s
+                .function_catalog()
+                .get(id)
+                .map(|t| &t.output_names)
+                .filter(|names| !names.is_empty()),
+            scalar_inputs: match body {
+                FunctionDef::ScalarOp(op) => op.ports().collect(),
+                FunctionDef::Composite(c) => c
+                    .inputs
+                    .iter()
+                    .map(|input| (input.id.as_str(), input.domain.unit()))
+                    .collect(),
+                FunctionDef::Curve(curve) => curve
+                    .signature
+                    .map(|sig| (curve.input_id.as_str(), sig.domain.unit()))
+                    .into_iter()
+                    .collect(),
+                _ => vec![],
+            },
+            scalar_outputs: program.scalar_outputs(id),
             binding: s
                 .physics_binding()
                 .filter(|b| b.instance_id == id)

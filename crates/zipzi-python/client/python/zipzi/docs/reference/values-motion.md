@@ -124,6 +124,16 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
 - [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+- [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
+- [zipzi.values.ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant)
+- [zipzi.values.ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp)
+- [zipzi.values.ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd)
+- [zipzi.values.ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract)
+- [zipzi.values.ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply)
+- [zipzi.values.ScalarOpMin](values-motion.md#zipzi-values-scalaropmin)
+- [zipzi.values.ScalarOpMax](values-motion.md#zipzi-values-scalaropmax)
+- [zipzi.values.ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp)
+- [zipzi.values.ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
 - [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
 - [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack)
 - [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
@@ -2119,6 +2129,164 @@ ScalarCurve contract value.
 | `segments` | `tuple[ScalarSegment, ...]` | Required |  |
 
 Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
+
+<a id="zipzi-values-scalarop"></a>
+
+## zipzi.values.ScalarOp
+
+```python
+class ScalarOp(Value)
+```
+
+ScalarOp variants; inspect subclasses for constructors.
+
+Variants: [ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant), [ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp), [ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd), [ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract), [ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply), [ScalarOpMin](values-motion.md#zipzi-values-scalaropmin), [ScalarOpMax](values-motion.md#zipzi-values-scalaropmax), [ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp), [ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
+
+<a id="zipzi-values-scalaropconstant"></a>
+
+## zipzi.values.ScalarOpConstant
+
+```python
+class ScalarOpConstant(ScalarOp)
+```
+
+Constant variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaroplerp"></a>
+
+## zipzi.values.ScalarOpLerp
+
+```python
+class ScalarOpLerp(ScalarOp)
+```
+
+Lerp variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropadd"></a>
+
+## zipzi.values.ScalarOpAdd
+
+```python
+class ScalarOpAdd(ScalarOp)
+```
+
+Add variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropsubtract"></a>
+
+## zipzi.values.ScalarOpSubtract
+
+```python
+class ScalarOpSubtract(ScalarOp)
+```
+
+Subtract variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropmultiply"></a>
+
+## zipzi.values.ScalarOpMultiply
+
+```python
+class ScalarOpMultiply(ScalarOp)
+```
+
+Multiply variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropmin"></a>
+
+## zipzi.values.ScalarOpMin
+
+```python
+class ScalarOpMin(ScalarOp)
+```
+
+Min variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropmax"></a>
+
+## zipzi.values.ScalarOpMax
+
+```python
+class ScalarOpMax(ScalarOp)
+```
+
+Max variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropclamp"></a>
+
+## zipzi.values.ScalarOpClamp
+
+```python
+class ScalarOpClamp(ScalarOp)
+```
+
+Clamp variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-scalaropremap"></a>
+
+## zipzi.values.ScalarOpRemap
+
+```python
+class ScalarOpRemap(ScalarOp)
+```
+
+Remap variant of ScalarOp.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `input` | `common.Unit` | Required |  |
+| `unit` | `common.Unit` | Required |  |
+
+Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-scalarsegment"></a>
 

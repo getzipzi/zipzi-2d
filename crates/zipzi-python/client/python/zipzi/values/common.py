@@ -119,6 +119,40 @@ class DependencySpecial(StrEnum):
     GLUE_BINDING = 'glue_binding'
     UNRESOLVED = 'unresolved'
 
+class Domain(Value):
+    """Domain variants; inspect subclasses for constructors.
+    """
+    _type = 'Domain'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainControl(Domain):
+    """Control variant of Domain.
+    """
+    _variant = 'control'
+    value: ControlDomain
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainDegrees(Domain):
+    """Degrees variant of Domain.
+    """
+    _variant = 'degrees'
+    value: ControlDomain
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainWeight(Domain):
+    """Weight variant of Domain.
+    """
+    _variant = 'weight'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainSeconds(Domain):
+    """Seconds variant of Domain.
+    """
+    _variant = 'seconds'
+    duration: float
+    fps: float
+    restricted_beziers: bool
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DraftSource(Value):
     """Exact candidate source for queries and prepared worker results.
@@ -150,6 +184,71 @@ class FunctionEditCreate(FunctionEdit):
     name: str
     domain: ControlDomain
     unit: Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditCreateComposite(FunctionEdit):
+    """Create a reusable composite with ordered, stable input IDs.
+    """
+    _variant = 'create_composite'
+    id: str
+    name: str
+    inputs: tuple[Input, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditEditInputs(FunctionEdit):
+    """Replace the signature. Update every affected caller in the same batch.
+    """
+    _variant = 'edit_inputs'
+    owner: str
+    inputs: tuple[Input, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddScalarOp(FunctionEdit):
+    """Declare a unit-specialized scalar operation and one local call to it.
+    Reuse the definition in another occurrence with AddCall.
+    """
+    _variant = 'add_scalar_op'
+    owner: str
+    id: str
+    function: str
+    operation: motion.ScalarOp
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetArguments(FunctionEdit):
+    """Replace all arguments, including added or removed input ports.
+    """
+    _variant = 'set_arguments'
+    owner: str
+    call: str
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRenameOutput(FunctionEdit):
+    """Set an export label without changing its ID. None restores the ID.
+    """
+    _variant = 'rename_output'
+    owner: str
+    id: str
+    name: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditReplaceOutput(FunctionEdit):
+    """Change the producer for an existing export while preserving its ID.
+    """
+    _variant = 'replace_output'
+    owner: str
+    id: str
+    call: str
+    output: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveOutput(FunctionEdit):
+    """Remove an export. References must be resolved in the same batch.
+    """
+    _variant = 'remove_output'
+    owner: str
+    id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditAddCall(FunctionEdit):
@@ -375,6 +474,15 @@ class InfluenceReport(Value):
     next_offset: int | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class Input(Value):
+    """Input contract value.
+    """
+    _type = 'Input'
+    id: str
+    name: str
+    domain: Domain
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ObjectAddress(Value):
     """Stable address. Nested objects are identified by their stable child ID.
     """
@@ -593,19 +701,22 @@ from .rig import (
 __all__ = [
     'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'ControlDomain',
     'DependencyEdge', 'DependencyNode', 'DependencyRelation', 'DependencyRole',
-    'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource',
-    'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate', 'FunctionEditAddCall',
+    'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'Domain',
+    'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
+    'DraftSource', 'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate',
+    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditSetArguments',
+    'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall',
     'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
     'FunctionEditExportOutput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
     'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
     'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
     'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

@@ -59,6 +59,56 @@ fn insert(graph: &mut FunctionGraph, name: String, body: FunctionDef) -> Result<
     graph.functions.insert(name, body);
     Ok(())
 }
+fn arguments_by_port(args: Vec<FunctionArgument>) -> Result<BTreeMap<String, Argument>, Status> {
+    let mut inputs = BTreeMap::new();
+    for a in args {
+        if inputs.insert(a.port.clone(), argument(a.value)).is_some() {
+            return Err(Status::error("DUPLICATE_FUNCTION_INPUT", a.port));
+        }
+    }
+    Ok(inputs)
+}
+
+fn check_inputs(inputs: &[Input]) -> Result<(), Status> {
+    for port in inputs {
+        if port.id.trim().is_empty()
+            || port.id.contains('\0')
+            || port.name.trim().is_empty()
+            || port.name.contains('\0')
+        {
+            return Err(Status::error("INVALID_FUNCTION_INPUT", &port.id));
+        }
+    }
+    Ok(())
+}
+
+fn create_composite(
+    graph: &mut FunctionGraph,
+    catalog: &mut FunctionCatalog,
+    id: String,
+    name: String,
+    inputs: Vec<Input>,
+) -> Result<(), Status> {
+    check_inputs(&inputs)?;
+    insert(
+        graph,
+        id.clone(),
+        FunctionDef::Composite(Composite {
+            inputs,
+            ..Default::default()
+        }),
+    )?;
+    catalog.insert(
+        id,
+        FunctionTemplate {
+            name,
+            output_names: Default::default(),
+            applications: vec![],
+        },
+    );
+    Ok(())
+}
+
 fn set_argument(
     graph: &mut FunctionGraph,
     owner: &str,
@@ -181,26 +231,98 @@ fn apply(
                 Unit::Degrees => Domain::Degrees(domain),
                 _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &id)),
             };
-            insert(
+            create_composite(
                 graph,
-                id.clone(),
-                FunctionDef::Composite(Composite {
-                    inputs: vec![Input {
-                        id: "x".into(),
-                        name: "x".into(),
-                        domain,
-                    }],
-                    ..Default::default()
-                }),
-            )?;
-            catalog.insert(
+                catalog,
                 id,
-                FunctionTemplate {
-                    name,
-                    output_names: Default::default(),
-                    applications: vec![],
-                },
-            );
+                name,
+                vec![Input {
+                    id: "x".into(),
+                    name: "x".into(),
+                    domain,
+                }],
+            )?;
+        }
+        CreateComposite { id, name, inputs } => create_composite(graph, catalog, id, name, inputs)?,
+        EditInputs { owner, inputs } => {
+            if !catalog.contains_key(&owner) {
+                return Err(Status::error("MISSING_FUNCTION_TEMPLATE", &owner));
+            }
+            check_inputs(&inputs)?;
+            definition_mut(graph, &owner)?.inputs = inputs;
+        }
+        AddScalarOp {
+            owner,
+            id,
+            function,
+            operation,
+            arguments,
+        } => {
+            insert(graph, function.clone(), FunctionDef::ScalarOp(operation))?;
+            definition_mut(graph, &owner)?.calls.push(Call {
+                id,
+                function_id: function,
+                arguments: arguments_by_port(arguments)?,
+                weights: None,
+            });
+        }
+        SetArguments {
+            owner,
+            call,
+            arguments,
+        } => {
+            let target = definition_mut(graph, &owner)?
+                .calls
+                .iter_mut()
+                .find(|c| c.id == call)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &call))?;
+            target.arguments = arguments_by_port(arguments)?;
+        }
+        RenameOutput { owner, id, name } => {
+            if !definition(graph, &owner)?
+                .outputs
+                .iter()
+                .any(|e| e.id == id)
+            {
+                return Err(Status::error("MISSING_FUNCTION_OUTPUT", &id));
+            }
+            let template = catalog
+                .get_mut(&owner)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_TEMPLATE", &owner))?;
+            if let Some(name) = name {
+                template.output_names.insert(id, name);
+            } else {
+                template.output_names.remove(&id);
+            }
+        }
+        ReplaceOutput {
+            owner,
+            id,
+            call,
+            output,
+        } => {
+            if !catalog.contains_key(&owner) {
+                return Err(Status::error("MISSING_FUNCTION_TEMPLATE", &owner));
+            }
+            let export = definition_mut(graph, &owner)?
+                .outputs
+                .iter_mut()
+                .find(|e| e.id == id)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &id))?;
+            export.call_id = call;
+            export.output_id = output;
+        }
+        RemoveOutput { owner, id } => {
+            let template = catalog
+                .get_mut(&owner)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_TEMPLATE", &owner))?;
+            let outputs = &mut definition_mut(graph, &owner)?.outputs;
+            let i = outputs
+                .iter()
+                .position(|e| e.id == id)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &id))?;
+            outputs.remove(i);
+            template.output_names.remove(&id);
         }
         AddCall {
             owner,
@@ -209,14 +331,16 @@ fn apply(
             arguments,
             outputs,
         } => {
-            definition(graph, &function)?;
-            let mut inputs = BTreeMap::new();
-            for a in arguments {
-                if inputs.insert(a.port.clone(), argument(a.value)).is_some() {
-                    return Err(Status::error("DUPLICATE_FUNCTION_INPUT", &a.port));
-                }
-            }
-            let source = targets_mut(graph, catalog, &function)?;
+            let inputs = arguments_by_port(arguments)?;
+            let source = if matches!(
+                graph.functions.get(&function),
+                Some(FunctionDef::ScalarOp(_))
+            ) {
+                &[][..]
+            } else {
+                definition(graph, &function)?;
+                targets_mut(graph, catalog, &function)?.as_slice()
+            };
             let mut selected = outputs.map(|ids| ids.into_iter().collect::<HashSet<_>>());
             let mut exports = Vec::new();
             let mut apps = Vec::new();

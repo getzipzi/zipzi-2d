@@ -1,6 +1,6 @@
 //! Commands use definition IDs for owners and locally stable IDs for calls.
 //! All coordinates are in the declared units. Only the UI converts frames.
-use super::{ControlDomain, Unit};
+use super::{ControlDomain, Input, ScalarOp, Unit};
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
 
@@ -28,6 +28,50 @@ pub enum FunctionEdit {
         name: String,
         domain: ControlDomain,
         unit: Unit,
+    },
+    /// Create a reusable composite with ordered, stable input IDs.
+    CreateComposite {
+        id: String,
+        name: String,
+        inputs: Vec<Input>,
+    },
+    /// Replace the signature. Update every affected caller in the same batch.
+    EditInputs {
+        owner: String,
+        inputs: Vec<Input>,
+    },
+    /// Declare a unit-specialized scalar operation and one local call to it.
+    /// Reuse the definition in another occurrence with AddCall.
+    AddScalarOp {
+        owner: String,
+        id: String,
+        function: String,
+        operation: ScalarOp,
+        arguments: Vec<FunctionArgument>,
+    },
+    /// Replace all arguments, including added or removed input ports.
+    SetArguments {
+        owner: String,
+        call: String,
+        arguments: Vec<FunctionArgument>,
+    },
+    /// Set an export label without changing its ID. None restores the ID.
+    RenameOutput {
+        owner: String,
+        id: String,
+        name: Option<String>,
+    },
+    /// Change the producer for an existing export while preserving its ID.
+    ReplaceOutput {
+        owner: String,
+        id: String,
+        call: String,
+        output: String,
+    },
+    /// Remove an export. References must be resolved in the same batch.
+    RemoveOutput {
+        owner: String,
+        id: String,
     },
     /// Insert a child call. Omit outputs to apply all stateless outputs.
     /// An explicit empty list keeps the call internal for further wiring.

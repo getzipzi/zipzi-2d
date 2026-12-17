@@ -384,3 +384,9 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 普通写入保持 v56，另存升级副本使用 v57。新能力跟随文件，保存失败不启用，Undo、Redo 不降级。为避免改动原有导出和宿主重建逻辑，导出显示名放在 `function_catalog[definition].output_names[output_id]`。省略时显示 ID，删除导出同步删除标签。v53–56 拒绝新运算，v57 仍拒绝越权阶段定义。
 
 构建 A 使用 `cargo build --locked -p zipzi-sdk --example function_roundtrip`，保留本机可执行文件 `target/function-v4/reader-a`，SHA-256 为 `4c05c264a117cdf6e09bfbd4ddd7498478d69000d555bb4e51ced436150e24c1`。将原 Joy 以 `upgrade` 另存为 `target/function-v4/joy-a-v57.zipzi`，SHA-256 为 `2d14f0bea07c80ba65c64dac0abf1d970caf9d381d60c5696d9b311ac6eafa4c`。该构建可用 `edit-narrow` 修改已有曲线。历史工程组已覆盖两种保存路径，Project 四个测试目标 88 项通过，1 项历史夹具录制按原配置忽略。SDK 工程读写 24 项通过。
+
+### 4.0 · 4a SDK 命令与交叉编辑
+
+构建 A 为 `20e7a7ba7`。构建 B 经 [SDK 命令](../../crates/zipzi-sdk/examples/function_roundtrip/smile.rs)新建双输入、两次 Lerp、同一次调用的两个导出及两处应用。保留眼睛应用 ID 和次序。A 修改共享曲线并重开，B 再接入 Joy 到 Weight 曲线并重开，最后由 A 再次读取。每次都核对完整 graph、目录和宿主记录。见[复现步骤与固定工程](../../fixtures/function_v4/README.md)。
+
+新增 CreateComposite、EditInputs、SetArguments、AddScalarOp、RenameOutput、ReplaceOutput、RemoveOutput。复用 AddCall 共享运算定义。修改签名时同批修正所有使用处，遗漏未激活的调用者也会拒绝。定义查询附带数值端口的 ID、单位和显示名。SDK 工程组 26 项通过，Python Local / Connected 双输出、Draft、Undo、Redo、重开通过。已将旧升级副本测试的预期版本从 v56 更新到 v57。普通保存的默认版本仍为 v56。

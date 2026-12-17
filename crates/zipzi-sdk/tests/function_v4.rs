@@ -1,0 +1,312 @@
+use super::*;
+use zipzi_animation::MotionPreview;
+use zipzi_core::function::*;
+#[path = "../examples/function_roundtrip/smile.rs"]
+mod smile;
+use smile::{CHEEK, RESPONSE, USE};
+
+fn joy(io: &ProjectIo, dir: &Path) -> AuthoringSession {
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/joy-v55.zipzi");
+    let (mut session, _) = AuthoringSession::open(io, &input, || true).unwrap();
+    assert!(prepared(&session, smile::create).is_err());
+    session
+        .save_as(
+            &io.clone().for_upgrade_copy(),
+            &dir.join("smile.zipzi"),
+            None,
+            || true,
+        )
+        .unwrap();
+    session
+}
+
+fn set_strength(k: f32) -> FunctionEdit {
+    FunctionEdit::SetArgument {
+        owner: CHARACTER_INSTANCE.into(),
+        call: USE.into(),
+        argument: FunctionArgument {
+            port: "strength".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: k,
+            },
+        },
+    }
+}
+
+fn check(doc: &DocumentState, joy: f32, eye: f32, expected: f32, cheek: f32) {
+    let id = |name: &str| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let mut args = Arguments::from([(id("Joy"), joy), (id("EyeOpen"), eye)]);
+    let frame = doc.apply_character_controls(&mut args).unwrap().unwrap();
+    assert_eq!(args[&id("EyeOpen")], expected);
+    assert_eq!(args[CHEEK], cheek);
+    assert_eq!(frame.contributions.len(), 3);
+    let row = frame
+        .contributions
+        .iter()
+        .find(|row| row.application == "apply-NarrowEyes")
+        .unwrap();
+    assert_eq!(row.before, eye);
+    assert_eq!(row.weight, Some(1.));
+    assert_eq!(row.source.path, [USE, "eyeRatio"]);
+    assert_eq!(row.source.arguments["b"], 1. - 0.4 * joy);
+    let mut preview = MotionPreview::new(doc);
+    preview.set_base_parameter(&id("Joy"), joy).unwrap();
+    preview.set_base_parameter(&id("EyeOpen"), eye).unwrap();
+    for time in [0., 0.5, 1., 0.25, 1.] {
+        let frame = preview.seek(time).unwrap();
+        assert_eq!(frame.parameters[&id("EyeOpen")], expected);
+        assert_eq!(frame.parameters[CHEEK], cheek);
+    }
+}
+
+#[test]
+fn smile_drives_both_targets_and_keeps_the_original_particle_trajectory() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let original = session.snapshot().clone();
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    check(session.snapshot().document(), 1., 0.5, 0.4, 0.4);
+    session.undo(session.version()).unwrap();
+    assert_eq!(session.snapshot().content_id(), original.content_id());
+    session.redo(session.version()).unwrap();
+    for (strength, eye, result, lift) in [
+        (0., 0.5, 0.5, 0.),
+        (0.5, 0.5, 0.4, 0.4),
+        (1., 0.5, 0.3, 0.8),
+        (1., 0., 0., 0.8),
+    ] {
+        let (_, change) = prepared(&session, |c| c.edit_function(set_strength(strength))).unwrap();
+        session.publish(change).unwrap();
+        check(session.snapshot().document(), 1., eye, result, lift);
+    }
+    let doc = session.snapshot().document();
+    let mut first = MotionPreview::new(original.document());
+    let mut next = MotionPreview::new(doc);
+    for preview in [&mut first, &mut next] {
+        for (name, value) in [("Joy", 1.), ("EyeOpen", 0.5)] {
+            preview
+                .set_base_parameter(&doc.parameter_by_runtime_id(name).unwrap().id, value)
+                .unwrap();
+        }
+    }
+    for t in [0., 0.5, 1., 0.25, 1.] {
+        first.seek(t).unwrap();
+        next.seek(t).unwrap();
+        assert_eq!(first.physics_snapshot(), next.physics_snapshot());
+    }
+    let (_, change) = prepared(&session, smile::dynamic).unwrap();
+    session.publish(change).unwrap();
+    let expected = session.snapshot().document().function_data().unwrap();
+    for _ in 0..2 {
+        let path = session.save(&io, || true).unwrap().path;
+        (session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+        let doc = session.snapshot().document();
+        assert_eq!(doc.function_data().unwrap(), expected);
+        check(doc, 0.5, 0.5, 0.45, 0.2);
+    }
+}
+
+#[test]
+fn edit_signature_and_exports_atomically_including_dormant_callers() {
+    use FunctionEdit::*;
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = joy(&io(dir.path()), dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let mut dormant_args = vec![
+        FunctionArgument {
+            port: "smile".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Control,
+                value: 0.8,
+            },
+        },
+        FunctionArgument {
+            port: "strength".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        },
+    ];
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function_batch(vec![
+            CreateComposite {
+                id: "unused".into(),
+                name: "Unused".into(),
+                inputs: vec![],
+            },
+            AddCall {
+                owner: "unused".into(),
+                id: "other".into(),
+                function: RESPONSE.into(),
+                arguments: dormant_args.clone(),
+                outputs: None,
+            },
+            ExportOutput {
+                owner: "unused".into(),
+                id: "result".into(),
+                call: "other".into(),
+                output: "cheek".into(),
+            },
+        ])
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let Some(FunctionDef::Composite(response)) = doc.function_definition(RESPONSE) else {
+        panic!()
+    };
+    let mut inputs = response.inputs.clone();
+    inputs.reverse();
+    inputs.push(Input {
+        id: "extra".into(),
+        name: "Extra".into(),
+        domain: Domain::Weight,
+    });
+    let signature = EditInputs {
+        owner: RESPONSE.into(),
+        inputs,
+    };
+    let history = session.history_state();
+    for invalid in [
+        signature.clone(),
+        RemoveOutput {
+            owner: RESPONSE.into(),
+            id: "eyeRatio".into(),
+        },
+        ReplaceOutput {
+            owner: RESPONSE.into(),
+            id: "eyeRatio".into(),
+            call: "cheek".into(),
+            output: "value".into(),
+        },
+        RenameOutput {
+            owner: RESPONSE.into(),
+            id: "eyeRatio".into(),
+            name: Some(" ".into()),
+        },
+    ] {
+        assert!(prepared(&session, |c| c.edit_function(invalid)).is_err());
+        assert_eq!(session.history_state(), history);
+    }
+    let smile = doc.parameter_by_runtime_id("Smile").unwrap().id.clone();
+    let args = vec![
+        FunctionArgument {
+            port: "smile".into(),
+            value: FunctionValue::Input { input: smile },
+        },
+        FunctionArgument {
+            port: "strength".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 0.5,
+            },
+        },
+        FunctionArgument {
+            port: "extra".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 0.,
+            },
+        },
+    ];
+    dormant_args.push(args[2].clone());
+    let active = SetArguments {
+        owner: CHARACTER_INSTANCE.into(),
+        call: USE.into(),
+        arguments: args,
+    };
+    let error = prepared(&session, |c| {
+        c.edit_function_batch(vec![signature.clone(), active.clone()])
+    })
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "MISSING_FUNCTION_INPUT");
+    assert!(error.message.contains("unused/other"));
+    let edits = vec![
+        signature,
+        active,
+        SetArguments {
+            owner: "unused".into(),
+            call: "other".into(),
+            arguments: dormant_args,
+        },
+        RenameOutput {
+            owner: RESPONSE.into(),
+            id: "eyeRatio".into(),
+            name: Some("Eyes".into()),
+        },
+        AddCall {
+            owner: RESPONSE.into(),
+            id: "alt".into(),
+            function: "lerp-eyeRatio".into(),
+            outputs: None,
+            arguments: vec![
+                FunctionArgument {
+                    port: "a".into(),
+                    value: FunctionValue::Constant {
+                        unit: Unit::Ratio,
+                        value: 1.,
+                    },
+                },
+                FunctionArgument {
+                    port: "b".into(),
+                    value: FunctionValue::Output {
+                        call: "narrow".into(),
+                        output: "gain".into(),
+                    },
+                },
+                FunctionArgument {
+                    port: "k".into(),
+                    value: FunctionValue::Input {
+                        input: "extra".into(),
+                    },
+                },
+            ],
+        },
+        ExportOutput {
+            owner: RESPONSE.into(),
+            id: "spare".into(),
+            call: "alt".into(),
+            output: "value".into(),
+        },
+        ReplaceOutput {
+            owner: RESPONSE.into(),
+            id: "spare".into(),
+            call: "eyeRatio".into(),
+            output: "value".into(),
+        },
+        RemoveOutput {
+            owner: RESPONSE.into(),
+            id: "spare".into(),
+        },
+    ];
+    let (_, change) = prepared(&session, |c| c.edit_function_batch(edits)).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    check(doc, 1., 0.5, 0.4, 0.4);
+    assert_eq!(
+        doc.function_snapshot()
+            .unwrap()
+            .sample("unused", &Arguments::new())
+            .unwrap()["result"]
+            .scalar(),
+        Some(0.8)
+    );
+    assert_eq!(
+        doc.function_catalog()[RESPONSE].output_names["eyeRatio"],
+        "Eyes"
+    );
+    assert_eq!(
+        doc.function_data()
+            .unwrap()
+            .function_references("lerp-eyeRatio")
+            .len(),
+        2
+    );
+}

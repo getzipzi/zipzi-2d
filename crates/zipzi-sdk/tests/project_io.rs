@@ -721,3 +721,5 @@ fn scalar_upgrade_capability_follows_the_file_across_history_and_replacement() {
     s.replace(s.version(), prior.snapshot().clone()).unwrap();
     assert_eq!(s.save_document_version(), 56);
 }
+#[path = "function_v4.rs"]
+mod function_v4;

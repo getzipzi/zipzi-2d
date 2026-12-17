@@ -8075,6 +8075,88 @@
         }
       ]
     },
+    "Domain": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::Domain",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlDomain"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "control",
+          "rust_name": "Control"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlDomain"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "degrees",
+          "rust_name": "Degrees"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "weight",
+          "rust_name": "Weight"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "duration",
+              "rust_name": "duration",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "fps",
+              "rust_name": "fps",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "restricted_beziers",
+              "rust_name": "restricted_beziers",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "seconds",
+          "rust_name": "Seconds"
+        }
+      ]
+    },
     "DraftSource": {
       "doc": "Exact candidate source for queries and prepared worker results.",
       "fields": [
@@ -9372,6 +9454,281 @@
           "form": "record",
           "name": "create",
           "rust_name": "Create"
+        },
+        {
+          "doc": "Create a reusable composite with ordered, stable input IDs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "Input"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create_composite",
+          "rust_name": "CreateComposite"
+        },
+        {
+          "doc": "Replace the signature. Update every affected caller in the same batch.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "Input"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_inputs",
+          "rust_name": "EditInputs"
+        },
+        {
+          "doc": "Declare a unit-specialized scalar operation and one local call to it.\nReuse the definition in another occurrence with AddCall.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "operation",
+              "rust_name": "operation",
+              "shape": {
+                "kind": "ref",
+                "name": "ScalarOp"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "arguments",
+              "rust_name": "arguments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionArgument"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add_scalar_op",
+          "rust_name": "AddScalarOp"
+        },
+        {
+          "doc": "Replace all arguments, including added or removed input ports.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "arguments",
+              "rust_name": "arguments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionArgument"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_arguments",
+          "rust_name": "SetArguments"
+        },
+        {
+          "doc": "Set an export label without changing its ID. None restores the ID.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rename_output",
+          "rust_name": "RenameOutput"
+        },
+        {
+          "doc": "Change the producer for an existing export while preserving its ID.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "replace_output",
+          "rust_name": "ReplaceOutput"
+        },
+        {
+          "doc": "Remove an export. References must be resolved in the same batch.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_output",
+          "rust_name": "RemoveOutput"
         },
         {
           "doc": "Insert a child call. Omit outputs to apply all stateless outputs.\nAn explicit empty list keeps the call internal for further wiring.",
@@ -10827,6 +11184,42 @@
           "rust_name": "NoScaleOrReflection"
         }
       ]
+    },
+    "Input": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "domain",
+          "rust_name": "domain",
+          "shape": {
+            "kind": "ref",
+            "name": "Domain"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::Input",
+      "transparent": false,
+      "tuple": false
     },
     "ManualMeshOperation": {
       "content": null,
@@ -27179,6 +27572,186 @@
       "name": "zipzi_contract::skeleton::animation::ScalarCurve",
       "transparent": false,
       "tuple": false
+    },
+    "ScalarOp": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::scalar::ScalarOp",
+      "tag": "op",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "constant",
+          "rust_name": "Constant"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "lerp",
+          "rust_name": "Lerp"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add",
+          "rust_name": "Add"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "subtract",
+          "rust_name": "Subtract"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "multiply",
+          "rust_name": "Multiply"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "min",
+          "rust_name": "Min"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "max",
+          "rust_name": "Max"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "clamp",
+          "rust_name": "Clamp"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "input",
+              "rust_name": "input",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remap",
+          "rust_name": "Remap"
+        }
+      ]
     },
     "ScalarSegment": {
       "doc": "Interior time coordinates can reverse on exported cubic curves. Keep their source order.",

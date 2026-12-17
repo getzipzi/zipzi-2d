@@ -1706,6 +1706,60 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertAlmostEqual(value(session), .5)
 
+    def test_scalar_functions_require_a_copy_and_keep_two_typed_outputs(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v3/joy-v55.zipzi') as job:
+                job.wait(timeout=15)
+            domain = v.ControlDomain(minimum=0., maximum=1., default_value=0.,
+                                     decimal_places=3, repeat=False)
+            create = v.FunctionEditCreateComposite(id='response', name='Response', inputs=(
+                v.Input(id='x', name='Smile', domain=v.DomainControl(value=domain)),
+                v.Input(id='k', name='Strength', domain=v.DomainWeight())))
+            arg = v.FunctionArgument
+            edits = [create]
+            for port, unit, start, end in [('eye', v.Unit.RATIO, 1., v.FunctionValueConstant(
+                    unit=v.Unit.RATIO, value=.6)), ('cheek', v.Unit.CONTROL, 0.,
+                                                    v.FunctionValueInput(input='x'))]:
+                edits.extend((
+                    v.FunctionEditAddScalarOp(owner='response', id=port, function='mix-'+port,
+                        operation=v.ScalarOpLerp(unit=unit), arguments=(
+                            arg(port='a', value=v.FunctionValueConstant(unit=unit, value=start)),
+                            arg(port='b', value=end),
+                            arg(port='k', value=v.FunctionValueInput(input='k')))),
+                    v.FunctionEditExportOutput(owner='response', id=port, call=port, output='value'),
+                    v.FunctionEditRenameOutput(owner='response', id=port, name=port.title())))
+            command = v.CommandFunction(edits=tuple(edits))
+            version = session.version
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.draft() as draft:
+                    draft.apply(command)
+            self.assertEqual(session.version, version)
+            path = Path(folder) / 'response.zipzi'
+            with session.save_upgrade_copy(path) as job:
+                job.wait(timeout=15)
+            sample = v.QueryFunctionSamples(definition='response', inputs={'x': .8, 'k': .5},
+                                            outputs=())
+            with session.draft('Two scalar outputs') as draft:
+                draft.apply(command)
+                result = draft.query(sample).value
+                self.assertAlmostEqual(result['eye']['value']['value'], .8)
+                self.assertAlmostEqual(result['cheek']['value']['value'], .4)
+                detail = draft.query(v.QueryFunctionDefinition(definition='response')).value
+                self.assertEqual(detail['output_names']['eye'], 'Eye')
+                leaf = draft.query(v.QueryFunctionDefinition(definition='mix-eye')).value
+                self.assertEqual(dict(leaf['scalar_inputs']), {'a': 'ratio', 'b': 'ratio', 'k': 'weight'})
+                self.assertEqual(dict(leaf['scalar_outputs']), {'value': 'ratio'})
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(sample)
+            session.redo()
+            with session.save() as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(sample).value, result)
+
     def test_stage_upgrade_copy_preserves_original_and_history(self):
         import shutil
 
@@ -1748,7 +1802,7 @@ class Lifecycle(ObservationCases):
             import json
             from zipfile import ZipFile
             with ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 56)
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 57)
             self.assertEqual(path.read_bytes(), original)
 
     def test_slider_step_source_and_consumption(self):

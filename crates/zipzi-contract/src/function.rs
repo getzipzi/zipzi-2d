@@ -220,7 +220,7 @@ pub struct Composite {
     pub outputs: Vec<Export>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub id: String,
@@ -228,7 +228,7 @@ pub struct Input {
     pub domain: Domain,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Domain {
     Control(ControlDomain),
