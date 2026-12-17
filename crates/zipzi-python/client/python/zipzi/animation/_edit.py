@@ -11,6 +11,14 @@ from .._errors import SdkFailure
 from .._kernel import Draft, WireMap
 from ._model import (
     Bone,
+    Application,
+    Track,
+    Key,
+    ClockKey,
+    Timed,
+    Motion,
+    Keys,
+    author_frame,
     Definition,
     Model,
     Parameter,
@@ -345,6 +353,7 @@ class MotionBuilder:
         self.end_frame = end
         if self.fps <= 0 or f32(end) <= 0 or seconds(end, fps) <= 0:
             raise ValueError("Expected positive fps and end_frame")
+        self._calls: dict[str, MotionCall] = {}
         self._tracks: list[v.MotionTrack] = []
         self._extra: list[v.Command] = []
         self._targets: set[tuple[str, ...]] = set()
@@ -445,7 +454,81 @@ class MotionBuilder:
         self._extra.extend(commands)
         return TrackRef(self.id, id)
 
+    @steps
+    def copy_attachment(
+        self, track: Track, *, source_frames: tuple[float, float], at: float
+    ) -> Steps[TrackRef]:
+        """Copy the held state at start and changes through end, preserving elapsed seconds."""
+        self._edit._check(track, Track)
+        if track.kind != v.MotionTrackKind.ATTACHMENT or track.target_id is None:
+            raise ValueError("Choose a direct attachment track")
+        start, end = source_frames
+        fps = track.motion.fps
+        lo, hi = seconds(start, fps), seconds(end, fps)
+        f32(at)
+        if (
+            not 0 <= start <= end
+            or hi > f32(track.motion.duration)
+            or at < 0
+            or at + (end - start) * self.fps / fps > self.end_frame
+        ):
+            raise ValueError("Copy interval exceeds source or destination")
+        slots = yield lambda: self._edit._model.slots
+        slot: Slot = slots.by_id(track.target_id)
+        keys: Keys[Key] = yield lambda: track.keys
+        points: dict[float, str | None] = {at: slot._record.setup_placeholder_id}
+        previous = None
+        for k in keys:
+            if k.time > hi:
+                break
+            if k.time >= lo and k.time == previous:
+                raise ValueError(f"Ambiguous attachment at {k.frame}")
+            previous = k.time
+            frame = at if k.time <= lo else at + (k.frame - start) * self.fps / fps
+            if k.time > lo and frame in points:
+                raise ValueError("Copied frames coincide")
+            points[frame] = k.placeholder_id
+        return self.attachment(
+            slot,
+            {
+                f: None if id is None else slot.placeholders.by_id(id)
+                for f, id in points.items()
+            },
+        )
+
+    @steps
+    def call(
+        self, source: Motion, *, at: str, frames: Mapping[float, float]
+    ) -> Steps[MotionCall]:
+        """Reference an existing motion through a linear parent-to-source frame clock."""
+        self._edit._check(source, Motion)
+        if _name(at) in self._calls:
+            raise ValueError(f"Duplicate motion call {at}")
+        times = self._times(frames)
+        if min(frames) != 0 or max(frames) != self.end_frame:
+            raise ValueError("Cover both parent endpoints")
+        mapped = [
+            (
+                x,
+                seconds(
+                    _range(y, 0, author_frame(source.duration, source.fps)), source.fps
+                ),
+            )
+            for x, y in times
+        ]
+        root = yield lambda: source._model._root(source.id)
+        functions = yield lambda: source._model.functions
+        fn: Definition = functions.by_id(root["definition"])
+        if not fn.reusable or set(root["drivers"]) != {"time"}:
+            raise ValueError("Choose a reusable motion with a single clock")
+        presets = yield lambda: source.presets
+        call = MotionCall(self, source, at, fn.id, mapped, tuple(presets))
+        self._calls[at] = call
+        return call
+
     def _commands(self) -> list[v.Command]:
+        if any(not c._configured for c in self._calls.values()):
+            raise ValueError("Apply presets once per motion call")
         return [
             v.CommandCreateMotion(
                 value=v.MotionClip(
@@ -468,6 +551,92 @@ class MotionBuilder:
         ]
 
 
+def _target(a: Application) -> tuple[str, ...]:
+    target = a.target
+    if target["kind"] == "control":
+        return ("parameter", target["input_id"])
+    channel = target.get("channel", {})
+    if "attachment" in channel:
+        return ("slot", channel["attachment"]["slot"])
+    if "scalar" in channel:
+        scalar = channel["scalar"]
+        if "Bone" in scalar["channel"]:
+            return ("bone", scalar["target"], scalar["channel"]["Bone"])
+    return ("native", repr(target))
+
+
+class MotionCall:
+    """One motion occurrence. Explicitly choose its target applications once."""
+
+    def __init__(
+        self,
+        shot: MotionBuilder,
+        source: Motion,
+        id: str,
+        definition: str,
+        times: list[tuple[float, float]],
+        presets: tuple[Application, ...],
+    ):
+        self._shot = shot
+        self._source = source
+        self.id = id
+        self._definition = definition
+        self._times = times
+        self._presets = presets
+        self._configured = False
+
+    def apply_presets(self, *presets: Application) -> tuple[ApplicationRef, ...]:
+        """Copy routing in argument order, keeping the source calculation live."""
+        shot = self._shot
+        shot._edit._open()
+        if self._configured or not presets:
+            raise ValueError("Choose at least one preset, once")
+        for p in presets:
+            shot._edit._check(p, Application)
+            if p not in self._presets:
+                raise ValueError(f"Invalid source preset {p.id}")
+        shot._reserve(*map(_target, presets))
+        owner = "motion/" + shot.id
+        curve = _id()
+        shot._extra.append(
+            v.CommandFunction(
+                edits=(
+                    v.FunctionEditAddCall(
+                        owner=owner,
+                        id=self.id,
+                        function=self._definition,
+                        arguments=(
+                            v.FunctionArgument(
+                                port="time", value=v.FunctionValueInput(input="time")
+                            ),
+                        ),
+                    ),
+                    v.FunctionEditApplyPreset(
+                        owner=owner,
+                        call=self.id,
+                        source_instance=self._source.id,
+                        presets=tuple(a.id for a in presets),
+                    ),
+                    *(
+                        v.FunctionEditArgumentKey(
+                            owner=owner,
+                            call=self.id,
+                            port="time",
+                            axis="time",
+                            curve=curve,
+                            create=i == 0,
+                            coordinate=x,
+                            value=y,
+                        )
+                        for i, (x, y) in enumerate(self._times)
+                    ),
+                )
+            )
+        )
+        self._configured = True
+        return tuple(ApplicationRef(shot.id, f"{self.id}/{p.id}") for p in presets)
+
+
 class Edit(_Graph):
     """Record intent against a Model. Only apply writes to a Draft."""
 
@@ -475,6 +644,10 @@ class Edit(_Graph):
         super().__init__(self, "character")
         self._model = model
         self._closed = False
+        self._changes: list[v.Command] = []
+        self._moves: dict[tuple[str, str, str], float] = {}
+        self._split: set[tuple[str, str]] = set()
+        self._weights: set[str] = set()
         self._parameters: dict[str, v.ParameterCreateSpec] = {}
         self._graph: list[v.FunctionEdit] = []
         self._definitions: list[FunctionBuilder] = []
@@ -616,6 +789,185 @@ class Edit(_Graph):
         )
         return ApplicationRef(self.id, id)
 
+    def set_weight(self, application: Application, weight: Signal | float) -> None:
+        """Change only this existing character application's weight."""
+        self._check(application, Application)
+        if (
+            application.instance_id != "character"
+            or not (
+                "control" in application.record
+                or "rotation_weight" in application.record
+            )
+            or application.id in self._weights
+        ):
+            raise ValueError("Choose one unmodified, weighted character application")
+        self._graph.append(
+            v.FunctionEditSetProperty(
+                address=v.PropertyAddressApplicationWeight(application=application.id),
+                source=self._weight(weight),
+            )
+        )
+        self._weights.add(application.id)
+
+    @steps
+    def _local(self, m: Motion) -> Steps[WireMap]:
+        root = yield lambda: self._model._root(m.id)
+        uses = yield lambda: self._model._pages(
+            v.QueryFunctionLocations, definition=root["definition"]
+        )
+        if len(uses) != 1 or uses[0]["instance"] != m.id or uses[0]["path"]:
+            raise ValueError(f"Motion definition has other readers: {uses}")
+        detail = yield lambda: self._model._detail(root["definition"])
+        return detail["body"]
+
+    @steps
+    def _direct(self, key: Key, independent: bool) -> Steps[bool]:
+        t = key.track
+        body = yield lambda: self._local(t.motion)
+        call = next((c for c in body["calls"] if c["id"] == t.id), None)
+        if not call:
+            raise ValueError(f"Cannot identify local track {t.id}")
+        uses = yield lambda: self._model._pages(
+            v.QueryFunctionLocations, definition=call["function_id"]
+        )
+        if not uses or (len(uses) > 1 and not independent):
+            raise ValueError(
+                f"Shared or unknown track. Inspect paths {uses} or split a parameter track"
+            )
+        return len(uses) > 1
+
+    def _move[T: Timed](
+        self, key: T, keys: Keys[T], m: Motion, owner: str, frame: float | None
+    ) -> float:
+        identity = (m.id, owner, key.id)
+        if identity in self._moves or keys.by_id(key.id) != key:
+            raise ValueError(f"Invalid or repeated key {identity}")
+        t = (
+            key.time
+            if frame is None
+            else seconds(_range(frame, 0, author_frame(m.duration, m.fps)), m.fps)
+        )
+        for other in keys:
+            if other.id == key.id:
+                continue
+            for at in (
+                other.time,
+                self._moves.get((m.id, owner, other.id), other.time),
+            ):
+                if (other.time - key.time) * (at - t) <= 0:
+                    raise ValueError(f"Key would cross or coincide with {other.id}")
+        self._moves[identity] = t
+        return t
+
+    @steps
+    def set_key(
+        self,
+        key: Key,
+        *,
+        value: float,
+        frame: float | None = None,
+        make_independent: bool = False,
+    ) -> Steps[None]:
+        """Move one existing bone or parameter key. Opt in to splitting a shared parameter curve."""
+        self._check(key, Key)
+        t = key.track
+        if isinstance(t.curve_target, v.MotionTrackTargetParameter):
+            parameters = yield lambda: self._model.parameters
+            p = parameters.by_id(t.curve_target.parameter_id)
+            value = _range(value, p.minimum, p.maximum)
+        elif not isinstance(t.channel, v.ChannelBone) or make_independent:
+            raise ValueError(
+                "Choose a parameter or bone key. Only parameter curves can split"
+            )
+        else:
+            value = f32(value)
+        split = yield lambda: self._direct(
+            key, make_independent or (t.motion.id, t.id) in self._split
+        )
+        keys = yield lambda: t.keys
+        time = self._move(key, keys, t.motion, t.id, frame)
+        if split and (t.motion.id, t.id) not in self._split:
+            self._changes.append(
+                v.CommandMotionCurve(
+                    clip=t.motion.id, edit=v.MotionCurveEditMakeIndependent(track=t.id)
+                )
+            )
+            self._split.add((t.motion.id, t.id))
+        self._changes.append(
+            v.CommandMotionCurve(
+                clip=t.motion.id,
+                edit=v.MotionCurveEditMoveKeys(
+                    value=(
+                        v.MotionKeyMove(
+                            key=v.MotionKeyRef(track_id=t.id, key_id=key.id),
+                            point=v.MotionPoint(time=time, value=value),
+                        ),
+                    )
+                ),
+            )
+        )
+
+    @steps
+    def set_attachment(self, key: Key, placeholder: Placeholder | None) -> Steps[None]:
+        """Replace an existing unique switch without inserting a new key."""
+        self._check(key, Key)
+        t = key.track
+        if t.kind != v.MotionTrackKind.ATTACHMENT or t.target_id is None:
+            raise ValueError("Choose an attachment key")
+        id = self._placeholder(t.target_id, placeholder)
+        yield lambda: self._direct(key, False)
+        keys = yield lambda: t.keys
+        self._move(key, keys, t.motion, t.id, None)
+        self._changes.append(
+            v.CommandMotionCurve(
+                clip=t.motion.id,
+                edit=v.MotionCurveEditWriteSlotAttachment(
+                    slot=t.target_id,
+                    placeholder_id=id,
+                    time=key.time,
+                    track_id=t.id,
+                    key_id=key.id,
+                ),
+            )
+        )
+
+    @steps
+    def set_clock_key(
+        self, key: ClockKey, *, source_frame: float, frame: float | None = None
+    ) -> Steps[None]:
+        """Retime one unshared call. Horizontal frames belong to its parent."""
+        self._check(key, ClockKey)
+        c = key.occurrence
+        body = yield lambda: self._local(c.motion)
+        if len(c.path) != 1:
+            raise ValueError(f"Nested clock belongs to another definition: {c.path}")
+        driver = c._call["arguments"]["time"]["call_id"]
+        uses = yield lambda: self._model._pages(
+            v.QueryFunctionLocations, definition=key.definition
+        )
+        readers = [
+            a["id"]
+            for a in body["calls"]
+            for x in a["arguments"].values()
+            if not isinstance(x, str) and x.get("call_id") == driver
+        ]
+        if (
+            len(uses) != 1
+            or readers != [c.id]
+            or any(o["call_id"] == driver for o in body["outputs"])
+        ):
+            raise ValueError(f"Shared clock: {uses}, readers {readers}")
+        value = seconds(
+            _range(source_frame, 0, author_frame(key._duration, key._fps)), key._fps
+        )
+        clock = yield lambda: c.clock
+        t = self._move(key, clock.keys, c.motion, key.definition, frame)
+        self._graph.append(
+            v.FunctionEditMoveKey(
+                definition=key.definition, key=key.id, coordinate=t, value=value
+            )
+        )
+
     @steps
     def apply(self, draft: Draft) -> Steps[tuple[WireMap, ...]]:
         """Check dependencies and submit one atomic batch. Recover lost replies with recover_call."""
@@ -636,10 +988,12 @@ class Edit(_Graph):
         if any(not d._exports for d in self._definitions):
             raise ValueError("Export each definition before applying")
         caps = yield m._session.runtime.capabilities
-        if self._graph:
+        if self._graph or any(m._calls for m in self._motions.values()):
             required = {"function_values_v5", "function_inspection_v5"}
             if any(isinstance(e, v.FunctionEditApplyRotation) for e in self._graph):
                 required.add("function_rotation_v5")
+            if self._weights:
+                required.add("function_properties_v5")
             if missing := required.difference(caps):
                 raise SdkFailure("UNSUPPORTED_OPERATION", str(sorted(missing)))
         if self._calls:
@@ -666,6 +1020,7 @@ class Edit(_Graph):
                 raise ValueError(f"Motion names in use: {names}")
             for motion in self._motions.values():
                 commands.extend(motion._commands())
+        commands.extend(self._changes)
         if not commands:
             raise ValueError("Nothing to apply")
         if draft.source != expected:

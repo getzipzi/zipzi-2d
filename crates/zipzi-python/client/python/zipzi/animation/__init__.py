@@ -28,3 +28,5 @@ from ._edit import (
     TrackRef as TrackRef,
     axis as axis,
 )
+from ._model import ClockKey as ClockKey, Clock as Clock
+from ._edit import MotionCall as MotionCall

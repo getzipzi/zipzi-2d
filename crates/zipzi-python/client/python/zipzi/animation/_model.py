@@ -242,6 +242,17 @@ class Application(Ref):
     def target(self) -> WireMap:
         return self.record["target"]
 
+    def _supported(self) -> bool:
+        channel = self.target.get("channel", {})
+        weight = self.record.get(
+            "rotation_weight", self.record.get("control", {}).get("weight")
+        )
+        return (
+            channel != "events"
+            and "physics_reset" not in channel
+            and (weight is None or (not isinstance(weight, str) and "value" in weight))
+        )
+
 
 class Presets(Items[Application]):
     def for_parameter(self, parameter: Parameter) -> Application:
@@ -276,6 +287,45 @@ class Occurrence(Ref):
     _parent: WireMap = field(repr=False)
     _call: WireMap = field(repr=False)
 
+    @property
+    @steps
+    def clock(self) -> Steps[Clock]:
+        """Resolve an explicit local time curve and both authored frame rates."""
+        arg = self._call["arguments"].get("time")
+        if not arg or isinstance(arg, str) or "call_id" not in arg:
+            raise ValueError(f"No keyed clock at {self.path}")
+        driver = next(x for x in self._parent["calls"] if x["id"] == arg["call_id"])
+        definition = driver["function_id"]
+        detail = yield lambda: self._model._detail(definition)
+        source = yield lambda: self._model._detail(self.definition)
+        body = detail["body"]
+        if (
+            body["kind"] != "curve"
+            or body["signature"]["output"] != "seconds"
+            or driver["arguments"] != {body["input_id"]: "time"}
+        ):
+            raise ValueError(f"Not a direct clock at {self.path}")
+        domain = next(
+            x["domain"] for x in source["body"]["inputs"] if x["id"] == "time"
+        )
+        fps = body["signature"]["domain"]["fps"]
+        records = (body["initial"], *(s["end"] for s in body["segments"]))
+        keys = tuple(
+            ClockKey(
+                self._model,
+                r["id"],
+                f32(r["time"]),
+                author_frame(r["time"], fps),
+                self,
+                definition,
+                author_frame(r["value"], domain["fps"]),
+                domain["fps"],
+                domain["duration"],
+            )
+            for r in records
+        )
+        return Clock(definition, Keys(keys, fps))
+
 
 class Calls(Items[Occurrence]):
     def by_path(self, path: tuple[str, ...]) -> Occurrence:
@@ -283,10 +333,29 @@ class Calls(Items[Occurrence]):
 
 
 @dataclass(frozen=True)
-class Key(Ref):
-    track: Track
+class Timed(Ref):
     time: float
     frame: float
+
+
+@dataclass(frozen=True)
+class ClockKey(Timed):
+    occurrence: Occurrence
+    definition: str
+    source_frame: float
+    _fps: float
+    _duration: float
+
+
+@dataclass(frozen=True)
+class Clock:
+    id: str
+    keys: Keys[ClockKey]
+
+
+@dataclass(frozen=True)
+class Key(Timed):
+    track: Track
     record: Any
 
     @property
@@ -299,7 +368,7 @@ class Key(Ref):
 
 
 @dataclass(frozen=True)
-class Keys[T: Key](Items[T]):
+class Keys[T: Timed](Items[T]):
     _fps: float
 
     def at_frame(self, frame: float) -> T:
@@ -344,7 +413,7 @@ class Track(Ref):
         records = (_KINDS[self.kind].from_wire(row["value"]) for row in rows)
         return Keys(
             tuple(
-                Key(self._model, k.id, self, f32(k.time), author_frame(k.time, fps), k)
+                Key(self._model, k.id, f32(k.time), author_frame(k.time, fps), self, k)
                 for k in records
             ),
             fps,
@@ -394,14 +463,7 @@ class Motion(Named):
     @steps
     def presets(self) -> Steps[Presets]:
         apps: Items[Application] = yield lambda: self.applications
-        return Presets(
-            tuple(
-                a
-                for a in apps
-                if a.target.get("channel") != "events"
-                and "call_id" not in a.record.get("control", {}).get("weight", {})
-            )
-        )
+        return Presets(tuple(a for a in apps if a._supported()))
 
     @property
     @steps

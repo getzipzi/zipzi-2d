@@ -265,3 +265,113 @@ class AnimationCases:
                     model.edit().apply(d)
                 self.assertEqual(d.source.sequence, 1)
                 d.cancel()
+
+    def test_animation_retime(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            with s.open(SMILE) as job:
+                job.wait()
+            m = s.model
+            src = m.motions["Blink"]
+            e = m.edit()
+            pair = e.motion("Two", fps=24, end_frame=24)
+            eye = src.presets.for_parameter(m.parameters.by_runtime_id("EyeOpen"))
+            lid = src.presets.for_bone(m.bones["Lid"], v.BoneChannel.ROTATION)
+            for at, t, p in (("eye", 12, eye), ("lid", 14, lid)):
+                c = pair.call(src, at=at, frames={0: 0, t: 10, 24: 0})
+                c.apply_presets(p)
+                with self.assertRaises(ValueError):
+                    c.apply_presets(p)
+            with s.draft() as d:
+                e.apply(d)
+            m = s.model
+            calls = m.motions.by_id(pair.id).calls
+            key = calls.by_path(("eye",)).clock.keys.at_frame(12)
+            self.assertEqual(key.source_frame, 10)
+            e = m.edit()
+            e.set_clock_key(key, source_frame=0)
+            with self.assertRaises(ValueError):
+                e.set_clock_key(key, source_frame=1)
+            with s.draft() as d:
+                e.apply(d)
+            calls = s.model.motions["Two"].calls
+            self.assertEqual(
+                calls.by_path(("eye",)).clock.keys.by_id(key.id).source_frame, 0
+            )
+            self.assertEqual(
+                calls.by_path(("lid",)).clock.keys.at_frame(14).source_frame, 10
+            )
+
+    def test_animation_modify(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            scene(s)
+            e, fn, shot, strength, turn, blink = listen(s)
+            with s.draft() as d:
+                e.apply(d)
+            m = s.model
+            tracks = m.motions.by_id(shot.id).tracks
+            e = m.edit()
+            e.set_weight(next(iter(m.applications)), 0.5)
+            key = tracks.by_id(strength.id).keys.at_frame(0)
+            e.set_key(key, value=0.4)
+            blink = tracks.by_id(blink.id)
+            k = blink.keys.at_frame(30)
+            e.set_attachment(k, None)
+            copy = e.motion("Copy", fps=24, end_frame=60)
+            with self.assertRaises(ValueError):
+                copy.copy_attachment(blink, source_frames=(28, 35), at=59)
+            ref = copy.copy_attachment(blink, source_frames=(28, 35), at=28)
+            with s.draft() as d:
+                e.apply(d)
+            tracks = s.model.motions.by_id(shot.id).tracks
+            self.assertAlmostEqual(
+                tracks.by_id(strength.id).keys.by_id(key.id).value, 0.4
+            )
+            self.assertIsNone(tracks.by_id(blink.id).keys.by_id(k.id).placeholder_id)
+            keys = s.model.motions["Copy"].tracks.by_id(ref.id).keys
+            self.assertEqual(
+                keys.at_frame(28.8).placeholder_id,
+                s.model.slots["Eyes"].placeholders["low"].id,
+            )
+            self.assertNotEqual(keys.at_frame(29.6).id, k.id)
+
+    def test_animation_split(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            e = s.model.edit()
+            p = e.create_parameters(
+                v.ParameterCreateSpec(
+                    name="X", runtime_id="X", minimum=0, maximum=1, default_value=0
+                )
+            )["X"]
+            a, b = [
+                e.motion(name, fps=30, end_frame=30).parameter(p, {0: 0.8, 10: 0.5})
+                for name in ("A", "B")
+            ]
+            with s.draft() as d:
+                e.apply(d)
+                d.apply(
+                    v.CommandMotionCurve(
+                        clip=b.motion_id,
+                        edit=v.MotionCurveEditShare(track=b.id, source_track=a.id),
+                    )
+                )
+
+            def first(t):
+                return (
+                    s.model.motions.by_id(t.motion_id)
+                    .tracks.by_id(t.id)
+                    .keys.at_frame(0)
+                )
+
+            k = first(b)
+            e = s.model.edit()
+            with self.assertRaises(ValueError):
+                e.set_key(k, value=0.4)
+            e.set_key(k, value=0.4, make_independent=True)
+            with s.draft() as d:
+                e.apply(d)
+            self.assertEqual(first(b).id, k.id)
+            self.assertAlmostEqual(first(a).value, 0.8)
+            self.assertAlmostEqual(first(b).value, 0.4)
