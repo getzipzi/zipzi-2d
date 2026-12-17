@@ -262,7 +262,15 @@ impl FunctionEditor {
                 &template.name,
                 format!("control-name-{}", call.id),
                 format!("open-call-{}", call.id),
-                self.port_controls(&model, &address, call, true),
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .children(self.output_links(&model, &address, call, cx))
+                        .children(self.port_controls(&model, &address, call, true))
+                        .into_any_element(),
+                ),
                 address.open_definition(self.owner.clone(), call.id.clone()),
                 cx,
             );

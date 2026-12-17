@@ -3014,3 +3014,150 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
         });
     });
 }
+
+#[gpui_kit::test]
+fn assign_two_outputs_and_replace_one_source_in_a_single_undo(cx: &mut TestAppContext) {
+    assign_two_outputs(false, cx);
+}
+
+#[gpui_kit::test]
+fn assign_two_outputs_in_animation_layout(cx: &mut TestAppContext) {
+    assign_two_outputs(true, cx);
+}
+
+fn reveal_driver(w: &mut gpui_kit::Window, id: &'static str, cx: &mut gpui_kit::App) {
+    let inspector = w.find("inspector-drivers").bounds();
+    let bounds = w.find(id).bounds();
+    if bounds.bottom() > inspector.bottom() {
+        w.scroll(
+            "inspector-drivers",
+            gpui_kit::ScrollDelta::Pixels(point(
+                px(0.),
+                inspector.bottom() - bounds.bottom() - px(6.),
+            )),
+            cx,
+        );
+        w.render_frame(cx);
+    }
+}
+
+fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
+    use zipzi_core::{document::ExpressionBlend, function::*};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let id = |name: &str| model.parameter_by_runtime_id(name).unwrap().id.clone();
+    let smile = id("Smile");
+    let cheek = id("Cheek");
+    let eye = id("EyeOpen");
+    let plan = doc
+        .plan_functions(vec![
+            FunctionEdit::RemoveControl {
+                id: "apply-Cheek".into(),
+            },
+            FunctionEdit::AddCall {
+                owner: CHARACTER_INSTANCE.into(),
+                id: "prior".into(),
+                function: "NarrowEyes".into(),
+                arguments: vec![FunctionArgument {
+                    port: "x".into(),
+                    value: FunctionValue::Input {
+                        input: smile.clone(),
+                    },
+                }],
+                outputs: Some(vec![]),
+            },
+            FunctionEdit::ApplyControl {
+                id: "apply-NarrowEyes".into(),
+                call: "prior".into(),
+                output: "gain".into(),
+                parameter: eye.clone(),
+                blend: ExpressionBlend::Multiply,
+                weight: FunctionValue::Constant {
+                    unit: Unit::Weight,
+                    value: 1.,
+                },
+            },
+        ])
+        .unwrap();
+    doc.execute_function(&plan).unwrap();
+    let prior = doc.skeletal_document().function_data().unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        if animation_layout {
+            h.view.update(cx, |v, cx| v.redraw(cx));
+            w.render_frame(cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
+            w.render_frame(cx);
+        }
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{smile}"), cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    for cancel in [true, false] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            reveal_driver(w, "assign-outputs-use-SmileResponse", cx);
+            w.click("assign-outputs-use-SmileResponse", cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(0usize, cx);
+            w.render_frame(cx);
+            w.click("replace-eyeRatio-apply-NarrowEyes", cx);
+            w.render_frame(cx);
+            w.find("output-preview");
+            if cancel {
+                w.click("output-cancel", cx);
+                w.render_frame(cx);
+            }
+            assert_eq!(h.document(cx).history_lengths(), (1, 0));
+            assert_eq!(
+                h.document(cx).skeletal_document().function_data().unwrap(),
+                prior
+            );
+        });
+        cx.run_until_parked();
+    }
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        reveal_driver(w, "assign-outputs-use-SmileResponse", cx);
+        w.click("assign-outputs-use-SmileResponse", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(1usize, cx);
+        w.render_frame(cx);
+        w.click(format!("assign-cheek-{cheek}-Overwrite"), cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |_, cx| {
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (2, 0));
+        let mut args = Arguments::from([(eye.clone(), 0.5), (id("Joy"), 1.)]);
+        let frame = doc
+            .skeletal_document()
+            .apply_character_controls(&mut args)
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.contributions.len(), 3);
+        assert_eq!((args[&eye], args[&cheek]), (0.4, 0.4));
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert_eq!(
+            h.document(cx).skeletal_document().function_data().unwrap(),
+            prior
+        );
+    });
+}

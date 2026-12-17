@@ -252,6 +252,7 @@ pub(super) fn confirm_action(
         if let Some(panel) = d.panel(cx) {
             panel.update(cx, |this, cx| {
                 this.link_form = None;
+                this.output_form = None;
                 this.track_picker = None;
                 this.call_form = Some(dialog);
                 cx.notify();

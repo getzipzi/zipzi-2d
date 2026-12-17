@@ -11,7 +11,7 @@ use zipzi_core::{
     state::DocumentState,
 };
 
-fn mode(blend: Blend) -> String {
+pub(super) fn mode(blend: Blend) -> String {
     match blend {
         Blend::Add => t!("workspace.blend_add"),
         Blend::Multiply => t!("workspace.blend_multiply"),
@@ -657,6 +657,7 @@ impl FunctionEditor {
             })
             .collect();
         self.call_form = None;
+        self.output_form = None;
         self.link_form = Some(LinkForm {
             at,
             target,
@@ -822,23 +823,7 @@ impl FunctionEditor {
                             return;
                         };
                         if let Ok((plan, _)) = form.preview {
-                            let owner = this.owner.clone();
-                            // Settling focused inputs reads the timeline itself.
-                            w.defer(cx, move |w, cx| {
-                                let _ = owner.update(cx, |o, cx| {
-                                    if !form.at.valid(o)
-                                        || !o.prepare_property_inputs(form.at.document, w, cx)
-                                        || !form.at.valid(o)
-                                    {
-                                        return;
-                                    }
-                                    let result = o
-                                        .editor
-                                        .execute_function(form.at.document, &plan)
-                                        .map(|_| ());
-                                    o.complete_edit(result, cx);
-                                });
-                            });
+                            form.at.publish(this.owner.clone(), plan, w, cx);
                         }
                         cx.notify();
                     })),

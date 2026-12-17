@@ -398,6 +398,7 @@ impl Render for FunctionEditor {
             self.call_form = None
         }
         let link = self.link_preview(cx);
+        let outputs = self.output_preview(cx);
         let tracks = self.track_choices(owner.read(cx), cx);
         let Some(active) = editor.function_projection() else {
             self.view.connections = false;
@@ -427,6 +428,7 @@ impl Render for FunctionEditor {
         if self.view.connections {
             self.call_form = None;
             self.link_form = None;
+            self.output_form = None;
             self.track_picker = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
@@ -539,6 +541,7 @@ impl Render for FunctionEditor {
             .child(toolbar)
             .children(self.source_bar(channels.context, cx))
             .children(link)
+            .children(outputs)
             .children(self.call_form.clone())
             .children(tracks);
         if tools.len() > 0 {

@@ -20,6 +20,7 @@ pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
 mod mapped;
+mod output_links;
 mod parameter_axis;
 mod playback_speed;
 mod ports;
@@ -82,6 +83,7 @@ pub struct FunctionEditor {
     visible_rows: Arc<[TimelineRow]>,
     expression_table_state: expressions::ExpressionTable,
     link_form: Option<control_links::LinkForm>,
+    output_form: Option<output_links::OutputForm>,
     call_form: Option<Entity<calls::CallDialog>>,
     track_picker: Option<calls::TrackPicker>,
     samples: HashMap<String, calls::sample::SampleInput>,
@@ -206,6 +208,7 @@ impl FunctionEditor {
                 visible_rows: Arc::from([]),
                 expression_table_state: Default::default(),
                 link_form: None,
+                output_form: None,
                 call_form: None,
                 track_picker: None,
                 effects: effects::Plot::default(),
