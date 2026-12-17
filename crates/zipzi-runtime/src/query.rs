@@ -489,6 +489,16 @@ pub(crate) fn read(
         Query::FunctionDefinition { definition } => {
             functions::definition(s, &definition, &mut remaining)?
         }
+        Query::FunctionConnections {
+            owner,
+            call,
+            port,
+            offset,
+            limit,
+        } => bounded(
+            &s.function_connections(&owner, &call, &port, offset, limit)?,
+            &mut remaining,
+        )?,
         Query::FunctionSamples {
             definition,
             inputs,

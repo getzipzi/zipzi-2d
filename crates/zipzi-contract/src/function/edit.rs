@@ -1,6 +1,6 @@
 //! Commands use definition IDs for owners and locally stable IDs for calls.
 //! All coordinates are in the declared units. Only the UI converts frames.
-use super::{ControlDomain, Input, ScalarOp, Unit};
+use super::{Argument, ControlDomain, Input, ScalarOp, Unit};
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
 
@@ -192,4 +192,22 @@ pub enum FunctionEdit {
         fps: f32,
         segments: Vec<crate::document::MotionSegment>,
     },
+}
+
+impl From<&Argument> for FunctionValue {
+    fn from(arg: &Argument) -> Self {
+        match arg {
+            Argument::Input(input) => Self::Input {
+                input: input.clone(),
+            },
+            Argument::Output { call_id, output_id } => Self::Output {
+                call: call_id.clone(),
+                output: output_id.clone(),
+            },
+            Argument::Constant { unit, value } => Self::Constant {
+                unit: *unit,
+                value: *value,
+            },
+        }
+    }
 }

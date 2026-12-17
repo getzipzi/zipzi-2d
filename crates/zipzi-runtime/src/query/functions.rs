@@ -103,20 +103,7 @@ pub(super) fn definition(
                 .get(id)
                 .map(|t| &t.output_names)
                 .filter(|names| !names.is_empty()),
-            scalar_inputs: match body {
-                FunctionDef::ScalarOp(op) => op.ports().collect(),
-                FunctionDef::Composite(c) => c
-                    .inputs
-                    .iter()
-                    .map(|input| (input.id.as_str(), input.domain.unit()))
-                    .collect(),
-                FunctionDef::Curve(curve) => curve
-                    .signature
-                    .map(|sig| (curve.input_id.as_str(), sig.domain.unit()))
-                    .into_iter()
-                    .collect(),
-                _ => vec![],
-            },
+            scalar_inputs: program.scalar_inputs(id),
             scalar_outputs: program.scalar_outputs(id),
             binding: s
                 .physics_binding()

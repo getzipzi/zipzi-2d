@@ -4,8 +4,10 @@
 use super::*;
 use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
 use std::sync::Arc;
+mod connections;
 #[path = "controls.rs"]
 mod controls;
+pub use connections::{ConnectionSource, FunctionConnections};
 pub(super) use controls::ControlPlan;
 pub use controls::{ControlContribution, ControlFrame, ControlWorkspace};
 

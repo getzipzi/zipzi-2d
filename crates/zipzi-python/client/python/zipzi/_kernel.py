@@ -402,6 +402,7 @@ class Session:
         query: (
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
+            | v.QueryFunctionConnections
             | v.QueryFunctionSamples
             | v.QueryFunctionControls
             | v.QueryMeshDeformSample
@@ -915,6 +916,7 @@ class Draft:
         query: (
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
+            | v.QueryFunctionConnections
             | v.QueryFunctionSamples
             | v.QueryFunctionControls
             | v.QueryMeshDeformSample

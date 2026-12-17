@@ -23520,6 +23520,59 @@
           "rust_name": "FunctionDefinition"
         },
         {
+          "doc": "Page input and local output candidates for a call argument on this source.\nLimit is 1 to 32. Each row includes unit, session requirement, edit\nerror and an optional explicit mapping for incompatible units.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "port",
+              "rust_name": "port",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_connections",
+          "rust_name": "FunctionConnections"
+        },
+        {
           "doc": "Sample a composite without playback or events. Supply every declared\ninput in native units. An empty outputs list requests all outputs.\nEach result includes the leaf ID, call path, arguments and typed value.",
           "fields": [
             {
@@ -33410,6 +33463,12 @@
       ],
       [
         "FunctionDefinition",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionConnections",
         {
           "shape": "record"
         }

@@ -1750,6 +1750,15 @@ class Lifecycle(ObservationCases):
                 leaf = draft.query(v.QueryFunctionDefinition(definition='mix-eye')).value
                 self.assertEqual(dict(leaf['scalar_inputs']), {'a': 'ratio', 'b': 'ratio', 'k': 'weight'})
                 self.assertEqual(dict(leaf['scalar_outputs']), {'value': 'ratio'})
+                page = v.QueryFunctionConnections(owner='response', call='eye', port='a',
+                                                  offset=0, limit=2)
+                options = draft.query(page).value
+                self.assertEqual(options['unit'], 'ratio')
+                self.assertEqual(options['next_offset'], 2)
+                self.assertEqual(options['records'][0]['suggested_mapping']['op'], 'remap')
+                last = draft.query(replace(page, offset=2)).value
+                self.assertIsNone(last['next_offset'])
+                self.assertEqual(last['records'][0]['error']['code'], 'FUNCTION_OUTPUT_CYCLE')
             session.undo()
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(sample)

@@ -310,3 +310,56 @@ fn edit_signature_and_exports_atomically_including_dormant_callers() {
         2
     );
 }
+
+#[test]
+fn connection_pages_explain_type_and_control_cycles_without_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = joy(&io(dir.path()), dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let history = session.history_state();
+    let first = doc
+        .function_connections(RESPONSE, "eyeRatio", "b", 0, 2)
+        .unwrap();
+    assert_eq!(first.unit, Unit::Ratio);
+    assert_eq!(first.next_offset, Some(2));
+    assert_eq!(
+        first.records[0].error.as_ref().unwrap().code,
+        "INCOMPATIBLE_FUNCTION_INPUT"
+    );
+    assert_eq!(
+        first.records[0].suggested_mapping,
+        Some(ScalarOp::Remap {
+            input: Unit::Control,
+            unit: Unit::Ratio
+        })
+    );
+    let rest = doc
+        .function_connections(RESPONSE, "eyeRatio", "b", 2, 8)
+        .unwrap();
+    assert_eq!(rest.next_offset, None);
+    assert_eq!(rest.records[0].value, first.current);
+    assert!(rest.records[0].error.is_none());
+    assert_eq!(
+        rest.records[1].error.as_ref().unwrap().code,
+        "FUNCTION_OUTPUT_CYCLE"
+    );
+    let links = doc
+        .function_connections(CHARACTER_INSTANCE, USE, "smile", 0, 32)
+        .unwrap();
+    let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap();
+    let cycle = links
+        .records
+        .iter()
+        .find(|row| matches!(&row.value,FunctionValue::Input { input } if *input==eye.id))
+        .unwrap();
+    assert_eq!(cycle.error.as_ref().unwrap().code, "CONTROL_CYCLE");
+    assert!(doc
+        .function_connections(RESPONSE, "eyeRatio", "b", 0, 33)
+        .is_err());
+    assert!(doc
+        .function_connections(RESPONSE, "eyeRatio", "ghost", 0, 1)
+        .is_err());
+    assert_eq!(session.history_state(), history);
+}

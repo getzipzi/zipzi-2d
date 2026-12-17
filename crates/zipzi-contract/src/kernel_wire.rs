@@ -108,6 +108,16 @@ pub enum Query {
     FunctionDefinition {
         definition: String,
     },
+    /// Page input and local output candidates for a call argument on this source.
+    /// Limit is 1 to 32. Each row includes unit, session requirement, edit
+    /// error and an optional explicit mapping for incompatible units.
+    FunctionConnections {
+        owner: String,
+        call: String,
+        port: String,
+        offset: usize,
+        limit: usize,
+    },
     /// Sample a composite without playback or events. Supply every declared
     /// input in native units. An empty outputs list requests all outputs.
     /// Each result includes the leaf ID, call path, arguments and typed value.
@@ -275,6 +285,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("MeshSummaries", Named("Collection")),
         ("FunctionCatalog", Record),
         ("FunctionDefinition", Record),
+        ("FunctionConnections", Record),
         ("FunctionSamples", Record),
         ("FunctionControls", Record),
         ("FunctionSources", Records),
