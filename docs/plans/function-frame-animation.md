@@ -266,3 +266,5 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 ## 实施记录
 
 **0.1**　[两帧与静态皮肤样例](../../fixtures/spine_compat/dating/sequence.json)和 [SDK 回归](../../crates/zipzi-sdk/tests/frame_animation.rs)固定了不同长度的循环结果、嵌套秒数、Slider 的零与非零 Mix、清空与换肤、UV 和保存重开的表现。`cargo test --locked -p zipzi-core --lib sequence_tests` 和 `cargo test --locked -p zipzi-sdk --test authoring frame_animation::` 已通过。
+
+**0.2**　新增 `EditMeshSequence`、`WriteSequenceKey`、删除键和生成的 Python 类型。重排按旧位置重写 Setup 与 Hold，播放偏移保持原值。移除仍被使用的整表需在同一批操作中先解除相关引用，存在冲突的共享定义拒绝修改。新增目标校验与历史无效轨诊断分离。SDK 的四个 `frame_animation::` 测试、Contract、Python 生成测试和 `./tools/test-sdk.sh python` 已通过，含 Local、Connected、取消、锁定、撤销、重做和重开。交互预览留在 0.3。

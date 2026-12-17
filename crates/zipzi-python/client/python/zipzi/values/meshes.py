@@ -328,6 +328,51 @@ class MeshPoseDisplacement(Value):
     updates: tuple[tuple[int, common.Vec2], ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSequenceEdit(Value):
+    """Replace a mesh's ordered frames in one edit. Previous indices always refer
+    to the original table, even when the same image occurs more than once.
+
+    Fields:
+    frames: Empty removes the sequence once all readers have been disconnected.
+    setup: New zero-based setup index. Omit to follow the old frame, or start at zero.
+    redirects: Redirect references to removed frames. Other surviving Hold keys follow their frame.
+    """
+    _type = 'MeshSequenceEdit'
+    frames: tuple[MeshSequenceFrame, ...]
+    setup: int | None = None
+    redirects: tuple[MeshSequenceRedirect, ...] = field(default_factory=lambda: _default(MeshSequenceEdit, 'redirects'))
+
+class MeshSequenceFrame(Value):
+    """How to build one frame in the new table.
+    """
+    _type = 'MeshSequenceFrame'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSequenceFrameExisting(MeshSequenceFrame):
+    """Keep a frame and its identity. An optional replacement retains its readers.
+    """
+    _variant = 'existing'
+    index: int
+    replacement: rig.SequenceFrame | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSequenceFrameImage(MeshSequenceFrame):
+    """Insert an image. Omitted UVs use the mesh's current base UVs.
+    """
+    _variant = 'image'
+    asset: str
+    uvs: tuple[common.Vec2, ...] | None = None
+    positions: tuple[common.Vec2, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshSequenceRedirect(Value):
+    """Explicit destination for Setup and Hold references to one removed frame.
+    """
+    _type = 'MeshSequenceRedirect'
+    previous: int
+    destination: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshSkinInfluence(Value):
     """Identifies a bone contribution so deformation keys can address it within a vertex.
 
@@ -425,6 +470,7 @@ class WeightedVertex(Value):
 
 from . import bindings as bindings
 from . import common as common
+from . import rig as rig
 from . import scene as scene
 
 __all__ = [
@@ -434,7 +480,8 @@ __all__ = [
     'ManualVertexTarget', 'Mesh', 'MeshBindTarget', 'MeshBindTargetRigid',
     'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec', 'MeshDeformSample',
     'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
-    'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
-    'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
-    'WeightedVertex',
+    'MeshSequenceEdit', 'MeshSequenceFrame', 'MeshSequenceFrameExisting', 'MeshSequenceFrameImage',
+    'MeshSequenceRedirect', 'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning',
+    'NewMeshVertex', 'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate',
+    'VertexWeight', 'WeightedVertex',
 ]

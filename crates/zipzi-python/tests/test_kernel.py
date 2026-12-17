@@ -1424,6 +1424,40 @@ class Lifecycle(AnimationCases, ObservationCases):
             paths = session.query(v.QueryParameterInfluences(parameter=parameter, offset=0, limit=32)).value
             self.assertEqual({p['nodes'][-1]['id'] for p in paths['paths']}, {driver, active})
 
+    def test_mesh_sequence_edit_and_stable_key(self):
+        fixture = ROOT / 'fixtures/spine_compat/dating/sequence.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+
+            def motion():
+                records = session.query(v.QueryCollection(
+                    kind=v.ObjectKind.MOTION, offset=0, limit=16)).records(v.MotionClip)
+                return next(record for record in records if record.name == 'seq')
+
+            source = motion()
+            (mesh, before), = source.skeletal.channels.sequences.items()
+            change = v.CommandEditMeshSequence(mesh=mesh, edit=v.MeshSequenceEdit(
+                frames=tuple(v.MeshSequenceFrameExisting(index=i) for i in (1, 0))))
+            key = v.SequenceKey(time=0.25, mode=v.SequenceMode.HOLD, index=1, delay=0)
+            with session.draft('Reverse image sequence and add a key') as draft:
+                draft.apply(change, v.CommandMotionCurve(clip=source.id,
+                    edit=v.MotionCurveEditWriteSequenceKey(mesh=mesh, key=key)))
+            track = motion().skeletal.channels.sequences[mesh]
+            self.assertEqual(track.id, before.id)
+            self.assertEqual([k.index for k in track.keys], [1, 1, 1, 1])
+            self.assertEqual(track.keys[2], before.keys[1])
+            with session.draft('Update a frame in place') as draft:
+                draft.apply(v.CommandMotionCurve(clip=source.id,
+                    edit=v.MotionCurveEditWriteSequenceKey(mesh=mesh, key=replace(key, index=0))))
+            updated = motion().skeletal.channels.sequences[mesh]
+            self.assertEqual(updated.keys[1], replace(track.keys[1], index=0))
+            session.undo()
+            self.assertEqual(motion().skeletal.channels.sequences[mesh], track)
+            session.undo()
+            self.assertEqual(motion(), source)
+
     def test_skeletal_constraint_authoring_and_key_identity(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
         with self.factory() as runtime:

@@ -399,6 +399,16 @@ class MotionCurveEditWriteBoneKey(MotionCurveEdit):
     value: float | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MotionCurveEditWriteSequenceKey(MotionCurveEdit):
+    """Write a playback key on a mesh sequence. Existing track and key IDs
+    at this time are preserved. Empty key IDs are allocated on creation.
+    """
+    _variant = 'write_sequence_key'
+    mesh: str
+    track_id: str | None = None
+    key: SequenceKey
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditWriteSlotAttachment(MotionCurveEdit):
     """Select a Slot placeholder at clip-local seconds. None writes a hide key.
     An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
@@ -1548,30 +1558,30 @@ __all__ = [
     'MotionContainerRoot', 'MotionContainerGroup', 'MotionCurve', 'MotionCurveLinear',
     'MotionCurveAutoSmooth', 'MotionCurveBezier', 'MotionCurveStepped', 'MotionCurveInverseStepped',
     'MotionCurveEdit', 'MotionCurveEditMoveKeys', 'MotionCurveEditPasteKeys', 'MotionCurveEditInsertKey',
-    'MotionCurveEditWriteBoneKey', 'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteSlotColorKey', 'MotionCurveEditWriteMeshDeformKey',
-    'MotionCurveEditWriteMeshInfluenceDeformKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation', 'MotionCurveEditEasingPreset',
-    'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned', 'MotionCurveEditTidyHandles',
-    'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionCurveEditWriteConstraintKey', 'MotionCurveEditInsertPhysicsReset',
-    'MotionCurveEditShare', 'MotionCurveEditMakeIndependent', 'MotionEasingPreset', 'MotionEdit',
-    'MotionEditCreate', 'MotionEditCreateGroup', 'MotionEditRenameGroup', 'MotionEditReorderGroups',
-    'MotionEditRegister', 'MotionEditPatchRegistration', 'MotionEditMoveRegistrations', 'MotionEditDuplicateRegistrations',
-    'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup', 'MotionEditDeleteGroup', 'MotionEditDuplicateGroup',
-    'MotionEditDuplicateClip', 'MotionEditDeleteClip', 'MotionEditReorderTracks', 'MotionEditCreateTrack',
-    'MotionEditSetTrackTarget', 'MotionEditMoveTracks', 'MotionEditDeleteTracks', 'MotionEditTransferKeys',
-    'MotionEditSetEvent', 'MotionEditDeleteEvents', 'MotionEditMoveEvents', 'MotionEditPatchEvent',
-    'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff', 'MotionFrameStepEveryFrames',
-    'MotionInterpolation', 'MotionIntervalAction', 'MotionIntervalActionInterpolation', 'MotionIntervalActionEasingPreset',
-    'MotionIntervalActionFrameStep', 'MotionIntervalReport', 'MotionIntervalRow', 'MotionKey',
-    'MotionKeyMove', 'MotionKeyRef', 'MotionPasteKey', 'MotionPoint',
-    'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment', 'MotionSummary',
-    'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind', 'MotionTrackSummary',
-    'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetParameter',
-    'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCell',
-    'ScalarCurve', 'ScalarGrid', 'ScalarOp', 'ScalarOpPeriodic',
-    'ScalarOpIdentity', 'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd',
-    'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax',
-    'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment', 'ScalarTrack',
-    'SequenceKey', 'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload',
-    'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey',
-    'SkeletalMotion', 'ConstraintChannel',
+    'MotionCurveEditWriteBoneKey', 'MotionCurveEditWriteSequenceKey', 'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteSlotColorKey',
+    'MotionCurveEditWriteMeshDeformKey', 'MotionCurveEditWriteMeshInfluenceDeformKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation',
+    'MotionCurveEditEasingPreset', 'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned',
+    'MotionCurveEditTidyHandles', 'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionCurveEditWriteConstraintKey',
+    'MotionCurveEditInsertPhysicsReset', 'MotionCurveEditShare', 'MotionCurveEditMakeIndependent', 'MotionEasingPreset',
+    'MotionEdit', 'MotionEditCreate', 'MotionEditCreateGroup', 'MotionEditRenameGroup',
+    'MotionEditReorderGroups', 'MotionEditRegister', 'MotionEditPatchRegistration', 'MotionEditMoveRegistrations',
+    'MotionEditDuplicateRegistrations', 'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup', 'MotionEditDeleteGroup',
+    'MotionEditDuplicateGroup', 'MotionEditDuplicateClip', 'MotionEditDeleteClip', 'MotionEditReorderTracks',
+    'MotionEditCreateTrack', 'MotionEditSetTrackTarget', 'MotionEditMoveTracks', 'MotionEditDeleteTracks',
+    'MotionEditTransferKeys', 'MotionEditSetEvent', 'MotionEditDeleteEvents', 'MotionEditMoveEvents',
+    'MotionEditPatchEvent', 'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff',
+    'MotionFrameStepEveryFrames', 'MotionInterpolation', 'MotionIntervalAction', 'MotionIntervalActionInterpolation',
+    'MotionIntervalActionEasingPreset', 'MotionIntervalActionFrameStep', 'MotionIntervalReport', 'MotionIntervalRow',
+    'MotionKey', 'MotionKeyMove', 'MotionKeyRef', 'MotionPasteKey',
+    'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
+    'MotionSummary', 'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind',
+    'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel',
+    'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey',
+    'ScalarCell', 'ScalarCurve', 'ScalarGrid', 'ScalarOp',
+    'ScalarOpPeriodic', 'ScalarOpIdentity', 'ScalarOpConstant', 'ScalarOpLerp',
+    'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin',
+    'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment',
+    'ScalarTrack', 'SequenceKey', 'SequenceMode', 'SkeletalChannels',
+    'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey',
+    'SkeletalKeyTrackSequenceKey', 'SkeletalMotion', 'ConstraintChannel',
 ]

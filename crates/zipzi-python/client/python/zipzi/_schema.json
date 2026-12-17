@@ -3711,6 +3711,33 @@
           "rust_name": "PutMesh"
         },
         {
+          "doc": "Edit the mesh image sequence and remap authored Hold keys atomically.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "edit",
+              "rust_name": "edit",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshSequenceEdit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_mesh_sequence",
+          "rust_name": "EditMeshSequence"
+        },
+        {
           "doc": "Set per-vertex weights on a model-space mesh or remove an existing binding.\nA bound mesh has no geometry parent and belongs to the same Part as its influence bones.\nA mesh in a slot keeps its membership and skin mappings.",
           "fields": [
             {
@@ -13851,6 +13878,173 @@
       "transparent": false,
       "tuple": false
     },
+    "MeshSequenceEdit": {
+      "doc": "Replace a mesh's ordered frames in one edit. Previous indices always refer\nto the original table, even when the same image occurs more than once.",
+      "fields": [
+        {
+          "doc": "Empty removes the sequence once all readers have been disconnected.",
+          "name": "frames",
+          "rust_name": "frames",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MeshSequenceFrame"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "New zero-based setup index. Omit to follow the old frame, or start at zero.",
+          "name": "setup",
+          "rust_name": "setup",
+          "shape": {
+            "item": {
+              "kind": "usize"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": [],
+          "doc": "Redirect references to removed frames. Other surviving Hold keys follow their frame.",
+          "name": "redirects",
+          "rust_name": "redirects",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MeshSequenceRedirect"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::MeshSequenceEdit",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshSequenceFrame": {
+      "content": null,
+      "doc": "How to build one frame in the new table.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::authoring::MeshSequenceFrame",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Keep a frame and its identity. An optional replacement retains its readers.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "index",
+              "rust_name": "index",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "replacement",
+              "rust_name": "replacement",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "SequenceFrame"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "existing",
+          "rust_name": "Existing"
+        },
+        {
+          "doc": "Insert an image. Omitted UVs use the mesh's current base UVs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "asset",
+              "rust_name": "asset",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "uvs",
+              "rust_name": "uvs",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "Vec2"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "positions",
+              "rust_name": "positions",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "Vec2"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "image",
+          "rust_name": "Image"
+        }
+      ]
+    },
+    "MeshSequenceRedirect": {
+      "doc": "Explicit destination for Setup and Hold references to one removed frame.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "previous",
+          "rust_name": "previous",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "destination",
+          "rust_name": "destination",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::MeshSequenceRedirect",
+      "transparent": false,
+      "tuple": false
+    },
     "MeshSkinInfluence": {
       "doc": "Identifies a bone contribution so deformation keys can address it within a vertex.",
       "fields": [
@@ -14793,6 +14987,46 @@
           "form": "record",
           "name": "write_bone_key",
           "rust_name": "WriteBoneKey"
+        },
+        {
+          "doc": "Write a playback key on a mesh sequence. Existing track and key IDs\nat this time are preserved. Empty key IDs are allocated on creation.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "ref",
+                "name": "SequenceKey"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_sequence_key",
+          "rust_name": "WriteSequenceKey"
         },
         {
           "doc": "Select a Slot placeholder at clip-local seconds. None writes a hide key.\nAn existing key at this time keeps its ID. Omitted IDs are allocated on creation.",

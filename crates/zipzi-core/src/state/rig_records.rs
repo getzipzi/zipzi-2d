@@ -907,6 +907,14 @@ impl DocumentBuilder {
         id: &str,
         sequence: AttachmentSequence,
     ) -> Result<(), Status> {
+        self.set_member_sequence(id, Some(sequence))
+    }
+
+    pub(super) fn set_member_sequence(
+        &mut self,
+        id: &str,
+        sequence: Option<AttachmentSequence>,
+    ) -> Result<(), Status> {
         self.write(|this| {
             let (slot, member) = this
                 .content
@@ -919,7 +927,7 @@ impl DocumentBuilder {
             else {
                 return Err(Status::error("MISSING_MESH_ATTACHMENT", id));
             };
-            *current = Some(sequence);
+            *current = sequence;
             let slot = slot.id.clone();
             this.put_member(&slot, member)
         })

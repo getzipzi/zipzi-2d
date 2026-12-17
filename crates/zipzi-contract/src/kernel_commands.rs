@@ -336,6 +336,14 @@ pub enum MotionCurveEdit {
         /// Additive offset, or a multiplier on scale channels. None samples the current contribution.
         value: Option<f32>,
     },
+    /// Write a playback key on a mesh sequence. Existing track and key IDs
+    /// at this time are preserved. Empty key IDs are allocated on creation.
+    WriteSequenceKey {
+        mesh: String,
+        #[serde(default)]
+        track_id: Option<String>,
+        key: crate::skeleton::SequenceKey,
+    },
     /// Select a Slot placeholder at clip-local seconds. None writes a hide key.
     /// An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
     WriteSlotAttachment {
@@ -546,6 +554,11 @@ pub enum Command {
     },
     PutMesh {
         value: Mesh,
+    },
+    /// Edit the mesh image sequence and remap authored Hold keys atomically.
+    EditMeshSequence {
+        mesh: String,
+        edit: MeshSequenceEdit,
     },
     /// Set per-vertex weights on a model-space mesh or remove an existing binding.
     /// A bound mesh has no geometry parent and belongs to the same Part as its influence bones.

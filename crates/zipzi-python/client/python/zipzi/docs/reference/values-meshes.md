@@ -32,6 +32,11 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 - [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing)
 - [zipzi.values.MeshPoseDisplacement](values-meshes.md#zipzi-values-meshposedisplacement)
+- [zipzi.values.MeshSequenceEdit](values-meshes.md#zipzi-values-meshsequenceedit)
+- [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe)
+- [zipzi.values.MeshSequenceFrameExisting](values-meshes.md#zipzi-values-meshsequenceframeexisting)
+- [zipzi.values.MeshSequenceFrameImage](values-meshes.md#zipzi-values-meshsequenceframeimage)
+- [zipzi.values.MeshSequenceRedirect](values-meshes.md#zipzi-values-meshsequenceredirect)
 - [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
 - [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
 - [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning)
@@ -468,6 +473,87 @@ Model-space displacements applied to a single writable shape. IDs address mesh v
 | `updates` | `tuple[tuple[int, common.Vec2], ...]` | Required |  |
 
 Related: [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshsequenceedit"></a>
+
+## zipzi.values.MeshSequenceEdit
+
+```python
+class MeshSequenceEdit(Value)
+```
+
+Replace a mesh's ordered frames in one edit. Previous indices always refer
+to the original table, even when the same image occurs more than once.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `frames` | `tuple[MeshSequenceFrame, ...]` | Required | Empty removes the sequence once all readers have been disconnected. |
+| `setup` | `int \| None` | `null` (`None`) | New zero-based setup index. Omit to follow the old frame, or start at zero. |
+| `redirects` | `tuple[MeshSequenceRedirect, ...]` | `[]` | Redirect references to removed frames. Other surviving Hold keys follow their frame. |
+
+Related: [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe), [zipzi.values.MeshSequenceRedirect](values-meshes.md#zipzi-values-meshsequenceredirect)
+
+<a id="zipzi-values-meshsequenceframe"></a>
+
+## zipzi.values.MeshSequenceFrame
+
+```python
+class MeshSequenceFrame(Value)
+```
+
+How to build one frame in the new table.
+
+Variants: [MeshSequenceFrameExisting](values-meshes.md#zipzi-values-meshsequenceframeexisting), [MeshSequenceFrameImage](values-meshes.md#zipzi-values-meshsequenceframeimage)
+
+<a id="zipzi-values-meshsequenceframeexisting"></a>
+
+## zipzi.values.MeshSequenceFrameExisting
+
+```python
+class MeshSequenceFrameExisting(MeshSequenceFrame)
+```
+
+Keep a frame and its identity. An optional replacement retains its readers.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `index` | `int` | Required |  |
+| `replacement` | `rig.SequenceFrame \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe), [zipzi.values.SequenceFrame](values-rig.md#zipzi-values-sequenceframe)
+
+<a id="zipzi-values-meshsequenceframeimage"></a>
+
+## zipzi.values.MeshSequenceFrameImage
+
+```python
+class MeshSequenceFrameImage(MeshSequenceFrame)
+```
+
+Insert an image. Omitted UVs use the mesh's current base UVs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `asset` | `str` | Required |  |
+| `uvs` | `tuple[common.Vec2, ...] \| None` | `null` (`None`) |  |
+| `positions` | `tuple[common.Vec2, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshsequenceredirect"></a>
+
+## zipzi.values.MeshSequenceRedirect
+
+```python
+class MeshSequenceRedirect(Value)
+```
+
+Explicit destination for Setup and Hold references to one removed frame.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `previous` | `int` | Required |  |
+| `destination` | `int` | Required |  |
 
 <a id="zipzi-values-meshskininfluence"></a>
 

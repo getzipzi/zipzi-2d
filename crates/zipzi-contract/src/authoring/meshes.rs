@@ -43,3 +43,46 @@ crate::api_record! {
         pub id: Option<String>,
     }
 }
+
+/// Replace a mesh's ordered frames in one edit. Previous indices always refer
+/// to the original table, even when the same image occurs more than once.
+#[derive(Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct MeshSequenceEdit {
+    /// Empty removes the sequence once all readers have been disconnected.
+    pub frames: Vec<MeshSequenceFrame>,
+    /// New zero-based setup index. Omit to follow the old frame, or start at zero.
+    #[serde(default)]
+    pub setup: Option<usize>,
+    /// Redirect references to removed frames. Other surviving Hold keys follow their frame.
+    #[serde(default)]
+    pub redirects: Vec<MeshSequenceRedirect>,
+}
+
+/// How to build one frame in the new table.
+#[derive(Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MeshSequenceFrame {
+    /// Keep a frame and its identity. An optional replacement retains its readers.
+    Existing {
+        index: usize,
+        #[serde(default)]
+        replacement: Option<crate::skeleton::SequenceFrame>,
+    },
+    /// Insert an image. Omitted UVs use the mesh's current base UVs.
+    Image {
+        asset: String,
+        #[serde(default)]
+        uvs: Option<Vec<Vec2>>,
+        #[serde(default)]
+        positions: Option<Vec<Vec2>>,
+    },
+}
+
+/// Explicit destination for Setup and Hold references to one removed frame.
+#[derive(Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct MeshSequenceRedirect {
+    pub previous: usize,
+    pub destination: usize,
+}

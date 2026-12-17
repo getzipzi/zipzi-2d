@@ -15,6 +15,7 @@ pub(crate) use character_input::CharacterInput;
 mod collections;
 mod inspection;
 pub(crate) mod masks;
+mod mesh_sequence;
 mod mesh_placement;
 pub use masks::MaskReference;
 mod property;

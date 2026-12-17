@@ -101,6 +101,15 @@ pub fn animation_issues(d: &DocumentState) -> Result<Vec<AnimationIssue>, Status
     for id in d.motion_order() {
         let clip = d.motion(id).unwrap();
         result.extend(clip.tracks.iter().filter_map(|t| motion_issue(d, clip, t)));
+        if let Some(s) = &clip.skeletal {
+            for (mesh, track) in &s.channels.sequences {
+                if !matches!(d.sequence_source(mesh), Ok((source, _)) if source == mesh) {
+                    let mut i = issue(Code::UnresolvedMotion, id, &track.id, mesh);
+                    i.category = "Sequence".into();
+                    result.push(i);
+                }
+            }
+        }
     }
     for r in d.motion_registrations() {
         if let Some(sound) = &r.sound {

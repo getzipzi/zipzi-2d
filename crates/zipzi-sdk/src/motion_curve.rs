@@ -648,6 +648,13 @@ impl CurveWorkspace {
                             let target = target.clone();
                             channels.physics_resets.remove(&target);
                         }
+                    } else if let Some((target, track)) =
+                        channels.sequences.iter_mut().find(|(_, t)| t.id == id)
+                    {
+                        if skeletal::delete_timed_keys(&mut track.keys, removed)? {
+                            let target = target.clone();
+                            channels.sequences.remove(&target);
+                        }
                     } else if !mesh_deform::delete_keys(channels, id, &removed)? {
                         skeletal::delete_bone_keys(channels, id, &removed)?;
                     }

@@ -535,6 +535,23 @@ impl DocumentBuilder {
             if data == before {
                 return Ok(());
             }
+            for (id, instance) in &data.function_graph.instances {
+                let old = before.function_graph.instances.get(id);
+                for app in &instance.applications {
+                    if let Target::Timeline {
+                        channel: TimelineTarget::Sequence { attachment },
+                    } = &app.target
+                    {
+                        if old.is_some_and(|prev| prev.applications.iter().any(|a| a == app)) {
+                            continue;
+                        }
+                        let (source, _) = doc.sequence_source(attachment)?;
+                        if source != attachment {
+                            return Err(Status::error("INVALID_SEQUENCE_SOURCE", attachment));
+                        }
+                    }
+                }
+            }
             // Check orphan definitions too. An invalid free body must not
             // first be discovered by Save.
             data.check_ordinary_functions()?;

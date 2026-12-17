@@ -1,11 +1,25 @@
 use super::*;
 use zipzi_core::document::MotionClip;
 impl Commands<'_> {
+    pub fn edit_mesh_sequence(
+        &mut self,
+        mesh: &str,
+        edit: zipzi_contract::authoring::MeshSequenceEdit,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_mesh_sequence(mesh, edit))
+    }
+
     pub fn create_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
-        self.run(|this| this.builder.create_authored_motion(clip))
+        self.run(|this| {
+            this.builder.validate_sequence_edits(&clip)?;
+            this.builder.create_authored_motion(clip)
+        })
     }
     pub fn replace_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
-        self.run(|this| this.builder.replace_authored_motion(clip))
+        self.run(|this| {
+            this.builder.validate_sequence_edits(&clip)?;
+            this.builder.replace_authored_motion(clip)
+        })
     }
     pub fn edit_motion(&mut self, edit: MotionEdit) -> Result<(), Status> {
         self.run(|this| this.builder.edit_motion(edit))
@@ -226,6 +240,11 @@ impl Commands<'_> {
                     &key_id,
                     time,
                 )?,
+                E::WriteSequenceKey {
+                    mesh,
+                    track_id,
+                    key,
+                } => workspace.write_sequence_key(document, &mesh, track_id, key)?,
                 E::WriteSlotAttachment {
                     slot,
                     placeholder_id,
