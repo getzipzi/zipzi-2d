@@ -24,7 +24,7 @@ pub use zipzi_core::curve::{
 };
 pub mod diagnostics;
 mod function_trace;
-pub use function_trace::{Contribution, FunctionTrace, Participation};
+pub use function_trace::{ConstraintDecision, Contribution, FunctionTrace, Participation};
 mod motion_preview;
 mod motion_runtime;
 mod motion_tracks;

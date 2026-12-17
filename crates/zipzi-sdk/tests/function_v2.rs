@@ -371,6 +371,20 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
     .unwrap();
     s.publish(p).unwrap();
     let old = s.snapshot().document();
+    let mut preview = MotionPreview::new(old);
+    let trace = preview.seek_with_trace(0., &right, |_, _| true).unwrap();
+    let i = trace
+        .sources
+        .iter()
+        .position(|s| s.kind == SourceKind::Bone)
+        .unwrap();
+    assert_eq!(
+        trace.participation[i],
+        zipzi_animation::Participation::Applied
+    );
+    let write = trace.contributions.iter().find(|c| c.source == i).unwrap();
+    assert_eq!(write.before, Some(0.));
+    assert_eq!(write.after, write.value);
     let locals = sample_bone_base(old, |_| Some(-10.)).unwrap();
     assert!((locals[0].rotation + 10. / 3.).abs() < 0.0001);
     assert_eq!(locals[1].rotation, 10.);
@@ -1141,6 +1155,165 @@ fn constraint_curve(
     ]
 }
 
+fn fixed_input(
+    constraint: &str,
+    channel: ConstraintChannel,
+    unit: Unit,
+    value: f32,
+) -> Vec<FunctionEdit> {
+    let call = format!("fixed-{channel:?}");
+    vec![
+        FunctionEdit::AddScalarOp {
+            owner: CHARACTER_INSTANCE.into(),
+            id: call.clone(),
+            function: call.clone(),
+            operation: ScalarOp::Constant { unit, value },
+            arguments: vec![],
+        },
+        FunctionEdit::SetConstraintInput {
+            constraint: constraint.into(),
+            channel,
+            source: Some(FunctionValue::Output {
+                call,
+                output: "value".into(),
+            }),
+        },
+    ]
+}
+
+#[test]
+fn constraint_input_motion_overrides_active_sample_and_records_its_track() {
+    let (doc, _) = nested_lid_motion(true);
+    let slider = doc.rig().unwrap().constraints[0].id.clone();
+    let mut b = doc.builder();
+    let mut clip = doc.skeletal_motion_by_name("src").unwrap().clone();
+    let motion = clip.id.clone();
+    let tracks = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    let mut extra = tracks.scalars[0].clone();
+    extra.id = id(1890);
+    extra.initial_key_id = id(1891);
+    extra.target = slider.clone();
+    extra.channel = Channel::Constraint(ConstraintChannel::Time);
+    extra.curve.initial.value = 0.75;
+    extra.curve.segments = Default::default();
+    tracks.scalars.push(extra);
+    clip.track_order.clear();
+    b.replace_authored_motion(clip).unwrap();
+    b.edit_function_batch(fixed_input(
+        &slider,
+        ConstraintChannel::Time,
+        Unit::Seconds,
+        0.5,
+    ))
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&motion, 0.).unwrap();
+    let expected = preview.seek(0.1).unwrap().clone();
+    let trace = preview.seek_with_trace(0.1, &slider, |_, _| true).unwrap();
+    assert_eq!(&expected, preview.snapshot());
+    let decision = &trace.constraint_decisions[0];
+    assert_eq!(
+        trace.participation[decision.source],
+        zipzi_animation::Participation::Overridden
+    );
+    assert!(!decision.function_read);
+    assert_eq!(decision.tracks, [id(1890)]);
+    let rig = trace.rig.unwrap();
+    let read = &rig.reads[decision.read.unwrap()];
+    assert_eq!(
+        (read.setup, read.driven, read.track, read.value),
+        (0., Some(0.5), Some(0.75), 0.75)
+    );
+    assert_eq!(rig.sliders[0].sample_time, 0.75);
+    assert!(rig.writes.iter().any(|w| w.after == 17.5));
+}
+
+#[test]
+fn constraint_input_combines_preceding_slider_writes_and_distinguishes_zero_mix() {
+    let dir = tempfile::tempdir().unwrap();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/slider-v53.zipzi");
+    let loaded = io(dir.path()).load(&path, || true).unwrap();
+    let doc = &loaded.document;
+    let first = &doc.rig().unwrap().constraints[0];
+    let last = &doc.rig().unwrap().constraints[1].id;
+    for (mix, status, value) in [
+        (1., zipzi_animation::Participation::Overridden, 0.5),
+        (0.5, zipzi_animation::Participation::Applied, 0.625),
+        (0., zipzi_animation::Participation::ZeroWeight, 0.75),
+    ] {
+        let mut b = doc.builder();
+        let mut slider = first.clone();
+        slider.setup.insert(ConstraintChannel::Mix, mix);
+        b.replace_skeletal_constraint(slider).unwrap();
+        b.edit_function_batch(fixed_input(
+            last,
+            ConstraintChannel::Time,
+            Unit::Seconds,
+            0.75,
+        ))
+        .unwrap();
+        let model = b.freeze().unwrap().state;
+        let mut preview = MotionPreview::new(&model);
+        let trace = preview.seek_with_trace(0., last, |_, _| true).unwrap();
+        let decision = &trace.constraint_decisions[0];
+        assert_eq!(trace.participation[decision.source], status);
+        assert_eq!(decision.replaced_by_slider.is_some(), mix == 1.);
+        let rig = trace.rig.unwrap();
+        if mix == 0. {
+            assert!(decision.read.is_none());
+            assert!(rig.sliders.is_empty());
+        } else {
+            let read = &rig.reads[decision.read.unwrap()];
+            assert_eq!(read.value, value);
+            assert_eq!(read.position, 1);
+            assert_eq!(rig.sliders[1].input, f64::from(value));
+            assert!(rig.writes[..read.preceding_writes]
+                .iter()
+                .any(|w| w.before == Some(0.75) && w.after == value));
+        }
+    }
+}
+
+#[test]
+fn constraint_input_constant_is_consumed_without_a_parameter_or_a_pose_change_on_replay() {
+    let (doc, _) = nested_lid_motion(true);
+    let slider = doc.rig().unwrap().constraints[0].id.clone();
+    let mut builder = doc.builder();
+    builder
+        .edit_function_batch(fixed_input(
+            &slider,
+            ConstraintChannel::Time,
+            Unit::Seconds,
+            0.4,
+        ))
+        .unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let mut preview = MotionPreview::new(&doc);
+    for time in [0., 0.1, 0.1, 0.] {
+        let expected = preview.seek(time).unwrap().clone();
+        let trace = preview.seek_with_trace(time, &slider, |_, _| true).unwrap();
+        assert_eq!(preview.snapshot(), &expected);
+        let i = trace
+            .sources
+            .iter()
+            .position(|s| s.owner == CHARACTER_INSTANCE)
+            .unwrap();
+        assert!(trace.sources[i].inputs.is_empty());
+        assert_eq!(
+            trace.participation[i],
+            zipzi_animation::Participation::Applied
+        );
+        let sample = trace.contributions.iter().find(|c| c.source == i).unwrap();
+        assert_eq!(sample.value, Some(0.4));
+        let step = &trace.rig.unwrap().sliders[0];
+        assert_eq!(step.input, f64::from(0.4f32));
+        assert_eq!(step.sample_time, step.input);
+    }
+}
+
 #[test]
 fn constraint_input_slider_reads_seconds_below_tracks_and_disconnects_without_baking() {
     let (doc, _) = nested_lid_motion(true);
@@ -1180,7 +1353,16 @@ fn constraint_input_slider_reads_seconds_below_tracks_and_disconnects_without_ba
             &mut pose,
         );
         assert!(status.is_ok(), "{status:?}");
-        assert_eq!(pose.function_trace.as_ref().unwrap().sliders.len(), 1);
+        let trace = pose.function_trace.as_ref().unwrap();
+        assert_eq!(trace.sliders.len(), 1);
+        let read = trace
+            .reads
+            .iter()
+            .find(|r| r.channel == ConstraintChannel::Time)
+            .unwrap();
+        assert_eq!(read.track, track);
+        assert_eq!(read.value, trace.sliders[0].input as f32);
+        assert_eq!(read.driven, trace.candidates.first().and_then(|c| c.value));
         assert!(
             (pose.worlds[1].origin[0] - expected).abs() < 1e-5,
             "{:?}",
@@ -1337,6 +1519,47 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
         assert_eq!(draw(), result);
         result
     };
+    let mut observed = MotionPreview::new(doc);
+    let mut ordinary = MotionPreview::new(doc);
+    observed.set_physics_enabled(true);
+    ordinary.set_physics_enabled(true);
+    for time in [0., 0.1, 0.2, 0.1, 0.] {
+        let trace = observed
+            .seek_with_trace(time, &id(998), |_, _| true)
+            .unwrap();
+        assert_eq!(ordinary.seek(time).unwrap(), observed.snapshot());
+        let pose = |preview: &MotionPreview| {
+            let mut capture = zipzi_core::evaluation::EvaluatedRigPose::default();
+            preview.evaluate_drawables_with_pose(&mut capture).unwrap();
+            capture.worlds
+        };
+        assert_eq!(pose(&ordinary), pose(&observed));
+        let springs = |preview: &MotionPreview| {
+            preview
+                .function_states()
+                .into_iter()
+                .map(|s| (s.steps, s.integrations, s.last_substeps, s.spring))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(springs(&ordinary), springs(&observed));
+        let decision = trace
+            .constraint_decisions
+            .iter()
+            .find(|d| trace.sources[d.source].target.as_deref() == Some(&id(998)))
+            .unwrap();
+        assert!(decision.simulation);
+        if time > 0. {
+            let read = &trace.simulation.as_ref().unwrap().reads[decision.read.unwrap()];
+            assert_eq!(read.channel, ConstraintChannel::Wind);
+            assert_eq!(read.value, read.driven.unwrap());
+            assert_eq!(read.consumed, read.substeps.unwrap() > 0);
+        } else {
+            assert_eq!(
+                trace.participation[decision.source],
+                zipzi_animation::Participation::NoStep
+            );
+        }
+    }
     let calm = sample(0.);
     let windy = sample(1.);
     assert_ne!(calm, windy);

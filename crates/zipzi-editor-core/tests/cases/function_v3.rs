@@ -155,3 +155,20 @@ fn physics_output_links_to_the_bound_node_and_input() -> anyhow::Result<()> {
     assert_eq!(e.edit_target(), EditTarget::Result);
     Ok(())
 }
+
+#[test]
+fn a_delayed_preview_cannot_replace_the_current_trace() -> anyhow::Result<()> {
+    let (mut editor, _dir, mesh) = open()?;
+    let doc = start(&mut editor, &mesh)?;
+    let first = editor.animation_request().unwrap();
+    let delayed = AnimationEvaluator::default().evaluate(&first, |_, _| true)?;
+    editor.seek_timeline(doc, 1.6)?;
+    let current = present(&mut editor)?;
+    assert_ne!(first.identity, current);
+    let position = editor.function_trace_position();
+    let rows = editor.function_contributions(&mesh)?;
+    assert!(!editor.present_animation(delayed.identity, delayed.snapshot));
+    assert_eq!(position, editor.function_trace_position());
+    assert_eq!(rows, editor.function_contributions(&mesh)?);
+    Ok(())
+}

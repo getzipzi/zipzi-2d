@@ -9549,6 +9549,68 @@
       "transparent": false,
       "tuple": false
     },
+    "FunctionCallAddress": {
+      "content": null,
+      "doc": "A call is local to a definition. A path identifies an occurrence in one root.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_wire::FunctionCallAddress",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "local",
+          "rust_name": "Local"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "instance",
+              "rust_name": "instance",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "path",
+              "rust_name": "path",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "path",
+          "rust_name": "Path"
+        }
+      ]
+    },
     "FunctionEdit": {
       "content": null,
       "kind": "serde_enum",
@@ -23876,7 +23938,7 @@
           "rust_name": "MeshSummaries"
         },
         {
-          "doc": "Page callable definitions in stable ID order. Each entry includes its\nname, definition ID and optional instance ID. Page size is 1 to 256.",
+          "doc": "Page callable definitions in stable ID order. Each entry includes its\nname, definition ID, direct instance count and reusability. Limit 1–256.",
           "fields": [
             {
               "doc": "",
@@ -23902,7 +23964,7 @@
           "rust_name": "FunctionCatalog"
         },
         {
-          "doc": "Read one definition with its input ports, calls, exports, target\napplications and paths from live instances. All IDs are source scoped.",
+          "doc": "Read a definition, ports, labels, session requirements and application presets.",
           "fields": [
             {
               "doc": "",
@@ -23917,6 +23979,129 @@
           "form": "record",
           "name": "function_definition",
           "rust_name": "FunctionDefinition"
+        },
+        {
+          "doc": "Page direct instances of a definition in ID order. Limit 1–256.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_instances",
+          "rust_name": "FunctionInstances"
+        },
+        {
+          "doc": "Read one root's definition ID, drivers, ordered applications and stage binding.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "instance",
+              "rust_name": "instance",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_instance",
+          "rust_name": "FunctionInstance"
+        },
+        {
+          "doc": "Page direct and nested occurrences in root ID and local call order. Limit 1–256.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_locations",
+          "rust_name": "FunctionLocations"
+        },
+        {
+          "doc": "Read a call, its enclosing scopes and exports. Page its readers in authoring order.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "address",
+              "rust_name": "address",
+              "shape": {
+                "kind": "ref",
+                "name": "FunctionCallAddress"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_call",
+          "rust_name": "FunctionCall"
         },
         {
           "doc": "Page input and local output candidates for a call argument on this source.\nLimit is 1 to 32. Each row includes unit, session requirement, edit\nerror and an optional explicit mapping for incompatible units.",
@@ -24088,6 +24273,20 @@
               "rust_name": "object",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Restrict the first lookup to a scalar property, preserving upstream dependencies.",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "Channel"
+                },
+                "kind": "optional"
               },
               "skip": false
             }
@@ -33972,6 +34171,30 @@
       ],
       [
         "FunctionDefinition",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionInstances",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionInstance",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionLocations",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionCall",
         {
           "shape": "record"
         }

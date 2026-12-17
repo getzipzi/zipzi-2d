@@ -398,6 +398,10 @@ class Session:
         query: (
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
+            | v.QueryFunctionInstances
+            | v.QueryFunctionInstance
+            | v.QueryFunctionLocations
+            | v.QueryFunctionCall
             | v.QueryFunctionConnections
             | v.QueryFunctionWeightConnections
             | v.QueryFunctionSamples
@@ -913,6 +917,10 @@ class Draft:
         query: (
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
+            | v.QueryFunctionInstances
+            | v.QueryFunctionInstance
+            | v.QueryFunctionLocations
+            | v.QueryFunctionCall
             | v.QueryFunctionConnections
             | v.QueryFunctionWeightConnections
             | v.QueryFunctionSamples

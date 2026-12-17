@@ -258,7 +258,7 @@ impl FunctionEditor {
                     at.view.axis.name,
                     at.at,
                     t!("timeline.call_uses"),
-                    program.locations(&view.definition).len()
+                    program.locations(&view.definition).count()
                 );
                 row = row.child(
                     value_button(

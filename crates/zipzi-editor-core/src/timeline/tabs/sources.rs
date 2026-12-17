@@ -13,6 +13,8 @@ pub struct SourceRoute {
     pub open_node: bool,
     pub request: Option<u64>,
     pub participation: Option<zipzi_animation::Participation>,
+    pub overridden_by: Option<String>,
+    pub solver_position: Option<usize>,
     pub activation: Option<usize>,
     pub substep: Option<u32>,
     pub value: Option<f32>,
@@ -158,6 +160,25 @@ impl Editor {
                 by_source[contribution.source].push(contribution);
             }
         }
+        let mut decisions = vec![None; sources.len()];
+        if let Some(shown) = &presented {
+            for decision in &shown.trace.constraint_decisions {
+                let rig = if decision.simulation {
+                    &shown.trace.simulation
+                } else {
+                    &shown.trace.rig
+                };
+                if let Some(rig) = rig {
+                    let read = decision.read.and_then(|r| rig.reads.get(r));
+                    let writer = decision
+                        .replaced_by_slider
+                        .and_then(|i| rig.writes.get(i))
+                        .map(|w| w.application.as_str())
+                        .or_else(|| decision.tracks.last().map(String::as_str));
+                    decisions[decision.source] = Some((read, writer));
+                }
+            }
+        }
         for (i, source) in sources.iter().enumerate() {
             if object.kind == K::PhysicsOutput
                 && source.kind == S::PhysicsOutput
@@ -190,6 +211,8 @@ impl Editor {
                             input: None,
                             request: presented.as_ref().map(|p| p.request),
                             participation: None,
+                            overridden_by: None,
+                            solver_position: None,
                             activation: None,
                             substep: None,
                             value: None,
@@ -200,14 +223,14 @@ impl Editor {
             let mut add = |item: Option<&zipzi_animation::Contribution>, axis: usize| {
                 let first = source.inputs.get(axis);
                 let input = match source.kind {
-                    S::Control | S::Shape => first.cloned(),
+                    S::Control | S::Shape | S::ConstraintInput | S::Bone => first.cloned(),
                     _ => None,
                 };
                 let from = match source.kind {
                     S::Shape | S::PhysicsInput | S::PoseEntry | S::PoseLink => {
                         first.map_or_else(|| label(model, &source.owner), |id| label(model, id))
                     }
-                    S::Control => source
+                    S::Control | S::ConstraintInput | S::Bone => source
                         .path
                         .first()
                         .cloned()
@@ -222,6 +245,8 @@ impl Editor {
                     open_node: false,
                     request: presented.as_ref().map(|p| p.request),
                     participation: presented.as_ref().map(|p| p.trace.participation[i]),
+                    overridden_by: decisions[i].and_then(|(_, w)| w).map(|id| label(model, id)),
+                    solver_position: decisions[i].and_then(|(read, _)| read.map(|r| r.position)),
                     activation: item.and_then(|c| c.activation),
                     substep: item.and_then(|c| c.substep),
                     value: item.and_then(|c| c.value),
@@ -403,7 +428,20 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, object)?;
             }
-            S::Shape | S::Control => {
+            S::ConstraintInput | S::Bone if route.input.is_none() => {
+                let kind = if source.kind == S::ConstraintInput {
+                    K::RigConstraint
+                } else {
+                    K::Bone
+                };
+                let target = source
+                    .target
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Missing target"))?;
+                self.enter_setup(doc)?;
+                self.inspect_authoring_object(doc, ObjectRef::new(kind, target))?;
+            }
+            S::Shape | S::Control | S::ConstraintInput | S::Bone => {
                 let axis = route
                     .input
                     .as_ref()

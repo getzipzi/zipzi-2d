@@ -2,6 +2,7 @@
 //! Host records keep their native addresses even when their program is transient.
 use super::*;
 use crate::document::{ExpressionTarget, MotionTrackTarget, PosePartRef};
+use crate::skeleton::Channel;
 use crate::state::DocumentState;
 use serde::Serialize;
 use std::collections::{BTreeSet, VecDeque};
@@ -9,6 +10,8 @@ use std::collections::{BTreeSet, VecDeque};
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
+    ConstraintInput,
+    Bone,
     RigConstraint,
     AutoEyeBlink,
     Motion,
@@ -46,6 +49,7 @@ pub struct FunctionSource {
     /// Application, expression entry, input/output, pose entry or link.
     pub record: String,
     pub target: Option<String>,
+    pub channel: Option<Channel>,
     pub inputs: Vec<String>,
     pub path: Vec<String>,
     pub definition: Option<String>,
@@ -63,6 +67,7 @@ impl FunctionSource {
             instance: None,
             record: record.into(),
             target: target.map(str::to_owned),
+            channel: None,
             inputs: vec![],
             path: vec![],
             definition: None,
@@ -103,10 +108,19 @@ impl Index {
 
     // Only the initial lookup may be by authoring address. Following inputs
     // must never pull in unrelated outputs on the same instance.
-    fn upstream(self, object: &str) -> Vec<FunctionSource> {
+    fn upstream(self, object: &str, channel: Option<Channel>) -> Vec<FunctionSource> {
         let mut queue = VecDeque::new();
-        queue.extend(self.writers.get(object).into_iter().flatten().copied());
-        queue.extend(self.addresses.get(object).into_iter().flatten().copied());
+        queue.extend(
+            self.writers
+                .get(object)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&i| channel.is_none() || self.records[i].channel == channel),
+        );
+        if channel.is_none() {
+            queue.extend(self.addresses.get(object).into_iter().flatten().copied());
+        }
         let mut seen = HashSet::new();
         let mut targets = HashSet::new();
         let mut result = Vec::new();
@@ -193,10 +207,40 @@ impl Index {
                     other => (target_id(other), SourceStatus::Available),
                 };
                 let kind = if id == CHARACTER_INSTANCE {
-                    if matches!(app.target, Target::Control { .. }) {
-                        SourceKind::Control
-                    } else {
-                        SourceKind::Shape
+                    match &app.target {
+                        Target::Control { .. } => SourceKind::Control,
+                        Target::Timeline {
+                            channel:
+                                TimelineTarget::Scalar {
+                                    channel: Channel::Constraint(_),
+                                    ..
+                                },
+                        } => SourceKind::ConstraintInput,
+                        Target::Timeline {
+                            channel:
+                                TimelineTarget::Scalar {
+                                    channel: Channel::Bone(_),
+                                    ..
+                                },
+                        } => SourceKind::Bone,
+                        Target::Bone { .. }
+                        | Target::Mesh { .. }
+                        | Target::Part { .. }
+                        | Target::Delta { .. }
+                        | Target::Rotation { .. }
+                        | Target::Warp { .. }
+                        | Target::Glue { .. }
+                        | Target::Offscreen { .. } => SourceKind::Shape,
+                        Target::Timeline { .. }
+                        | Target::Pose { .. }
+                        | Target::PoseLink { .. }
+                        | Target::Motion { .. }
+                        | Target::Expression { .. }
+                        | Target::Physics { .. }
+                        | Target::Rig { .. }
+                        | Target::Breath { .. }
+                        | Target::Cursor { .. }
+                        | Target::EffectMember { .. } => continue,
                     }
                 } else if matches!(app.target, Target::Cursor { .. }) {
                     SourceKind::Cursor
@@ -210,6 +254,12 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                if let Target::Timeline {
+                    channel: TimelineTarget::Scalar { channel, .. },
+                } = &app.target
+                {
+                    row.channel = Some(*channel);
+                }
                 if let Target::Motion {
                     channel: MotionTrackTarget::PartOpacity { part_id },
                 } = &app.target
@@ -494,10 +544,20 @@ impl DocumentState {
     /// Query possible writers without activating an expression, sampling a
     /// motion or advancing a solver. Returned order is breadth-first by use.
     pub fn function_sources(&self, object: &str) -> Result<Vec<FunctionSource>, Status> {
+        self.function_sources_for(object, None)
+    }
+
+    /// Limit the first hop to a concrete channel. Upstream parameter edges
+    /// still follow the actual writer regardless of its own target type.
+    pub fn function_sources_for(
+        &self,
+        object: &str,
+        channel: Option<Channel>,
+    ) -> Result<Vec<FunctionSource>, Status> {
         let mut index = Index::default();
         let program = self.function_snapshot()?;
         index.graph(self, &program)?;
         index.hosts(self, &program);
-        Ok(index.upstream(object))
+        Ok(index.upstream(object, channel))
     }
 }

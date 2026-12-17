@@ -1139,6 +1139,17 @@ impl PreparedRig {
         time: f64,
         state: &mut super::SkeletalPhysics,
     ) -> Result<HashMap<String, BonePhysicsOffset>, Status> {
+        self.advance_physics_observed(input, time, state, None)
+    }
+
+    /// Capture simulation-time reads without advancing the same history twice.
+    pub fn advance_physics_observed(
+        &self,
+        input: RigPoseInput<'_>,
+        time: f64,
+        state: &mut super::SkeletalPhysics,
+        functions: Option<&mut super::RigFunctionTrace>,
+    ) -> Result<HashMap<String, BonePhysicsOffset>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
                 "INVALID_PHYSICS_STEP",
@@ -1157,7 +1168,7 @@ impl PreparedRig {
             &mut Vec::new(),
             &mut Vec::new(),
             Some(&mut step),
-            None,
+            functions,
             None,
             None,
             None,
@@ -1194,7 +1205,10 @@ impl PreparedRig {
             let selected = self.pose_members(input)?;
             let active = self.active_bones(input)?;
             let mut traced_bones = 0;
-            for solver in &self.layout.solvers {
+            for (position, solver) in self.layout.solvers.iter().enumerate() {
+                if let Some(t) = functions.as_deref_mut() {
+                    t.position = position;
+                }
                 let entries = trace.as_ref().map_or(0, |t| t.len());
                 solver.apply(
                     input,

@@ -370,6 +370,9 @@ impl MotionRuntime {
             };
             let weight = in_weight * out_weight;
             self.pose_weights.push(weight);
+            if let Some(t) = trace.as_deref_mut() {
+                t.pose_activations.push(playing.activation);
+            }
             apply_motion_tracks(
                 document,
                 clip,

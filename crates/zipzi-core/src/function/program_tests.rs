@@ -879,3 +879,43 @@ fn pure_curve_does_not_sample_an_independent_pose_or_spring() {
 }
 
 mod scalar_ops;
+
+#[test]
+fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
+    let mut g = graph();
+    for root in ["first", "second"] {
+        g.instances.insert(
+            root.into(),
+            Instance {
+                function_id: "Pair".into(),
+                drivers: BTreeMap::from([(
+                    "x".into(),
+                    Driver::Clock {
+                        looping: root == "first",
+                    },
+                )]),
+                applications: vec![],
+            },
+        );
+    }
+    let p = compile(g);
+    let locations = |id| {
+        p.locations(id)
+            .map(|l| (l.instance, l.path))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        locations("Pair"),
+        [("first".into(), vec![]), ("second".into(), vec![])]
+    );
+    assert_eq!(
+        locations("open"),
+        [
+            ("first".into(), vec!["a".into(), "eye".into()]),
+            ("first".into(), vec!["b".into(), "eye".into()]),
+            ("second".into(), vec!["a".into(), "eye".into()]),
+            ("second".into(), vec!["b".into(), "eye".into()]),
+        ]
+    );
+    assert!(locations("Performance").is_empty());
+}

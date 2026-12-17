@@ -198,6 +198,27 @@ class FunctionArgument(Value):
     port: str
     value: FunctionValue
 
+class FunctionCallAddress(Value):
+    """A call is local to a definition. A path identifies an occurrence in one root.
+    """
+    _type = 'FunctionCallAddress'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionCallAddressLocal(FunctionCallAddress):
+    """Local variant of FunctionCallAddress.
+    """
+    _variant = 'local'
+    owner: str
+    call: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionCallAddressPath(FunctionCallAddress):
+    """Path variant of FunctionCallAddress.
+    """
+    _variant = 'path'
+    instance: str
+    path: tuple[str, ...]
+
 class FunctionEdit(Value):
     """FunctionEdit variants; inspect subclasses for constructors.
     """
@@ -783,21 +804,21 @@ __all__ = [
     'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
     'DependencySpecial', 'Domain', 'DomainControl', 'DomainDegrees',
     'DomainWeight', 'DomainSeconds', 'DraftSource', 'FunctionArgument',
-    'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
-    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
-    'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput',
-    'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument',
-    'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput',
-    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
-    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'FunctionCallAddress', 'FunctionCallAddressLocal', 'FunctionCallAddressPath', 'FunctionEdit',
+    'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
+    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
+    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
+    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue', 'FunctionValueInput',
+    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
+    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
+    'SliderSourceBone', 'SlotColorChannel', 'Status', 'Unit',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
+    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

@@ -191,6 +191,7 @@ impl Protocol {
             "editor_sdk_authoring",
             "editor_mesh_generate_job",
             "sourced_queries",
+            "function_inspection_v5",
             "isolated_drafts",
             "sessions",
             "jobs",

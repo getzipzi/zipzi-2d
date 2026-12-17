@@ -893,6 +893,7 @@ impl MotionPreview {
                     &self.snapshot.motion_positions,
                     &self.motion.pose_weights,
                     &base,
+                    None,
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
             let sample = sample.unwrap_or_else(|| crate::skeletal::SkeletalSample::from_base(base));
@@ -908,14 +909,19 @@ impl MotionPreview {
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
             self.motion.spring_clock += f64::from(dt);
+            let simulation = trace
+                .as_deref_mut()
+                .filter(|t| t.needs_rig())
+                .map(|t| t.simulation.insert(Default::default()));
             self.motion.spring_pose = prepared
-                .advance_physics(
+                .advance_physics_observed(
                     zipzi_core::skeleton::RigPoseInput {
                         constraint_inputs: drivers.as_ref(),
                         ..sample.pose(None)
                     },
                     self.motion.spring_clock,
                     &mut self.motion.springs,
+                    simulation,
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
         }
@@ -941,7 +947,13 @@ impl MotionPreview {
                     function_trace: Some(Default::default()),
                     ..Default::default()
                 };
-                self.evaluate_drawables_with_pose(&mut capture)?;
+                self.evaluate_drawables_with_hidden_geometry(
+                    false,
+                    None,
+                    Some(&mut capture),
+                    None,
+                    Some(t),
+                )?;
                 if let Some(trace) = capture.function_trace {
                     t.rig_writes(trace);
                 }
@@ -1070,7 +1082,13 @@ impl MotionPreview {
             let mut tmp = EvaluatedRigPose::default();
             let pose = capture.unwrap_or(&mut tmp);
             pose.function_trace = Some(Default::default());
-            let frame = self.evaluate_observation(Some(pose), vertex_trace)?;
+            let frame = self.evaluate_drawables_with_hidden_geometry(
+                true,
+                None,
+                Some(pose),
+                vertex_trace,
+                Some(&mut trace),
+            )?;
             if let Some(rig) = pose.function_trace.take() {
                 trace.rig_writes(rig);
             }
@@ -1313,7 +1331,7 @@ impl MotionPreview {
     /// Model opacity remains separate in [`MotionSnapshot::model_opacity`].
     /// Does not advance playback. Returns [`AnimationError::Evaluation`] on failure.
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_drawables_with_hidden_geometry(false, None, None, None)
+        self.evaluate_drawables_with_hidden_geometry(false, None, None, None, None)
     }
 
     /// Capture the skeletal result from the same evaluation as the visible geometry.
@@ -1321,7 +1339,7 @@ impl MotionPreview {
         &self,
         pose: &mut EvaluatedRigPose,
     ) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_drawables_with_hidden_geometry(false, None, Some(pose), None)
+        self.evaluate_drawables_with_hidden_geometry(false, None, Some(pose), None, None)
     }
 
     /// Evaluate the same frame while measuring its CPU stages.
@@ -1329,8 +1347,13 @@ impl MotionPreview {
         &self,
     ) -> Result<(DrawableFrame, PreviewGeometryTimings), AnimationError> {
         let mut timings = PreviewGeometryTimings::default();
-        let frame =
-            self.evaluate_drawables_with_hidden_geometry(false, Some(&mut timings), None, None)?;
+        let frame = self.evaluate_drawables_with_hidden_geometry(
+            false,
+            Some(&mut timings),
+            None,
+            None,
+            None,
+        )?;
         Ok((frame, timings))
     }
 
@@ -1345,7 +1368,7 @@ impl MotionPreview {
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_drawables_with_hidden_geometry(true, None, capture, vertex_trace)
+        self.evaluate_drawables_with_hidden_geometry(true, None, capture, vertex_trace, None)
     }
 
     fn evaluate_drawables_with_hidden_geometry(
@@ -1354,6 +1377,7 @@ impl MotionPreview {
         mut timings: Option<&mut PreviewGeometryTimings>,
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
         let setup_start = timings.as_ref().map(|_| Instant::now());
         let mut workspace = self
@@ -1378,10 +1402,29 @@ impl MotionPreview {
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
-        let base = zipzi_core::evaluation::sample_bone_base_with_controls(
+        let mut trace = trace;
+        let mut observer = trace.as_deref_mut().map(|t| {
+            move |id: &str, before, value, after| {
+                t.write(
+                    zipzi_core::function::SourceKind::Bone,
+                    zipzi_core::function::CHARACTER_INSTANCE,
+                    id,
+                    crate::Contribution {
+                        before: Some(before),
+                        value: Some(value),
+                        after: Some(after),
+                        ..Default::default()
+                    },
+                );
+            }
+        });
+        let base = zipzi_core::evaluation::sample_bone_base_observed(
             self.document.as_ref(),
             |id| values.get(id).copied(),
             self.controls.as_deref(),
+            observer
+                .as_mut()
+                .map(|f| f as zipzi_core::evaluation::BoneObserver<'_>),
         )
         .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut sampled = skeletal
@@ -1390,6 +1433,7 @@ impl MotionPreview {
                 &self.snapshot.motion_positions,
                 &self.motion.pose_weights,
                 &base,
+                trace,
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         if self.physics_enabled && self.skeletal_physics {

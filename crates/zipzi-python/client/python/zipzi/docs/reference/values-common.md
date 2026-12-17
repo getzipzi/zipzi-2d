@@ -28,6 +28,9 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.DomainSeconds](values-common.md#zipzi-values-domainseconds)
 - [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource)
 - [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument)
+- [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
+- [zipzi.values.FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal)
+- [zipzi.values.FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
 - [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 - [zipzi.values.FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure)
 - [zipzi.values.FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate)
@@ -422,6 +425,52 @@ FunctionArgument contract value.
 | `value` | `FunctionValue` | Required |  |
 
 Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioncalladdress"></a>
+
+## zipzi.values.FunctionCallAddress
+
+```python
+class FunctionCallAddress(Value)
+```
+
+A call is local to a definition. A path identifies an occurrence in one root.
+
+Variants: [FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal), [FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
+
+<a id="zipzi-values-functioncalladdresslocal"></a>
+
+## zipzi.values.FunctionCallAddressLocal
+
+```python
+class FunctionCallAddressLocal(FunctionCallAddress)
+```
+
+Local variant of FunctionCallAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
+
+<a id="zipzi-values-functioncalladdresspath"></a>
+
+## zipzi.values.FunctionCallAddressPath
+
+```python
+class FunctionCallAddressPath(FunctionCallAddress)
+```
+
+Path variant of FunctionCallAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+| `path` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
 
 <a id="zipzi-values-functionedit"></a>
 

@@ -353,6 +353,9 @@ impl Solver {
         mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
         if !self.active(pose, rig, active) {
+            if let Some(t) = functions {
+                t.disabled.push(self.data.id.clone());
+            }
             if let (Some(step), ConstraintKind::Physics(_)) = (simulation, &self.data.kind) {
                 step.state.skip_constraint(&self.data.id);
             }
@@ -372,6 +375,24 @@ impl Solver {
             setup: &self.data.setup,
             driven: pose.constraint_inputs.and_then(|v| v.get(&self.data.id)),
             animated: input,
+        };
+        let observe = |t: &mut RigFunctionTrace, channel, default, value, consumed, substeps| {
+            t.reads.push(ConstraintRead {
+                constraint: self.data.id.clone(),
+                channel,
+                position: t.position,
+                preceding_writes: t.writes.len(),
+                setup: self.data.setup.get(&channel).copied().unwrap_or(default),
+                track: pose
+                    .channels
+                    .and_then(|c| c.constraints.get(&self.data.id))
+                    .and_then(|c| c.get(&channel))
+                    .copied(),
+                driven: values.driven.and_then(|c| c.get(&channel)).copied(),
+                value,
+                consumed,
+                substeps,
+            })
         };
         let sample = |s: &Pose<'_>, i: usize| BoneSample {
             local: s.locals[i],
@@ -403,11 +424,20 @@ impl Solver {
                 additive,
             } => {
                 let mix = values.get(ConstraintChannel::Mix, 0.) as f32;
+                if let Some(t) = functions.as_deref_mut() {
+                    observe(t, ConstraintChannel::Mix, 0., mix, mix != 0., None);
+                }
                 if mix == 0. {
                     return Ok(());
                 }
                 let slider = self.slider.as_ref().expect("bound slider");
                 let (input, mapped) = slider.time(s, self.target, source, &values, *looping);
+                if let Some(t) = functions
+                    .as_deref_mut()
+                    .filter(|_| matches!(source, SliderSource::Manual))
+                {
+                    observe(t, ConstraintChannel::Time, 0., input as f32, true, None);
+                }
                 slider_time = mapped;
                 slider.apply(
                     s,
@@ -425,6 +455,20 @@ impl Solver {
             }
             ConstraintKind::Physics(config) => {
                 let mix = values.get(ConstraintChannel::Mix, 1.);
+                if let Some(t) = functions.as_deref_mut() {
+                    let running = simulation.is_some()
+                        || pose
+                            .channels
+                            .is_some_and(|c| c.physics.contains_key(&self.data.id));
+                    observe(
+                        t,
+                        ConstraintChannel::Mix,
+                        1.,
+                        mix as f32,
+                        running && mix != 0.,
+                        None,
+                    );
+                }
                 if mix == 0. {
                     if let Some(step) = simulation {
                         step.state.skip_constraint(&self.data.id);
@@ -441,6 +485,18 @@ impl Solver {
                         config,
                         &values,
                         step.time,
+                        |wind, count| {
+                            if let Some(t) = functions.as_deref_mut() {
+                                observe(
+                                    t,
+                                    ConstraintChannel::Wind,
+                                    0.,
+                                    wind as f32,
+                                    count != 0,
+                                    Some(count),
+                                );
+                            }
+                        },
                     )?;
                     step.output.insert(self.data.id.clone(), offset);
                 } else if let Some(offset) =
@@ -507,7 +563,18 @@ impl Solver {
             }
             ConstraintKind::Ik { scale_y } => {
                 let target = s.worlds[self.target].origin;
-                let Some(mix) = self.ik_mix(s.tree, &values) else {
+                let mix = self.ik_mix(s.tree, &values);
+                if let Some(t) = functions.as_deref_mut() {
+                    observe(
+                        t,
+                        ConstraintChannel::Mix,
+                        1.,
+                        values.get(ConstraintChannel::Mix, 1.) as f32,
+                        mix.is_some(),
+                        None,
+                    );
+                }
+                let Some(mix) = mix else {
                     return Ok(());
                 };
                 if self.bones.len() == 1 {

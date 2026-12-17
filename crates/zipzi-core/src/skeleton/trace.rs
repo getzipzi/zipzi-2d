@@ -1,16 +1,50 @@
 //! Observation during the original ordered solve. Never retained by a solver.
-use crate::Status;
+use super::ConstraintChannel;
+use crate::{function::Unit, Status};
 use serde::Serialize;
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct RigFunctionTrace {
     pub solvers: Vec<SolverStep>,
+    pub candidates: Vec<ConstraintCandidate>,
+    pub reads: Vec<ConstraintRead>,
+    pub disabled: Vec<String>,
+    #[serde(skip)]
+    pub(super) position: usize,
     #[serde(skip)]
     pub(super) bone_count: usize,
     #[serde(skip)]
     pub(super) path_points: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
+}
+
+/// Evaluation precedes constraint activation. A missing value is an inactive
+/// sample, distinct from an active candidate that the solver did not consume.
+#[derive(Clone, Debug, Serialize)]
+pub struct ConstraintCandidate {
+    pub application: String,
+    pub constraint: String,
+    pub channel: ConstraintChannel,
+    pub unit: Unit,
+    pub value: Option<f32>,
+}
+
+/// One actual channel read in the ordered solve. The track is captured before
+/// pending writes. Only writes with index < preceding_writes can reach this read.
+#[derive(Clone, Debug, Serialize)]
+pub struct ConstraintRead {
+    pub constraint: String,
+    pub channel: ConstraintChannel,
+    pub position: usize,
+    pub preceding_writes: usize,
+    pub setup: f32,
+    pub track: Option<f32>,
+    pub driven: Option<f32>,
+    pub value: f32,
+    pub consumed: bool,
+    /// Wind is used once per fixed simulation step, never by pose interpolation.
+    pub substeps: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -41,10 +75,13 @@ pub struct SliderStep {
     pub mapped_time: f64,
     pub sample_time: f64,
     pub mix: f32,
+    pub additive: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SliderWrite {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub constraint: Option<(String, ConstraintChannel)>,
     pub step: usize,
     pub application: String,
     pub before: Option<f32>,
@@ -63,6 +100,7 @@ impl RigFunctionTrace {
     pub(super) fn write(
         &mut self,
         application: &str,
+        constraint: Option<(String, ConstraintChannel)>,
         before: Option<f32>,
         value: f32,
         after: f32,
@@ -71,6 +109,7 @@ impl RigFunctionTrace {
             return Err(Status::error("RESOURCE_LIMIT", "Too many slider writes"));
         }
         self.writes.push(SliderWrite {
+            constraint,
             step: self.sliders.len() - 1,
             application: application.into(),
             before,

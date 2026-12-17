@@ -1555,7 +1555,8 @@ class Lifecycle(ObservationCases):
                             reader.query(v.QueryFunctionSamples(definition=auto['instance'],
                                 inputs={}, outputs=outputs))
                         self.assertEqual(error.exception.code, 'FUNCTION_SESSION_REQUIRED')
-                    self.assertEqual(detail['binding']['phase'], 'auto_eye_blink')
+                    instance = reader.query(v.QueryFunctionInstance(instance=auto['instance'])).value
+                    self.assertEqual(instance['binding']['phase'], 'auto_eye_blink')
 
                 check_blink(draft)
                 generator = draft.query(v.QueryFunctionDefinition(definition=auto['definition'])).value
@@ -1570,8 +1571,9 @@ class Lifecycle(ObservationCases):
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
             pose = next(r['definition'] for r in roots if r['definition'].startswith('pose/'))
             detail = session.query(v.QueryFunctionDefinition(definition=pose)).value
-            self.assertEqual(detail['binding']['phase'], 'pose')
-            self.assertTrue(all(d['parameter'] is None for d in detail['drivers'].values()))
+            instance = session.query(v.QueryFunctionInstance(instance=pose)).value
+            self.assertEqual(instance['binding']['phase'], 'pose')
+            self.assertTrue(all(d['parameter'] is None for d in instance['drivers'].values()))
             group, = detail['body']['calls']
             query_group = v.QueryFunctionDefinition(definition=group['function_id'])
 
@@ -1587,10 +1589,10 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(pose_order(session), (first, second))
             output = sources[1]
-            physics = session.query(v.QueryFunctionDefinition(
-                definition=output['instance'])).value
+            physics = session.query(v.QueryFunctionInstance(instance=output['instance'])).value
+            signature = session.query(v.QueryFunctionDefinition(definition=physics['definition'])).value
             self.assertEqual(physics['binding']['phase'], 'physics')
-            self.assertIn(output['record'], physics['session_outputs'])
+            self.assertIn(output['record'], signature['session_outputs'])
             self.assertEqual(physics['drivers'][sources[2]['record']]['source']['parameter_id'],
                              sources[4]['target'])
             rig = v.QueryFunctionDefinition(definition=output['definition'])
@@ -1616,7 +1618,8 @@ class Lifecycle(ObservationCases):
             self.assertNotEqual(root, add)
             detail = session.query(v.QueryFunctionDefinition(definition=root)).value
             self.assertEqual(detail['body']['calls'][0]['function_id'], source['definition'])
-            self.assertEqual(detail['applications'][0]['id'], entry)
+            instance = session.query(v.QueryFunctionInstance(instance=root)).value
+            self.assertEqual(instance['applications'][0]['id'], entry)
             raw = v.QueryFunctionSamples(definition=root, inputs={}, outputs=(entry,))
 
             def contribution(reader):
@@ -1659,7 +1662,7 @@ class Lifecycle(ObservationCases):
             left, right = calls(session)
             self.assertEqual(left['function_id'], right['function_id'])
             self.assertNotEqual(left['arguments'], right['arguments'])
-            node = session.query(root).value['applications'][2]['target']['mapping']['node_id']
+            node = session.query(v.QueryFunctionInstance(instance=root.definition)).value['applications'][2]['target']['mapping']['node_id']
             prop = v.PhysicsPropertyVertexMobility(id=node, value=.25)
             detach = v.FunctionEditIndependentPhysics(group=right['id'], changes=(prop,))
             share = v.FunctionEditSharePhysics(group=right['id'], source=left['id'])
@@ -1868,7 +1871,7 @@ class Lifecycle(ObservationCases):
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
             sliders = [r['definition'] for r in roots if r['definition'].startswith('slider/')]
             self.assertEqual(len(sliders), 2)
-            details = [session.query(v.QueryFunctionDefinition(definition=s)).value for s in sliders]
+            details = [session.query(v.QueryFunctionInstance(instance=s)).value for s in sliders]
             last, = [d for d in details if len(d['applications']) == 1]
             self.assertEqual(last['binding']['phase'], 'slider')
             target = last['applications'][0]['target']['channel']['scalar']['target']
@@ -1884,6 +1887,116 @@ class Lifecycle(ObservationCases):
                 self.assertEqual(second['input'], .5)
                 self.assertEqual(second['instance'], last['binding']['instance_id'])
                 self.assertEqual(trace['contributions'][-1]['after'], 15.)
+
+    def test_function_v5_paged_occurrences_and_scoped_readers(self):
+        with self.factory() as runtime:
+            self.assertIn('function_inspection_v5', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v4/smile-v53.zipzi') as job:
+                job.wait(timeout=15)
+            def read(query):
+                return session.query(query).value
+            uses = v.QueryFunctionLocations(definition='SmileResponse', offset=0, limit=1)
+            self.assertFalse(read(v.QueryFunctionInstances(
+                definition='SmileResponse', offset=0, limit=1))['records'])
+            occurrence, = read(uses)['records']
+            self.assertEqual(occurrence['path'], ('use-SmileResponse',))
+            nested = v.FunctionCallAddressPath(instance=occurrence['instance'],
+                path=occurrence['path'] + ('narrow',))
+            query = v.QueryFunctionCall(address=nested, offset=0, limit=1)
+            detail = read(query)
+            self.assertEqual([s['owner'] for s in detail['scopes']], ['character', 'SmileResponse'])
+            self.assertEqual(detail['records'][0]['port'], 'b')
+            self.assertEqual(detail['records'][0]['call'], 'eyeRatio')
+            local = v.FunctionCallAddressLocal(owner='SmileResponse', call='narrow')
+            self.assertEqual(read(replace(query, address=local))['call'], detail['call'])
+            root = replace(query, address=replace(nested, path=occurrence['path']))
+            self.assertEqual(read(root)['next_offset'], 1)
+            self.assertIsNone(read(replace(root,offset=1))['next_offset'])
+            self.assertEqual({read(replace(root,offset=i))['records'][0]['kind'] for i in (0,1)},
+                             {'application'})
+            for q in (replace(query, address=replace(nested, path=())),
+                      replace(query, address=replace(nested, path=('narrow',))),
+                      replace(uses, limit=0), replace(query, limit=257)):
+                with self.assertRaises(zipzi.SdkFailure):
+                    read(q)
+
+    def test_function_v5_instance_identity_channel_reads_and_draft_cancel(self):
+        import json
+        import shutil
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'slider.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function_v4/slider-v53.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            motions = [r for r in roots if r['definition'].startswith('motion/')]
+            self.assertEqual(len(motions), 2)
+            for row in motions:
+                self.assertEqual(row['instance_count'], 1)
+                self.assertTrue(row['reusable'])
+                name = row['definition']
+                detail = session.query(v.QueryFunctionDefinition(definition=name)).value
+                self.assertTrue({'drivers', 'applications', 'binding', 'locations'}.isdisjoint(detail))
+                page = session.query(v.QueryFunctionInstances(definition=name, offset=0, limit=1)).value
+                root, = page['records']
+                self.assertIsNone(page['next_offset'])
+                self.assertNotEqual(root['instance'], name)
+                self.assertEqual(root['definition'], name)
+                self.assertEqual(root['drivers']['time']['kind'], 'clock')
+                self.assertEqual(session.query(v.QueryFunctionInstance(instance=root['instance'])).value, root)
+                with self.assertRaises(zipzi.SdkFailure) as error:
+                    session.query(v.QueryFunctionInstance(instance=name))
+                self.assertEqual(error.exception.code, 'MISSING_FUNCTION_INSTANCE')
+            slider = next(r['definition'].split('/')[1] for r in roots
+                          if r['definition'].startswith('slider/'))
+            def source(channel):
+                return v.QueryFunctionSources(object=slider, channel=v.ChannelConstraint(value=channel))
+            query = source(v.ConstraintChannel.TIME)
+            existing, = session.query(query).value
+            self.assertEqual(existing['kind'], 'constraint_input')
+            self.assertTrue(existing['inputs'])
+            self.assertFalse(session.query(source(v.ConstraintChannel.MIX)).value)
+            def edits(channel, unit, value):
+                name = channel.value + '-fixed'
+                return (v.FunctionEditAddScalarOp(owner='character', id=name, function=name,
+                            operation=v.ScalarOpConstant(unit=unit, value=value), arguments=()),
+                        v.FunctionEditSetConstraintInput(constraint=slider, channel=channel,
+                            source=v.FunctionValueOutput(call=name, output='value')))
+            command = v.CommandFunction(edits=edits(v.ConstraintChannel.TIME, v.Unit.SECONDS, .4)
+                                        + edits(v.ConstraintChannel.MIX, v.Unit.WEIGHT, .5))
+            with session.draft('Preview two channels') as draft:
+                draft.apply(command)
+                candidate, = draft.query(query).value
+                self.assertFalse(candidate['inputs'])
+                self.assertEqual(candidate['path'], ('time-fixed',))
+                mix, = draft.query(source(v.ConstraintChannel.MIX)).value
+                self.assertEqual(mix['path'], ('mix-fixed',))
+                draft.cancel()
+            self.assertEqual(session.query(query).value, (existing,))
+            with session.draft('Set two channels') as draft:
+                draft.apply(command)
+            sample = v.SampleRequest(function_target=slider, input=v.SampleInputAnimation(
+                times=(0., .1, 0.), motions=(), expressions=(), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            for frame in frames:
+                trace = frame['function_trace']
+                step, = trace['rig']['sliders']
+                self.assertAlmostEqual(step['input'], .4)
+                self.assertAlmostEqual(step['sample_time'], .4)
+                self.assertAlmostEqual(step['mix'], .5)
+                for i, row in enumerate(trace['sources']):
+                    if row['kind'] == 'constraint_input':
+                        self.assertEqual(trace['participation'][i], 'applied')
+                        item, = [c for c in trace['contributions'] if c['source'] == i]
+                        self.assertAlmostEqual(item['value'], .4 if row['channel']['Constraint'] == 'time' else .5)
+            session.undo()
+            self.assertEqual(session.query(query).value, (existing,))
 
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
@@ -2165,9 +2278,10 @@ class Lifecycle(ObservationCases):
                     command(mass), command(damping))
                 root_query = v.QueryFunctionDefinition(definition='rig/' + ik.id)
                 detail = draft.query(root_query).value
-                self.assertEqual(detail['binding']['phase'], 'skeletal')
+                instance = draft.query(v.QueryFunctionInstance(instance='rig/' + ik.id)).value
+                self.assertEqual(instance['binding']['phase'], 'skeletal')
                 self.assertEqual(detail['session_outputs'], ('pose',))
-                binding = detail['applications'][0]['target']['binding']
+                binding = instance['applications'][0]['target']['binding']
                 self.assertEqual(binding['target'], root)
                 self.assertEqual(binding['bones'], ik.bones)
             self.assertEqual(session.query(root_query).value, detail)

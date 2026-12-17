@@ -463,6 +463,7 @@ fn evaluate_into(
             state.frame.parameters.iter().map(|p| p.value),
             bone_locals,
             controls,
+            None,
         ) {
             return status;
         }
@@ -473,10 +474,15 @@ fn evaluate_into(
     } else {
         pose
     };
+    let mut functions = match &capture {
+        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
+        _ => None,
+    };
     let driven = match super::bones::constraint_inputs(
         doc,
         state.frame.parameters.iter().map(|p| p.value),
         controls,
+        functions.as_mut(),
     ) {
         Ok(v) => v,
         Err(e) => return e,
@@ -484,10 +490,6 @@ fn evaluate_into(
     let pose = RigPoseInput {
         constraint_inputs: driven.as_ref().or(pose.constraint_inputs),
         ..pose
-    };
-    let mut functions = match &capture {
-        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
-        _ => None,
     };
     let mut trace = match &capture {
         Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),

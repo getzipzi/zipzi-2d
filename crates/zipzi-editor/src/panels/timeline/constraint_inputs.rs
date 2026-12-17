@@ -15,7 +15,7 @@ use zipzi_core::{
     state::DocumentState,
 };
 
-fn channel_name(ch: C) -> String {
+pub(crate) fn channel_name(ch: C) -> String {
     match ch {
         C::Time => t!("timeline.time"),
         C::Wind => t!("constraint_fields.wind"),

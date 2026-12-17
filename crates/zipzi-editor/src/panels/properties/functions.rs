@@ -27,10 +27,24 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::PhysicsOutput if route.open_node => t!("timeline.source_node"),
             S::PhysicsOutput => t!("timeline.source_output"),
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
-            S::RigConstraint => t!("timeline.source_constraint"),
+            S::Bone => t!("skeletal.bone"),
+            S::ConstraintInput | S::RigConstraint => t!("timeline.source_constraint"),
             S::Slider => "Slider".into(),
         };
         label = format!("{kind}   {label}");
+        if let Some(zipzi_core::skeleton::Channel::Constraint(ch)) = route.source.channel {
+            label.push_str(&format!(
+                " · {}",
+                crate::panels::timeline::constraint_channel_name(ch)
+            ));
+        }
+        if let Some(position) = route.solver_position {
+            label.push_str(&format!(
+                " · {} {}",
+                t!("timeline.source_step"),
+                position + 1
+            ));
+        }
         if let Some(n) = route.activation {
             label.push_str(&format!("  #{}", n + 1));
         }
@@ -43,13 +57,26 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             label.push_str(&format!("  {}", t!("timeline.trace_end")));
         }
         if let Some(value) = route.value
-            && (row.after.is_none() || route.source.kind == S::Expression)
+            && (row.after.is_none()
+                || matches!(route.source.kind, S::Expression | S::ConstraintInput))
         {
             label.push_str(&format!("  ({})", number(value)));
         }
         let reason = match (&route.source.status, route.participation) {
             (SourceStatus::Disabled, _) => Some(t!("timeline.source_disabled")),
             (SourceStatus::Shadowed { .. }, _) => Some(t!("timeline.source_shadowed")),
+            (SourceStatus::Available, Some(Participation::Disabled)) => {
+                Some(t!("timeline.source_disabled"))
+            }
+            (SourceStatus::Available, Some(Participation::NotExecuted)) => {
+                Some(t!("timeline.source_not_executed"))
+            }
+            (SourceStatus::Available, Some(Participation::Overridden)) => {
+                Some(t!("timeline.source_overridden"))
+            }
+            (SourceStatus::Available, Some(Participation::ZeroWeight)) => {
+                Some(t!("timeline.source_zero_weight"))
+            }
             (SourceStatus::Available, Some(Participation::Inactive)) => {
                 Some(t!("timeline.source_inactive"))
             }
@@ -64,6 +91,9 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         };
         if let Some(text) = reason {
             label.push_str(&format!("  ·  {text}"));
+            if let Some(writer) = &route.overridden_by {
+                label.push_str(&format!(" ({writer})"));
+            }
         }
     }
     if let Some(after) = row.after {

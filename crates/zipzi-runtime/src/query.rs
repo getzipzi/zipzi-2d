@@ -489,6 +489,22 @@ pub(crate) fn read(
         Query::FunctionDefinition { definition } => {
             functions::definition(s, &definition, &mut remaining)?
         }
+        Query::FunctionInstances {
+            definition,
+            offset,
+            limit,
+        } => functions::instances(s, &definition, offset, limit, &mut remaining)?,
+        Query::FunctionInstance { instance } => functions::instance(s, &instance, &mut remaining)?,
+        Query::FunctionLocations {
+            definition,
+            offset,
+            limit,
+        } => functions::locations(s, &definition, offset, limit, &mut remaining)?,
+        Query::FunctionCall {
+            address,
+            offset,
+            limit,
+        } => functions::call(s, &address, offset, limit, &mut remaining)?,
         Query::FunctionConnections {
             owner,
             call,
@@ -525,8 +541,8 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
-        Query::FunctionSources { object } => {
-            bounded(&s.function_sources(&object)?, &mut remaining)?
+        Query::FunctionSources { object, channel } => {
+            bounded(&s.function_sources_for(&object, channel)?, &mut remaining)?
         }
         Query::FunctionControls { inputs, outputs } => {
             let program = s.function_snapshot()?;

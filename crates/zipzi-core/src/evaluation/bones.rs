@@ -42,26 +42,28 @@ pub fn sample_constraint_inputs(
         }
         _ => controls,
     };
-    resolve_constraint_inputs(doc.character_calls().unwrap(), &args, controls)
+    resolve_constraint_inputs(doc.character_calls().unwrap(), &args, controls, None)
 }
 
 pub(super) fn constraint_inputs(
     doc: &impl EvaluationModel,
     values: impl Iterator<Item = f32>,
     controls: Option<&crate::function::ControlFrame>,
+    trace: Option<&mut crate::skeleton::RigFunctionTrace>,
 ) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
     if !drives_constraints(doc) {
         return Ok(None);
     }
     let state = doc.character_calls().unwrap();
     let args = doc.parameter_order().iter().cloned().zip(values).collect();
-    resolve_constraint_inputs(state, &args, controls)
+    resolve_constraint_inputs(state, &args, controls, trace)
 }
 
 fn resolve_constraint_inputs(
     state: &crate::state::DocumentState,
     args: &crate::function::Arguments,
     controls: Option<&crate::function::ControlFrame>,
+    mut trace: Option<&mut crate::skeleton::RigFunctionTrace>,
 ) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
     use crate::function::{constraint_input, CHARACTER_INSTANCE};
     let mut inputs = crate::skeleton::ConstraintInputs::new();
@@ -71,6 +73,19 @@ fn resolve_constraint_inputs(
         })?
     {
         let (target, ch) = constraint_input(app).unwrap();
+        if let Some(t) = trace.as_deref_mut() {
+            let unit = state
+                .skeletal_constraint(target)
+                .and_then(|c| crate::function::constraint_input_unit(&c.kind, ch))
+                .ok_or_else(|| Status::error("INVALID_CONSTRAINT_INPUT", target))?;
+            t.candidates.push(crate::skeleton::ConstraintCandidate {
+                application: app.id.clone(),
+                constraint: target.to_owned(),
+                channel: ch,
+                unit,
+                value: sample.scalar(),
+            });
+        }
         if let Some(v) = sample.scalar() {
             if !v.is_finite()
                 || match ch {
@@ -206,6 +221,19 @@ pub fn sample_bone_base_with_controls(
     values: impl Fn(&str) -> Option<f32>,
     controls: Option<&crate::function::ControlFrame>,
 ) -> Result<Vec<BoneLocal>, Status> {
+    sample_bone_base_observed(doc, values, controls, None)
+}
+
+/// Ordered writes to the pre-motion local pose. Observers consume the original
+/// samples, including values that a later motion or constraint can replace.
+pub type BoneObserver<'a> = &'a mut dyn FnMut(&str, f32, f32, f32);
+
+pub fn sample_bone_base_observed(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+    observer: Option<BoneObserver<'_>>,
+) -> Result<Vec<BoneLocal>, Status> {
     if let Some(frame) = controls {
         frame.validate(
             doc.character_calls()
@@ -266,7 +294,7 @@ pub fn sample_bone_base_with_controls(
         });
         apply(doc, target, selection, &mut locals[*bone]);
     }
-    apply_calls(doc, parameters.into_iter(), &mut locals, controls)?;
+    apply_calls(doc, parameters.into_iter(), &mut locals, controls, observer)?;
     Ok(locals)
 }
 
@@ -290,6 +318,7 @@ pub(super) fn apply_calls(
     values: impl Iterator<Item = f32>,
     locals: &mut [BoneLocal],
     controls: Option<&crate::function::ControlFrame>,
+    observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
     use crate::function::CHARACTER_INSTANCE;
     if !doc.has_character_bone_calls() {
@@ -308,6 +337,7 @@ pub(super) fn apply_calls(
             controls,
             is_bone_application,
         )?,
+        observer,
     )
 }
 
@@ -332,7 +362,7 @@ pub fn sample_template_bones(
         .applications
         .iter()
         .filter_map(|a| Some((a, samples.get(&a.output_id)?.clone())));
-    apply_bone_outputs(doc, &mut locals, outputs)?;
+    apply_bone_outputs(doc, &mut locals, outputs, None)?;
     Ok(locals)
 }
 
@@ -345,6 +375,7 @@ fn apply_bone_outputs<'a>(
             crate::function::FunctionSample,
         ),
     >,
+    mut observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
     use crate::function::{Target, TimelineTarget};
     use crate::skeleton::Channel;
@@ -370,7 +401,11 @@ fn apply_bone_outputs<'a>(
             .position(|b| b.id == *target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
         let base = *bases.entry(i).or_insert(locals[i]);
-        channel.set(&mut locals[i], channel.compose(channel.value(base), value));
+        let after = channel.compose(channel.value(base), value);
+        if let Some(record) = observer.as_deref_mut() {
+            record(&application.id, channel.value(locals[i]), value, after);
+        }
+        channel.set(&mut locals[i], after);
     }
     Ok(())
 }

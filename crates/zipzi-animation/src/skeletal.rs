@@ -429,6 +429,7 @@ impl SkeletalClip {
         rig: Option<&Skeleton>,
         time: f32,
         base: &[BoneLocal],
+        mut observation: Option<(&mut crate::FunctionTrace, usize, f32)>,
     ) -> Result<SkeletalSample<'_>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
@@ -440,14 +441,29 @@ impl SkeletalClip {
         let mut locals = base.to_vec();
         let mut channels = RigPoseChannels::default();
         let mut apply_scalar =
-            |channel: Channel, target: &String, index: usize, v: f32| match channel {
+            |record: &str, channel: Channel, target: &String, index: usize, v: f32| match channel {
                 Channel::Bone(c) => c.set(&mut locals[index], c.compose(c.value(base[index]), v)),
                 Channel::Constraint(p) => {
-                    channels
+                    let before = channels
                         .constraints
                         .entry(target.clone())
                         .or_default()
                         .insert(p, v);
+                    if let Some((t, slot, weight)) = &mut observation {
+                        t.write(
+                            zipzi_core::function::SourceKind::Motion,
+                            &self.motion_id,
+                            record,
+                            crate::Contribution {
+                                activation: t.pose_activations.get(*slot).copied(),
+                                value: Some(v),
+                                weight: Some(*weight),
+                                before,
+                                after: Some(v),
+                                ..Default::default()
+                            },
+                        );
+                    }
                 }
                 Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue => {
                     let slot = &rig.expect("validated slot channel").slots[index];
@@ -479,7 +495,7 @@ impl SkeletalClip {
                 continue;
             }
             let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
-            apply_scalar(t.channel, &t.target, index, v);
+            apply_scalar(&t.id, t.channel, &t.target, index, v);
         }
         let calls = if has_rig_calls(&self.document, &self.motion_id) {
             crate::motion_tracks::motion_calls(
@@ -499,7 +515,7 @@ impl SkeletalClip {
                 Some(v),
             ) = (&a.target, s.scalar())
             {
-                apply_scalar(*channel, target, self.call_targets[&a.id], v);
+                apply_scalar(&a.id, *channel, target, self.call_targets[&a.id], v);
             }
         }
         let mut slots: Vec<_> = data
@@ -648,7 +664,7 @@ impl SkeletalClip {
             SkeletalPlayer::new(self, document)
                 .advance_on_base(time, skin_id, &base, |id| preview.get(id).copied())?
         } else {
-            self.sample_rig(rig, time, &base)?
+            self.sample_rig(rig, time, &base, None)?
         };
         let status = evaluator.evaluate_rig(document, preview, sample.pose(skin_id), out);
         if status.is_ok() {
@@ -717,7 +733,7 @@ impl<'a> SkeletalPlayer<'a> {
         }
         let rig = self.document.rig();
         if !self.clip.physics {
-            return self.clip.sample_rig(rig, time, base);
+            return self.clip.sample_rig(rig, time, base, None);
         }
         let end = f64::from(time.min(self.clip.duration()));
         crate::replay::ReplaySteps::new(end as f32)
@@ -740,7 +756,7 @@ impl<'a> SkeletalPlayer<'a> {
                 }
             }
             let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
-            let sample = self.clip.sample_rig(rig, next as f32, base)?;
+            let sample = self.clip.sample_rig(rig, next as f32, base, None)?;
             self.output = prepared.advance_physics(
                 RigPoseInput {
                     constraint_inputs: drivers.as_ref(),
@@ -752,7 +768,7 @@ impl<'a> SkeletalPlayer<'a> {
             self.clock = clock;
             self.time = Some(next);
         }
-        let mut sample = self.clip.sample_rig(rig, time, base)?;
+        let mut sample = self.clip.sample_rig(rig, time, base, None)?;
         sample.channels.physics.clone_from(&self.output);
         Ok(sample)
     }
@@ -865,6 +881,7 @@ impl SkeletalLibrary {
         positions: &[crate::MotionPlaybackPosition],
         weights: &[f32],
         base: &[BoneLocal],
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<Option<SkeletalSample<'a>>, Status> {
         let rig = document.rig();
         let mut selected = Vec::new();
@@ -882,19 +899,65 @@ impl SkeletalLibrary {
             }
             let weight = weights.get(i).copied().unwrap_or(1.);
             if weight > 0. {
-                selected.push((id, p.local_time, weight));
+                selected.push((id, p.local_time, weight, i));
             }
         }
         if selected.is_empty() {
             return Ok(None);
         }
-        if let [(id, time, 1.)] = selected.as_slice() {
+        if let [(id, time, 1., slot)] = selected.as_slice() {
             let clip = &self.clips[*id];
-            return clip.sample_rig(rig, *time, base).map(Some);
+            return clip
+                .sample_rig(rig, *time, base, trace.map(|t| (t, *slot, 1.)))
+                .map(Some);
         }
         let mut result = SkeletalSample::from_base(base.to_vec());
-        for (id, time, w) in selected {
-            result.blend(rig, self.clips[id].sample_rig(rig, time, base)?, w);
+        for (id, time, w, slot) in selected {
+            let start = trace.as_ref().map_or(0, |t| t.contributions.len());
+            let sample = self.clips[id].sample_rig(
+                rig,
+                time,
+                base,
+                trace.as_deref_mut().map(|t| (t, slot, w)),
+            )?;
+            if let Some(t) = trace.as_deref_mut() {
+                for c in &mut t.contributions[start..] {
+                    let source = &t.sources[c.source];
+                    if let (Some(target), Some(Channel::Constraint(ch))) =
+                        (&source.target, source.channel)
+                    {
+                        c.before = result
+                            .channels
+                            .constraints
+                            .get(target)
+                            .and_then(|v| v.get(&ch))
+                            .copied()
+                            .or_else(|| {
+                                document
+                                    .skeletal_constraint(target)?
+                                    .setup
+                                    .get(&ch)
+                                    .copied()
+                            });
+                    }
+                }
+            }
+            result.blend(rig, sample, w);
+            if let Some(t) = trace.as_deref_mut() {
+                for c in &mut t.contributions[start..] {
+                    let source = &t.sources[c.source];
+                    if let (Some(target), Some(Channel::Constraint(ch))) =
+                        (&source.target, source.channel)
+                    {
+                        c.after = result
+                            .channels
+                            .constraints
+                            .get(target)
+                            .and_then(|v| v.get(&ch))
+                            .copied();
+                    }
+                }
+            }
         }
         Ok(Some(result))
     }

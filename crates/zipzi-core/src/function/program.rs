@@ -698,26 +698,47 @@ pub struct FunctionLocation {
 
 impl FunctionProgram {
     /// Preserve occurrences, including repeated references within one instance.
-    pub fn locations(&self, definition: &str) -> Vec<FunctionLocation> {
-        let mut result = Vec::new();
-        for (instance, root) in &self.graph.instances {
-            let mut pending = vec![(&root.function_id, Vec::new())];
-            while let Some((id, path)) = pending.pop() {
-                if id == definition {
-                    result.push(FunctionLocation {
-                        instance: instance.clone(),
-                        path,
-                    });
-                } else if let FunctionDef::Composite(c) = &self.graph.functions[id] {
-                    for call in c.calls.iter().rev() {
-                        let mut child = path.clone();
-                        child.push(call.id.clone());
-                        pending.push((&call.function_id, child));
+    /// Lazily walk one branch at a time. A short page must not expand the
+    /// remainder of a shared call graph or allocate all its paths.
+    pub fn locations<'a>(
+        &'a self,
+        definition: &'a str,
+    ) -> impl Iterator<Item = FunctionLocation> + 'a {
+        self.graph
+            .instances
+            .iter()
+            .flat_map(move |(instance, root)| {
+                let mut pending = Some((root.function_id.as_str(), None));
+                let mut stack = Vec::<std::slice::Iter<'a, Call>>::new();
+                let mut path = Vec::<&str>::new();
+                std::iter::from_fn(move || loop {
+                    let (id, step) = if let Some(id) = pending.take() {
+                        id
+                    } else {
+                        let Some(call) = stack.last_mut()?.next() else {
+                            stack.pop();
+                            path.pop();
+                            continue;
+                        };
+                        (call.function_id.as_str(), Some(call.id.as_str()))
+                    };
+                    if id == definition {
+                        return Some(FunctionLocation {
+                            instance: instance.clone(),
+                            path: path
+                                .iter()
+                                .copied()
+                                .chain(step)
+                                .map(str::to_owned)
+                                .collect(),
+                        });
                     }
-                }
-            }
-        }
-        result
+                    if let FunctionDef::Composite(c) = &self.graph.functions[id] {
+                        path.extend(step);
+                        stack.push(c.calls.iter());
+                    }
+                })
+            })
     }
 
     /// Motion hosts apply direct tracks first, then the outputs of nested calls.

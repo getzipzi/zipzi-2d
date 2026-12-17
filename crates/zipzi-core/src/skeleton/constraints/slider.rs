@@ -225,6 +225,7 @@ impl Slider {
                 mapped_time,
                 sample_time: time,
                 mix,
+                additive,
             })?;
         }
         if time < 0. {
@@ -244,7 +245,11 @@ impl Slider {
         for (id, app, write) in &self.writes {
             let mut observe = |before, value, after| -> Result<(), Status> {
                 if let Some(t) = functions.as_deref_mut() {
-                    t.write(app, before, value, after)?;
+                    let target = match write {
+                        Write::Control(id, channel, _) => Some((id.clone(), *channel)),
+                        _ => None,
+                    };
+                    t.write(app, target, before, value, after)?;
                 }
                 Ok(())
             };

@@ -1,6 +1,8 @@
 //! Optional, single-step observer. A trace belongs to one isolated replay and
 //! is never kept in a checkpoint or shared between activations.
+mod constraints;
 use crate::{AnimationError, MotionOperation, MotionSnapshot};
+pub use constraints::ConstraintDecision;
 use serde::Serialize;
 use std::collections::HashMap;
 use zipzi_core::{
@@ -34,6 +36,10 @@ pub enum Participation {
     Bypassed,
     Unavailable,
     NoStep,
+    NotExecuted,
+    Overridden,
+    ZeroWeight,
+    Disabled,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,6 +50,12 @@ pub struct FunctionTrace {
     pub states: Vec<crate::CallState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rig: Option<zipzi_core::skeleton::RigFunctionTrace>,
+    /// Reads while advancing springs, kept separate from the subsequent pose solve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulation: Option<zipzi_core::skeleton::RigFunctionTrace>,
+    pub constraint_decisions: Vec<ConstraintDecision>,
+    #[serde(skip)]
+    pub(crate) pose_activations: Vec<usize>,
     #[serde(skip)]
     pub(crate) defer_rig: bool,
     pub participation: Vec<Participation>,
@@ -65,6 +77,8 @@ impl FunctionTrace {
             .map(|source| {
                 if source.status != SourceStatus::Available {
                     Participation::Unavailable
+                } else if source.kind == K::ConstraintInput {
+                    Participation::NotExecuted
                 } else if matches!(source.kind, K::PhysicsInput | K::PhysicsOutput) {
                     if enabled {
                         Participation::NoStep
@@ -87,6 +101,9 @@ impl FunctionTrace {
             step: 0,
             states: Vec::new(),
             rig: None,
+            simulation: None,
+            constraint_decisions: Vec::new(),
+            pose_activations: Vec::new(),
             defer_rig: false,
             sources,
             participation,
@@ -173,12 +190,19 @@ impl FunctionTrace {
     }
 
     pub(crate) fn needs_rig(&self) -> bool {
-        self.sources
-            .iter()
-            .any(|s| matches!(s.kind, K::Slider | K::RigConstraint))
+        self.sources.iter().any(|s| {
+            matches!(
+                s.kind,
+                K::Slider | K::RigConstraint | K::ConstraintInput | K::Bone
+            ) || matches!(
+                s.channel,
+                Some(zipzi_core::skeleton::Channel::Constraint(_))
+            )
+        })
     }
 
     pub(crate) fn rig_writes(&mut self, trace: zipzi_core::skeleton::RigFunctionTrace) {
+        self.constraint_inputs(&trace);
         let mut steps = trace.solvers.iter().peekable();
         for i in 0..=trace.writes.len() {
             while let Some(step) = steps.next_if(|s| s.preceding_writes == i) {

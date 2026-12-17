@@ -83,6 +83,14 @@ pub struct AnimationRangeProgress {
     pub local: f32,
 }
 
+/// A call is local to a definition. A path identifies an occurrence in one root.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FunctionCallAddress {
+    Local { owner: String, call: String },
+    Path { instance: String, path: Vec<String> },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
@@ -98,15 +106,36 @@ pub enum Query {
         limit: usize,
     },
     /// Page callable definitions in stable ID order. Each entry includes its
-    /// name, definition ID and optional instance ID. Page size is 1 to 256.
+    /// name, definition ID, direct instance count and reusability. Limit 1–256.
     FunctionCatalog {
         offset: usize,
         limit: usize,
     },
-    /// Read one definition with its input ports, calls, exports, target
-    /// applications and paths from live instances. All IDs are source scoped.
+    /// Read a definition, ports, labels, session requirements and application presets.
     FunctionDefinition {
         definition: String,
+    },
+    /// Page direct instances of a definition in ID order. Limit 1–256.
+    FunctionInstances {
+        definition: String,
+        offset: usize,
+        limit: usize,
+    },
+    /// Read one root's definition ID, drivers, ordered applications and stage binding.
+    FunctionInstance {
+        instance: String,
+    },
+    /// Page direct and nested occurrences in root ID and local call order. Limit 1–256.
+    FunctionLocations {
+        definition: String,
+        offset: usize,
+        limit: usize,
+    },
+    /// Read a call, its enclosing scopes and exports. Page its readers in authoring order.
+    FunctionCall {
+        address: FunctionCallAddress,
+        offset: usize,
+        limit: usize,
     },
     /// Page input and local output candidates for a call argument on this source.
     /// Limit is 1 to 32. Each row includes unit, session requirement, edit
@@ -144,6 +173,8 @@ pub enum Query {
     /// group or source row. Does not sample curves or advance playback.
     FunctionSources {
         object: String,
+        /// Restrict the first lookup to a scalar property, preserving upstream dependencies.
+        channel: Option<crate::skeleton::Channel>,
     },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
@@ -292,6 +323,10 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("MeshSummaries", Named("Collection")),
         ("FunctionCatalog", Record),
         ("FunctionDefinition", Record),
+        ("FunctionInstances", Record),
+        ("FunctionInstance", Record),
+        ("FunctionLocations", Record),
+        ("FunctionCall", Record),
         ("FunctionConnections", Record),
         ("FunctionWeightConnections", Record),
         ("FunctionSamples", Record),

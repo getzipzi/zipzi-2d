@@ -86,6 +86,7 @@ impl Spring {
         c: &PhysicsConfig,
         v: &Values<'_>,
         time: f64,
+        observe_wind: impl FnOnce(f64, u32),
     ) -> Result<BonePhysicsOffset, Status> {
         use ConstraintChannel as C;
         let mix = v.get(C::Mix, 1.);
@@ -139,6 +140,7 @@ impl Spring {
         let damping = damping.powf(60. * h);
         let spring = v.get(C::Strength, 100.);
         let wind = v.get(C::Wind, 0.);
+        observe_wind(wind, steps);
         let gravity = v.get(C::Gravity, 0.);
         let integrate =
             |index: usize, force: f64, offset: &mut [f64; 4], velocity: &mut [f64; 4]| {

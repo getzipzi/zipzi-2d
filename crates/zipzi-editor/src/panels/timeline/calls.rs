@@ -755,7 +755,6 @@ impl FunctionEditor {
         if let Some(program) = model.function_program() {
             let locations = program.locations(&projection.context.definition);
             let callers = locations
-                .iter()
                 .filter(|l| !l.path.is_empty())
                 .map(|l| {
                     let name = model

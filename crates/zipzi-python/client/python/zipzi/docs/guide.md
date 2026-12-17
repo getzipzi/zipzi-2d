@@ -281,6 +281,44 @@ if isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
 Compare these fields directly. `repr` is a bounded diagnostic preview, so do not
 parse it to resolve references or compare complete geometry.
 
+### Inspect a function and its uses
+
+Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same
+source on every page. Use `draft.query` while editing a candidate.
+
+```python
+catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value
+for row in catalog["records"]:
+    key = row["definition"]
+    definition = session.query(v.QueryFunctionDefinition(definition=key)).value
+    print(row["name"], definition["scalar_outputs"], definition["presets"])
+    offset = 0
+    while offset is not None:
+        page = session.query(v.QueryFunctionInstances(
+            definition=key, offset=offset, limit=16)).value
+        for root in page["records"]:
+            print(root["instance"], root["drivers"], root["applications"])
+        offset = page["next_offset"]
+```
+
+Each definition appears once in the catalog. A library function may have
+zero direct instances. Use `QueryFunctionInstance(instance=...)` for one root
+and `QueryFunctionLocations` for all direct and nested occurrences. Pass a
+nonempty occurrence path to `FunctionCallAddressPath` or an owning definition
+and local call ID to `FunctionCallAddressLocal`. The `QueryFunctionCall` result
+contains the call, ordered scopes, exports and a page of readers. Only an
+instance path can identify a root application. Follow `next_offset` on the
+catalog, locations, instances and reader pages until it is `None`.
+
+`QueryFunctionSources(object=constraint_id, channel=v.ChannelConstraint(
+value=v.ConstraintChannel.TIME))` restricts the first lookup to manual time.
+Request `function_target=constraint_id` on an animation sample to see the
+actual reads. Each `constraint_decisions` record identifies its source index
+and the read in `rig` or `simulation`. The read records the setup, active
+candidate, animated value, write boundary and final value. A track or a full
+Slider replacement can override a valid candidate. Zero mix can prevent a
+time read entirely. Missing samples are reported as `inactive`.
+
 ## Read, edit and verify
 
 ```python

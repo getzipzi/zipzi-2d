@@ -4,7 +4,7 @@
 
 **作者可以只选中笑容里控制眼睛开合的插值计算，把它提取成一个函数，再把同一段插值用在别的比例上。** 提取前后，原角色每一帧的结果都应一致。选中受影响的属性，能看到本帧谁写了它、写了多少、其他来源为什么没有生效。
 
-继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。后文的类型、命令、界面和阶段均为拟议设计，编号表示交付顺序。**本版尚未实施。**
+继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。编号表示交付顺序。已落地的行为和验收入口见各阶段下的实施记录，其余部分仍是设计目标。
 
 [交付路线](#交付路线) · [基线与反例](#基线与反例) · [模型与所有权](#模型与所有权) · [查询与追踪](#查询与追踪) · [端口与求值](#端口与求值) · [提取与重接](#提取与重接) · [属性与应用](#属性与应用) · [表情与骨架](#表情与骨架) · [工程与接口](#工程与接口) · [分阶段实施](#分阶段实施) · [回归与发布](#回归与发布)
 
@@ -474,6 +474,8 @@ Happy（本次激活经过的秒数 t）
 4. **验证过期结果。** 查询 Draft，取消后与正式文档对比。连续请求不同帧并交换回调顺序，使用[已有结果预览测试](../../crates/zipzi-editor-core/tests/cases/function_v3.rs)确保旧响应不能覆盖新帧。
 
 **完成条件**　两个 Clock 可分别查询。0.4 秒常量来源正确归类且被使用。用 [Slider 优先级测试](../../crates/zipzi-sdk/tests/function_v2.rs#L1145)核对 0.5 秒对应 X = 15、轨道 0.75 秒对应 X = 17.5、解除后 X = 10。打开和关闭追踪的姿势、事件及物理步数一致。此阶段没有原生文件变更。
+
+**5.0 实施记录**　实例驱动和应用由 `FunctionInstance` 或 `FunctionInstances` 查询，调用位置使用 `FunctionLocations` 分页。通过 `FunctionCallAddress` 区分定义内的局部调用和实例路径。Python 客户端可检查 `function_inspection_v5`，见[查询用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses)。骨架追踪中的 `candidates` 记录候选值，`reads` 记录求解位置和实际通道，`constraint_decisions` 关联本帧参与情况。弹簧积分读数保留在 `simulation` 中，姿势求解保留在 `rig` 中。沿用 v3、v4 的 Slider 样例，未新增原生字段。回归入口为 [SDK 的 constraint_input 用例](../../crates/zipzi-sdk/tests/function_v2.rs)、[Local 与 Connected 的 test_function_v5 用例](../../crates/zipzi-python/tests/test_kernel.py)和[编辑器乱序回调](../../crates/zipzi-editor-core/tests/cases/function_v3.rs)。
 
 ### 5.1　增加传值端口和按输出求值
 

@@ -593,7 +593,7 @@ class QueryMeshSummaries(Query):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionCatalog(Query):
     """Page callable definitions in stable ID order. Each entry includes its
-    name, definition ID and optional instance ID. Page size is 1 to 256.
+    name, definition ID, direct instance count and reusability. Limit 1–256.
     """
     _variant = 'function_catalog'
     offset: int
@@ -601,11 +601,44 @@ class QueryFunctionCatalog(Query):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionDefinition(Query):
-    """Read one definition with its input ports, calls, exports, target
-    applications and paths from live instances. All IDs are source scoped.
+    """Read a definition, ports, labels, session requirements and application presets.
     """
     _variant = 'function_definition'
     definition: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionInstances(Query):
+    """Page direct instances of a definition in ID order. Limit 1–256.
+    """
+    _variant = 'function_instances'
+    definition: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionInstance(Query):
+    """Read one root's definition ID, drivers, ordered applications and stage binding.
+    """
+    _variant = 'function_instance'
+    instance: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionLocations(Query):
+    """Page direct and nested occurrences in root ID and local call order. Limit 1–256.
+    """
+    _variant = 'function_locations'
+    definition: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionCall(Query):
+    """Read a call, its enclosing scopes and exports. Page its readers in authoring order.
+    """
+    _variant = 'function_call'
+    address: common.FunctionCallAddress
+    offset: int
+    limit: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionConnections(Query):
@@ -655,9 +688,13 @@ class QueryFunctionControls(Query):
 class QueryFunctionSources(Query):
     """List potential writers and their upstream inputs for an object, binding,
     group or source row. Does not sample curves or advance playback.
+
+    Fields:
+    channel: Restrict the first lookup to a scalar property, preserving upstream dependencies.
     """
     _variant = 'function_sources'
     object: str
+    channel: motion.Channel | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryMotionSummaries(Query):
@@ -858,7 +895,8 @@ __all__ = [
     'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient', 'OperationRequestStatus',
     'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow', 'OperationSaveUpgradeCopy',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionConnections',
+    'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionInstances',
+    'QueryFunctionInstance', 'QueryFunctionLocations', 'QueryFunctionCall', 'QueryFunctionConnections',
     'QueryFunctionWeightConnections', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources',
     'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
     'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
