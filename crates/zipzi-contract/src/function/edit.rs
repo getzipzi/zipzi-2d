@@ -19,10 +19,17 @@ pub struct FunctionArgument {
     pub value: FunctionValue,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtractionScope {
+    Selected,
+    Upstream,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
-    /// Move selected pure calls and their local upstream dependencies into
+    /// Move selected pure calls, optionally including upstream calls, into
     /// a named definition. Preserve the original public inputs and outputs.
     ExtractPure {
         owner: String,
@@ -30,6 +37,7 @@ pub enum FunctionEdit {
         name: String,
         call: String,
         calls: Vec<String>,
+        scope: ExtractionScope,
     },
     /// Create a named, single-axis control function. The input ID is x.
     Create {
@@ -102,19 +110,20 @@ pub enum FunctionEdit {
         owner: String,
         id: String,
     },
-    /// Insert a child call. Omit outputs to apply all stateless outputs.
-    /// An explicit empty list keeps the call internal for further wiring.
+    /// Insert an occurrence with explicit arguments. Exports and targets are separate edits.
     AddCall {
         owner: String,
         id: String,
         function: String,
         arguments: Vec<FunctionArgument>,
-        outputs: Option<Vec<String>>,
     },
-    /// Forward newly added source outputs to this caller's targets.
-    ExposeOutputs {
+    /// Select stateless default applications by preset ID, in selection order.
+    /// Omit presets for all. Supply source_instance when copying from an instance.
+    ApplyPreset {
         owner: String,
         call: String,
+        source_instance: Option<String>,
+        presets: Option<Vec<String>>,
     },
     SetArgument {
         owner: String,

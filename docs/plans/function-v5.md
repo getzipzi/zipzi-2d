@@ -497,6 +497,8 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 A 通过。仅提取产生一个调用的子函数，包含上游产生两个调用的子函数。两种结果保留原角色应用和上游共享。对比提取前后的输出、错误归因和下游状态。形成可供作者独立试用的第一份构建。
 
+**5.2 实施记录**　工作台插入、纯标量复用与 SDK 样例用 `AddCall` 显式传入实参。插入动作、映射动作、采用库预设或同步新增旋转目标时另发 `ApplyPreset`。动作写入明确指定来源实例，映射按应用 ID 选择。连接视图的多选和单行提取共用 [ExtractPure](../../crates/zipzi-core/src/state/function_data/edit/extract.rs)，选择范围显式传入，预览显示移动调用、输入、转发端口和前后试算结果。单个公开出口在子函数中使用 `result`，外部 ID 不变。见[样例和复现步骤](../../fixtures/function_v5/README.md)、[Python 调用方法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#extract-and-reuse-a-function)。
+
 ### 5.3　统一从属性选择来源
 
 1. **抽取共同描述。** 先接已有的局部实参和应用权重，验证现有工作台的候选、映射和错误路径不变。再接动作时间和已有五种约束通道，最后接参数应用的增删与替换。

@@ -17,7 +17,7 @@ use zipzi_core::{
 };
 use zipzi_editor_core::{Document, EditPreview, FunctionView};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Address {
     pub document: DocumentId,
     pub target: zipzi_editor_core::InspectionContextToken,
@@ -943,6 +943,7 @@ impl FunctionEditor {
                         let (owner, here) = (owner.clone(), here.clone());
                         let description =
                             format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
+                        let instance = id.clone();
                         let function = function.clone();
                         let item = SharedString::from(format!("function-add-{id}"));
                         let name = format!("{} · {label}", t!("timeline.insert_motion"));
@@ -958,11 +959,11 @@ impl FunctionEditor {
                                     })
                             })
                             .on_click(move |_, w, cx| {
+                                let call = Uuid::new_v4().to_string();
                                 let edit = FunctionEdit::AddCall {
                                     owner: here.view.definition.clone(),
                                     function: function.clone(),
-                                    id: Uuid::new_v4().to_string(),
-                                    outputs: None,
+                                    id: call.clone(),
                                     arguments: vec![FunctionArgument {
                                         port: "time".into(),
                                         value: FunctionValue::Input {
@@ -970,7 +971,20 @@ impl FunctionEditor {
                                         },
                                     }],
                                 };
-                                here.apply(&owner, vec![edit], w, cx);
+                                here.apply(
+                                    &owner,
+                                    vec![
+                                        edit,
+                                        FunctionEdit::ApplyPreset {
+                                            owner: here.view.definition.clone(),
+                                            call: call,
+                                            source_instance: Some(instance.clone()),
+                                            presets: None,
+                                        },
+                                    ],
+                                    w,
+                                    cx,
+                                );
                             }),
                         );
                     }

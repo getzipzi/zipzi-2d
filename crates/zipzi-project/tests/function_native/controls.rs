@@ -58,7 +58,12 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
                         output: "value".into(),
                     },
                 }],
-                outputs: None,
+            },
+            FunctionEdit::ApplyPreset {
+                owner: CHARACTER_INSTANCE.into(),
+                call: "read".into(),
+                source_instance: Some(BLINK.into()),
+                presets: None,
             },
         ])
     });

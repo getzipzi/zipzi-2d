@@ -128,7 +128,6 @@ fn call(parent: &str) -> FunctionEdit {
                 input: "time".into(),
             },
         }],
-        outputs: None,
     }
 }
 fn pace(parent: &str, frame: u32, to: u32, create: bool) -> FunctionEdit {
@@ -152,6 +151,12 @@ fn wire(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
         (IDLE, &[(0, 0), (20, 10), (40, 0)][..]),
     ] {
         c.edit_function(call(parent))?;
+        c.edit_function(FunctionEdit::ApplyPreset {
+            owner: format!("motion/{parent}"),
+            call: "blink".into(),
+            source_instance: Some(BLINK.into()),
+            presets: None,
+        })?;
         for (i, &(frame, to)) in keys.iter().enumerate() {
             c.edit_function(pace(parent, frame, to, i == 0))?;
         }
@@ -345,7 +350,6 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
             owner: CHARACTER_INSTANCE.into(),
             id: "ear".into(),
             function: "turn".into(),
-            outputs: None,
             arguments: vec![FunctionArgument {
                 port: "x".into(),
                 value: FunctionValue::Constant {
@@ -353,6 +357,12 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
                     value: 0.,
                 },
             }],
+        })?;
+        c.edit_function(FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "ear".into(),
+            source_instance: None,
+            presets: None,
         })?;
         for x in [-30., 30.] {
             c.edit_function(FunctionEdit::ArgumentKey {
@@ -867,7 +877,9 @@ fn nested_model_effect_matches_source() {
     b.replace_motion(src).unwrap();
     let doc = b.freeze().unwrap().state;
     let mut b = doc.builder();
-    b.edit_function(FunctionEdit::ExposeOutputs {
+    b.edit_function(FunctionEdit::ApplyPreset {
+        source_instance: Some(BLINK.into()),
+        presets: None,
         owner: format!("motion/{HAPPY}"),
         call: "blink".into(),
     })
@@ -910,18 +922,25 @@ fn nested_lid_motion(slider: bool) -> (DocumentState, String) {
     let mut b = doc.builder();
     let dst = &doc.skeletal_motion_by_name("dst").unwrap().id;
     let src = &doc.skeletal_motion_by_name("src").unwrap().id;
-    b.edit_function(FunctionEdit::AddCall {
-        owner: doc.motion_source(dst).unwrap().function_id.clone(),
-        id: "nested".into(),
-        function: doc.motion_source(src).unwrap().function_id.clone(),
-        arguments: vec![FunctionArgument {
-            port: "time".into(),
-            value: FunctionValue::Input {
-                input: "time".into(),
-            },
-        }],
-        outputs: None,
-    })
+    b.edit_function_batch(vec![
+        FunctionEdit::AddCall {
+            owner: doc.motion_source(dst).unwrap().function_id.clone(),
+            id: "nested".into(),
+            function: doc.motion_source(src).unwrap().function_id.clone(),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Input {
+                    input: "time".into(),
+                },
+            }],
+        },
+        FunctionEdit::ApplyPreset {
+            owner: doc.motion_source(dst).unwrap().function_id.clone(),
+            call: "nested".into(),
+            source_instance: Some(src.clone()),
+            presets: None,
+        },
+    ])
     .unwrap();
     (b.freeze().unwrap().state, dst.clone())
 }
@@ -992,7 +1011,7 @@ fn removing_mapping_releases_parameter() {
     })
     .unwrap();
     let lid = doc.function_program().unwrap().instances()[BLINK].applications[1]
-        .output_id
+        .id
         .clone();
     b.edit_function_batch(vec![
         FunctionEdit::AddCall {
@@ -1006,7 +1025,12 @@ fn removing_mapping_releases_parameter() {
                     value: 0.,
                 },
             }],
-            outputs: Some(vec![lid.clone()]),
+        },
+        FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "blink".into(),
+            source_instance: Some(BLINK.into()),
+            presets: Some(vec![lid.clone()]),
         },
         FunctionEdit::ArgumentKey {
             owner: CHARACTER_INSTANCE.into(),
@@ -1042,7 +1066,12 @@ fn removing_mapping_releases_parameter() {
                     output: "value".into(),
                 },
             }],
-            outputs: Some(vec![lid]),
+        },
+        FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "shared".into(),
+            source_instance: Some(BLINK.into()),
+            presets: Some(vec![lid]),
         },
     ])
     .unwrap();

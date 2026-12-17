@@ -141,7 +141,6 @@ fn edit_signature_and_exports_atomically_including_dormant_callers() {
                 id: "other".into(),
                 function: RESPONSE.into(),
                 arguments: dormant_args.clone(),
-                outputs: None,
             },
             ExportOutput {
                 owner: "unused".into(),
@@ -241,7 +240,6 @@ fn edit_signature_and_exports_atomically_including_dormant_callers() {
             owner: RESPONSE.into(),
             id: "alt".into(),
             function: "lerp-eyeRatio".into(),
-            outputs: None,
             arguments: vec![
                 FunctionArgument {
                     port: "a".into(),
@@ -556,6 +554,7 @@ fn extract_pure_keeps_public_ports_and_independent_occurrence_arguments() {
         definition: "shared-smile".into(),
         name: "Shared smile".into(),
         call: "nested-smile".into(),
+        scope: ExtractionScope::Upstream,
         calls: calls.into_iter().map(str::to_owned).collect(),
     };
     for calls in [vec![], vec!["missing"]] {
@@ -575,7 +574,15 @@ fn extract_pure_keeps_public_ports_and_independent_occurrence_arguments() {
     };
     assert_eq!(outer.calls.len(), 1);
     assert_eq!(inner.calls.len(), 3);
-    assert_eq!(inner.inputs, outer.inputs);
+    assert_eq!(
+        inner
+            .inputs
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>(),
+        ["smile", "strength"]
+    );
+    assert!(inner.inputs.iter().all(|p| !p.domain.is_axis()));
     assert_eq!(
         graph.function_catalog()[RESPONSE],
         before.function_catalog()[RESPONSE]
@@ -621,7 +628,6 @@ fn extract_pure_keeps_public_ports_and_independent_occurrence_arguments() {
                     id: "second".into(),
                     function: "shared-smile".into(),
                     arguments,
-                    outputs: None,
                 },
                 FunctionEdit::ReplaceOutput {
                     owner: RESPONSE.into(),
@@ -682,4 +688,82 @@ fn extract_pure_keeps_public_ports_and_independent_occurrence_arguments() {
         })
         .unwrap();
     check(session.snapshot().document(), 1., 0.5, 0.4, 0.4);
+}
+
+#[test]
+fn exact_and_upstream_extraction_keep_the_same_pose_and_distinct_boundaries() {
+    for scope in [ExtractionScope::Selected, ExtractionScope::Upstream] {
+        let dir = tempfile::tempdir().unwrap();
+        let io = io(dir.path());
+        let mut session = joy(&io, dir.path());
+        let (_, change) = prepared(&session, smile::create).unwrap();
+        session.publish(change).unwrap();
+        let base = session.snapshot().document().clone();
+        session
+            .edit("Extract", |c| {
+                c.edit_function(FunctionEdit::ExtractPure {
+                    owner: RESPONSE.into(),
+                    definition: "Soften".into(),
+                    name: "Soften".into(),
+                    call: "soft".into(),
+                    calls: vec!["eyeRatio".into()],
+                    scope,
+                })
+            })
+            .unwrap();
+        let verify = |doc: &DocumentState| {
+            let p = doc.function_program().unwrap();
+            let Some(FunctionDef::Composite(child)) = p.definition("Soften") else {
+                panic!()
+            };
+            assert!(doc.function_catalog()["Soften"].applications.is_empty());
+            assert_eq!(
+                p.instances()[CHARACTER_INSTANCE].applications,
+                base.function_program().unwrap().instances()[CHARACTER_INSTANCE].applications
+            );
+            assert!(child.inputs.iter().all(|i| !i.domain.is_axis()));
+            if scope == ExtractionScope::Selected {
+                assert_eq!(child.calls.len(), 1);
+                assert_eq!(
+                    p.scalar_inputs("Soften"),
+                    [("gain", Unit::Ratio), ("strength", Unit::Weight)]
+                );
+                for (gain, expected) in [(0.6, 0.8), (1.4, 1.2)] {
+                    let values = Arguments::from([("gain".into(), gain), ("strength".into(), 0.5)]);
+                    assert_eq!(
+                        p.sample("Soften", &values).unwrap()["result"].scalar(),
+                        Some(expected)
+                    );
+                }
+            } else {
+                assert_eq!(child.calls.len(), 2);
+                assert_eq!(
+                    p.scalar_inputs("Soften"),
+                    [("smile", Unit::Control), ("strength", Unit::Weight)]
+                );
+            }
+            let values = Arguments::from([("smile".into(), 1.), ("strength".into(), 0.5)]);
+            let sample = p.sample(RESPONSE, &values).unwrap();
+            assert_eq!(sample["eyeRatio"].path, ["soft", "eyeRatio"]);
+            assert_eq!(sample["eyeRatio"].scalar(), Some(0.75));
+            assert_eq!(sample["cheek"].scalar(), Some(0.5));
+            let id = |name: &str| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+            let mut args =
+                Arguments::from([(id("Joy"), 1.), (id("Smile"), 0.), (id("EyeOpen"), 0.5)]);
+            doc.apply_character_controls(&mut args).unwrap();
+            assert_eq!(
+                (args[&id("Smile")], args[&id("EyeOpen")], args[CHEEK]),
+                (0.8, 0.4, 0.4)
+            );
+        };
+        verify(session.snapshot().document());
+        verify(crate::support::roundtrip(session.snapshot()).document());
+        session.undo(session.version()).unwrap();
+        assert_eq!(
+            session.snapshot().document().function_data().unwrap(),
+            base.function_data().unwrap()
+        );
+        session.redo(session.version()).unwrap();
+        verify(session.snapshot().document());
+    }
 }

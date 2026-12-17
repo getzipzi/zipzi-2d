@@ -198,6 +198,12 @@ class DraftSource(Value):
     base: Version
     sequence: int
 
+class ExtractionScope(StrEnum):
+    """ExtractionScope choices.
+    """
+    SELECTED = 'selected'
+    UPSTREAM = 'upstream'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionArgument(Value):
     """FunctionArgument contract value.
@@ -234,7 +240,7 @@ class FunctionEdit(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditExtractPure(FunctionEdit):
-    """Move selected pure calls and their local upstream dependencies into
+    """Move selected pure calls, optionally including upstream calls, into
     a named definition. Preserve the original public inputs and outputs.
     """
     _variant = 'extract_pure'
@@ -243,6 +249,7 @@ class FunctionEditExtractPure(FunctionEdit):
     name: str
     call: str
     calls: tuple[str, ...]
+    scope: ExtractionScope
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditCreate(FunctionEdit):
@@ -350,23 +357,24 @@ class FunctionEditRemoveOutput(FunctionEdit):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditAddCall(FunctionEdit):
-    """Insert a child call. Omit outputs to apply all stateless outputs.
-    An explicit empty list keeps the call internal for further wiring.
+    """Insert an occurrence with explicit arguments. Exports and targets are separate edits.
     """
     _variant = 'add_call'
     owner: str
     id: str
     function: str
     arguments: tuple[FunctionArgument, ...]
-    outputs: tuple[str, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditExposeOutputs(FunctionEdit):
-    """Forward newly added source outputs to this caller's targets.
+class FunctionEditApplyPreset(FunctionEdit):
+    """Select stateless default applications by preset ID, in selection order.
+    Omit presets for all. Supply source_instance when copying from an instance.
     """
-    _variant = 'expose_outputs'
+    _variant = 'apply_preset'
     owner: str
     call: str
+    source_instance: str | None = None
+    presets: tuple[str, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditSetArgument(FunctionEdit):
@@ -812,22 +820,22 @@ __all__ = [
     'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
     'DependencySpecial', 'Domain', 'DomainValue', 'DomainControl',
     'DomainDegrees', 'DomainWeight', 'DomainSeconds', 'DraftSource',
-    'FunctionArgument', 'FunctionCallAddress', 'FunctionCallAddressLocal', 'FunctionCallAddressPath',
-    'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
-    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
-    'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput',
-    'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument',
-    'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput',
-    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
-    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress', 'FunctionCallAddressLocal',
+    'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate',
+    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid',
+    'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
+    'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditApplyPreset',
+    'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
+    'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
+    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
+    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
+    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

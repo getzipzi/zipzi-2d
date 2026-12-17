@@ -6,7 +6,9 @@ use super::{
     *,
 };
 use zipzi_core::{
-    function::{Call, FunctionBinding, FunctionDef, FunctionEdit, FunctionValue, Unit},
+    function::{
+        Call, ExtractionScope, FunctionBinding, FunctionDef, FunctionEdit, FunctionValue, Unit,
+    },
     state::DocumentState,
 };
 
@@ -250,7 +252,13 @@ impl FunctionEditor {
         }
         let uses = program.caller_count(owner);
         let impact = format!("{} · {uses}", t!("timeline.flow_uses"));
-        let extract = |id: String, label: String, calls: Vec<String>| {
+        let selected = self
+            .extraction
+            .as_ref()
+            .filter(|(context, _)| context == &at)
+            .map(|(_, ids)| ids.clone())
+            .unwrap_or_default();
+        let extract = |id: String, label: String, calls: Vec<String>, scope: ExtractionScope| {
             let at = at.clone();
             let name = format!("{} · {}", template.name, label);
             let uses = impact.clone();
@@ -265,11 +273,12 @@ impl FunctionEditor {
                         name: name.clone(),
                         call: uuid::Uuid::new_v4().to_string(),
                         calls: calls.clone(),
+                        scope,
                     };
                     this.stage_property(
                         (*at).clone(),
                         vec![edit],
-                        |_, plan| {
+                        |doc, plan| {
                             let draft = plan.snapshot().snapshot.document();
                             let Some(FunctionDef::Composite(child)) =
                                 draft.function_definition(&definition)
@@ -306,8 +315,38 @@ impl FunctionEditor {
                                     callers.push(format!("{label} #{} ({})", n + 1, call.id));
                                 }
                             }
+                            let moved = child
+                                .calls
+                                .iter()
+                                .map(|edge| edge.id.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let mut values = at.view.fixed.clone();
+                            if let Some(axis) = &at.view.axis {
+                                values.insert(axis.id.clone(), at.at);
+                            }
+                            let before = doc
+                                .skeletal_document()
+                                .function_program()
+                                .unwrap()
+                                .sample(owner, &values)?;
+                            let after = draft.function_program().unwrap().sample(owner, &values)?;
+                            let results = before
+                                .iter()
+                                .map(|(id, v)| {
+                                    let value = |x: Option<f32>| {
+                                        x.map(|v| v.to_string()).unwrap_or_else(|| "—".into())
+                                    };
+                                    format!(
+                                        "{id}  {} → {}",
+                                        value(v.scalar()),
+                                        value(after[id].scalar())
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
                             Ok(format!(
-                                "{} ({inputs}) → {outputs} · {uses}  {}",
+                                "{} [{moved}] ({inputs}) → {outputs} · {results} · {uses}  {}",
                                 template.name,
                                 callers.join(", ")
                             ))
@@ -328,9 +367,26 @@ impl FunctionEditor {
                     .gap_2()
                     .child(extract(
                         "flow-extract".into(),
-                        t!("timeline.flow_extract").into_owned(),
-                        body.calls.iter().map(|c| c.id.clone()).collect(),
+                        if selected.is_empty() {
+                            t!("timeline.flow_extract").into_owned()
+                        } else {
+                            t!("timeline.flow_selected").into_owned()
+                        },
+                        if selected.is_empty() {
+                            body.calls.iter().map(|c| c.id.clone()).collect()
+                        } else {
+                            selected.clone()
+                        },
+                        ExtractionScope::Selected,
                     ))
+                    .when(!selected.is_empty(), |row| {
+                        row.child(extract(
+                            "flow-upstream".into(),
+                            t!("timeline.flow_upstream").into_owned(),
+                            selected.clone(),
+                            ExtractionScope::Upstream,
+                        ))
+                    })
                     .children(self.template_menu(model, &at, true))
                     .child(impact.clone()),
             )
@@ -389,11 +445,35 @@ impl FunctionEditor {
                     ),
                 );
             }
-            root = root.child(row.child(extract(
-                format!("flow-extract-{}", call.id),
-                t!("timeline.flow_branch").into_owned(),
-                vec![call.id.clone()],
-            )));
+            let key = call.id.clone();
+            let here = at.clone();
+            let choose = compact::header_button(Button::new(SharedString::from(format!(
+                "flow-select-{key}"
+            ))))
+            .label(t!("timeline.flow_select"))
+            .selected(selected.contains(&key))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.extraction.as_ref().is_none_or(|(pos, _)| pos != &here) {
+                    this.extraction = Some((here.clone(), vec![]));
+                }
+                let ids = &mut this.extraction.as_mut().unwrap().1;
+                if ids.contains(&key) {
+                    ids.retain(|id| id != &key);
+                } else {
+                    ids.push(key.clone());
+                }
+                this.output_form = None;
+                cx.notify();
+            }));
+            root = root.child(
+                row.child(extract(
+                    format!("flow-extract-{}", call.id),
+                    t!("timeline.flow_branch").into_owned(),
+                    vec![call.id.clone()],
+                    ExtractionScope::Selected,
+                ))
+                .child(choose),
+            );
         }
         Some(root)
     }

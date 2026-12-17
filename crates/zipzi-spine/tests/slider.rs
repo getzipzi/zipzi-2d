@@ -198,19 +198,26 @@ fn nested_slider_rebinds_after_an_ordinary_key_edit_and_rejects_target_deletion(
     let mut child = d.skeletal_motion_by_name("child").unwrap().clone();
     let mut builder = d.builder();
     builder
-        .edit_function(FunctionEdit::AddCall {
-            owner: d.motion_source(&id).unwrap().function_id.clone(),
-            id: "nested".into(),
-            function: d.motion_source(&child.id).unwrap().function_id.clone(),
-            arguments: vec![FunctionArgument {
-                port: "time".into(),
-                value: FunctionValue::Constant {
-                    unit: Unit::Seconds,
-                    value: 0.25,
-                },
-            }],
-            outputs: None,
-        })
+        .edit_function_batch(vec![
+            FunctionEdit::AddCall {
+                owner: d.motion_source(&id).unwrap().function_id.clone(),
+                id: "nested".into(),
+                function: d.motion_source(&child.id).unwrap().function_id.clone(),
+                arguments: vec![FunctionArgument {
+                    port: "time".into(),
+                    value: FunctionValue::Constant {
+                        unit: Unit::Seconds,
+                        value: 0.25,
+                    },
+                }],
+            },
+            FunctionEdit::ApplyPreset {
+                owner: d.motion_source(&id).unwrap().function_id.clone(),
+                call: "nested".into(),
+                source_instance: Some(child.id.clone()),
+                presets: None,
+            },
+        ])
         .unwrap();
     let nested = builder.freeze().unwrap().state;
     let driver =

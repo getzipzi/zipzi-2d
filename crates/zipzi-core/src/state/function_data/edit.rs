@@ -209,6 +209,112 @@ impl BatchWrites {
     }
 }
 
+fn apply_preset(
+    graph: &mut FunctionGraph,
+    catalog: &mut FunctionCatalog,
+    owner: &str,
+    call: &str,
+    source_instance: Option<&str>,
+    presets: Option<Vec<String>>,
+) -> Result<(), Status> {
+    let c = definition(graph, owner)?;
+    let source = &c
+        .calls
+        .iter()
+        .find(|a| a.id == call)
+        .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call))?
+        .function_id;
+    let targets = if let Some(instance) = source_instance {
+        &graph
+            .instances
+            .get(instance)
+            .filter(|i| i.function_id == *source)
+            .ok_or_else(|| Status::error("INVALID_PRESET_SOURCE", instance))?
+            .applications
+    } else {
+        &catalog
+            .get(source)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_PRESET", source))?
+            .applications
+    };
+    let applicable = |a: &&Application| {
+        !matches!(
+            a.target,
+            Target::Timeline {
+                channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. }
+            }
+        )
+    };
+    let choices = if let Some(ids) = presets {
+        let by_id: HashMap<_, _> = targets
+            .iter()
+            .filter(applicable)
+            .map(|a| (a.id.as_str(), a))
+            .collect();
+        let mut seen = HashSet::new();
+        ids.iter()
+            .map(|id| {
+                if !seen.insert(id) {
+                    return Err(Status::error("DUPLICATE_PRESET", id));
+                }
+                by_id
+                    .get(id.as_str())
+                    .copied()
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION_PRESET", id))
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        targets.iter().filter(applicable).collect()
+    };
+    if choices.is_empty() {
+        return Err(Status::error("MISSING_FUNCTION_PRESET", source));
+    }
+    let mut outputs = HashMap::new();
+    for export in c.outputs.iter().filter(|e| e.call_id == call) {
+        outputs
+            .entry(export.output_id.clone())
+            .or_insert_with(|| export.id.clone());
+    }
+    let mut exports = vec![];
+    let mut apps = vec![];
+    for app in choices {
+        if app
+            .control
+            .as_ref()
+            .is_some_and(|mix| !matches!(mix.weight, Argument::Constant { .. }))
+        {
+            return Err(Status::error("PRESET_WEIGHT_SOURCE_REQUIRED", &app.id));
+        }
+        let output = outputs.entry(app.output_id.clone()).or_insert_with(|| {
+            let id = format!("{call}/{}", app.output_id);
+            exports.push(Export {
+                id: id.clone(),
+                call_id: call.into(),
+                output_id: app.output_id.clone(),
+            });
+            id
+        });
+        apps.push(Application {
+            id: format!("{call}/{}", app.id),
+            output_id: output.clone(),
+            target: app.target.clone(),
+            control: app.control.clone(),
+        });
+    }
+    definition_mut(graph, owner)?.outputs.extend(exports);
+    let dest = targets_mut(graph, catalog, owner)?;
+    for app in apps {
+        if let Some(existing) = dest.iter().find(|a| a.id == app.id) {
+            if existing != &app {
+                return Err(Status::error("DUPLICATE_ID", &app.id));
+            }
+        } else {
+            dest.push(app);
+        }
+    }
+    Ok(())
+}
+
 fn apply(
     writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
@@ -250,7 +356,8 @@ fn apply(
             name,
             call,
             calls,
-        } => extract::pure(graph, catalog, owner, definition, name, call, calls)?,
+            scope,
+        } => extract::pure(graph, catalog, owner, definition, name, call, calls, scope)?,
         CreateComposite { id, name, inputs } => create_composite(graph, catalog, id, name, inputs)?,
         EditInputs { owner, inputs } => {
             if !catalog.contains_key(&owner) {
@@ -379,99 +486,34 @@ fn apply(
             id,
             function,
             arguments,
-            outputs,
         } => {
-            let inputs = arguments_by_port(arguments)?;
-            let source = if matches!(
+            if !matches!(
                 graph.functions.get(&function),
                 Some(FunctionDef::ScalarOp(_) | FunctionDef::ScalarGrid(_))
             ) {
-                &[][..]
-            } else {
                 definition(graph, &function)?;
-                targets_mut(graph, catalog, &function)?.as_slice()
-            };
-            let mut selected = outputs.map(|ids| ids.into_iter().collect::<HashSet<_>>());
-            let mut exports = Vec::new();
-            let mut apps = Vec::new();
-            for app in source {
-                if matches!(
-                    app.target,
-                    Target::Timeline {
-                        channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. }
-                    }
-                ) || selected
-                    .as_mut()
-                    .is_some_and(|ids| !ids.remove(&app.output_id))
-                {
-                    continue;
-                }
-                let output = format!("{id}/{}", app.output_id);
-                exports.push(Export {
-                    id: output.clone(),
-                    call_id: id.clone(),
-                    output_id: app.output_id.clone(),
-                });
-                apps.push(Application {
-                    control: None,
-                    id: output.clone(),
-                    output_id: output,
-                    target: app.target.clone(),
-                });
             }
-            if let Some(missing) = selected.into_iter().flatten().next() {
-                return Err(Status::error("MISSING_FUNCTION_OUTPUT", missing));
-            }
-            let c = definition_mut(graph, &owner)?;
-            c.calls.push(Call {
+            definition_mut(graph, &owner)?.calls.push(Call {
                 id,
                 function_id: function,
-                arguments: inputs,
+                arguments: arguments_by_port(arguments)?,
                 weights: None,
             });
-            c.outputs.extend(exports);
-            targets_mut(graph, catalog, &owner)?.extend(apps);
         }
-        ExposeOutputs { owner, call } => {
-            let c = definition(graph, &owner)?;
-            let source = c
-                .calls
-                .iter()
-                .find(|a| a.id == call)
-                .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &call))?
-                .function_id
-                .clone();
-            let existing: HashSet<_> = c
-                .outputs
-                .iter()
-                .filter(|e| e.call_id == call)
-                .map(|e| e.output_id.clone())
-                .collect();
-            let targets = targets_mut(graph, catalog, &source)?.clone();
-            for app in targets {
-                if existing.contains(&app.output_id)
-                    || matches!(
-                        app.target,
-                        Target::Timeline {
-                            channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. }
-                        }
-                    )
-                {
-                    continue;
-                }
-                let output = format!("{call}/{}", app.output_id);
-                definition_mut(graph, &owner)?.outputs.push(Export {
-                    id: output.clone(),
-                    call_id: call.clone(),
-                    output_id: app.output_id,
-                });
-                targets_mut(graph, catalog, &owner)?.push(Application {
-                    control: None,
-                    id: output.clone(),
-                    output_id: output,
-                    target: app.target,
-                });
-            }
+        ApplyPreset {
+            owner,
+            call,
+            source_instance,
+            presets,
+        } => {
+            apply_preset(
+                graph,
+                catalog,
+                &owner,
+                &call,
+                source_instance.as_deref(),
+                presets,
+            )?;
         }
         SetArgument {
             owner,

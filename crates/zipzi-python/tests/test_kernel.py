@@ -1767,6 +1767,7 @@ class Lifecycle(ObservationCases):
             self.assertEqual(session.query(sample).value, result)
 
             extract = v.FunctionEditExtractPure(owner='response', definition='shared',
+                                                scope=v.ExtractionScope.SELECTED,
                                                 name='Shared', call='nested', calls=('eye', 'cheek'))
             with session.draft('Extract both branches') as draft:
                 draft.apply(v.CommandFunction(edits=(extract,)))
@@ -1887,6 +1888,32 @@ class Lifecycle(ObservationCases):
                 self.assertEqual(second['input'], .5)
                 self.assertEqual(second['instance'], last['binding']['instance_id'])
                 self.assertEqual(trace['contributions'][-1]['after'], 15.)
+
+    def test_function_v5_insertion_has_no_implicit_exports_or_presets(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v5/soften-v53.zipzi') as job:
+                job.wait(timeout=15)
+            child = session.query(v.QueryFunctionDefinition(definition='Soften')).value
+            self.assertEqual(tuple(child['presets']), ())
+            self.assertEqual(dict(child['scalar_outputs']), {'result': 'ratio'})
+            args = tuple(v.FunctionArgument(port=k, value=v.FunctionValueConstant(
+                unit=unit, value=x)) for k, unit, x in (
+                    ('gain', v.Unit.RATIO, 1.4), ('strength', v.Unit.WEIGHT, .5)))
+            with session.draft('Insert, then export') as draft:
+                draft.apply(v.CommandFunction(edits=(
+                    v.FunctionEditCreateComposite(id='caller', name='Caller', inputs=()),
+                    v.FunctionEditAddCall(owner='caller', id='use', function='Soften',
+                                          arguments=args))))
+                query = v.QueryFunctionDefinition(definition='caller')
+                self.assertEqual(tuple(draft.query(query).value['scalar_outputs']), ())
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditExportOutput(
+                    owner='caller', call='use', output='result', id='ratio'),)))
+                sample = v.QueryFunctionSamples(definition='caller', inputs={}, outputs=())
+                self.assertAlmostEqual(draft.query(sample).value['ratio']['value']['value'], 1.2)
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(query)
 
     def test_function_v5_value_ports_are_independent_and_persist(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:

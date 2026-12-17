@@ -9540,6 +9540,26 @@
         }
       ]
     },
+    "ExtractionScope": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::edit::ExtractionScope",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "selected",
+          "rust_name": "Selected"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "upstream",
+          "rust_name": "Upstream"
+        }
+      ]
+    },
     "FunctionArgument": {
       "fields": [
         {
@@ -9636,7 +9656,7 @@
       "tag": "kind",
       "variants": [
         {
-          "doc": "Move selected pure calls and their local upstream dependencies into\na named definition. Preserve the original public inputs and outputs.",
+          "doc": "Move selected pure calls, optionally including upstream calls, into\na named definition. Preserve the original public inputs and outputs.",
           "fields": [
             {
               "doc": "",
@@ -9683,6 +9703,16 @@
                   "kind": "string"
                 },
                 "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "scope",
+              "rust_name": "scope",
+              "shape": {
+                "kind": "ref",
+                "name": "ExtractionScope"
               },
               "skip": false
             }
@@ -10145,7 +10175,7 @@
           "rust_name": "RemoveOutput"
         },
         {
-          "doc": "Insert a child call. Omit outputs to apply all stateless outputs.\nAn explicit empty list keeps the call internal for further wiring.",
+          "doc": "Insert an occurrence with explicit arguments. Exports and targets are separate edits.",
           "fields": [
             {
               "doc": "",
@@ -10186,22 +10216,6 @@
                 "kind": "sequence"
               },
               "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "outputs",
-              "rust_name": "outputs",
-              "shape": {
-                "item": {
-                  "item": {
-                    "kind": "string"
-                  },
-                  "kind": "sequence"
-                },
-                "kind": "optional"
-              },
-              "skip": false
             }
           ],
           "form": "record",
@@ -10209,7 +10223,7 @@
           "rust_name": "AddCall"
         },
         {
-          "doc": "Forward newly added source outputs to this caller's targets.",
+          "doc": "Select stateless default applications by preset ID, in selection order.\nOmit presets for all. Supply source_instance when copying from an instance.",
           "fields": [
             {
               "doc": "",
@@ -10228,11 +10242,40 @@
                 "kind": "string"
               },
               "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "source_instance",
+              "rust_name": "source_instance",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "presets",
+              "rust_name": "presets",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "string"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
             }
           ],
           "form": "record",
-          "name": "expose_outputs",
-          "rust_name": "ExposeOutputs"
+          "name": "apply_preset",
+          "rust_name": "ApplyPreset"
         },
         {
           "fields": [

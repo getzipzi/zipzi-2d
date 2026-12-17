@@ -300,6 +300,30 @@ the outputs that read it. Ratios, distances, angles and controls accept any
 finite number. Weights must be between 0 and 1 inclusive. Seconds must be
 nonnegative. A curve applies its own sampling bounds when it reads the value.
 
+### Extract and reuse a function
+
+Open the Smile fixture in a session to run this example. The draft moves just
+the eye blend. Its two new inputs are a ratio and a weight. Use
+`ExtractionScope.UPSTREAM` to include the upstream curve call as well.
+
+```python
+edit = v.FunctionEditExtractPure(
+    owner="SmileResponse", definition="Soften", name="Soften", call="soft",
+    calls=("eyeRatio",), scope=v.ExtractionScope.SELECTED)
+with session.draft("Extract eye blend") as draft:
+    draft.apply(v.CommandFunction(edits=(edit,)))
+    sample = draft.query(v.QueryFunctionSamples(
+        definition="Soften", inputs={"gain": 1.4, "strength": .5}, outputs=()))
+    print(sample.value["result"]["value"]["value"])
+```
+
+Use FunctionEditAddCall to insert an occurrence. Use FunctionEditExportOutput
+to expose a result on the enclosing definition. A separate FunctionEditApplyPreset
+can copy selected target applications from the template or an explicit source
+instance. Select by application ID. Omit the selection to use all eligible
+presets. Multiple applications can share one exported value. An empty preset
+list on a definition still allows calling it and wiring its outputs.
+
 ### Inspect a function and its uses
 
 Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same

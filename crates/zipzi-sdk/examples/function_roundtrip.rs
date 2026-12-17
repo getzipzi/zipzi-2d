@@ -1,5 +1,5 @@
 //! Edit a project, save to a new path, then reopen and compare graph and host data.
-//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|grid|center|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
+//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|soften|grid|center|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
 #[path = "function_roundtrip/smile.rs"]
 mod smile;
 #[path = "function_roundtrip/stages.rs"]
@@ -61,6 +61,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut draft = session.begin_draft();
             draft.batch(draft.source(), |c| c.replace_motion(blink))?;
             session.publish(draft.prepare("Change Blink eyelid angle")?)?;
+        }
+        Some("soften") => {
+            use zipzi_core::function::{ExtractionScope, FunctionEdit};
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| {
+                c.edit_function(FunctionEdit::ExtractPure {
+                    owner: smile::RESPONSE.into(),
+                    definition: "Soften".into(),
+                    name: "Soften".into(),
+                    call: "soft".into(),
+                    calls: vec!["eyeRatio".into()],
+                    scope: ExtractionScope::Selected,
+                })
+            })?;
+            session.publish(draft.prepare("Extract eye ratio")?)?;
         }
         Some(mode @ ("smile" | "grid" | "center" | "dynamic")) => {
             let mut draft = session.begin_draft();

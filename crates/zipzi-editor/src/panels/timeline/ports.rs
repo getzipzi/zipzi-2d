@@ -136,7 +136,13 @@ impl FunctionEditor {
                     .map(|p| format!("{} = {}", p.name, default_value(p) * scale(p.domain)))
                     .collect::<Vec<_>>()
                     .join(", ");
-                Some((id.clone(), template.name.clone(), args, defaults))
+                Some((
+                    id.clone(),
+                    template.name.clone(),
+                    args,
+                    defaults,
+                    template.applications.len(),
+                ))
             })
             .collect();
         if choices.is_empty() {
@@ -145,33 +151,62 @@ impl FunctionEditor {
         let address = address.clone();
         let owner = self.owner.clone();
         Some(move |mut menu: PopupMenu| {
-            for (id, title, args, description) in &choices {
-                let address = address.clone();
-                let owner = owner.clone();
-                let (id, title, args, description) =
-                    (id.clone(), title.clone(), args.clone(), description.clone());
-                let item = SharedString::from(format!("add-definition-{id}"));
-                let name = format!(
-                    "{} · {}   {}",
-                    t!("timeline.insert_function"),
-                    title,
-                    description
-                );
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        div().id(item.clone()).test_support().child(name.clone())
-                    })
-                    .on_click(move |_, w, cx| {
-                        let command = FunctionEdit::AddCall {
-                            owner: address.view.definition.clone(),
-                            id: uuid::Uuid::new_v4().to_string(),
-                            function: id.clone(),
-                            arguments: args.clone(),
-                            outputs: None,
-                        };
-                        address.apply(&owner, vec![command], w, cx);
-                    }),
-                );
+            for (id, title, args, description, count) in &choices {
+                for apply in [false, true] {
+                    if apply && *count == 0 {
+                        continue;
+                    }
+                    let address = address.clone();
+                    let owner = owner.clone();
+                    let (id, title, args, description) =
+                        (id.clone(), title.clone(), args.clone(), description.clone());
+                    let item = SharedString::from(if apply {
+                        format!("add-preset-{id}")
+                    } else {
+                        format!("add-definition-{id}")
+                    });
+                    let description = if apply {
+                        format!(
+                            "{} · {} ({count})",
+                            description,
+                            t!("timeline.apply_preset")
+                        )
+                    } else if *count == 0 {
+                        format!("{} · {}", description, t!("timeline.no_presets"))
+                    } else {
+                        format!("{} · {}", description, t!("timeline.values_only"))
+                    };
+                    let name = format!(
+                        "{} · {}   {}",
+                        t!("timeline.insert_function"),
+                        title,
+                        description
+                    );
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            div().id(item.clone()).test_support().child(name.clone())
+                        })
+                        .on_click(move |_, w, cx| {
+                            let call = uuid::Uuid::new_v4().to_string();
+                            let command = FunctionEdit::AddCall {
+                                owner: address.view.definition.clone(),
+                                id: call.clone(),
+                                function: id.clone(),
+                                arguments: args.clone(),
+                            };
+                            let mut edits = vec![command];
+                            if apply {
+                                edits.push(FunctionEdit::ApplyPreset {
+                                    owner: address.view.definition.clone(),
+                                    call,
+                                    source_instance: None,
+                                    presets: None,
+                                });
+                            }
+                            address.apply(&owner, edits, w, cx);
+                        }),
+                    );
+                }
             }
             menu
         })

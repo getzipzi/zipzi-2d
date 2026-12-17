@@ -1600,11 +1600,16 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
                 owner: CHARACTER_INSTANCE.into(),
                 id: "ear".into(),
                 function: "turn".into(),
-                outputs: None,
                 arguments: vec![FunctionArgument {
                     port: "x".into(),
                     value: FunctionValue::Input { input: eye.clone() },
                 }],
+            },
+            FunctionEdit::ApplyPreset {
+                owner: CHARACTER_INSTANCE.into(),
+                call: "ear".into(),
+                source_instance: None,
+                presets: None,
             },
         ])
         .unwrap();
@@ -3093,7 +3098,6 @@ fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
                         input: smile.clone(),
                     },
                 }],
-                outputs: Some(vec![]),
             },
             FunctionEdit::ApplyControl {
                 id: "apply-NarrowEyes".into(),
@@ -4080,6 +4084,40 @@ fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click("output-cancel", cx);
         w.render_frame(cx);
+        w.click("flow-select-eyeRatio", cx);
+        w.render_frame(cx);
+        for button in ["flow-extract", "flow-upstream", "flow-extract"] {
+            w.click(button, cx);
+            w.render_frame(cx);
+            assert!(w.try_find("output-preview").is_some());
+        }
+        w.click("output-apply", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        let Some(FunctionDef::Composite(outer)) = model.function_definition("SmileResponse") else {
+            panic!()
+        };
+        assert_eq!(outer.calls.len(), 3);
+        let Some(FunctionDef::Composite(inner)) =
+            model.function_definition(&outer.calls[1].function_id)
+        else {
+            panic!()
+        };
+        assert_eq!(inner.calls.len(), 1);
+        assert_eq!(inner.calls[0].id, "eyeRatio");
+        assert!(inner.inputs.iter().all(|p| !p.domain.is_axis()));
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        if w.try_find("flow-upstream").is_some() {
+            w.click("flow-select-eyeRatio", cx);
+            w.render_frame(cx);
+        }
         w.click("flow-extract", cx);
         w.render_frame(cx);
         w.click("output-apply", cx);

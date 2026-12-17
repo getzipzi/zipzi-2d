@@ -571,11 +571,16 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
             owner: CHARACTER_INSTANCE.into(),
             id: "ear".into(),
             function: "turn".into(),
-            outputs: None,
             arguments: vec![FunctionArgument {
                 port: "x".into(),
                 value: FunctionValue::Input { input: eye },
             }],
+        },
+        FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "ear".into(),
+            source_instance: None,
+            presets: None,
         },
     ])?;
     doc.execute_function(&plan)?;
@@ -803,11 +808,16 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
             owner: CHARACTER_INSTANCE.into(),
             id: "ear".into(),
             function: "turn".into(),
-            outputs: None,
             arguments: vec![FunctionArgument {
                 port: "x".into(),
                 value: FunctionValue::Input { input: eye.clone() },
             }],
+        },
+        FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "ear".into(),
+            source_instance: None,
+            presets: None,
         },
     ])?;
     doc.execute_function(&plan)?;

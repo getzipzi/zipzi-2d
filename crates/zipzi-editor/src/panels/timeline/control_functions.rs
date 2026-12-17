@@ -84,7 +84,6 @@ impl FunctionEditor {
                                     owner: CHARACTER_INSTANCE.into(),
                                     id: new_id(),
                                     function: id,
-                                    outputs: None,
                                     arguments: vec![FunctionArgument {
                                         port: "x".into(),
                                         value: input(&port),
@@ -462,7 +461,9 @@ fn rotation_key(
                     coordinate: x,
                     value: s.parse()?,
                 },
-                FunctionEdit::ExposeOutputs {
+                FunctionEdit::ApplyPreset {
+                    source_instance: None,
+                    presets: None,
                     owner: CHARACTER_INSTANCE.into(),
                     call: edge.clone(),
                 },

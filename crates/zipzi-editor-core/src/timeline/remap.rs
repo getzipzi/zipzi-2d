@@ -20,6 +20,7 @@ pub struct MotionMapping {
     pub name: String,
     pub duration: f32,
     pub outputs: Vec<String>,
+    pub presets: Vec<String>,
     pub targets: Vec<String>,
     pub control: Option<String>,
 }
@@ -116,6 +117,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         name: source.name.clone(),
         duration: source.duration(),
         outputs: vec![],
+        presets: vec![],
         targets: vec![],
         control: None,
     };
@@ -134,6 +136,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
                 control: Some(input_id.clone()),
                 name: format!("{} → {}", source.name, name),
                 outputs: vec![a.output_id.clone()],
+                presets: vec![a.id.clone()],
                 targets: vec![name],
                 clip: id.into(),
                 function: source.function_id.clone(),
@@ -149,6 +152,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         } = &a.target
         {
             result.outputs.push(a.output_id.clone());
+            result.presets.push(a.id.clone());
             result
                 .targets
                 .push(format!("{} · {channel:?}", model.bone(target)?.name));
@@ -177,19 +181,26 @@ impl ParameterTimeline {
         };
         let id = Uuid::new_v4().to_string();
         let curve = Uuid::new_v4().to_string();
-        let mut edits = vec![FunctionEdit::AddCall {
-            owner: CHARACTER_INSTANCE.into(),
-            id: id.clone(),
-            function: source.function.clone(),
-            arguments: vec![FunctionArgument {
-                port: "time".into(),
-                value: FunctionValue::Constant {
-                    unit: Unit::Seconds,
-                    value: 0.,
-                },
-            }],
-            outputs: Some(source.outputs.clone()),
-        }];
+        let mut edits = vec![
+            FunctionEdit::AddCall {
+                owner: CHARACTER_INSTANCE.into(),
+                id: id.clone(),
+                function: source.function.clone(),
+                arguments: vec![FunctionArgument {
+                    port: "time".into(),
+                    value: FunctionValue::Constant {
+                        unit: Unit::Seconds,
+                        value: 0.,
+                    },
+                }],
+            },
+            FunctionEdit::ApplyPreset {
+                owner: CHARACTER_INSTANCE.into(),
+                call: id.clone(),
+                source_instance: Some(source.clip.clone()),
+                presets: Some(source.presets.clone()),
+            },
+        ];
         for (coordinate, create) in [(d.minimum, true), (d.maximum, false)] {
             edits.push(FunctionEdit::ArgumentKey {
                 owner: CHARACTER_INSTANCE.into(),

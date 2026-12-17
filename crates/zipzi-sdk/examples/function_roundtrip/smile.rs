@@ -53,7 +53,6 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
             id: "narrow".into(),
             function: "NarrowEyes".into(),
             arguments: vec![arg("x", input("smile"))],
-            outputs: Some(vec![]),
         },
     ];
     for (id, label, unit, start, end) in [
@@ -100,7 +99,6 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
             arg("smile", input(&smile.id)),
             arg("strength", literal(Unit::Weight, 0.5)),
         ],
-        outputs: Some(vec![]),
     });
     for (id, port, target, blend) in [
         (
