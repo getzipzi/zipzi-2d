@@ -179,7 +179,7 @@ impl DocumentState {
                     "INCOMPATIBLE_FUNCTION_INPUT",
                     format!("{owner}/{call}/{port} ({:?} → {unit:?})", source.unit),
                 ));
-                if self.scalar_functions_enabled() && !source.requires_session {
+                if !source.requires_session {
                     source.suggested_mapping = Some(ScalarOp::Remap {
                         input: source.unit,
                         unit,

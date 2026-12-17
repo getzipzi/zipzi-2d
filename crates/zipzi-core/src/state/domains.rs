@@ -60,8 +60,10 @@ impl DocumentState {
         scalar_functions: bool,
     ) -> Result<Self, Status> {
         let mut builder = Self::empty(std::mem::take(&mut input.id), input.setup)?.builder();
-        builder.base.scalar_functions = scalar_functions;
         let spare = if let Some(data) = functions {
+            if !scalar_functions {
+                data.check_pre_scalar_format()?;
+            }
             Arc::make_mut(&mut builder.content.function_wiring).enabled = callable;
             builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;
             Some(data.install(&mut builder, &input)?)

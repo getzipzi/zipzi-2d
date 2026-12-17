@@ -81,7 +81,6 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let mut data = state.function_data()?;
-    data.check_scalar_version(state.scalar_functions_enabled())?;
     let parts: Vec<_> = state
         .part_order()
         .iter()
@@ -142,7 +141,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
     };
     serialize(
         stages::encode(document, state)?,
-        super::save_document_version(state),
+        super::CURRENT_DOCUMENT_VERSION,
     )
 }
 

@@ -129,12 +129,15 @@ in the animation library still changes the activation schedule.
   With EyeOpen at 0.50 and a linked result of 0.30, keying at 0.50 writes the
   shape at 0.50. Keying an existing cell selects it. Adding a coordinate to a
   multidimensional grid shows the resulting size before expansion.
-- **Reusable functions.** Save Upgrade Copy enables scalar operations in a
-  v57 file. Open a parameter function, use Add input to append a named axis,
+- **Reusable functions.** Open a parameter function, use Add input to append a named axis,
   then choose an output unit and operation from Add operation. Every caller
   gets an explicit initial argument. In the inspector, each operand accepts
   a fixed value, a compatible input or a local output. The output menu
   renames the label, keeps a result internal or exposes it again.
+  In the parameter inspector, assign multiple outputs of one call, review
+  the resulting parameter values, then apply or cancel the batch. Drag
+  a fixed Weight argument to preview all contributions before release.
+  Saving writes v57. Choose Save a Copy to keep an older project intact.
 - **Expressions.** Open the expression itself to filter entries, edit values
   or choose a blend mode. The curve button opens a separate activation axis.
   Times there are measured in seconds from activation. Editing the initial

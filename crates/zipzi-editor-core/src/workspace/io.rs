@@ -479,7 +479,7 @@ impl Editor {
     }
 
     /// A format change is independent of dirty state. Only replacing an
-    /// existing pre-Function project needs the one-time compatibility prompt.
+    /// existing older project needs the one-time compatibility prompt.
     pub fn pending_project_upgrade(&self, id: DocumentId) -> Option<(u64, u64)> {
         let session = self.runtime_session_id(id)?;
         let host = self.runtime.read();

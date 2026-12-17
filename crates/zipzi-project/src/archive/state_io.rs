@@ -76,14 +76,6 @@ impl ProjectIo {
         self.upgrade_copy = true;
         self
     }
-    pub fn save_document_version(&self, state: &DocumentState) -> u64 {
-        if self.upgrade_copy {
-            crate::codec::SCALAR_DOCUMENT_VERSION
-        } else {
-            crate::codec::save_document_version(state)
-        }
-    }
-
     pub fn is_upgrade_copy(&self) -> bool {
         self.upgrade_copy
     }
@@ -199,14 +191,6 @@ impl ProjectIo {
             fs::create_dir_all(parent)?;
         }
         check_archive_target(&target, expected, &mut keep_going)?;
-        let mut upgraded;
-        let state = if self.upgrade_copy {
-            upgraded = state.clone();
-            upgraded.enable_scalar_functions();
-            &upgraded
-        } else {
-            state
-        };
         let prepared =
             writer::prepare_state(state, resources, self.archive.limits, &mut keep_going)?;
         self.archive

@@ -146,7 +146,7 @@ fn diamond(ext: &str) {
     );
     for _ in 0..2 {
         let copy = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(copy.document_version, 56);
+        assert_eq!(copy.document_version, 57);
         assert_eq!(
             expected.graph(),
             copy.document.function_snapshot().unwrap().graph()

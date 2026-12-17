@@ -524,7 +524,7 @@ fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() 
             assert!(receipt.published);
             assert!(!receipt.durable);
             let loaded = reader.load(&target, || true).unwrap();
-            assert_eq!(loaded.document_version, 56);
+            assert_eq!(loaded.document_version, crate::codec::CURRENT_DOCUMENT_VERSION);
             assert_eq!(loaded.metadata.fingerprint, receipt.fingerprint);
             assert_eq!(
                 loaded.document.function_data().unwrap(),

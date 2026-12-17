@@ -75,18 +75,17 @@ impl Root {
 }
 
 impl FunctionData {
-    pub fn check_scalar_version(&self, enabled: bool) -> Result<(), Status> {
-        if !enabled
-            && (self.catalog.values().any(|t| !t.output_names.is_empty())
-                || self
-                    .function_graph
-                    .functions
-                    .values()
-                    .any(|d| matches!(d, FunctionDef::ScalarOp(_))))
+    pub(in crate::state) fn check_pre_scalar_format(&self) -> Result<(), Status> {
+        if self.catalog.values().any(|t| !t.output_names.is_empty())
+            || self
+                .function_graph
+                .functions
+                .values()
+                .any(|d| matches!(d, FunctionDef::ScalarOp(_)))
         {
             return Err(Status::error(
                 "PROJECT_VERSION_REQUIRED",
-                "Save a v57 upgrade copy before adding scalar operations or output labels",
+                "Scalar operations and output labels require project version 57",
             ));
         }
         Ok(())
@@ -257,7 +256,6 @@ impl FunctionData {
                 "Typed calls require v54",
             ));
         }
-        self.check_scalar_version(builder.base.scalar_functions)?;
         self.validate(scene, builder.content.rig())?;
         if builder.content.function_wiring.enabled {
             let wiring = FunctionWiring::split(&mut self)?;

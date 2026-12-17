@@ -297,14 +297,6 @@ impl AuthoringSession {
         };
         // No callbacks, model validation, resource acquisition or recoverable
         // business failures follow this point.
-        // A successful Save Upgrade Copy changes file capabilities without
-        // rewriting old history or invalidating a pre-existing Draft.
-        let mut snapshot = snapshot;
-        if version.generation == self.version.generation
-            && self.current.document().scalar_functions_enabled()
-        {
-            snapshot.enable_scalar_functions();
-        }
         self.current = snapshot;
         self.version = version;
         self.history = history;

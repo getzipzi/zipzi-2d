@@ -33,10 +33,6 @@ impl Snapshot {
         Self::new(document, resources.clone())
     }
 
-    pub(super) fn enable_scalar_functions(&mut self) {
-        self.document.enable_scalar_functions();
-    }
-
     pub fn document(&self) -> &DocumentState {
         &self.document
     }

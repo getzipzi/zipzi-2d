@@ -131,7 +131,7 @@ fn upgrade_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
         assert_eq!(doc.motion(HAPPY), fresh.motion(HAPPY));
         assert_eq!(doc.mesh_order(), fresh.mesh_order());
         let bytes = native_bytes_with_resources(&doc, &resources);
-        assert_eq!(project_json(&bytes)["format_version"], 56);
+        assert_eq!(project_json(&bytes)["format_version"], 57);
         let next = load_native_with_resources(&bytes).unwrap();
         resources = next.resources;
         doc = next.document;
@@ -185,7 +185,7 @@ fn default_writer_upgrades_v53_without_changing_the_graph() {
         for _ in 0..2 {
             let encoded = native_bytes_with_resources(&doc, &resources);
             let next = load_native_with_resources(&encoded).unwrap();
-            assert_eq!(next.document_version, 56);
+            assert_eq!(next.document_version, 57);
             resources = next.resources;
             doc = next.document;
             assert!(doc.callable_functions_enabled());
@@ -199,7 +199,7 @@ fn default_writer_upgrades_v53_without_changing_the_graph() {
                 &base.document,
                 &base.resources
             ))["format_version"],
-            56
+            57
         );
     }
 }

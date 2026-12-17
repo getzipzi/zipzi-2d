@@ -1,11 +1,10 @@
 use super::*;
-use zipzi_project::codec::STAGE_DOCUMENT_VERSION;
 
 pub(super) fn check_copy(old: &zipzi_project::LoadedProject) {
     check_version(
         old,
         upgrade(&old.document, &old.resources),
-        STAGE_DOCUMENT_VERSION,
+        CURRENT_DOCUMENT_VERSION,
     );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgrade.zipzi");

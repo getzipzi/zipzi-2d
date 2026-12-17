@@ -9,7 +9,8 @@ fn joy(io: &ProjectIo, dir: &Path) -> AuthoringSession {
     let input =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/joy-v55.zipzi");
     let (mut session, _) = AuthoringSession::open(io, &input, || true).unwrap();
-    assert!(prepared(&session, smile::create).is_err());
+    assert!(session.upgrade_pending());
+    prepared(&session, smile::create).unwrap();
     session
         .save_as(
             &io.clone().for_upgrade_copy(),

@@ -74,12 +74,11 @@ fn upgrade_joy() -> LoadedProject {
         .unwrap();
     let loaded = io.load(&path, || true).unwrap();
     assert_eq!(loaded.document_version, 57);
-    assert!(loaded.document.scalar_functions_enabled());
     loaded
 }
 
 #[test]
-fn only_an_upgraded_copy_admits_even_dormant_scalar_operations() {
+fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_records() {
     let source = load_native_with_resources(JOY).unwrap();
     let add = |b: &mut zipzi_core::state::DocumentBuilder| {
         b.edit_functions(|graph, catalog| {
@@ -95,12 +94,14 @@ fn only_an_upgraded_copy_admits_even_dormant_scalar_operations() {
             Ok(())
         })
     };
+    let edited = prepare(&source.document, add);
+    let saved = native_bytes_with_resources(&edited, &source.resources);
+    assert_eq!(project_json(&saved)["format_version"], 57);
     assert_eq!(
-        add(&mut source.document.builder()).unwrap_err().code,
-        "PROJECT_VERSION_REQUIRED"
+        load_native(&saved).unwrap().function_data().unwrap(),
+        edited.function_data().unwrap()
     );
-    let original = native_bytes_with_resources(&source.document, &source.resources);
-    assert_eq!(project_json(&original)["format_version"], 56);
+    assert_eq!(source.document_version, 55);
     let mut loaded = upgrade_joy();
     loaded.document = prepare(&loaded.document, add);
     let expected = json!({"kind":"scalar_op","op":"lerp","unit":"ratio"});

@@ -72,9 +72,9 @@ case-alias, lock and replacement tests always execute.
 `zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 57.
 The v25–37 exception for legacy skeletal attachments still applies.
 Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v56 by default. Save Upgrade Copy writes v57 to an unused
-path. The v57 copy enables unit-checked scalar operations and keeps v57
-through ordinary saves and history navigation. Use the original file with
+atomically write v57. Scalar operations and named outputs are available
+immediately in memory. Save Upgrade Copy requires an unused path and
+preserves the original. Use the original file with
 older builds. The v53–v56 readers reject scalar operations even in unused
 definitions.
 
@@ -114,7 +114,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
 The v39–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v56 writer stores these samples in the corresponding functions.
+`keyforms`. The v57 writer stores these samples in the corresponding functions.
 
 Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.

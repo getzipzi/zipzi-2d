@@ -1706,7 +1706,7 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertAlmostEqual(value(session), .5)
 
-    def test_scalar_functions_require_a_copy_and_keep_two_typed_outputs(self):
+    def test_scalar_functions_upgrade_in_memory_and_keep_two_typed_outputs(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             with session.open(ROOT / 'fixtures/function_v3/joy-v55.zipzi') as job:
@@ -1730,14 +1730,7 @@ class Lifecycle(ObservationCases):
                     v.FunctionEditExportOutput(owner='response', id=port, call=port, output='value'),
                     v.FunctionEditRenameOutput(owner='response', id=port, name=port.title())))
             command = v.CommandFunction(edits=tuple(edits))
-            version = session.version
-            with self.assertRaises(zipzi.SdkFailure):
-                with session.draft() as draft:
-                    draft.apply(command)
-            self.assertEqual(session.version, version)
             path = Path(folder) / 'response.zipzi'
-            with session.save_upgrade_copy(path) as job:
-                job.wait(timeout=15)
             sample = v.QueryFunctionSamples(definition='response', inputs={'x': .8, 'k': .5},
                                             outputs=())
             with session.draft('Two scalar outputs') as draft:
@@ -1763,7 +1756,7 @@ class Lifecycle(ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(sample)
             session.redo()
-            with session.save() as job:
+            with session.save(path) as job:
                 job.wait(timeout=15)
             with session.open(path) as job:
                 job.wait(timeout=15)

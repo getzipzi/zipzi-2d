@@ -238,15 +238,6 @@ impl DocumentState {
         self
     }
 
-    /// Called by the project owner after publishing an upgraded copy.
-    pub fn enable_scalar_functions(&mut self) {
-        self.scalar_functions = true;
-    }
-
-    pub fn scalar_functions_enabled(&self) -> bool {
-        self.scalar_functions
-    }
-
     pub fn callable_functions_enabled(&self) -> bool {
         self.content.function_wiring.enabled
     }
@@ -556,7 +547,6 @@ impl DocumentBuilder {
             }
             // Check orphan definitions too. An invalid free body must not
             // first be discovered by Save.
-            data.check_scalar_version(doc.scalar_functions)?;
             data.check_ordinary_functions()?;
             let wiring = FunctionWiring::split(&mut data)?;
             FunctionWiring::split(&mut before)?;

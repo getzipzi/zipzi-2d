@@ -302,7 +302,7 @@ impl EditorView {
             .or_else(|| zipzi_editor_core::platform_paths::user_home().ok())
             .unwrap_or_else(|| std::env::current_dir().expect("file dialog initial directory"));
         let suffix = if upgrade_copy {
-            "-v56".to_string()
+            format!("-v{}", zipzi_project::codec::CURRENT_DOCUMENT_VERSION)
         } else {
             self.editor
                 .pending_project_upgrade(id)

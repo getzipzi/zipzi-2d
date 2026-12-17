@@ -116,9 +116,7 @@ impl FunctionEditor {
                     );
             }
             channels.tool(bar.children(self.template_menu(&model, address, true)));
-            if model.scalar_functions_enabled() {
-                channels.tool(self.scalar_tools(&model, address));
-            }
+            channels.tool(self.scalar_tools(&model, address));
         }
         let samples = match editor.definition_samples(false) {
             Ok(samples) => samples,
