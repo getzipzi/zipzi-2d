@@ -1,0 +1,45 @@
+# Editor workflows
+
+[Editor setup and tests](README.md)
+
+## Function Editor
+
+Open the Workbench at the bottom of the window. Use **Open** or **Assets** to find a function. A click inspects it and a double-click makes it the editing target. The title bar returns you to the active target after previewing a result.
+
+- **Motions.** Use **Add** to key a parameter or property at the playhead or to insert an existing motion or function. Change a call's sampling frame in the caller. Follow its arrow to edit the shared source. The context bar can preview the parent pose and return to the caller.
+- **Parameters.** The inspector shows links, blend modes, weights and order. In shape editing the key uses the isolated input coordinate. Linked preview also shows the effective value. Adding a coordinate to a multidimensional grid shows the expansion size before committing.
+- **Reusable functions.** Add inputs and operations, then wire each operand to a constant, compatible input or local output. Name or expose outputs in the output menu. In the parameter inspector, preview assignments from one call and apply them together.
+- **Expressions.** Open the expression to edit entries and blend modes. Its curve button opens a separate axis in seconds from activation. Editing the initial value preserves later keys.
+- **Connections.** Follow a branch to its source or use **Back** to restore the prior view. In a reusable definition, drag a source to an operand or choose it in the source menu. Review the replacement before applying. The pencil disconnects the driver and accepts a constant. Use extraction to reuse a pure branch and its dependencies.
+- **Result inspection.** Use **Trace frame** on a mesh to inspect the displayed frame. Refresh an older trace before following a source. Return to the same position after editing to compare the result.
+
+Use **… → Layout** to switch, save or restore layouts. Layout is shared by the window and each document keeps its own editing target. Shortcut overrides in `keybindings.json` use the [command catalog](../zipzi-editor-core/src/commands/catalog.rs).
+
+[Workbench implementation and acceptance](../../docs/archive/plans/function-editor-ui.md) · [Function v4 port and property semantics](../../docs/archive/plans/function-v4.md)
+
+## Animation interval curves
+
+Select starting keys in the Dope Sheet or Curves view, or click a segment. Open the menu beside the curve toggle to edit the interval to the next key. Available modes include Linear, Auto Smooth, Bezier, Step and Inverse Step. Bezier presets marked `≈` are approximations. Choose **Tidy** to restore straight thirds.
+
+Frame Step holds the channel value every N frames from the interval's start at the motion FPS. Off or N=1 evaluates continuously. Inserting a key starts a new interval grid. The Motion view samples raw channel values. Fades, mixing and physics can still change the full-effects result.
+
+Properties exposes exact handles and preserves untouched fields on mixed selections. Dragging a numeric control previews a Draft. Release commits one undo step. Escape cancels. [Export and round-trip behavior](../zipzi-project/FORMAT.md)
+
+## Modeling
+
+- **Deformers.** New Warp and New Rotation wrap the selection and preserve evaluated shapes in one undo step. Rotation creation centers on the evaluated content. Drag the root to translate, the body to rotate or the square tip to scale. Hold Alt/Option on the tip to change display length. Shape-preserving reparenting requires a supported source and destination space.
+- **Display and compositing.** Use **Properties → Display** for hierarchy and viewport colors. Use a Part's **Offscreen drawing** property to composite its contents as a group.
+- **Drawing order.** Select an object and press `=` or `-` to change priority by 10. Shift changes the step to 100. A slot's candidates share its priority. Release commits the preview and Escape cancels it.
+- **Selection.** Shift adds or toggles selection and Alt removes. With meshes selected, box, lasso and canvas Select All target vertices. Moving selected vertices in a writable motion previews Mesh Deform and commits keys on release.
+- **Deletion.** Use **Delete Object** from the Edit menu or a context menu. Review the affected objects and dependencies before confirming. Locked objects or unresolved outside references can block deletion. Mesh Edit and the timeline handle their own Delete commands.
+
+## Mesh Edit and Glue
+
+Select meshes and enter **Mesh Edit**, or double-click a mesh with the Select tool. Move or delete selected points together while keeping each mesh's topology. The active mesh receives point creation, generation and source-image padding.
+
+- In the posed view, drags invert the parent deformation and resample stored shapes using UVs. **Edit on source image** is available for a single mesh and uses pixel coordinates. Use it if a folded pose makes the inverse ambiguous.
+- **Expand source image** adds 32 transparent pixels on each side and remaps UVs in one undo step. Interior generation retains vertex identities. Edge or full rebuilds require releasing vertex references first.
+- To connect meshes, choose **Add Glue point** and click in the overlap, or select one point on each mesh and choose **Bind**. **Unbind** keeps the vertices. A paired point uses one marker while editing and moves as a unit.
+- Choose **Edit Glue weights** to paint the seam. A is red and B is green. The surface colors show stored weights. Overall Attachment remains a separate parameter/keyform value. Release commits one stroke and Escape cancels.
+
+[Mesh generation controls](README.md#mesh-generation-controls) · [Adaptive mesh reference](../zipzi-sdk/src/adaptive_mesh/README.md)
