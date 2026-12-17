@@ -38,12 +38,39 @@ class Appearance(Value):
     multiply: tuple[float, ...]
     screen: tuple[float, ...]
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class AutoEyeBlinkDef(Value):
+    """Cubism automatic eye blink timing, in seconds. Playback owns the seed,
+    next deadline and current phase.
+    """
+    _type = 'AutoEyeBlinkDef'
+    max_wait: float
+    closing: float
+    closed: float
+    opening: float
+
 class BlendMode(StrEnum):
     """Compositing mode used when drawing a drawable.
     """
     NORMAL = 'normal'
     ADDITIVE = 'additive'
     MULTIPLICATIVE = 'multiplicative'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BreathDef(Value):
+    """A sinusoidal contribution at an explicit time in seconds.
+
+    Fields:
+    period: Positive cycle duration in seconds.
+    center: Vertical offset in parameter units.
+    amplitude: Nonnegative peak deviation from the center.
+    phase: Initial phase in radians.
+    """
+    _type = 'BreathDef'
+    period: float
+    center: float
+    amplitude: float
+    phase: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ControlDomain(Value):
@@ -739,25 +766,25 @@ from .rig import (
 )
 
 __all__ = [
-    'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'ControlDomain',
-    'DependencyEdge', 'DependencyNode', 'DependencyRelation', 'DependencyRole',
-    'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'Domain',
-    'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
-    'DraftSource', 'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate',
-    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid',
-    'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
-    'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs',
-    'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
-    'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
-    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'AnimationDeletionImpact', 'Appearance', 'AutoEyeBlinkDef', 'BlendMode',
+    'BreathDef', 'ControlDomain', 'DependencyEdge', 'DependencyNode',
+    'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
+    'DependencySpecial', 'Domain', 'DomainControl', 'DomainDegrees',
+    'DomainWeight', 'DomainSeconds', 'DraftSource', 'FunctionArgument',
+    'FunctionEdit', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
+    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
+    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
+    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue', 'FunctionValueInput',
+    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
+    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
+    'SliderSourceBone', 'SlotColorChannel', 'Status', 'Unit',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
+    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

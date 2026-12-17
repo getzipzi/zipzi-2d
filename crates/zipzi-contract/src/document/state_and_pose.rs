@@ -83,6 +83,12 @@ pub struct EditorState {
     /// Interactive breath targets by parameter UUID. None uses ParamBreath if present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breath_preview_parameters: Option<Vec<String>>,
+    /// Optional interactive breath settings shared by all selected targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breath_preset: Option<crate::function::BreathDef>,
+    /// Automatic blink scheduler durations in seconds. Does not affect keyed blinks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blink_timing: Option<crate::function::AutoEyeBlinkDef>,
 }
 impl EditorState {
     pub fn hidden_objects(&self) -> impl Iterator<Item = &str> {
@@ -98,6 +104,8 @@ impl EditorState {
             && self.rotation_bone_angle_offsets.is_empty()
             && self.cursor_preview_bindings.is_none()
             && self.breath_preview_parameters.is_none()
+            && self.breath_preset.is_none()
+            && self.blink_timing.is_none()
     }
     pub fn get(&self, id: &str) -> ObjectEditorState {
         self.objects.get(id).copied().unwrap_or_default()

@@ -1188,3 +1188,112 @@ fn opacity_sources_follow_the_real_parameter_used_by_playback() {
             .contains(&trace.sources[writer]));
     }
 }
+
+#[test]
+fn configured_breath_uses_one_explicit_clock_and_stays_opt_in_after_reopen() {
+    use zipzi_core::function::{BreathDef, ScalarMapping};
+    let base = cache::document();
+    let configured = prepare(&base, |b| {
+        b.create_parameter(zipzi_core::Parameter {
+            id: Y.into(),
+            name: "Default breath".into(),
+            runtime_id: "ParamBreath".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        let mut editor = base.editor_state().clone();
+        editor.breath_preview_parameters = Some(vec![PARAM.into(), Y.into()]);
+        editor.breath_preset = Some(BreathDef {
+            period: 2.,
+            center: 0.4,
+            amplitude: 0.2,
+            phase: std::f32::consts::FRAC_PI_2,
+        });
+        b.set_editor_state(editor)
+    });
+    let bytes = native_bytes_with_resources(&configured, &Default::default());
+    let copy = load_native_with_resources(&bytes).unwrap();
+    let doc = &copy.document;
+    assert_eq!(doc.editor_state(), configured.editor_state());
+    let p = doc.function_snapshot().unwrap();
+    let binding = doc.breath_binding().unwrap();
+    let mut playback = MotionPreview::interactive(doc, 77);
+    for (t, expected) in [(0., 0.6), (0.5, 0.4), (1., 0.2), (2., 0.6), (0.5, 0.4)] {
+        let result = p
+            .sample(&binding.instance_id, &[("time".into(), t)].into())
+            .unwrap()["value"]
+            .scalar()
+            .unwrap();
+        near(result, expected);
+        let frame = playback.seek(t).unwrap();
+        for target in [PARAM, Y] {
+            near(frame.parameters[target], expected);
+        }
+        assert_eq!(
+            BreathDef::STANDARD.sample(t).to_bits(),
+            ScalarMapping::Breath.sample(|_| t).to_bits()
+        );
+    }
+    assert_eq!(MotionPreview::new(doc).seek(0.).unwrap().parameters[Y], 0.);
+    let mut damaged = support::project_json(&bytes);
+    damaged["format_version"] = json!(60);
+    assert!(load_native_with_resources(&support::replace_project_json(&bytes, &damaged)).is_err());
+    let mut editor = doc.editor_state().clone();
+    editor.breath_preset.as_mut().unwrap().period = 0.;
+    assert!(doc.builder().replace_editor_state(editor).is_err());
+    let mut editor = doc.editor_state().clone();
+    editor.breath_preview_parameters = Some(vec![]);
+    let dormant = prepare(doc, |b| b.set_editor_state(editor));
+    support::verify_function_archive(&dormant, &Default::default());
+}
+
+#[test]
+fn configured_automatic_blink_preserves_seed_manual_release_and_pause_on_seek() {
+    use zipzi_core::function::AutoEyeBlinkDef;
+    let base = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let model = zipzi_project::model3::import_settings(
+        &base.document,
+        &json!({"Groups":[{"Target":"Parameter","Name":"EyeBlink","Ids":["ParamX"]}]}),
+    )
+    .unwrap();
+    let timing = AutoEyeBlinkDef {
+        max_wait: 0.,
+        closing: 0.1,
+        closed: 0.3,
+        opening: 0.15,
+    };
+    let doc = prepare(&base.document, |b| {
+        b.set_model3_settings(model)?;
+        let mut editor = base.document.editor_state().clone();
+        editor.blink_timing = Some(timing);
+        b.set_editor_state(editor)
+    });
+    let bytes = native_bytes_with_resources(&doc, &base.resources);
+    let reopened = load_native_with_resources(&bytes).unwrap();
+    assert_eq!(reopened.document.editor_state().blink_timing, Some(timing));
+    let make = || {
+        let mut p = MotionPreview::interactive(&reopened.document, 7);
+        p.schedule_parameter_input(PARAM, 0.25, 0.4).unwrap();
+        p.release_parameter_input(PARAM, 0.3).unwrap();
+        p.schedule_motion(MOTION, 2.).unwrap();
+        p
+    };
+    let mut warm = make();
+    for t in [0., 0.2, 0.25, 0.35, 2.25, 3., 0.25, 0.2, 0.35, 2.25] {
+        let v = warm.seek(t).unwrap().parameters[PARAM];
+        assert_eq!(v, make().seek(t).unwrap().parameters[PARAM]);
+        if t == 0.2 || t == 0.35 {
+            assert_eq!(v, 0.);
+        }
+        if t == 0.25 {
+            assert_eq!(v, 0.4);
+        }
+    }
+    let mut editor = doc.editor_state().clone();
+    editor.blink_timing.as_mut().unwrap().opening = 0.;
+    assert!(doc.builder().replace_editor_state(editor).is_err());
+    let mut damaged = support::project_json(&bytes);
+    damaged["format_version"] = json!(60);
+    assert!(load_native_with_resources(&support::replace_project_json(&bytes, &damaged)).is_err());
+}

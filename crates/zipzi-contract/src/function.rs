@@ -57,6 +57,51 @@ impl Constant {
     pub const OUTPUT: &'static str = "value";
 }
 
+/// A sinusoidal contribution at an explicit time in seconds.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct BreathDef {
+    /// Positive cycle duration in seconds.
+    pub period: f32,
+    /// Vertical offset in parameter units.
+    pub center: f32,
+    /// Nonnegative peak deviation from the center.
+    pub amplitude: f32,
+    /// Initial phase in radians.
+    pub phase: f32,
+}
+impl BreathDef {
+    pub const STANDARD: Self = Self {
+        period: 3.2345,
+        center: 0.25,
+        amplitude: 0.25,
+        phase: 0.,
+    };
+    pub fn valid(self) -> bool {
+        self.period.is_finite()
+            && self.period > 0.
+            && self.phase.is_finite()
+            && self.amplitude >= 0.
+            && (self.center.abs() + self.amplitude).is_finite()
+    }
+    pub fn sample(self, time: f32) -> f32 {
+        if self == Self::STANDARD {
+            return ScalarMapping::Breath.sample(|_| time);
+        }
+        let angle = (time % self.period) / self.period * std::f32::consts::TAU + self.phase;
+        self.center + self.amplitude * angle.sin()
+    }
+}
+
 /// Host-independent numerical mappings. Motion effects receive the sampled
 /// model channel and the keyed parameter before fade and normalization.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -68,6 +113,9 @@ pub enum ScalarMapping {
         reversed: bool,
     },
     Breath,
+    Periodic {
+        preset: BreathDef,
+    },
     EyeBlink,
     LipSync,
 }
@@ -76,7 +124,7 @@ impl ScalarMapping {
     pub fn inputs(self) -> &'static [&'static str] {
         match self {
             Self::Cursor { .. } => &["axis"],
-            Self::Breath => &["time"],
+            Self::Breath | Self::Periodic { .. } => &["time"],
             Self::EyeBlink | Self::LipSync => &["base", "effect"],
         }
     }
@@ -98,6 +146,7 @@ impl ScalarMapping {
                 (f64::from(domain.default_value) * (1. - weight) + f64::from(endpoint) * weight)
                     as f32
             }
+            Self::Periodic { preset } => preset.sample(input("time")),
             Self::Breath => {
                 const CYCLE: f32 = 3.2345;
                 let phase = (input("time") % CYCLE) * std::f32::consts::TAU / CYCLE;
@@ -149,6 +198,7 @@ pub struct PhysicsPort {
 /// next deadline and current phase.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub struct AutoEyeBlinkDef {
     pub max_wait: f64,
     pub closing: f64,
@@ -157,6 +207,13 @@ pub struct AutoEyeBlinkDef {
 }
 
 impl AutoEyeBlinkDef {
+    pub fn valid(self) -> bool {
+        [self.max_wait, self.closing, self.closed, self.opening]
+            .iter()
+            .all(|t| t.is_finite() && *t >= 0.)
+            && self.closing > 0.
+            && self.opening > 0.
+    }
     // Cubism Native 5 R5 uses 2 × interval − 1 with a four-second interval.
     pub const STANDARD: Self = Self {
         max_wait: 7.,

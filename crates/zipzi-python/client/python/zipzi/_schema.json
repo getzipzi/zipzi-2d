@@ -877,6 +877,51 @@
       "transparent": false,
       "tuple": false
     },
+    "AutoEyeBlinkDef": {
+      "doc": "Cubism automatic eye blink timing, in seconds. Playback owns the seed,\nnext deadline and current phase.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "max_wait",
+          "rust_name": "max_wait",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "closing",
+          "rust_name": "closing",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "closed",
+          "rust_name": "closed",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "opening",
+          "rust_name": "opening",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::AutoEyeBlinkDef",
+      "transparent": false,
+      "tuple": false
+    },
     "AxisReduction": {
       "content": null,
       "doc": "Select the coordinate retained when an ordinary binding axis is removed.",
@@ -2584,6 +2629,51 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::observation::BoneSelection",
+      "transparent": false,
+      "tuple": false
+    },
+    "BreathDef": {
+      "doc": "A sinusoidal contribution at an explicit time in seconds.",
+      "fields": [
+        {
+          "doc": "Positive cycle duration in seconds.",
+          "name": "period",
+          "rust_name": "period",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Vertical offset in parameter units.",
+          "name": "center",
+          "rust_name": "center",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Nonnegative peak deviation from the center.",
+          "name": "amplitude",
+          "rust_name": "amplitude",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Initial phase in radians.",
+          "name": "phase",
+          "rust_name": "phase",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::BreathDef",
       "transparent": false,
       "tuple": false
     },
@@ -8364,6 +8454,34 @@
                 "kind": "string"
               },
               "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional interactive breath settings shared by all selected targets.",
+          "name": "breath_preset",
+          "rust_name": "breath_preset",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BreathDef"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Automatic blink scheduler durations in seconds. Does not affect keyed blinks.",
+          "name": "blink_timing",
+          "rust_name": "blink_timing",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "AutoEyeBlinkDef"
             },
             "kind": "optional"
           },

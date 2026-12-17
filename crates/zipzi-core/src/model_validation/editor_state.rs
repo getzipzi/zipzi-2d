@@ -1,6 +1,23 @@
 use super::*;
 impl Model<'_> {
     pub(crate) fn editor_state_issues(&self, state: &EditorState) -> Vec<StructureIssue> {
+        for (invalid, code) in [
+            (
+                state.breath_preset.is_some_and(|p| !p.valid()),
+                "INVALID_BREATH_PRESET",
+            ),
+            (
+                state.blink_timing.is_some_and(|p| !p.valid()),
+                "INVALID_BLINK_TIMING",
+            ),
+        ] {
+            if invalid {
+                return vec![StructureIssue {
+                    object_id: self.id().into(),
+                    status: Status::error(code, "Invalid interactive preview configuration"),
+                }];
+            }
+        }
         let mut breath_targets = std::collections::HashSet::new();
         state
             .objects

@@ -23,7 +23,9 @@ impl Effect {
     pub fn name(&self) -> &'static str {
         match self.mapping {
             ScalarMapping::EyeBlink => "EyeBlink",
-            ScalarMapping::Cursor { .. } | ScalarMapping::Breath => unreachable!(),
+            ScalarMapping::Cursor { .. }
+            | ScalarMapping::Breath
+            | ScalarMapping::Periodic { .. } => unreachable!(),
             ScalarMapping::LipSync => "LipSync",
         }
     }
@@ -152,7 +154,14 @@ impl DocumentState {
             };
             if graph
                 .functions
-                .insert(leaf, FunctionDef::AutoEyeBlink(AutoEyeBlinkDef::STANDARD))
+                .insert(
+                    leaf,
+                    FunctionDef::AutoEyeBlink(
+                        self.editor_state()
+                            .blink_timing
+                            .unwrap_or(AutoEyeBlinkDef::STANDARD),
+                    ),
+                )
                 .is_some()
                 || graph
                     .functions

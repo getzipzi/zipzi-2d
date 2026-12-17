@@ -143,8 +143,12 @@ impl MotionRuntime {
             auto_eye_blink: None,
         }
     }
-    pub(crate) fn enable_auto_eye_blink(&mut self, seed: u32) {
-        self.auto_eye_blink = Some(AutoEyeBlink::new(seed));
+    pub(crate) fn enable_auto_eye_blink(
+        &mut self,
+        seed: u32,
+        timing: zipzi_core::function::AutoEyeBlinkDef,
+    ) {
+        self.auto_eye_blink = Some(AutoEyeBlink::new(seed, timing));
     }
     pub(crate) fn copy_schedule_from(&mut self, other: &Self) {
         self.activations.clone_from(&other.activations);

@@ -777,8 +777,12 @@ impl DocumentBuilder {
         if writes.root_changed(RootDomain::Physics)
             || writes.root_changed(RootDomain::Pose)
             || (writes.root_changed(RootDomain::EditorState)
-                && self.content.editor_state.breath_preview_parameters
-                    != self.base.editor_state().breath_preview_parameters)
+                && (self.content.editor_state.breath_preview_parameters
+                    != self.base.editor_state().breath_preview_parameters
+                    || self.content.editor_state.breath_preset
+                        != self.base.editor_state().breath_preset
+                    || self.content.editor_state.blink_timing
+                        != self.base.editor_state().blink_timing))
             || (writes.root_changed(RootDomain::Model3Settings)
                 && crate::document::MOTION_EFFECT_GROUPS.iter().any(|name| {
                     self.content

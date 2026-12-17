@@ -329,6 +329,17 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
         .breath_preview_parameters
         .take()
         .map(|_| state.breath_binding().into_iter().collect());
+    // A registered breath call owns its preset. Without explicit targets,
+    // retain the preference so re-enabling the effect restores its settings.
+    if preferences.breath_preset.is_some()
+        && state
+            .editor_state()
+            .breath_preview_parameters
+            .as_ref()
+            .is_some_and(|ids| !ids.is_empty())
+    {
+        preferences.breath_preset = None;
+    }
     let editor = Preview {
         preferences,
         cursor,
@@ -661,7 +672,18 @@ impl Reader<'_> {
             require(rows.len() <= 1, "breath")?;
             let mut ids = vec![];
             for b in rows {
-                let (_, inst, _) = self.take(&b, Stage::Breath)?;
+                let (body, inst, stages) = self.take(&b, Stage::Breath)?;
+                require(p.breath_preset.is_none(), "duplicate breath preset")?;
+                let [call] = body.calls.as_slice() else {
+                    return Err(invalid(&b.owner));
+                };
+                match &stages.functions[&call.function_id] {
+                    FunctionDef::Mapping(ScalarMapping::Breath) => {}
+                    FunctionDef::Mapping(ScalarMapping::Periodic { preset }) => {
+                        p.breath_preset = Some(*preset)
+                    }
+                    _ => return Err(invalid(&b.owner)),
+                }
                 for app in &inst.applications {
                     let Target::Breath { parameter } = &app.target else {
                         return Err(invalid(&app.id));

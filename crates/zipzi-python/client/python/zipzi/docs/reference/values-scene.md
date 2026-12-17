@@ -279,8 +279,10 @@ Persistent Editor preferences, independent of runtime deformation.
 | `rotation_bone_angle_offsets` | `Mapping[str, float]` | `{}` | Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0. |
 | `cursor_preview_bindings` | `Mapping[str, CursorPreviewBinding] \| None` | `null` (`None`) | Custom cursor mappings by parameter UUID. None uses standard parameter IDs. |
 | `breath_preview_parameters` | `tuple[str, ...] \| None` | `null` (`None`) | Interactive breath targets by parameter UUID. None uses ParamBreath if present. |
+| `breath_preset` | `common.BreathDef \| None` | `null` (`None`) | Optional interactive breath settings shared by all selected targets. |
+| `blink_timing` | `common.AutoEyeBlinkDef \| None` | `null` (`None`) | Automatic blink scheduler durations in seconds. Does not affect keyed blinks. |
 
-Related: [zipzi.values.CursorPreviewBinding](values-scene.md#zipzi-values-cursorpreviewbinding), [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
+Related: [zipzi.values.AutoEyeBlinkDef](values-common.md#zipzi-values-autoeyeblinkdef), [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef), [zipzi.values.CursorPreviewBinding](values-scene.md#zipzi-values-cursorpreviewbinding), [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 
 <a id="zipzi-values-exportsettings"></a>
 

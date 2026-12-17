@@ -293,6 +293,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
         zipzi_project::codec::GRID_DOCUMENT_VERSION,
         zipzi_project::codec::DELTA_MIX_DOCUMENT_VERSION,
         zipzi_project::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION,
+        zipzi_project::codec::AUTO_DRIVE_DOCUMENT_VERSION,
     ] {
         let mut mislabeled = original.clone();
         mislabeled["format_version"] = version.into();

@@ -15,6 +15,7 @@ enum Phase {
 #[derive(Clone)]
 pub(crate) struct AutoEyeBlink {
     seed: u32,
+    timing: AutoEyeBlinkDef,
     random: u32,
     time: f64,
     phase: Phase,
@@ -22,9 +23,10 @@ pub(crate) struct AutoEyeBlink {
 }
 
 impl AutoEyeBlink {
-    pub(crate) fn new(seed: u32) -> Self {
+    pub(crate) fn new(seed: u32, timing: AutoEyeBlinkDef) -> Self {
         let mut blink = Self {
             seed,
+            timing,
             random: seed,
             time: 0.,
             phase: Phase::Waiting(0.),
@@ -35,7 +37,7 @@ impl AutoEyeBlink {
     }
 
     pub(crate) fn reset(&mut self) {
-        *self = Self::new(self.seed);
+        *self = Self::new(self.seed, self.timing);
     }
 
     pub(crate) fn set_input_override(&mut self, id: &str, active: bool) {
@@ -59,8 +61,7 @@ impl AutoEyeBlink {
             .random
             .wrapping_mul(1_664_525)
             .wrapping_add(1_013_904_223);
-        let wait =
-            AutoEyeBlinkDef::STANDARD.max_wait * f64::from(self.random) / f64::from(u32::MAX);
+        let wait = self.timing.max_wait * f64::from(self.random) / f64::from(u32::MAX);
         self.phase = Phase::Waiting(self.time + wait);
     }
 
@@ -75,20 +76,20 @@ impl AutoEyeBlink {
                 1.
             }
             Phase::Closing(start) => {
-                let fraction = ((time - start) / AutoEyeBlinkDef::STANDARD.closing).min(1.);
+                let fraction = ((time - start) / self.timing.closing).min(1.);
                 if fraction == 1. {
                     self.phase = Phase::Closed(time);
                 }
                 (1. - fraction) as f32
             }
             Phase::Closed(start) => {
-                if time - start >= AutoEyeBlinkDef::STANDARD.closed {
+                if time - start >= self.timing.closed {
                     self.phase = Phase::Opening(time);
                 }
                 0.
             }
             Phase::Opening(start) => {
-                let fraction = ((time - start) / AutoEyeBlinkDef::STANDARD.opening).min(1.);
+                let fraction = ((time - start) / self.timing.opening).min(1.);
                 if fraction == 1. {
                     self.wait();
                 }

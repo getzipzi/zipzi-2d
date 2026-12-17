@@ -154,6 +154,8 @@ class EditorState(Value):
     rotation_bone_angle_offsets: Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.
     cursor_preview_bindings: Custom cursor mappings by parameter UUID. None uses standard parameter IDs.
     breath_preview_parameters: Interactive breath targets by parameter UUID. None uses ParamBreath if present.
+    breath_preset: Optional interactive breath settings shared by all selected targets.
+    blink_timing: Automatic blink scheduler durations in seconds. Does not affect keyed blinks.
     """
     _type = 'EditorState'
     objects: Mapping[str, ObjectEditorState] = field(default_factory=lambda: _default(EditorState, 'objects'))
@@ -162,6 +164,8 @@ class EditorState(Value):
     rotation_bone_angle_offsets: Mapping[str, float] = field(default_factory=lambda: _default(EditorState, 'rotation_bone_angle_offsets'))
     cursor_preview_bindings: Mapping[str, CursorPreviewBinding] | None = None
     breath_preview_parameters: tuple[str, ...] | None = None
+    breath_preset: common.BreathDef | None = None
+    blink_timing: common.AutoEyeBlinkDef | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ExportSettings(Value):

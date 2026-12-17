@@ -161,7 +161,13 @@ impl MotionPreview {
     /// The seed fixes the blink schedule across seeks and replay checkpoints.
     pub fn interactive(document: &DocumentState, seed: u32) -> Self {
         let mut preview = Self::new(document);
-        preview.motion.enable_auto_eye_blink(seed);
+        preview.motion.enable_auto_eye_blink(
+            seed,
+            document
+                .editor_state()
+                .blink_timing
+                .unwrap_or(zipzi_core::function::AutoEyeBlinkDef::STANDARD),
+        );
         preview.breath_targets = document.breath_preview_parameters().into();
         preview
     }
@@ -820,7 +826,7 @@ impl MotionPreview {
         if !self.breath_targets.is_empty() {
             // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the
             // current frame after expressions and before physics, as in the SDK.
-            let delta = zipzi_core::function::ScalarMapping::Breath.sample(|_| time);
+            let delta = self.document.breath_mapping().sample(|_| time);
             for id in self.breath_targets.iter() {
                 let parameter = self
                     .document

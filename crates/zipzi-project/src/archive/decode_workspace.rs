@@ -401,7 +401,8 @@ pub(super) fn document_decode_workspace(
             | crate::codec::SCALAR_DOCUMENT_VERSION
             | crate::codec::GRID_DOCUMENT_VERSION
             | crate::codec::DELTA_MIX_DOCUMENT_VERSION
-            | crate::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION,
+            | crate::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION
+            | crate::codec::AUTO_DRIVE_DOCUMENT_VERSION,
         ) => !grouped_assets && !flat_motions && function_graph,
         _ => false,
     };
@@ -418,6 +419,7 @@ pub(super) fn document_decode_workspace(
                     | crate::codec::GRID_DOCUMENT_VERSION
                     | crate::codec::DELTA_MIX_DOCUMENT_VERSION
                     | crate::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION
+                    | crate::codec::AUTO_DRIVE_DOCUMENT_VERSION
             )
         ) {
             skeletal_savings

@@ -1835,7 +1835,7 @@ class Lifecycle(ObservationCases):
             import json
             from zipfile import ZipFile
             with ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 60)
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 61)
             self.assertEqual(path.read_bytes(), original)
 
     def test_slider_step_source_and_consumption(self):

@@ -239,9 +239,12 @@ fn routes<'a>(
                 }
             }
             FunctionDef::AutoEyeBlink(timing) => {
-                if *timing != AutoEyeBlinkDef::STANDARD {
+                if !timing.valid() {
                     return Err(Status::error("INVALID_BLINK_TIMING", id));
                 }
+            }
+            FunctionDef::Mapping(ScalarMapping::Periodic { preset }) if !preset.valid() => {
+                return Err(Status::error("INVALID_BREATH_PRESET", id))
             }
             FunctionDef::Mapping(_) => {}
             FunctionDef::ScalarGrid(grid) => {
@@ -470,7 +473,7 @@ fn link<'a>(
                     check_argument(
                         call,
                         port,
-                        if matches!(m, ScalarMapping::Breath) {
+                        if matches!(m, ScalarMapping::Breath | ScalarMapping::Periodic { .. }) {
                             Unit::Seconds
                         } else {
                             Unit::Control

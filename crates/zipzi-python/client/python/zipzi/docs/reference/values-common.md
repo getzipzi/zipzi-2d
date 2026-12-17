@@ -10,7 +10,9 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 
 - [zipzi.values.AnimationDeletionImpact](values-common.md#zipzi-values-animationdeletionimpact)
 - [zipzi.values.Appearance](values-common.md#zipzi-values-appearance)
+- [zipzi.values.AutoEyeBlinkDef](values-common.md#zipzi-values-autoeyeblinkdef)
 - [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
+- [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef)
 - [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain)
 - [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencyedge)
 - [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
@@ -117,6 +119,24 @@ Opacity and RGB color factors applied to an object or shape.
 | `multiply` | `tuple[float, ...]` | Required | RGB multiply factors in channel order R, G, B; (1, 1, 1) is neutral. |
 | `screen` | `tuple[float, ...]` | Required | RGB screen factors in channel order R, G, B; (0, 0, 0) is neutral. |
 
+<a id="zipzi-values-autoeyeblinkdef"></a>
+
+## zipzi.values.AutoEyeBlinkDef
+
+```python
+class AutoEyeBlinkDef(Value)
+```
+
+Cubism automatic eye blink timing, in seconds. Playback owns the seed,
+next deadline and current phase.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `max_wait` | `float` | Required |  |
+| `closing` | `float` | Required |  |
+| `closed` | `float` | Required |  |
+| `opening` | `float` | Required |  |
+
 <a id="zipzi-values-blendmode"></a>
 
 ## zipzi.values.BlendMode
@@ -132,6 +152,23 @@ Compositing mode used when drawing a drawable.
 | `NORMAL` | `'normal'` | Use normal compositing. |
 | `ADDITIVE` | `'additive'` | Use additive compositing. |
 | `MULTIPLICATIVE` | `'multiplicative'` | Use multiplicative compositing. |
+
+<a id="zipzi-values-breathdef"></a>
+
+## zipzi.values.BreathDef
+
+```python
+class BreathDef(Value)
+```
+
+A sinusoidal contribution at an explicit time in seconds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `period` | `float` | Required | Positive cycle duration in seconds. |
+| `center` | `float` | Required | Vertical offset in parameter units. |
+| `amplitude` | `float` | Required | Nonnegative peak deviation from the center. |
+| `phase` | `float` | Required | Initial phase in radians. |
 
 <a id="zipzi-values-controldomain"></a>
 

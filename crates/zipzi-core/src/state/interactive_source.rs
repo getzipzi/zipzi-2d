@@ -118,6 +118,14 @@ impl DocumentState {
             })
     }
 
+    pub fn breath_mapping(&self) -> ScalarMapping {
+        self.editor_state()
+            .breath_preset
+            .map_or(ScalarMapping::Breath, |preset| ScalarMapping::Periodic {
+                preset,
+            })
+    }
+
     pub fn breath_binding(&self) -> Option<StageBinding> {
         (!self.breath_preview_parameters().is_empty()).then(|| StageBinding {
             owner: self.id().into(),
@@ -185,7 +193,7 @@ impl DocumentState {
             append_mapping(
                 graph,
                 binding,
-                ScalarMapping::Breath,
+                self.breath_mapping(),
                 Input {
                     id: "time".into(),
                     name: "Time".into(),
