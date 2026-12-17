@@ -385,7 +385,7 @@ fn routes<'a>(
             active.contains(id),
         )
         .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
-        let needs = requirements::Requirements::build(graph, &schedules, id, c);
+        let needs = requirements::Requirements::build(graph, &schedules, id, c)?;
         schedules.get_mut(id).unwrap().needs = needs;
     }
     // Check all keys once per source, including curves without a caller.
@@ -586,6 +586,9 @@ fn link<'a>(
                         }
                         continue;
                     };
+                    if matches!(def, FunctionDef::ScalarGrid(_)) && !input.domain.is_axis() {
+                        continue;
+                    }
                     let Domain::Control(ControlDomain {
                         minimum, maximum, ..
                     }) = input.domain

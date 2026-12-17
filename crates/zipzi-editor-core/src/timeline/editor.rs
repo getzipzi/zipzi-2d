@@ -24,6 +24,7 @@ impl FunctionView {
         let (lo, hi) = match self.axis.domain {
             Domain::Control(d) | Domain::Degrees(d) => (d.minimum, d.maximum),
             Domain::Weight => (0., 1.),
+            Domain::Value { .. } => unreachable!("only coordinate inputs have a ruler"),
             Domain::Seconds { duration, .. } => (0., duration),
         };
         (lo.into(), hi.into())

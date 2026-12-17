@@ -57,7 +57,7 @@ impl FunctionEditor {
                     return menu;
                 };
                 let model = doc.skeletal_document();
-                let axis = &at.view.axis;
+                let axis = at.axis();
                 let Domain::Control(_) = axis.domain else {
                     return menu;
                 };
@@ -148,7 +148,7 @@ impl FunctionEditor {
         let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) else {
             return;
         };
-        let axis = &at.view.axis.id;
+        let axis = &at.axis().id;
         let mut drawn = std::collections::HashSet::new();
         let mut previous = HashMap::new();
         for item in &frame.contributions {
@@ -455,8 +455,7 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.control_key_weight"))
                     .on_click(move |_, window, cx| {
                         let call = weight.clone().unwrap_or_else(guid);
-                        let mut edits =
-                            vec![point(&call, &at.view.axis.id, Unit::Weight, at.at, w)];
+                        let mut edits = vec![point(&call, &at.axis().id, Unit::Weight, at.at, w)];
                         if weight.is_none() {
                             let mut edit = edit.clone();
                             if let FunctionEdit::ApplyControl { weight, .. } = &mut edit {
@@ -593,7 +592,7 @@ fn link_edits(
     weight: f32,
     id: String,
 ) -> Vec<FunctionEdit> {
-    let axis = &at.view.axis;
+    let axis = at.axis();
     let Domain::Control(domain) = axis.domain else {
         return vec![];
     };
@@ -766,7 +765,7 @@ impl FunctionEditor {
             .flex_shrink_0()
             .gap_2()
             .p_1()
-            .child(format!("{} → {}", form.at.view.axis.name, form.label))
+            .child(format!("{} → {}", form.at.axis().name, form.label))
             .child(
                 Button::new("link-mode")
                     .xsmall()
@@ -789,7 +788,7 @@ impl FunctionEditor {
                         m
                     }),
             );
-        let Domain::Control(domain) = form.at.view.axis.domain else {
+        let Domain::Control(domain) = form.at.axis().domain else {
             return None;
         };
         for (i, id, label) in [

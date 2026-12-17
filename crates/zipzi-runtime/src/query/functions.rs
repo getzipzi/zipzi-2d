@@ -85,6 +85,7 @@ pub(super) fn definition(
         scalar_inputs: Vec<(&'a str, zipzi_core::function::Unit)>,
         scalar_outputs: Vec<(&'a str, zipzi_core::function::Unit)>,
         session_outputs: Vec<&'a str>,
+        value_inputs: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
         presets: &'a [Application],
     }
     let program = s.function_snapshot()?;
@@ -98,6 +99,7 @@ pub(super) fn definition(
                 .filter(|names| !names.is_empty()),
             scalar_inputs: program.scalar_inputs(id),
             scalar_outputs: program.scalar_outputs(id),
+            value_inputs: program.value_inputs(id),
             session_outputs: match body {
                 FunctionDef::Composite(c) => c
                     .outputs

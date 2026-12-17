@@ -192,6 +192,7 @@ impl Protocol {
             "editor_mesh_generate_job",
             "sourced_queries",
             "function_inspection_v5",
+            "function_values_v5",
             "isolated_drafts",
             "sessions",
             "jobs",

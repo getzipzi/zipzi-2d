@@ -8200,6 +8200,24 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Pass a scalar unchanged. Only outputs that read the port depend on it.\nAll other variants describe axes shared by the entire call.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "value",
+          "rust_name": "Value"
+        },
+        {
           "fields": [
             {
               "doc": "",

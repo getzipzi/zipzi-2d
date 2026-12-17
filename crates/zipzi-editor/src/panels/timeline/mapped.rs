@@ -102,7 +102,7 @@ impl FunctionEditor {
         let title = format!("{}  ·  {}", m.source.name, t!("timeline.call_map_key"));
         let range = format!(
             "{} = {}    →    {}   0 … {} {}",
-            at.view.axis.name,
+            at.axis().name,
             axis::number(at.at.into()),
             m.source.name,
             axis::number(m.source.duration.into()),
@@ -125,7 +125,7 @@ impl FunctionEditor {
         )
         .tooltip(t!("timeline.call_map_key"))
         .on_click(move |_, w, cx| {
-            let (call, driver, axis) = (call.clone(), driver.clone(), pos.view.axis.id.clone());
+            let (call, driver, axis) = (call.clone(), driver.clone(), pos.axis().id.clone());
             confirm(
                 host.clone(),
                 pos.clone(),

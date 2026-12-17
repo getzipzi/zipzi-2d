@@ -5,6 +5,7 @@ use std::ops::Range;
 
 #[derive(Debug, Clone, Copy)]
 enum Operand {
+    Unrequested,
     Constant(f32),
     Parameter(usize),
     Local(usize),
@@ -178,10 +179,19 @@ impl Layout {
             );
             return Some(vec![index; requested.len()]);
         };
+        let schedule = &p.schedules[id];
         let mut local = Inputs::new();
         for (name, a) in &call.arguments {
             local.insert(name.as_str(), Operand::Local(self.args.len()));
-            self.args.push((operand(a, inputs, ports), None));
+            let source = if requested
+                .iter()
+                .any(|port| schedule.reads_input(name, port))
+            {
+                operand(a, inputs, ports)
+            } else {
+                Operand::Unrequested
+            };
+            self.args.push((source, None));
         }
         for input in &c.inputs {
             let Operand::Local(slot) = local[input.id.as_str()] else {
@@ -189,13 +199,12 @@ impl Layout {
             };
             self.args[slot].1 = Some(input.domain);
         }
-        let schedule = &p.schedules[id];
         let mut demand = vec![HashSet::new(); c.calls.len()];
         for &port in requested {
             let e = &c.outputs[schedule.outputs[port]];
             demand[schedule.calls[&e.call_id]].insert(e.output_id.as_str());
         }
-        schedule.propagate_demand(c, &mut demand, None);
+        schedule.propagate_demand(c, &mut demand, &p.schedules, |_, _| {});
         let mut results = Ports::new();
         for &j in &schedule.order {
             if demand[j].is_empty() {
@@ -231,20 +240,22 @@ struct ResultSlot {
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct Results {
-    args: Vec<f32>,
+    args: Vec<Option<f32>>,
     slots: Vec<ResultSlot>,
 }
 
 impl Results {
     pub(super) fn estimated_bytes(&self) -> usize {
-        self.args.capacity() * size_of::<f32>() + self.slots.capacity() * size_of::<ResultSlot>()
+        self.args.capacity() * size_of::<Option<f32>>()
+            + self.slots.capacity() * size_of::<ResultSlot>()
     }
 
     fn read(&self, source: Operand, parameters: &[f32]) -> Option<f32> {
         match source {
             Operand::Parameter(n) => Some(parameters[n]),
             Operand::Constant(x) => Some(x),
-            Operand::Local(n) => Some(self.args[n]),
+            Operand::Unrequested => None,
+            Operand::Local(n) => self.args[n],
             Operand::Output(n) => self.slots[n].value.scalar(),
         }
     }
@@ -290,7 +301,7 @@ impl ControlWorkspace {
             self.parameters.push(control_input(port, values)?);
         }
         let results = &mut self.next;
-        results.args.resize(layout.args.len(), 0.);
+        results.args.resize(layout.args.len(), None);
         results.slots.clear();
         results.slots.reserve(layout.nodes.len());
         for op in &layout.order {
@@ -312,10 +323,11 @@ impl ControlWorkspace {
                         contribution: None,
                     };
                     for j in node.args.clone() {
-                        let source = layout.args[j].0;
-                        let Some(x) = results.read(source, &self.parameters) else {
+                        let (source, domain) = layout.args[j];
+                        let x = results.read(source, &self.parameters);
+                        if x.is_none() && !matches!(domain, Some(Domain::Value { .. })) {
                             break;
-                        };
+                        }
                         results.args[j] = x;
                         result.filled += 1;
                     }
@@ -323,8 +335,22 @@ impl ControlWorkspace {
                         // Only an active occurrence enters the callee's domain.
                         // Inactive samples expose the caller's raw prefix.
                         for j in node.args.clone() {
-                            if let Some(domain) = layout.args[j].1 {
-                                results.args[j] = coordinate(domain, results.args[j]);
+                            if let (Some(domain), Some(value)) = (layout.args[j].1, results.args[j])
+                            {
+                                if !domain.is_axis() && !domain.contains(value) {
+                                    let call = node.call(p);
+                                    let formal =
+                                        call.arguments.keys().nth(j - node.args.start).unwrap();
+                                    return Err(Status::error(
+                                        "INVALID_FUNCTION_VALUE",
+                                        format!(
+                                            "{}/{formal} via {}",
+                                            call.function_id,
+                                            layout.path(p, i).join("/")
+                                        ),
+                                    ));
+                                }
+                                results.args[j] = Some(coordinate(domain, value));
                             }
                         }
                         let FunctionDef::Composite(scope) = &p.graph.functions[&node.owner] else {
@@ -335,8 +361,10 @@ impl ControlWorkspace {
                         if !matches!(def, FunctionDef::Composite(_)) {
                             let args = &results.args[node.args.clone()];
                             result.value = if let FunctionDef::ScalarOp(op) = def {
-                                scalar::sample(&call.id, *op, |i| args[usize::from(slots[i])])
-                                    .map_err(|error| scalar::at(error, &layout.path(p, i)))?
+                                scalar::sample(&call.id, *op, |i| {
+                                    args[usize::from(slots[i])].unwrap()
+                                })
+                                .map_err(|error| scalar::at(error, &layout.path(p, i)))?
                             } else {
                                 p.leaf(scope, call, def, &mut self.grid, |port| {
                                     let index = call
@@ -344,10 +372,10 @@ impl ControlWorkspace {
                                         .keys()
                                         .position(|id| id == port)
                                         .expect("validated argument");
-                                    args[index]
+                                    args[index].unwrap()
                                 })?
                             };
-                            if !matches!(def, FunctionDef::Curve(curve) if args[0] < curve.initial.time)
+                            if !matches!(def, FunctionDef::Curve(curve) if args[0].unwrap() < curve.initial.time)
                             {
                                 result.contribution = result.value.scalar();
                             }
@@ -418,7 +446,10 @@ impl ControlFrame {
         let slots = layout.outputs.get(&i)?;
         let mut samples = Samples::new();
         for &port in ports {
-            let result = results.slots[slots[port]];
+            let Some(&slot) = slots.get(port) else {
+                continue;
+            };
+            let result = results.slots[slot];
             let node = &layout.nodes[result.origin];
             let leaf = node.call(p);
             let path = layout.path(p, result.origin);
@@ -428,6 +459,7 @@ impl ControlFrame {
                 .cloned()
                 .zip(results.args[node.args.clone()].iter().copied())
                 .take(result.filled)
+                .filter_map(|(name, v)| v.map(|x| (name, x)))
                 .collect();
             samples.insert(
                 port.to_owned(),

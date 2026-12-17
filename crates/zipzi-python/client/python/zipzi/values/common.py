@@ -153,6 +153,14 @@ class Domain(Value):
     _type = 'Domain'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class DomainValue(Domain):
+    """Pass a scalar unchanged. Only outputs that read the port depend on it.
+    All other variants describe axes shared by the entire call.
+    """
+    _variant = 'value'
+    unit: Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class DomainControl(Domain):
     """Control variant of Domain.
     """
@@ -802,23 +810,24 @@ __all__ = [
     'AnimationDeletionImpact', 'Appearance', 'AutoEyeBlinkDef', 'BlendMode',
     'BreathDef', 'ControlDomain', 'DependencyEdge', 'DependencyNode',
     'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
-    'DependencySpecial', 'Domain', 'DomainControl', 'DomainDegrees',
-    'DomainWeight', 'DomainSeconds', 'DraftSource', 'FunctionArgument',
-    'FunctionCallAddress', 'FunctionCallAddressLocal', 'FunctionCallAddressPath', 'FunctionEdit',
-    'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
-    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
-    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
-    'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
-    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
-    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
-    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue', 'FunctionValueInput',
-    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
-    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
-    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
-    'SliderSourceBone', 'SlotColorChannel', 'Status', 'Unit',
-    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'DependencySpecial', 'Domain', 'DomainValue', 'DomainControl',
+    'DomainDegrees', 'DomainWeight', 'DomainSeconds', 'DraftSource',
+    'FunctionArgument', 'FunctionCallAddress', 'FunctionCallAddressLocal', 'FunctionCallAddressPath',
+    'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
+    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
+    'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput',
+    'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument',
+    'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput',
+    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

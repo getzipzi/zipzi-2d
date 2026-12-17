@@ -506,7 +506,7 @@ fn apply(
                 .find(|i| i.id == port)
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", &port))?
                 .domain;
-            if !x.contains(coordinate) || !y.contains(value) {
+            if !x.is_axis() || !x.contains(coordinate) || !y.contains(value) {
                 return Err(Status::error("INVALID_FUNCTION_COORDINATE", &call));
             }
             if create {
@@ -573,7 +573,7 @@ fn apply(
                 .find(|i| i.id == axis)
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", &axis))?
                 .domain;
-            if !domain.contains(coordinate) || !value.is_finite() {
+            if !domain.is_axis() || !domain.contains(coordinate) || !value.is_finite() {
                 return Err(Status::error("INVALID_FUNCTION_COORDINATE", &call));
             }
             if let Some(old) = c.calls.iter().find(|p| p.id == call) {

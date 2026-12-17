@@ -486,6 +486,8 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　两条独立输出反例的每列达到预期。Ratio 1.4、负 Distance、超过子曲线时长的原始 Seconds 均能无损通过传值端口，只有明确的消费者执行限制。已有坐标轴、时间循环、未激活和缓存回放对照通过。普通和详细路径不因只查询某个兄弟输出而改变结果。
 
+**5.1 实施记录**　v53 增加 `Domain::Value { unit }`，已有四种域保留轴语义。编译器为传值输入记录稀疏依赖，角色联动按各输出实际的前序写入排序。保留结果按端口复用。独立查询仍需完整签名，向下检查局部实参时只追溯这次检查需要的来源。Python 入口见[传值端口](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#pass-a-scalar-without-an-axis)。对照用例覆盖[求值与反馈](../../crates/zipzi-core/src/function/program_tests/value_inputs.rs)、[无轴编辑](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)和[两种 Python 会话的往返](../../crates/zipzi-python/tests/test_kernel.py)。
+
 ### 5.2　精确提取和显式应用预设
 
 1. **拆命令。** 盘点动作插入、工作台、SDK 和 Python 示例中的 AddCall 使用处，逐个说明是否采用默认目标。将真实导出与目标预设分开查询和预览，覆盖两个目标共用一个输出的情况。

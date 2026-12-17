@@ -12,7 +12,7 @@ pub struct DefinitionView {
     pub values: Arguments,
     pub path: Vec<String>,
     root: String,
-    pub(crate) instance: Option<String>,
+    pub instance: Option<String>,
     pub(crate) parent_values: Arguments,
 }
 
@@ -172,7 +172,11 @@ impl Editor {
                 path,
                 values,
                 inputs: body.inputs.clone(),
-                axis: body.inputs.first().map(|i| i.id.clone()),
+                axis: body
+                    .inputs
+                    .iter()
+                    .find(|i| i.domain.is_axis())
+                    .map(|i| i.id.clone()),
             };
             Tab {
                 definition: definition.into(),
@@ -210,9 +214,9 @@ impl Editor {
         );
         let view = self.definition_view().unwrap();
         ensure!(
-            view.inputs
-                .iter()
-                .any(|i| i.id == input && i.domain.contains(value)),
+            view.inputs.iter().any(|i| i.id == input
+                && (!select_axis || i.domain.is_axis())
+                && i.domain.contains(value)),
             "Input outside function domain"
         );
         let session = self.active_session_mut().unwrap();
@@ -389,12 +393,16 @@ impl FunctionTabs {
                     (p.id.clone(), value)
                 })
                 .collect();
-            if !view
-                .axis
-                .as_ref()
-                .is_some_and(|id| view.values.contains_key(id))
-            {
-                view.axis = body.inputs.first().map(|p| p.id.clone());
+            if !view.axis.as_ref().is_some_and(|id| {
+                body.inputs
+                    .iter()
+                    .any(|p| p.id == *id && p.domain.is_axis())
+            }) {
+                view.axis = body
+                    .inputs
+                    .iter()
+                    .find(|i| i.domain.is_axis())
+                    .map(|p| p.id.clone());
             }
             view.inputs.clone_from(&body.inputs);
             self.generation = self.generation.wrapping_add(1);
@@ -405,6 +413,6 @@ impl FunctionTabs {
 fn initial_value(domain: Domain) -> f32 {
     match domain {
         Domain::Control(d) | Domain::Degrees(d) => d.default_value,
-        Domain::Seconds { .. } | Domain::Weight => 0.,
+        Domain::Seconds { .. } | Domain::Weight | Domain::Value { .. } => 0.,
     }
 }

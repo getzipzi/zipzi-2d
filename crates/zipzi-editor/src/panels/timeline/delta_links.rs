@@ -19,7 +19,7 @@ impl FunctionEditor {
         if !channels.inspector {
             return;
         }
-        let axis = &at.view.axis.id;
+        let axis = &at.axis().id;
         for (index, id) in model.blend_binding_order().iter().enumerate() {
             let Some(b) = model.blend_binding(id) else {
                 continue;

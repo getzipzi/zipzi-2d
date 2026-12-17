@@ -22,6 +22,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.DependencyRoleSpecial](values-common.md#zipzi-values-dependencyrolespecial)
 - [zipzi.values.DependencySpecial](values-common.md#zipzi-values-dependencyspecial)
 - [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+- [zipzi.values.DomainValue](values-common.md#zipzi-values-domainvalue)
 - [zipzi.values.DomainControl](values-common.md#zipzi-values-domaincontrol)
 - [zipzi.values.DomainDegrees](values-common.md#zipzi-values-domaindegrees)
 - [zipzi.values.DomainWeight](values-common.md#zipzi-values-domainweight)
@@ -327,7 +328,24 @@ class Domain(Value)
 
 Domain variants; inspect subclasses for constructors.
 
-Variants: [DomainControl](values-common.md#zipzi-values-domaincontrol), [DomainDegrees](values-common.md#zipzi-values-domaindegrees), [DomainWeight](values-common.md#zipzi-values-domainweight), [DomainSeconds](values-common.md#zipzi-values-domainseconds)
+Variants: [DomainValue](values-common.md#zipzi-values-domainvalue), [DomainControl](values-common.md#zipzi-values-domaincontrol), [DomainDegrees](values-common.md#zipzi-values-domaindegrees), [DomainWeight](values-common.md#zipzi-values-domainweight), [DomainSeconds](values-common.md#zipzi-values-domainseconds)
+
+<a id="zipzi-values-domainvalue"></a>
+
+## zipzi.values.DomainValue
+
+```python
+class DomainValue(Domain)
+```
+
+Pass a scalar unchanged. Only outputs that read the port depend on it.
+All other variants describe axes shared by the entire call.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `Unit` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-domaincontrol"></a>
 

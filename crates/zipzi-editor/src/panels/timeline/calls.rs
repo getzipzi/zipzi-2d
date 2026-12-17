@@ -22,11 +22,56 @@ pub(super) struct Address {
     pub document: DocumentId,
     pub target: zipzi_editor_core::InspectionContextToken,
     pub revision: ContentId,
-    pub view: FunctionView,
+    pub view: PortView,
     pub at: f32,
 }
 
+/// Port edits also work on constant definitions without a coordinate.
+#[derive(Clone, PartialEq)]
+pub(super) struct PortView {
+    pub instance: Option<String>,
+    pub path: Vec<String>,
+    pub definition: String,
+    pub axis: Option<zipzi_core::function::Input>,
+    pub fixed: zipzi_core::function::Arguments,
+}
+impl From<FunctionView> for PortView {
+    fn from(v: FunctionView) -> Self {
+        Self {
+            instance: v.instance,
+            path: v.path,
+            definition: v.definition,
+            axis: Some(v.axis),
+            fixed: v.fixed,
+        }
+    }
+}
+impl PortView {
+    pub(super) fn definition(v: &zipzi_editor_core::DefinitionView) -> (Self, f32) {
+        if let Some((view, at)) = v.axis_view() {
+            return (view.into(), at);
+        }
+        (
+            Self {
+                instance: v.instance.clone(),
+                path: v.path.clone(),
+                definition: v.definition.clone(),
+                axis: None,
+                fixed: v.values.clone(),
+            },
+            0.,
+        )
+    }
+}
 impl Address {
+    /// Only tracks with a ruler use this accessor. Port menus use view.axis.
+    pub(super) fn axis(&self) -> &zipzi_core::function::Input {
+        self.view
+            .axis
+            .as_ref()
+            .expect("track requires a coordinate")
+    }
+
     pub(super) fn apply(
         &self,
         owner: &WeakEntity<EditorView>,
@@ -83,7 +128,7 @@ impl Address {
         if editor.edit_target() == zipzi_editor_core::EditTarget::Definition {
             return editor
                 .definition_view()
-                .and_then(|v| v.axis_view())
+                .map(PortView::definition)
                 .is_some_and(|(v, at)| v == self.view && at == self.at);
         }
         if !matches!(
@@ -93,12 +138,13 @@ impl Address {
             return false;
         }
         if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling) {
-            doc.parameter_timeline()
-                .is_some_and(|p| p.context == self.view && p.cursor == self.at)
+            doc.parameter_timeline().is_some_and(|p| {
+                PortView::from(p.context.clone()) == self.view && p.cursor == self.at
+            })
         } else {
             editor
                 .timeline_projection()
-                .is_some_and(|p| p.context == self.view)
+                .is_some_and(|p| PortView::from(p.context.clone()) == self.view)
                 && editor
                     .animation()
                     .is_some_and(|a| !a.playing && a.edit_time == self.at)
@@ -196,7 +242,7 @@ pub(super) fn confirm_action(
         return;
     }
     let text = match field {
-        Field::Number(v, ..) | Field::Independent(v) => axis::number(f64::from(v)),
+        Field::Number(v, ..) | Field::Independent(v) => v.to_string(),
         Field::Name(ref name) => name.clone(),
         Field::Immediate => {
             let _ = owner.update(cx, |o, cx| {
@@ -477,7 +523,7 @@ struct Lane {
 }
 impl Lane {
     fn set_constant(&self, owner: WeakEntity<EditorView>, w: &mut Window, cx: &mut App) {
-        let input = match self.address.view.axis.domain {
+        let input = match self.address.axis().domain {
             Domain::Seconds { fps, .. } => axis::frame_label(self.address.at, fps),
             _ => axis::number(self.address.at.into()),
         };
@@ -545,7 +591,7 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
         return vec![];
     };
     let mut inputs = address.view.fixed.clone();
-    inputs.insert(address.view.axis.id.clone(), address.at);
+    inputs.insert(address.axis().id.clone(), address.at);
     c.calls
         .iter()
         .filter_map(|edge| {
@@ -578,7 +624,7 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                 follows_input: matches!(argument, Argument::Input(_)),
             };
             if let Some((source, shared)) =
-                ports::mapping_curve(program, c, argument, &address.view.axis.id)
+                ports::mapping_curve(program, c, argument, &address.axis().id)
                 && let FunctionDef::Curve(_) = program.definition(&source.function_id)?
             {
                 lane.external = shared;
@@ -663,7 +709,7 @@ impl FunctionEditor {
             target: e.inspection_context_token().unwrap(),
             document,
             revision: model.content_id(),
-            view: projection.context.clone(),
+            view: projection.context.clone().into(),
             at: time.min(projection.duration as f32),
         };
         let choices = model
@@ -920,7 +966,7 @@ impl FunctionEditor {
                                     arguments: vec![FunctionArgument {
                                         port: "time".into(),
                                         value: FunctionValue::Input {
-                                            input: here.view.axis.id.clone(),
+                                            input: here.axis().id.clone(),
                                         },
                                     }],
                                 };
@@ -1152,7 +1198,7 @@ impl FunctionEditor {
                 argument: FunctionArgument {
                     port: lane.port.clone(),
                     value: FunctionValue::Input {
-                        input: lane.address.view.axis.id.clone(),
+                        input: lane.address.axis().id.clone(),
                     },
                 },
             },
@@ -1377,7 +1423,7 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
     };
     let Ok(values) = program.sample(
         owner,
-        &std::collections::BTreeMap::from([(lane.address.view.axis.id.clone(), lane.address.at)]),
+        &std::collections::BTreeMap::from([(lane.address.axis().id.clone(), lane.address.at)]),
     ) else {
         return vec![];
     };

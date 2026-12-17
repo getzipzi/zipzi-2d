@@ -294,7 +294,7 @@ impl FunctionEditor {
                     target: editor.inspection_context_token()?,
                     document: editor.active_id()?,
                     revision: model.content_id(),
-                    view: projection.context.clone(),
+                    view: projection.context.clone().into(),
                     at: editor.animation()?.edit_time,
                 };
                 for edge in model.function_calls(&projection.clip_id) {

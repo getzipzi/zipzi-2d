@@ -4,15 +4,6 @@ use super::*;
 
 pub(super) const MAX_OPERANDS: usize = 5;
 
-fn accepts(unit: Unit, value: f32) -> bool {
-    value.is_finite()
-        && match unit {
-            Unit::Seconds => value >= 0.,
-            Unit::Weight => (0. ..=1.).contains(&value),
-            _ => true,
-        }
-}
-
 pub(super) fn validate(id: &str, op: ScalarOp) -> Result<(), Status> {
     match op {
         ScalarOp::Add { unit } | ScalarOp::Subtract { unit } | ScalarOp::Multiply { unit }
@@ -20,7 +11,7 @@ pub(super) fn validate(id: &str, op: ScalarOp) -> Result<(), Status> {
         {
             Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", id))
         }
-        ScalarOp::Constant { unit, value } if !accepts(unit, value) => {
+        ScalarOp::Constant { unit, value } if !unit.accepts(value) => {
             Err(Status::error("INVALID_FUNCTION_CONSTANT", id))
         }
         _ => Ok(()),
@@ -33,7 +24,7 @@ pub(super) fn validate_call(call: &Call, op: ScalarOp) -> Result<(), Status> {
         _ => None,
     };
     for (port, unit) in op.ports() {
-        if literal(port).is_some_and(|x| !accepts(unit, x)) {
+        if literal(port).is_some_and(|x| !unit.accepts(x)) {
             return Err(Status::error(
                 "INVALID_FUNCTION_CONSTANT",
                 format!("{}/{}", call.id, port),
@@ -80,7 +71,7 @@ pub(super) fn sample(
     input: impl Fn(usize) -> f32,
 ) -> Result<SampleValue, Status> {
     for (i, (name, unit)) in op.ports().enumerate() {
-        if !accepts(unit, input(i)) {
+        if !unit.accepts(input(i)) {
             return Err(Status::error(
                 "INVALID_FUNCTION_VALUE",
                 format!("{id}/{name}"),

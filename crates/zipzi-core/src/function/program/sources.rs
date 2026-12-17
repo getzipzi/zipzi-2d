@@ -304,28 +304,39 @@ impl Index {
                 row.definition = Some(program.definition_at(root, &row.path)?.into());
                 row.weight = app.control.as_ref().map(|mix| mix.weight.clone());
                 if id == CHARACTER_INSTANCE {
-                    let mut stack = vec![row.path[0].as_str()];
-                    if let Some(Argument::Output { call_id, .. }) = &row.weight {
-                        stack.push(call_id);
+                    let (source, export) = schedule.export(body, &app.output_id)?;
+                    let mut stack = vec![(source.id.as_str(), export.output_id.as_str())];
+                    if let Some(Argument::Output { call_id, output_id }) = &row.weight {
+                        stack.push((call_id, output_id));
                     }
                     let mut inputs = BTreeSet::new();
                     let mut seen = HashSet::new();
-                    while let Some(call) = stack.pop() {
-                        if !seen.insert(call) {
+                    while let Some((call, output)) = stack.pop() {
+                        if !seen.insert((call, output)) {
                             continue;
                         }
                         let c = &body.calls[schedule.calls[call]];
-                        for arg in c.arguments.values() {
+                        for (formal, arg) in &c.arguments {
+                            if !Schedule::reads(&program.schedules, c, formal, output) {
+                                continue;
+                            }
                             match arg {
                                 Argument::Input(input) => {
                                     inputs.insert(input.clone());
                                 }
-                                Argument::Output { call_id, .. } => stack.push(call_id),
+                                Argument::Output { call_id, output_id } => {
+                                    stack.push((call_id, output_id))
+                                }
                                 Argument::Constant { .. } => {}
                             }
                         }
                         if let Some(w) = &c.weights {
-                            stack.extend(w.table.iter().chain(&w.constraints).map(String::as_str));
+                            stack.extend(
+                                w.table
+                                    .iter()
+                                    .chain(&w.constraints)
+                                    .map(|id| (id.as_str(), "")),
+                            );
                         }
                     }
                     row.inputs = inputs.into_iter().collect();

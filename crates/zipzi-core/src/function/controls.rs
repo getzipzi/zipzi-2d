@@ -150,10 +150,11 @@ impl ControlPlan {
             .collect();
         // Calls and applications share one DAG. An application depends on
         // its producers and the preceding contribution to the same target.
-        let n = c.calls.len();
-        let mut deps = vec![Vec::new(); n + apps.len()];
+        let n = apps.len();
+        let mut deps = vec![Vec::new(); n];
+        let mut sources = vec![Vec::new(); n];
         let mut previous = HashMap::new();
-        let mut ports = vec![HashSet::new(); n];
+        let mut ports = vec![HashSet::new(); c.calls.len()];
         let mut pending = Vec::new();
         for (i, app) in apps.iter().enumerate() {
             let Target::Control {
@@ -188,9 +189,9 @@ impl ControlPlan {
                     &export.output_id,
                 ));
             }
-            let node = n + i;
+            let node = i;
             pending.push(node);
-            deps[node].push(from);
+            sources[node].push((from, export.output_id.as_str()));
             if let Some(prior) = previous.insert(input_id.as_str(), node) {
                 deps[node].push(prior);
             }
@@ -226,33 +227,63 @@ impl ControlPlan {
                             ));
                         }
                         ports[j].insert(output_id.as_str());
-                        deps[node].push(j);
+                        sources[node].push((j, output_id.as_str()));
                     }
                     _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
                 }
             }
         }
-        // Keep all sampleable exports for later consumers and the dynamic
-        // weights above. Unconnected calls must not activate sibling outputs
-        // on a producer that happens to participate in the control pass.
-        for out in &c.outputs {
-            if !schedule.requires_session(&out.id) {
-                ports[schedule.calls[&out.call_id]].insert(out.output_id.as_str());
+        // Keep pre-physics siblings used by other applications, but don't
+        // demand an unconnected export just because it shares an occurrence.
+        for app in apps {
+            if !schedule.requires_session(&app.output_id) {
+                let (call, export) = schedule.export(c, &app.output_id)?;
+                ports[schedule.calls[&call.id]].insert(export.output_id.as_str());
             }
         }
-        schedule.propagate_demand(c, &mut ports, None);
-        for (i, call) in c.calls.iter().enumerate() {
-            for arg in call.arguments.values() {
-                match arg {
-                    Argument::Input(p) => {
-                        if let Some(&writer) = previous.get(p.as_str()) {
-                            deps[i].push(writer);
-                        }
+        schedule.propagate_demand(c, &mut ports, schedules, |_, _| {});
+        // An occurrence can have an output that feeds a parameter and
+        // another one that reads the updated parameter. Merge ports with
+        // identical predecessors only. Each upstream slot is still shared.
+        let mut groups: Vec<(usize, Vec<String>)> = Vec::new();
+        let mut producer = HashMap::new();
+        for &i in &schedule.order {
+            let call = &c.calls[i];
+            let mut requested: Vec<_> = ports[i].drain().collect();
+            requested.sort_unstable();
+            let mut together = HashMap::new();
+            for port in requested {
+                let mut reads = Vec::new();
+                for (formal, arg) in &call.arguments {
+                    if !Schedule::reads(schedules, call, formal, port) {
+                        continue;
                     }
-                    Argument::Output { call_id, .. } => deps[i].push(schedule.calls[call_id]),
-                    _ => {}
+                    match arg {
+                        Argument::Input(p) => {
+                            if let Some(&writer) = previous.get(p.as_str()) {
+                                reads.push(writer);
+                            }
+                        }
+                        Argument::Output { call_id, output_id } => {
+                            reads.push(producer[&(schedule.calls[call_id], output_id.as_str())])
+                        }
+                        Argument::Constant { .. } => {}
+                    }
                 }
+                reads.sort_unstable();
+                reads.dedup();
+                let node = *together.entry(reads.clone()).or_insert_with(|| {
+                    let index = deps.len();
+                    deps.push(reads);
+                    groups.push((i, Vec::new()));
+                    index
+                });
+                groups[node - n].1.push(port.to_owned());
+                producer.insert((i, port), node);
             }
+        }
+        for (node, edges) in sources.into_iter().enumerate() {
+            deps[node].extend(edges.iter().map(|edge| producer[edge]));
         }
         // Visit only predecessors of control applications. Ordinary shape
         // calls and their dependencies remain in the geometry pass.
@@ -275,12 +306,11 @@ impl ControlPlan {
         }
         let mut steps = Vec::new();
         while let Some(i) = ready.pop_front() {
-            if i < n {
-                let mut requested: Vec<_> = ports[i].drain().map(str::to_owned).collect();
-                requested.sort_unstable();
-                steps.push(Step::Call(i, requested));
-            } else if let Target::Control { input_id, .. } = &apps[i - n].target {
-                steps.push(Step::Apply(i - n, domains[input_id.as_str()]));
+            if i >= n {
+                let (call, requested) = &mut groups[i - n];
+                steps.push(Step::Call(*call, std::mem::take(requested)));
+            } else if let Target::Control { input_id, .. } = &apps[i].target {
+                steps.push(Step::Apply(i, domains[input_id.as_str()]));
             }
             for &reader in &readers[i] {
                 count[reader] -= 1;
@@ -293,10 +323,10 @@ impl ControlPlan {
             let mut seen = HashMap::new();
             let mut chain = Vec::new();
             loop {
-                let label = if node < n {
-                    c.calls[node].id.clone()
+                let label = if node >= n {
+                    c.calls[groups[node - n].0].id.clone()
                 } else {
-                    let app = &apps[node - n];
+                    let app = &apps[node];
                     let Target::Control { input_id, .. } = &app.target else {
                         unreachable!()
                     };
@@ -408,7 +438,7 @@ impl FunctionProgram {
                         &mut frame.trace(),
                         |id, port| sample(id, port).scalar(),
                     )?;
-                    frame.samples.insert(*i, results);
+                    frame.samples.entry(*i).or_default().extend(results);
                 }
                 Step::Apply(i, domain) => {
                     let app = &instance.applications[*i];

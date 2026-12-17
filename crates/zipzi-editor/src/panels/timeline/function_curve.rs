@@ -40,7 +40,7 @@ impl Selection {
                 let address = &target.address;
                 let description = format!(
                     "{} · {}",
-                    address.view.axis.name,
+                    address.axis().name,
                     axis::number(address.at.into())
                 );
                 confirm_action(
@@ -479,7 +479,7 @@ impl FunctionEditor {
         }
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let b = bounds.clone();
-        let scale = super::ports::scale(address.view.axis.domain);
+        let scale = super::ports::scale(address.axis().domain);
         let seconds = call.is_some() && self.seconds;
         let cursor = address.at;
         let mut row = div()
@@ -766,13 +766,13 @@ impl FunctionEditor {
             None => {
                 if x.abs() >= 1.
                     && d.snap
-                    && let Domain::Seconds { fps, .. } = d.address.view.axis.domain
+                    && let Domain::Seconds { fps, .. } = d.address.axis().domain
                 {
                     coordinate = (coordinate * fps).round() / fps;
                 }
-                let (lo, hi) = d.address.view.bounds();
+                let (lo, hi) = super::definition::bounds(d.address.axis().domain);
                 Edit::Move {
-                    coordinate: coordinate.clamp(lo as f32, hi as f32),
+                    coordinate: coordinate.clamp(lo, hi),
                     value: value.clamp(d.limits.0, d.limits.1),
                 }
             }

@@ -53,24 +53,62 @@ impl FunctionProgram {
     pub fn call_input_axes(&self, owner: &str, preferred: &str) -> HashMap<&str, &str> {
         let mut axes = HashMap::new();
         if let Some(FunctionDef::Composite(body)) = self.definition(owner) {
+            let coordinates: HashSet<_> = body
+                .inputs
+                .iter()
+                .filter(|p| p.domain.is_axis())
+                .map(|p| p.id.as_str())
+                .collect();
+            let mut sources = HashMap::new();
             for &index in &self.schedules[owner].order {
                 let call = &body.calls[index];
-                for arg in call.arguments.values() {
-                    let axis = match arg {
-                        Argument::Input(id) => id.as_str(),
-                        Argument::Output { call_id, .. } => {
-                            let Some(&axis) = axes.get(call_id.as_str()) else {
-                                continue;
-                            };
-                            axis
+                let mut select = |output: &str| {
+                    let mut selected = None;
+                    for (formal, arg) in &call.arguments {
+                        if !Schedule::reads(&self.schedules, call, formal, output) {
+                            continue;
                         }
-                        Argument::Constant { .. } => continue,
-                    };
-                    if axis == preferred {
-                        axes.insert(call.id.as_str(), axis);
-                        break;
+                        let axis = match arg {
+                            Argument::Input(id) if coordinates.contains(id.as_str()) => id.as_str(),
+                            Argument::Output { call_id, output_id } => {
+                                let Some(&axis) =
+                                    sources.get(&(call_id.as_str(), output_id.as_str()))
+                                else {
+                                    continue;
+                                };
+                                axis
+                            }
+                            _ => continue,
+                        };
+                        selected.get_or_insert(axis);
+                        if axis == preferred {
+                            selected = Some(axis);
+                            break;
+                        }
                     }
-                    axes.entry(call.id.as_str()).or_insert(axis);
+                    if let Some(axis) = selected {
+                        if axis == preferred {
+                            axes.insert(call.id.as_str(), axis);
+                        } else {
+                            axes.entry(call.id.as_str()).or_insert(axis);
+                        }
+                    }
+                    selected
+                };
+                if let Some(FunctionDef::Composite(child)) = self.definition(&call.function_id) {
+                    let resolved: Vec<_> = child
+                        .outputs
+                        .iter()
+                        .filter_map(|output| {
+                            select(&output.id)
+                                .map(|axis| ((call.id.as_str(), output.id.as_str()), axis))
+                        })
+                        .collect();
+                    sources.extend(resolved);
+                } else if let Some(axis) = select("") {
+                    for (output, _) in self.scalar_outputs(&call.function_id) {
+                        sources.insert((call.id.as_str(), output), axis);
+                    }
                 }
             }
         }

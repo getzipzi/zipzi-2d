@@ -69,6 +69,7 @@ pub struct FunctionProgram {
 
 fn coordinate(domain: Domain, v: f32) -> f32 {
     match domain {
+        Domain::Value { .. } => v,
         Domain::Control(c) | Domain::Degrees(c) => {
             crate::evaluation::parameters::normalize(&c, v).0
         }
@@ -108,6 +109,7 @@ fn timing(scope: &Composite, call: &Call, curve: &Curve) -> (f32, bool) {
 #[derive(Debug, Default)]
 struct Trace<'a> {
     path: &'a [String],
+    inspect: Vec<HashSet<String>>,
     override_inputs: Option<&'a Arguments>,
     found: Option<Arguments>,
     controls: Option<&'a ControlFrame>,
@@ -331,6 +333,36 @@ impl FunctionProgram {
         self.sample_outputs(root, inputs, &outputs)
     }
 
+    /// Sparse value dependencies. All declared axes are common prerequisites.
+    pub fn value_inputs(&self, root: &str) -> BTreeMap<&str, Vec<&str>> {
+        let mut result = BTreeMap::<_, Vec<_>>::new();
+        if let Some(s) = self.schedules.get(root) {
+            for (input, output) in s.consumers() {
+                result.entry(output).or_default().push(input);
+            }
+            for ids in result.values_mut() {
+                ids.sort_unstable();
+            }
+        }
+        result
+    }
+
+    /// Shared axes and the values actually read, in signature order.
+    pub fn output_inputs(&self, root: &str, output: &str) -> Option<Vec<&str>> {
+        let FunctionDef::Composite(c) = self.definition(root)? else {
+            return None;
+        };
+        let schedule = &self.schedules[root];
+        schedule.outputs.get(output)?;
+        Some(
+            c.inputs
+                .iter()
+                .filter(|p| schedule.reads_input(&p.id, output))
+                .map(|p| p.id.as_str())
+                .collect(),
+        )
+    }
+
     pub fn requires_session(&self, root: &str, output: &str) -> bool {
         self.schedules
             .get(root)
@@ -380,6 +412,59 @@ impl FunctionProgram {
         self.eval(root, inputs, outputs, &mut vec![], &mut Trace::default())
     }
 
+    // An argument query requests every formal of the selected call. At
+    // ancestors walk only the argument edges that can reach that selection.
+    fn inspection(&self, root: &str, path: &[String]) -> Vec<HashSet<String>> {
+        let mut chain = Vec::new();
+        let mut owner = root;
+        for key in path {
+            let Some(FunctionDef::Composite(body)) = self.definition(owner) else {
+                unreachable!()
+            };
+            let schedule = &self.schedules[owner];
+            let call = &body.calls[schedule.calls[key]];
+            chain.push((schedule, body, call));
+            owner = &call.function_id;
+        }
+        let mut result = Vec::new();
+        let mut selected = None;
+        for (schedule, body, call) in chain.into_iter().rev() {
+            let requested: HashSet<String> = selected
+                .take()
+                .unwrap_or_else(|| call.arguments.keys().cloned().collect());
+            let mut inputs: HashSet<_> = body
+                .inputs
+                .iter()
+                .filter(|i| i.domain.is_axis())
+                .map(|i| i.id.clone())
+                .collect();
+            let mut pending: Vec<_> = requested.iter().map(|k| &call.arguments[k]).collect();
+            let mut seen = HashSet::new();
+            while let Some(edge) = pending.pop() {
+                match edge {
+                    Argument::Input(id) => {
+                        inputs.insert(id.clone());
+                    }
+                    Argument::Output { call_id, output_id }
+                        if seen.insert((call_id, output_id)) =>
+                    {
+                        let from = &body.calls[schedule.calls[call_id]];
+                        for (port, arg) in &from.arguments {
+                            if Schedule::reads(&self.schedules, from, port, output_id) {
+                                pending.push(arg);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            result.push(requested);
+            selected = Some(inputs);
+        }
+        result.reverse();
+        result
+    }
+
     /// Inspect a call even when none of its outputs are exported from the root.
     pub fn arguments_at(
         &self,
@@ -389,6 +474,7 @@ impl FunctionProgram {
     ) -> Result<Arguments, Status> {
         self.definition_at(root, path)?;
         let mut trace = Trace {
+            inspect: self.inspection(root, path),
             path,
             ..Default::default()
         };
@@ -409,6 +495,7 @@ impl FunctionProgram {
         self.definition_at(root, path)?;
         self.check_outputs(root, outputs)?;
         let mut trace = Trace {
+            inspect: self.inspection(root, path),
             path,
             override_inputs: Some(local),
             found: None,
@@ -464,9 +551,23 @@ impl FunctionProgram {
         let mut local = Arguments::new();
         for port in &c.inputs {
             let err = |code: &str| Status::error(code, format!("{id}/{}", port.id));
-            let v = *inputs
-                .get(&port.id)
-                .ok_or_else(|| err("MISSING_FUNCTION_INPUT"))?;
+            let Some(&v) = inputs.get(&port.id) else {
+                // Missing nested Value entries represent inactive or unrequested
+                // edges. Root inputs and explicit replacements are complete.
+                if !path.is_empty()
+                    && !port.domain.is_axis()
+                    && !(trace.path == path.as_slice() && trace.override_inputs.is_some())
+                {
+                    continue;
+                }
+                return Err(err("MISSING_FUNCTION_INPUT"));
+            };
+            if !port.domain.is_axis() && !port.domain.contains(v) {
+                return Err(Status::error(
+                    "INVALID_FUNCTION_VALUE",
+                    format!("{id}/{} via {}", port.id, path.join("/")),
+                ));
+            }
             if !v.is_finite() || (path.is_empty() && !port.domain.contains(v)) {
                 return Err(err("INVALID_FUNCTION_COORDINATE"));
             }
@@ -475,7 +576,7 @@ impl FunctionProgram {
         if local.len() != inputs.len() {
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", id));
         }
-        if trace.path == path.as_slice() {
+        if trace.path == path.as_slice() && local.len() == c.inputs.len() {
             trace.found = Some(local.clone());
         }
 
@@ -497,33 +598,46 @@ impl FunctionProgram {
             .strip_prefix(path.as_slice())
             .and_then(|p| p.first())
             .and_then(|step| schedule.calls.get(step))
-            .copied();
-        if let Some(i) = trace_call.filter(|&i| schedule.blocked_arguments(i)) {
+            .copied()
+            .filter(|_| path.len() < trace.inspect.len());
+        if let Some(i) = trace_call {
             let call = &c.calls[i];
-            return Err(session_error(
-                &self.graph,
-                &self.schedules,
-                id,
-                &call.id,
-                call,
-                "",
-            ));
+            for (formal, arg) in &call.arguments {
+                if !trace.inspect[path.len()].contains(formal) {
+                    continue;
+                }
+                if let Argument::Output { call_id, output_id } = arg {
+                    let j = schedule.calls[call_id];
+                    let producer = &c.calls[j];
+                    if schedule.blocked_call(&self.graph, &self.schedules, producer, output_id) {
+                        return Err(session_error(
+                            &self.graph,
+                            &self.schedules,
+                            id,
+                            &format!("{}.{formal} ← {call_id}.{output_id}", call.id),
+                            producer,
+                            output_id,
+                        ));
+                    }
+                    demand[j].insert(output_id);
+                }
+            }
         }
-        schedule.propagate_demand(c, &mut demand, trace_call);
         let mut results = vec![Samples::new(); c.calls.len()];
+        schedule.propagate_demand(c, &mut demand, &self.schedules, |i, ports| {
+            if path.is_empty() && trace_call != Some(i) {
+                if let Some(previous) = trace.controls.and_then(|f| f.retained(self, i, ports)) {
+                    ports.retain(|port| !previous.contains_key(*port));
+                    results[i] = previous;
+                }
+            }
+        });
         for &i in &schedule.order {
             if demand[i].is_empty() && Some(i) != trace_call {
                 continue;
             }
-            if path.is_empty() {
-                if let Some(previous) = trace.controls.and_then(|f| f.retained(self, i, &demand[i]))
-                {
-                    results[i] = previous;
-                    continue;
-                }
-            }
             let ports: Vec<_> = demand[i].iter().copied().collect();
-            results[i] = self.invoke(
+            let fresh = self.invoke(
                 c,
                 &c.calls[i],
                 &local,
@@ -532,6 +646,7 @@ impl FunctionProgram {
                 trace,
                 |call, output| results[schedule.calls[call]][output].scalar(),
             )?;
+            results[i].extend(fresh);
         }
         Ok(selected
             .into_iter()
@@ -553,22 +668,39 @@ impl FunctionProgram {
         let mut sampled = Samples::new();
         let mut args = Arguments::new();
         let mut active = true;
-        for (formal, arg) in &call.arguments {
-            let v = match arg {
-                Argument::Input(p) => local[p],
-                Argument::Constant { value, .. } => *value,
-                Argument::Output { call_id, output_id } => {
-                    let Some(v) = read(call_id, output_id) else {
-                        active = false;
-                        break;
-                    };
-                    v
-                }
-            };
-            args.insert(formal.clone(), v);
-        }
-        path.push(call.id.clone());
         let callee = &call.function_id;
+        let child = self.schedules.get(callee);
+        path.push(call.id.clone());
+        let inspecting = trace
+            .inspect
+            .get(path.len() - 1)
+            .filter(|_| trace.path.starts_with(path));
+        for (formal, arg) in &call.arguments {
+            let by_value = child.is_some_and(|s| s.is_value(formal));
+            if by_value
+                && !inspecting.is_some_and(|ports| ports.contains(formal))
+                && !ports
+                    .iter()
+                    .any(|port| child.unwrap().reads_input(formal, port))
+            {
+                continue;
+            }
+            let value = match arg {
+                Argument::Input(p) => local.get(p).copied(),
+                Argument::Constant { value, .. } => Some(*value),
+                Argument::Output { call_id, output_id } => read(call_id, output_id),
+            };
+            match value {
+                Some(v) => {
+                    args.insert(formal.clone(), v);
+                }
+                None if by_value => {}
+                None => {
+                    active = false;
+                    break;
+                }
+            }
+        }
         let def = self.definition(callee).expect("scheduled definition");
 
         if active && matches!(def, FunctionDef::Composite(_)) {

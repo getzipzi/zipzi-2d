@@ -79,7 +79,7 @@ impl FunctionEditor {
         if !channels.inspector {
             return;
         }
-        let Domain::Control(domain) = at.view.axis.domain else {
+        let Domain::Control(domain) = at.axis().domain else {
             return;
         };
         for id in model.skeletal_constraint_order() {
@@ -161,7 +161,7 @@ impl FunctionEditor {
                             && let Some(FunctionDef::Curve(curve)) =
                                 model.function_definition(&local.function_id)
                             && local.arguments.get(&curve.input_id).and_then(|a| a.input())
-                                == Some(at.view.axis.id.as_str())
+                                == Some(at.axis().id.as_str())
                         {
                             let (at, call, host, title, desc) = (
                                 at.clone(),
@@ -171,7 +171,7 @@ impl FunctionEditor {
                                 format!("{old}{masks}"),
                             );
                             let mut args = at.view.fixed.clone();
-                            args.insert(at.view.axis.id.clone(), at.at);
+                            args.insert(at.axis().id.clone(), at.at);
                             let value = model
                                 .sample_calls(ROOT, &args)
                                 .ok()
@@ -193,7 +193,7 @@ impl FunctionEditor {
                                 })
                                 .on_click(move |_, w, cx| {
                                     let (call, axis, x) =
-                                        (call.clone(), at.view.axis.id.clone(), at.at);
+                                        (call.clone(), at.axis().id.clone(), at.at);
                                     let (lo, hi) = match unit {
                                         Unit::Weight => (0., 1.),
                                         Unit::Seconds => (0., f32::MAX),
@@ -227,7 +227,7 @@ impl FunctionEditor {
                         let key = |coordinate, value| FunctionEdit::ScalarKey {
                             owner: ROOT.into(),
                             call: call.clone(),
-                            axis: at.view.axis.id.clone(),
+                            axis: at.axis().id.clone(),
                             unit,
                             coordinate,
                             value,
@@ -235,7 +235,7 @@ impl FunctionEditor {
                         let text = format!(
                             "{} · {}  {} → {}",
                             t!("timeline.constraint_curve"),
-                            at.view.axis.name,
+                            at.axis().name,
                             range.0,
                             range.1
                         );

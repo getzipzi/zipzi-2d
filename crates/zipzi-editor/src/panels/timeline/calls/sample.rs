@@ -27,7 +27,7 @@ impl Lane {
             owner: self.address.view.definition.clone(),
             call: self.call.clone(),
             port: self.port.clone(),
-            axis: self.address.view.axis.id.clone(),
+            axis: self.address.axis().id.clone(),
             create: self.curve.is_none(),
             curve,
             coordinate: self.address.at,

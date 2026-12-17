@@ -29,7 +29,7 @@ pub(super) fn validate_domain(id: &str, d: Domain) -> Result<(), Status> {
             }
             Ok(())
         }
-        Domain::Weight => Ok(()),
+        Domain::Value { .. } | Domain::Weight => Ok(()),
     }
 }
 
@@ -78,6 +78,7 @@ pub(super) fn curve_limits(id: &str, c: &Curve) -> Result<CurveLimits, Status> {
             end: c.maximum,
             restricted: false,
         },
+        Domain::Value { .. } => return Err(Status::error("INVALID_CURVE_DOMAIN", id)),
         Domain::Weight => CurveLimits {
             end: 1.,
             restricted: false,
@@ -195,19 +196,29 @@ impl Schedule {
         Ok((&c.calls[*call], export))
     }
 
-    /// Call arguments are eager. Both the fixed playback layout and a
-    /// one-off query must include every producer used to enter a call.
+    /// Playback and one-off sampling share the exact same demand closure.
     pub(super) fn propagate_demand<'a>(
         &self,
         c: &'a Composite,
         demand: &mut [HashSet<&'a str>],
-        trace_call: Option<usize>,
+        schedules: &HashMap<String, Schedule>,
+        mut retain: impl FnMut(usize, &mut HashSet<&'a str>),
     ) {
         for &i in self.order.iter().rev() {
-            if demand[i].is_empty() && Some(i) != trace_call {
+            if !demand[i].is_empty() {
+                retain(i, &mut demand[i]);
+            }
+            if demand[i].is_empty() {
                 continue;
             }
-            for arg in c.calls[i].arguments.values() {
+            let call = &c.calls[i];
+            for (formal, arg) in &call.arguments {
+                if !demand[i]
+                    .iter()
+                    .any(|port| Self::reads(schedules, call, formal, port))
+                {
+                    continue;
+                }
                 if let Argument::Output { call_id, output_id } = arg {
                     demand[self.calls[call_id]].insert(output_id.as_str());
                 }

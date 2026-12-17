@@ -90,7 +90,7 @@ fn compatible_sources(
 fn default_value(input: &Input) -> f32 {
     match input.domain {
         Domain::Control(d) | Domain::Degrees(d) => d.default_value,
-        Domain::Seconds { .. } | Domain::Weight => 0.,
+        Domain::Seconds { .. } | Domain::Weight | Domain::Value { .. } => 0.,
     }
 }
 
@@ -210,7 +210,9 @@ impl FunctionEditor {
             return None;
         }
         let mut values = address.view.fixed.clone();
-        values.insert(address.view.axis.id.clone(), address.at);
+        if let Some(axis) = &address.view.axis {
+            values.insert(axis.id.clone(), address.at);
+        }
         let args = program
             .arguments_at(
                 &address.view.definition,
@@ -253,11 +255,17 @@ impl FunctionEditor {
                 Some(source) if source != name => format!("{source} → {name}  {reading}"),
                 _ => format!("{name} = {reading}"),
             };
-            let producer = mapping_curve(program, body, &edge.arguments[id], &address.view.axis.id)
+            let producer = address
+                .view
+                .axis
+                .as_ref()
+                .and_then(|axis| mapping_curve(program, body, &edge.arguments[id], &axis.id))
                 .filter(|(_, shared)| !shared)
                 .map(|(source, _)| source.function_id.clone());
             let connected = matches!(edge.arguments[id], Argument::Output { .. });
-            let keyable = declaration.is_some() && (!connected || producer.is_some());
+            let keyable = address.view.axis.is_some()
+                && declaration.is_some()
+                && (!connected || producer.is_some());
             let id = SharedString::from(format!("function-port-{call}-{port_id}"));
             row = row.child(
                 compact::button(Button::new(id))
@@ -326,7 +334,7 @@ impl FunctionEditor {
                                                     owner,
                                                     call: call.clone(),
                                                     port: port.clone(),
-                                                    axis: at.view.axis.id.clone(),
+                                                    axis: at.axis().id.clone(),
                                                     create: curve.is_none(),
                                                     curve: curve.clone().unwrap_or_else(|| {
                                                         uuid::Uuid::new_v4().to_string()

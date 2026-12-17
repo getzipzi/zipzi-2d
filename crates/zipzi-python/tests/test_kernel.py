@@ -1888,6 +1888,50 @@ class Lifecycle(ObservationCases):
                 self.assertEqual(second['instance'], last['binding']['instance_id'])
                 self.assertEqual(trace['contributions'][-1]['after'], 15.)
 
+    def test_function_v5_value_ports_are_independent_and_persist(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            self.assertIn('function_values_v5', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v3/joy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            units = {'amount': v.Unit.RATIO, 'delta': v.Unit.DISTANCE, 'time': v.Unit.SECONDS}
+            inputs = tuple(v.Input(id=k, name=k, domain=v.DomainValue(unit=u))
+                           for k, u in units.items())
+            edits = [v.FunctionEditCreateComposite(id='raw', name='Values', inputs=inputs)]
+            for key, unit in units.items():
+                edits.extend((
+                    v.FunctionEditAddScalarOp(owner='raw', id=key, function='read-' + key,
+                        operation=v.ScalarOpMin(unit=unit), arguments=tuple(
+                            v.FunctionArgument(port=p, value=v.FunctionValueInput(input=key))
+                            for p in ('a', 'b'))),
+                    v.FunctionEditExportOutput(owner='raw', id=key, call=key, output='value')))
+            values = {'amount': 1.4, 'delta': -10., 'time': 25.}
+            query = v.QueryFunctionSamples(definition='raw', inputs=values, outputs=())
+
+            def check(reader):
+                detail = reader.query(v.QueryFunctionDefinition(definition='raw')).value
+                self.assertEqual(set(detail['value_inputs']), set(values))
+                result = reader.query(query).value
+                for name, value in values.items():
+                    self.assertEqual(tuple(detail['value_inputs'][name]), (name,))
+                    self.assertAlmostEqual(result[name]['value']['value'], value)
+
+            with session.draft('Pass values unchanged') as draft:
+                draft.apply(v.CommandFunction(edits=tuple(edits)))
+                check(draft)
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(query)
+            session.redo()
+            path = Path(folder) / 'values.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            check(session)
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(replace(query, inputs=dict(values, time=-1.)))
+
     def test_function_v5_paged_occurrences_and_scoped_readers(self):
         with self.factory() as runtime:
             self.assertIn('function_inspection_v5', runtime.capabilities())

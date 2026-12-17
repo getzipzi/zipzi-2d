@@ -289,6 +289,11 @@ pub struct Input {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Domain {
+    /// Pass a scalar unchanged. Only outputs that read the port depend on it.
+    /// All other variants describe axes shared by the entire call.
+    Value {
+        unit: Unit,
+    },
     Control(ControlDomain),
     Degrees(ControlDomain),
     Weight,
@@ -337,9 +342,24 @@ pub enum Unit {
     Ratio,
 }
 
+impl Unit {
+    pub fn accepts(self, value: f32) -> bool {
+        value.is_finite()
+            && match self {
+                Self::Weight => (0.0..=1.0).contains(&value),
+                Self::Seconds => value >= 0.,
+                _ => true,
+            }
+    }
+}
+
 impl Domain {
+    pub fn is_axis(self) -> bool {
+        !matches!(self, Self::Value { .. })
+    }
     pub fn unit(self) -> Unit {
         match self {
+            Self::Value { unit } => unit,
             Self::Seconds { .. } => Unit::Seconds,
             Self::Degrees(_) => Unit::Degrees,
             Self::Weight => Unit::Weight,
@@ -349,6 +369,7 @@ impl Domain {
     pub fn contains(self, value: f32) -> bool {
         value.is_finite()
             && match self {
+                Self::Value { unit } => unit.accepts(value),
                 Self::Seconds { duration, .. } => (0.0..=duration).contains(&value),
                 Self::Control(d) | Self::Degrees(d) => (d.minimum..=d.maximum).contains(&value),
                 Self::Weight => (0.0..=1.0).contains(&value),

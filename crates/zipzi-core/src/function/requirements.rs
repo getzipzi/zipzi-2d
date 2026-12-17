@@ -1,5 +1,5 @@
 //! Export forwarding identifies the owner of a value. Sampling also needs
-//! every argument of the chosen occurrence, including unexported producers.
+//! the axes and only those value inputs actually read by a requested port.
 use super::*;
 use std::fmt::Write;
 
@@ -79,9 +79,13 @@ impl<'a> Leaf<'a> {
 
 #[derive(Debug, Default)]
 pub(super) struct Requirements {
-    // First blocking formal in the call's sorted arguments. No expanded paths.
-    via: HashMap<usize, usize>,
+    // Formal indices in deterministic map order. Different outputs can be
+    // blocked by different arguments of the same occurrence.
+    via: HashMap<usize, Vec<(usize, String)>>,
     outputs: HashSet<usize>,
+    // Only Value inputs are indexed. An axis is a prerequisite of every
+    // output, including outputs with no direct edge to the axis.
+    consumers: HashMap<String, HashSet<String>>,
 }
 
 impl Requirements {
@@ -90,28 +94,117 @@ impl Requirements {
         schedules: &HashMap<String, Schedule>,
         root: &str,
         c: &Composite,
-    ) -> Self {
+    ) -> Result<Self, Status> {
         let s = &schedules[root];
         let mut needs = Self::default();
+        for p in &c.inputs {
+            if !p.domain.is_axis() {
+                needs.consumers.insert(p.id.clone(), HashSet::new());
+            }
+        }
         for &i in &s.order {
-            let blocked = c.calls[i].arguments.values().position(|arg| {
+            for (n, (formal, arg)) in c.calls[i].arguments.iter().enumerate() {
                 let Argument::Output { call_id, output_id } = arg else {
-                    return false;
+                    continue;
                 };
                 let j = s.calls[call_id];
-                needs.via.contains_key(&j) || hosted(graph, schedules, &c.calls[j], output_id)
-            });
-            if let Some(port) = blocked {
-                needs.via.insert(i, port);
+                if needs
+                    .blocker(j, &c.calls[j], output_id, schedules)
+                    .is_some()
+                    || hosted(graph, schedules, &c.calls[j], output_id)
+                {
+                    needs.via.entry(i).or_default().push((n, formal.clone()));
+                }
             }
         }
+        let mut budget = MAX_EXPANDED_CALLS;
         for (index, e) in c.outputs.iter().enumerate() {
             let i = s.calls[&e.call_id];
-            if needs.via.contains_key(&i) || hosted(graph, schedules, &c.calls[i], &e.output_id) {
+            if needs
+                .blocker(i, &c.calls[i], &e.output_id, schedules)
+                .is_some()
+                || hosted(graph, schedules, &c.calls[i], &e.output_id)
+            {
                 needs.outputs.insert(index);
             }
+            if needs.consumers.is_empty() {
+                continue;
+            }
+            let mut pending = vec![(i, e.output_id.as_str())];
+            let mut seen = HashSet::new();
+            while let Some((j, port)) = pending.pop() {
+                if !seen.insert((j, port)) {
+                    continue;
+                }
+                let call = &c.calls[j];
+                for (formal, arg) in &call.arguments {
+                    if !Schedule::reads(schedules, call, formal, port) {
+                        continue;
+                    }
+                    budget = budget
+                        .checked_sub(1)
+                        .ok_or_else(|| Status::error("FUNCTION_BUDGET", root))?;
+                    match arg {
+                        Argument::Input(name) => {
+                            if let Some(uses) = needs.consumers.get_mut(name) {
+                                uses.insert(e.id.clone());
+                            }
+                        }
+                        Argument::Output { call_id, output_id } => {
+                            pending.push((s.calls[call_id], output_id))
+                        }
+                        Argument::Constant { .. } => {}
+                    }
+                }
+            }
         }
-        needs
+        Ok(needs)
+    }
+
+    fn blocker(
+        &self,
+        i: usize,
+        call: &Call,
+        port: &str,
+        schedules: &HashMap<String, Schedule>,
+    ) -> Option<usize> {
+        self.via
+            .get(&i)?
+            .iter()
+            .find(|(_, formal)| port.is_empty() || Schedule::reads(schedules, call, formal, port))
+            .map(|(n, _)| *n)
+    }
+}
+
+impl Schedule {
+    pub(super) fn reads(
+        schedules: &HashMap<String, Schedule>,
+        call: &Call,
+        formal: &str,
+        port: &str,
+    ) -> bool {
+        schedules
+            .get(&call.function_id)
+            .is_none_or(|s| s.reads_input(formal, port))
+    }
+
+    pub(super) fn reads_input(&self, formal: &str, port: &str) -> bool {
+        self.needs
+            .consumers
+            .get(formal)
+            .is_none_or(|ports| ports.contains(port))
+    }
+
+    pub(super) fn consumers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.needs.consumers.iter().flat_map(|(input, outputs)| {
+            outputs
+                .iter()
+                .map(move |output| (input.as_str(), output.as_str()))
+        })
+    }
+
+    pub(super) fn is_value(&self, formal: &str) -> bool {
+        self.needs.consumers.contains_key(formal)
     }
 }
 
@@ -148,11 +241,10 @@ impl Schedule {
         call: &Call,
         port: &str,
     ) -> bool {
-        self.needs.via.contains_key(&self.calls[&call.id]) || hosted(graph, schedules, call, port)
-    }
-
-    pub fn blocked_arguments(&self, i: usize) -> bool {
-        self.needs.via.contains_key(&i)
+        self.needs
+            .blocker(self.calls[&call.id], call, port, schedules)
+            .is_some()
+            || hosted(graph, schedules, call, port)
     }
 }
 
@@ -173,7 +265,7 @@ pub(super) fn session_error<'a>(
         let FunctionDef::Composite(c) = &graph.functions[owner] else {
             unreachable!()
         };
-        if let Some(&n) = s.needs.via.get(&s.calls[&call.id]) {
+        if let Some(n) = s.needs.blocker(s.calls[&call.id], call, port, schedules) {
             let (formal, Argument::Output { call_id, output_id }) =
                 call.arguments.iter().nth(n).unwrap()
             else {

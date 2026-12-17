@@ -4118,3 +4118,96 @@ fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
         assert_ne!(reused.calls[0].arguments, reused.calls[1].arguments);
     });
 }
+
+#[gpui_kit::test]
+fn value_only_definition_edits_raw_numbers_without_a_ruler(cx: &mut TestAppContext) {
+    use zipzi_core::function::{Domain, FunctionEdit, Input, Unit};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("values.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let plan = doc
+        .plan_functions(vec![FunctionEdit::CreateComposite {
+            id: "raw".into(),
+            name: "Raw".into(),
+            inputs: vec![Input {
+                id: "amount".into(),
+                name: "Amount".into(),
+                domain: Domain::Value { unit: Unit::Ratio },
+            }],
+        }])
+        .unwrap();
+    doc.execute_function(&plan).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        w.click("function-open", cx);
+        w.render_frame(cx);
+        w.click("open-definition-raw", cx);
+        w.render_frame(cx);
+        assert!(
+            h.view
+                .read(cx)
+                .editor
+                .function_projection()
+                .unwrap()
+                .axis
+                .is_none()
+        );
+        w.click("definition-input-amount", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("1.4", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.definition_view().unwrap().values["amount"],
+            1.4
+        );
+        w.click("definition-add-input", cx);
+        w.render_frame(cx);
+        w.click("input-value-Distance", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, _| {
+            let e = &mut v.editor;
+            let view = e.definition_view().unwrap();
+            assert_eq!(
+                view.inputs[1].domain,
+                Domain::Value {
+                    unit: Unit::Distance
+                }
+            );
+            assert_eq!(view.values["amount"], 1.4);
+            assert!(
+                e.set_function_input(e.active_id().unwrap(), "amount", 0., true)
+                    .is_err()
+            );
+            e.execute(EditorCommand::Undo).unwrap();
+            let view = e.definition_view().unwrap();
+            assert_eq!(view.inputs.len(), 1);
+            assert_eq!(view.values["amount"], 1.4);
+            assert!(view.axis.is_none());
+        });
+    });
+}

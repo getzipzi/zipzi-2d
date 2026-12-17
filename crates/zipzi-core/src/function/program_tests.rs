@@ -919,3 +919,5 @@ fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
     );
     assert!(locations("Performance").is_empty());
 }
+
+mod value_inputs;

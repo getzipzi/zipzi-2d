@@ -10,6 +10,7 @@ use zipzi_core::function::{Domain, FunctionDef};
 pub(super) fn bounds(domain: Domain) -> (f32, f32) {
     match domain {
         Domain::Control(d) | Domain::Degrees(d) => (d.minimum, d.maximum),
+        Domain::Value { unit } => super::scalar::bounds(unit),
         Domain::Weight => (0., 1.),
         Domain::Seconds { duration, .. } => (0., duration),
     }
@@ -32,14 +33,15 @@ impl FunctionEditor {
         let Some(FunctionDef::Composite(body)) = program.definition(&view.definition) else {
             return;
         };
-        let address = view.axis_view().map(|(context, at)| Address {
+        let (context, at) = calls::PortView::definition(view);
+        let address = &Address {
             target: editor.inspection_context_token().unwrap(),
             document,
             revision: model.content_id(),
             view: context,
             at,
-        });
-        if let Some(address) = &address {
+        };
+        {
             let mut bar = grid_row(30.).gap_1().child(
                 div()
                     .text_color(cx.theme().muted_foreground)
@@ -61,6 +63,10 @@ impl FunctionEditor {
                     _ => value.to_string(),
                 };
                 let name = input.name.clone();
+                let range = match input.domain {
+                    Domain::Value {unit} => super::scalar::unit_name(unit),
+                    _ => format!("{} … {}", min * scale, max * scale),
+                };
                 let id = input.id.clone();
                 let host = self.owner.clone();
                 let target = address.clone();
@@ -74,8 +80,17 @@ impl FunctionEditor {
                         ))))
                         .ghost()
                         .icon(IconName::SlidersHorizontal)
-                        .label(name.clone())
-                        .selected(input.id == address.view.axis.id)
+                        .label(if input.domain.is_axis() {
+                            name.clone()
+                        } else {
+                            format!(
+                                "{} · {}",
+                                name,
+                                super::scalar::unit_name(input.domain.unit())
+                            )
+                        })
+                        .selected(view.axis.as_ref() == Some(&input.id))
+                        .disabled(!input.domain.is_axis())
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |o, cx| {
                                 if !at.valid(o) {
@@ -99,7 +114,7 @@ impl FunctionEditor {
                                 host.clone(),
                                 target.clone(),
                                 name.clone(),
-                                format!("{} … {}", min * scale, max * scale),
+                                range.clone(),
                                 Field::Number(value * scale, min * scale, max * scale),
                                 move |e, doc, text| {
                                     e.set_function_input(
@@ -161,9 +176,8 @@ impl FunctionEditor {
                             })
                 })
                 .unwrap_or_else(|| edge.id.clone());
-            if let FunctionDef::ScalarOp(op) = def
-                && let Some(at) = &address
-            {
+            if let FunctionDef::ScalarOp(op) = def {
+                let at = address;
                 let export = body.outputs.iter().find(|e| e.call_id == edge.id);
                 let label = export
                     .map(|e| {
@@ -216,9 +230,7 @@ impl FunctionEditor {
                     &name,
                     format!("definition-call-{}", edge.id),
                     format!("definition-open-{}", edge.id),
-                    address
-                        .as_ref()
-                        .and_then(|at| self.port_controls(&model, at, edge, true)),
+                    self.port_controls(&model, address, edge, true),
                     go,
                     cx,
                 );
@@ -245,9 +257,11 @@ impl FunctionEditor {
                 )),
                 _ => None,
             };
-            if let (Some((source, initial, input)), Some(at)) = (scalar, &address)
+            let at = address;
+            if let Some((source, initial, input)) = scalar
+                && at.view.axis.is_some()
                 && edge.arguments.get(input).and_then(|arg| arg.input())
-                    == Some(at.view.axis.id.as_str())
+                    == Some(at.axis().id.as_str())
             {
                 let target = at.clone();
                 let title = name.clone();
@@ -255,7 +269,7 @@ impl FunctionEditor {
                 let can_key = editor.definition_key(&edge.id, value).is_ok();
                 let description = format!(
                     "{} = {}  ·  {} {}",
-                    at.view.axis.name,
+                    at.axis().name,
                     at.at,
                     t!("timeline.call_uses"),
                     program.locations(&view.definition).count()
@@ -315,7 +329,7 @@ impl FunctionEditor {
             } else if let Some(value) = sampled {
                 row = row.child(value.to_string());
             }
-            if address.is_none() {
+            if address.view.axis.is_none() {
                 channels.push(&name, 26., row);
             } else {
                 channels.properties(&edge.id, &name, name.clone(), row);

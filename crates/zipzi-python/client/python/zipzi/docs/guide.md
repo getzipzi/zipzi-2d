@@ -281,6 +281,25 @@ if isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
 Compare these fields directly. `repr` is a bounded diagnostic preview, so do not
 parse it to resolve references or compare complete geometry.
 
+### Pass a scalar without an axis
+
+Check for `function_values_v5` in `runtime.capabilities()`. Use a value port for
+an intermediate quantity whose unit matters but which has no sampling range.
+
+```python
+gain = v.Input(id="gain", name="Gain", domain=v.DomainValue(unit=v.Unit.RATIO))
+detail = session.query(v.QueryFunctionDefinition(definition=key)).value
+for output, unit in detail["scalar_outputs"]:
+    print(output, unit, detail["value_inputs"].get(output, ()))
+```
+
+`value_inputs` lists only the value ports required by each composite output.
+Each declared axis is also required for every output. Pass all declared inputs
+when sampling the definition directly. A nested inactive value affects just
+the outputs that read it. Ratios, distances, angles and controls accept any
+finite number. Weights must be between 0 and 1 inclusive. Seconds must be
+nonnegative. A curve applies its own sampling bounds when it reads the value.
+
 ### Inspect a function and its uses
 
 Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same

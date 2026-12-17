@@ -247,7 +247,7 @@ fn motion(e: &Editor, model: &DocumentState, p: &TimelineProjection, time: f32) 
         document,
         target,
         revision: model.content_id(),
-        view: p.context.clone(),
+        view: p.context.clone().into(),
         at,
     };
     let title = e.current_function_name().unwrap_or_default();
@@ -495,9 +495,8 @@ impl FunctionEditor {
                 true,
             ));
         }
-        if let FunctionChannels::Definition(v) = channels
-            && let Some((view, at)) = v.axis_view()
-        {
+        if let FunctionChannels::Definition(v) = channels {
+            let (view, at) = calls::PortView::definition(v);
             let model = document.skeletal_document();
             let address = calls::Address {
                 document: doc,

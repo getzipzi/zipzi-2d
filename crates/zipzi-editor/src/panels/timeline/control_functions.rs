@@ -46,7 +46,7 @@ impl FunctionEditor {
         let address = Address {
             target: editor.inspection_context_token()?,
             document: editor.active_id()?,
-            view: view.context.clone(),
+            view: view.context.clone().into(),
             at: view.cursor,
             revision: model.content_id(),
         };
@@ -183,7 +183,7 @@ impl FunctionEditor {
         let address = Address {
             target: h.read(cx).editor.inspection_context_token()?,
             document,
-            view: view.context.clone(),
+            view: view.context.clone().into(),
             at: view.cursor,
             revision: model.content_id(),
         };

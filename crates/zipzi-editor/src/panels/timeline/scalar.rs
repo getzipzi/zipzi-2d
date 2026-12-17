@@ -70,7 +70,7 @@ fn insert(
     name: &str,
 ) -> anyhow::Result<Vec<FunctionEdit>> {
     let owner = &at.view.definition;
-    let axis = &at.view.axis;
+    let axis = at.view.axis.as_ref();
     let (op, id) = if let ScalarOp::Constant { unit, .. } = op {
         let value = name.parse::<f32>()?;
         (
@@ -91,8 +91,9 @@ fn insert(
                 || port == "b" && matches!(op, ScalarOp::Lerp { .. });
             let input = if port == "k" {
                 inputs.iter().find(|p| p.domain.unit() == Unit::Weight)
-            } else if axis_input && unit == axis.domain.unit() {
-                Some(axis)
+            } else if axis_input {
+                axis.filter(|p| p.domain.unit() == unit)
+                    .or_else(|| inputs.iter().find(|p| p.domain.unit() == unit))
             } else {
                 None
             };
@@ -138,7 +139,7 @@ impl FunctionEditor {
     pub(super) fn scalar_tools(&self, model: &DocumentState, at: &Address) -> Div {
         let owner = self.owner.clone();
         let addr = at.clone();
-        let axis = at.view.axis.domain;
+        let axis = at.view.axis.as_ref().map(|p| p.domain.unit());
         let count = model
             .function_program()
             .unwrap()
@@ -171,12 +172,28 @@ impl FunctionEditor {
                         ..default
                     }),
                 ]);
+                domains.extend(
+                    [
+                        Unit::Control,
+                        Unit::Degrees,
+                        Unit::Weight,
+                        Unit::Seconds,
+                        Unit::Ratio,
+                        Unit::Distance,
+                    ]
+                    .map(|unit| Domain::Value { unit }),
+                );
                 for domain in domains {
                     let (host, at) = (owner.clone(), addr.clone());
                     let unit = domain.unit();
                     let name = unit_name(unit);
-                    let key = SharedString::from(format!("input-type-{unit:?}"));
-                    let label = name.clone();
+                    let (prefix, kind) = if domain.is_axis() {
+                        ("type", t!("timeline.input_axis"))
+                    } else {
+                        ("value", t!("timeline.input_value"))
+                    };
+                    let key = SharedString::from(format!("input-{prefix}-{unit:?}"));
+                    let label = format!("{kind} · {name}");
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
                             div().id(key.clone()).test_support().child(label.clone())
@@ -238,7 +255,14 @@ impl FunctionEditor {
                     let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
                     menu = menu.submenu(unit_name(unit), w, cx, move |menu, _, _| {
                         let mut menu = compact::menu(menu);
-                        for (index, op) in operations(unit, axis.unit()).into_iter().enumerate() {
+                        for (index, op) in operations(
+                            unit,
+                            axis.or_else(|| inputs.first().map(|p| p.domain.unit()))
+                                .unwrap_or(unit),
+                        )
+                        .into_iter()
+                        .enumerate()
+                        {
                             let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
                             let display = label(op);
                             let item = SharedString::from(format!("operation-{unit:?}-{index}"));

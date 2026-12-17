@@ -35,7 +35,7 @@ impl FunctionEditor {
             return;
         }
         use Setting::*;
-        let axis = &at.view.axis.id;
+        let axis = &at.axis().id;
         let breath = model
             .breath_preview_parameters()
             .iter()
@@ -100,7 +100,7 @@ impl FunctionEditor {
                                 div().id(key).test_support().child(display.clone())
                             })
                             .on_click(move |_, w, cx| {
-                                let axis = at.view.axis.id.clone();
+                                let axis = at.axis().id.clone();
                                 confirm_operation(
                                     host.clone(),
                                     at.clone(),
@@ -196,7 +196,7 @@ impl FunctionEditor {
                             }
                         } else {
                             menu = menu.item(
-                                item("auto-target", at.view.axis.name.clone(), Target, None)
+                                item("auto-target", at.axis().name.clone(), Target, None)
                                     .checked(breath),
                             );
                             for (key, label, setting, n) in [
