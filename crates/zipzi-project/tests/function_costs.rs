@@ -110,17 +110,28 @@ fn shared_constant() {
     }
 }
 
+const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v55.zipzi");
+const SMILE: &[u8] = include_bytes!("../../../fixtures/function_v4/smile-v57.zipzi");
+
 #[test]
 fn joy() {
-    let doc = support::load_native(include_bytes!(
-        "../../../fixtures/function_v3/joy-v55.zipzi"
-    ))
-    .unwrap();
+    compare_controls(JOY, false);
+}
+
+#[test]
+fn smile() {
+    compare_controls(SMILE, true);
+}
+
+fn compare_controls(seed: &[u8], smile: bool) {
+    let doc = support::load_native(seed).unwrap();
     let direct = support::prepare(&doc, |b| {
         b.edit_function_batch(
             ["apply-NarrowEyes", "apply-HappyFace"]
+                .into_iter()
+                .chain(smile.then_some("apply-Cheek"))
                 .map(|id| FunctionEdit::RemoveControl { id: id.into() })
-                .to_vec(),
+                .collect(),
         )
     });
     let parameter = |name: &str| {
@@ -137,7 +148,12 @@ fn joy() {
         if !linked {
             p.schedule_parameter_input(parameter("Smile"), 0.5, 0.8)
                 .unwrap();
-            p.schedule_parameter_input(eye, 0.5, 0.6).unwrap();
+            p.schedule_parameter_input(eye, 0.5, if smile { 0.8 } else { 0.6 })
+                .unwrap();
+            if smile {
+                p.schedule_parameter_input(parameter("Cheek"), 0.5, 0.4)
+                    .unwrap();
+            }
         }
         p
     };
@@ -180,14 +196,29 @@ fn joy() {
 
 #[test]
 fn shared_controls() {
+    measure_shared_controls(false);
+}
+
+#[test]
+fn shared_lerp() {
+    measure_shared_controls(true);
+}
+
+fn measure_shared_controls(lerp: bool) {
     for n in [1, 10, 100] {
         let mut graph = FunctionGraph::default();
         graph.functions.insert(
             "fixed".into(),
-            FunctionDef::Constant(Constant {
-                unit: Unit::Control,
-                value: 0.8,
-            }),
+            if lerp {
+                FunctionDef::ScalarOp(ScalarOp::Lerp {
+                    unit: Unit::Control,
+                })
+            } else {
+                FunctionDef::Constant(Constant {
+                    unit: Unit::Control,
+                    value: 0.8,
+                })
+            },
         );
         let mut definition = "fixed".to_owned();
         for layer in ["inner", "outer"] {
@@ -195,6 +226,17 @@ fn shared_controls() {
                 calls: vec![Call {
                     id: "child".into(),
                     function_id: definition,
+                    arguments: if lerp && layer == "inner" {
+                        [
+                            ("a", Unit::Control, 0.),
+                            ("b", Unit::Control, 1.),
+                            ("k", Unit::Weight, 0.8),
+                        ]
+                        .map(|(id, unit, value)| (id.into(), Argument::Constant { unit, value }))
+                        .into()
+                    } else {
+                        Default::default()
+                    },
                     ..Default::default()
                 }],
                 outputs: vec![Export {
@@ -286,10 +328,16 @@ fn shared_controls() {
 
 #[test]
 fn joy_replay_agrees_with_tracing_after_eviction_and_cancellation() {
-    let doc = support::load_native(include_bytes!(
-        "../../../fixtures/function_v3/joy-v55.zipzi"
-    ))
-    .unwrap();
+    compare_replay(JOY);
+}
+
+#[test]
+fn smile_replay_agrees_with_tracing_after_eviction_and_cancellation() {
+    compare_replay(SMILE);
+}
+
+fn compare_replay(seed: &[u8]) {
+    let doc = support::load_native(seed).unwrap();
     let joy = &doc.parameter_by_runtime_id("Joy").unwrap().id;
     let eye = &doc.parameter_by_runtime_id("EyeOpen").unwrap().id;
     let make = || {
