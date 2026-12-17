@@ -450,6 +450,10 @@ class Model:
     _session: Session = field(repr=False)
     source: v.QuerySource
 
+    def edit(self) -> Edit:
+        """Begin recording changes at this exact source."""
+        return Edit(self)
+
     @property
     def version(self) -> v.Version:
         if isinstance(self.source, v.QuerySourceDraft):
@@ -620,3 +624,6 @@ class Model:
     @property
     def applications(self) -> Items[Application]:
         return self._applications("character")
+
+
+from ._edit import Edit

@@ -50,7 +50,11 @@ def _run_steps[T](steps: Generator[Callable[[], Any], Any, T]) -> T:
         except StopIteration as done:
             return cast(T, done.value)
 
-    return run(next(steps))
+    try:
+        first = next(steps)
+    except StopIteration as done:
+        return cast(T, done.value)
+    return run(first)
 
 
 @dataclass(frozen=True, repr=False)

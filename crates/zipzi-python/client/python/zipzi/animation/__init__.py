@@ -17,3 +17,14 @@ from ._model import (
     Occurrence as Occurrence,
     Key as Key,
 )
+from ._edit import (
+    Edit as Edit,
+    Signal as Signal,
+    Call as Call,
+    FunctionBuilder as FunctionBuilder,
+    MotionBuilder as MotionBuilder,
+    ApplicationRef as ApplicationRef,
+    ParameterRef as ParameterRef,
+    TrackRef as TrackRef,
+    axis as axis,
+)
