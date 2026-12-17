@@ -438,3 +438,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 [FunctionBinding](../../crates/zipzi-core/src/function/program/connections.rs) 从冻结图解析调用实参或角色应用权重。可直接改线、插入带两端范围的 Remap，或在单位相同时重接映射前的来源。使用现有 SetArgument 或 ApplyControl 和 AddScalarOp 批量提交。FunctionWeightConnections 和 FunctionConnections 共用分页、试接和环检查。Python Local 和 Connected 均通过。
 
 SDK 验证 Happy 第 48 帧的 Blink 从第 10 帧变为第 5 帧，眼睛从 0 变为 0.5，眼皮骨角度从 18° 变为 9°。Idle 第 20 帧、Blink 和原曲线所有键保持原样。保存重开可接回原曲线。Joy 经 [0,1] → [0,0.5] 映射控制眼睛应用的权重，EyeOpen 反接自己会返回 CONTROL_CYCLE，失败不入历史。
+
+### 4.1 · 2 检查器与动作引用
+
+动作引用菜单提供半速、倍速、接回映射前的来源、跟随父时间和引用同单位的局部输出。应用权重菜单提供 Weight 输出、参数全域映射到 [0,1]、现有权重减半、接回同单位来源和固定为 1。改线先在 Draft 上计算当前帧的改前和改后值，失败时显示错误并禁用确认。解除时保留可复用的上游调用。任意映射端点由 SDK 指定。单输入定义的工具合为一行，保持矮面板中的第二条轨道可见。工作台 UI 性能组 33 项通过。

@@ -3301,3 +3301,111 @@ fn smile_strength(animation_layout: bool, cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui_kit::test]
+fn property_driver_review_retimes_blink_without_replacing_the_pace_curve(cx: &mut TestAppContext) {
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    let h = happy_at_48(cx);
+    for (action, button, before, after, count) in [
+        ("time-half-blink", "output-cancel", 18., 18., 0),
+        ("time-half-blink", "output-apply", 18., 9., 1),
+        ("time-restore-blink", "output-apply", 9., 18., 2),
+    ] {
+        let rotation = |doc: &Document| {
+            doc.skeletal_document()
+                .sample_motion_calls(HAPPY, 48. / 30.)
+                .unwrap()[1]
+                .1
+                .scalar()
+                .unwrap()
+        };
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("function-menu-blink", cx);
+            w.render_frame(cx);
+            w.click(action, cx);
+            w.render_frame(cx);
+            w.find("output-preview");
+            assert_eq!(rotation(h.document(cx)), before);
+            w.click(button, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let doc = h.document(cx);
+            assert_eq!(doc.history_lengths(), (count, 0));
+            assert_eq!(rotation(doc), after);
+            if count == 1 {
+                w.double_click("function-label-blink", cx);
+                w.render_frame(cx);
+                assert_eq!(h.editor(cx).animation().unwrap().edit_time, 5. / 30.);
+                w.click("function-back", cx);
+                w.render_frame(cx);
+                assert_eq!(h.editor(cx).animation().unwrap().edit_time, 48. / 30.);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let eye = model.parameter_by_runtime_id("EyeOpen").unwrap().id.clone();
+    let joy = model.parameter_by_runtime_id("Joy").unwrap().id.clone();
+    doc.set_preview_parameter(&joy, 0.5).unwrap();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("axis-linked", cx);
+        w.render_frame(cx);
+    });
+    for (action, count, expected) in [
+        (format!("weight-map-{eye}"), 0, 0.45),
+        (format!("weight-map-{joy}"), 1, 0.475),
+        ("weight-base-apply-NarrowEyes".into(), 2, 0.45),
+    ] {
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("weight-source-apply-NarrowEyes", cx);
+            w.render_frame(cx);
+            w.click(action, cx);
+            w.render_frame(cx);
+            w.find("output-preview");
+            w.click("output-apply", cx);
+            w.render_frame(cx);
+            if count == 0 {
+                w.find("output-preview");
+                w.click("output-cancel", cx);
+                w.render_frame(cx);
+            }
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |_, cx| {
+            let doc = h.document(cx);
+            assert_eq!(doc.history_lengths(), (count, 0));
+            let axis = doc.parameter_timeline().unwrap();
+            assert_eq!(axis.input_cursor, 0.5);
+            assert!((axis.cursor - expected).abs() < 1e-5, "{}", axis.cursor);
+        });
+    }
+}

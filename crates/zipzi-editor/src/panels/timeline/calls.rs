@@ -1142,8 +1142,9 @@ impl FunctionEditor {
         model: &DocumentState,
         lane: &Lane,
         enabled: bool,
-        _: &App,
+        cx: &Context<Self>,
     ) -> AnyElement {
+        let panel = cx.weak_entity();
         let lane = lane.clone();
         let owner = self.owner.clone();
         let snapshot = model.clone();
@@ -1256,28 +1257,91 @@ impl FunctionEditor {
                     }),
                 );
             }
-            for (label, action) in &choices {
-                let (address, host, action) = (lane.address.clone(), owner.clone(), action.clone());
-                let title = label.clone();
-                let name = lane.name.clone();
-                let label = title.clone();
-                m = m.item(
-                    PopupMenuItem::element(move |_, _| div().child(label.clone())).on_click(
-                        move |_, w, cx| {
-                            let action = action.clone();
-                            confirm(
-                                host.clone(),
-                                address.clone(),
-                                title.clone(),
-                                name.clone(),
-                                Field::Immediate,
-                                move |_| Ok(action.clone()),
-                                w,
-                                cx,
-                            )
-                        },
-                    ),
+            if let Some(program) = snapshot.function_program()
+                && let Ok(binding) =
+                    program.argument_binding(&lane.address.view.definition, &lane.call, &lane.port)
+            {
+                let old = super::drivers::source_name(
+                    &snapshot,
+                    &lane.address.view.definition,
+                    &binding.current,
                 );
+                let offer =
+                    |menu: PopupMenu, id: String, label: String, edits: Vec<FunctionEdit>| {
+                        let panel = panel.clone();
+                        let lane = lane.clone();
+                        let description = format!("{} · {old} → {label}", lane.name);
+                        let key = SharedString::from(id);
+                        menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div().id(key.clone()).test_support().child(label.clone())
+                            })
+                            .on_click(move |_, _, cx| {
+                                let _ = panel.update(cx, |this, cx| {
+                                    this.stage_property(
+                                        lane.address.clone(),
+                                        edits.clone(),
+                                        |_, plan| {
+                                            let model = plan.snapshot().snapshot.document();
+                                            let after = lanes(model, &lane.address)
+                                                .into_iter()
+                                                .find(|l| l.call == lane.call)
+                                                .ok_or_else(|| {
+                                                    anyhow::anyhow!("{}", t!("timeline.call_stale"))
+                                                })?;
+                                            Ok(format!(
+                                                "{description}    {} → {} {}",
+                                                axis::frame_label(lane.value, lane.fps),
+                                                axis::frame_label(after.value, after.fps),
+                                                t!("timeline.frames_label")
+                                            ))
+                                        },
+                                        cx,
+                                    );
+                                });
+                            }),
+                        )
+                    };
+                if lane.limit > 0. {
+                    for (key, factor) in [("half", 0.5f32), ("double", 2.)] {
+                        let end = lane.limit / factor.max(1.);
+                        m = offer(
+                            m,
+                            format!("time-{key}-{}", lane.call),
+                            format!("{} × {factor}", t!("timeline.call_sample")),
+                            binding.remap(
+                                binding.current.clone(),
+                                Unit::Seconds,
+                                [0., end],
+                                [0., end * factor],
+                            ),
+                        );
+                    }
+                }
+                if let Some(source) = &binding.before_mapping {
+                    m = offer(
+                        m,
+                        format!("time-restore-{}", lane.call),
+                        t!("timeline.restore_mapping").into_owned(),
+                        vec![binding.connect(source.clone())],
+                    );
+                }
+                for (index, (label, action)) in choices.iter().enumerate() {
+                    if matches!(action, FunctionEdit::RemoveCall { .. }) {
+                        let (at, host, action) =
+                            (lane.address.clone(), owner.clone(), action.clone());
+                        m = m.item(PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
+                            at.apply(&host, vec![action.clone()], w, cx)
+                        }));
+                    } else {
+                        m = offer(
+                            m,
+                            format!("time-source-{}-{index}", lane.call),
+                            label.clone(),
+                            vec![action.clone()],
+                        );
+                    }
+                }
             }
             m
         })

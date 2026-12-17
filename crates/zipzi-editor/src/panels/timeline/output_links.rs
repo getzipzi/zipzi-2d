@@ -266,6 +266,38 @@ impl FunctionEditor {
         cx.notify();
     }
 
+    pub(super) fn stage_property(
+        &mut self,
+        at: Address,
+        edits: Vec<FunctionEdit>,
+        describe: impl FnOnce(&zipzi_editor_core::Document, &Preview) -> anyhow::Result<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let view = host.read(cx);
+        if !at.valid(view) {
+            return;
+        }
+        let doc = view.editor.document().unwrap();
+        let preview = doc
+            .plan_functions(edits)
+            .and_then(|plan| {
+                let summary = describe(doc, &plan)?;
+                Ok((plan, summary))
+            })
+            .map_err(|e| e.to_string());
+        self.call_form = None;
+        self.link_form = None;
+        self.output_form = Some(OutputForm {
+            at,
+            routes: Vec::new(),
+            preview,
+        });
+        cx.notify();
+    }
+
     pub(super) fn output_preview(&mut self, cx: &Context<Self>) -> Option<AnyElement> {
         let form = self.output_form.as_ref()?;
         if !self
@@ -305,7 +337,7 @@ impl FunctionEditor {
                         .label(format!(
                             "{} ({})",
                             t!("timeline.apply_change"),
-                            form.routes.len()
+                            form.routes.len().max(1)
                         ))
                         .disabled(form.preview.is_err())
                         .on_click(cx.listener(|this, _, w, cx| {

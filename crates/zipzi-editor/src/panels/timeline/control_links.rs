@@ -305,6 +305,7 @@ impl FunctionEditor {
                     }),
                 );
             }
+            result = result.children(self.weight_sources(model, at, id, &p.name, item.after, cx));
             let w = item.weight.unwrap_or(0.);
             let dynamic = app.control.as_ref().and_then(|mix| match &mix.weight {
                 Argument::Output { call_id, .. } => Some(call_id.clone()),

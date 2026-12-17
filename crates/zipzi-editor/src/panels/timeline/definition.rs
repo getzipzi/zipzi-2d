@@ -115,8 +115,16 @@ impl FunctionEditor {
                         }),
                     );
             }
-            channels.tool(bar.children(self.template_menu(&model, address, true)));
-            channels.tool(self.scalar_tools(&model, address));
+            let scalar = self.scalar_tools(&model, address);
+            let templates = self.template_menu(&model, address, true);
+            // Keep the second track in view in the shallow motion dock.
+            // With several axes the input strip needs its own scroll area.
+            if view.inputs.len() == 1 {
+                channels.tool(bar.child(scalar).children(templates));
+            } else {
+                channels.tool(bar.children(templates));
+                channels.tool(scalar);
+            }
         }
         let samples = match editor.definition_samples(false) {
             Ok(samples) => samples,
