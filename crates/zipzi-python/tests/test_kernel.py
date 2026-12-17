@@ -3839,6 +3839,21 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_animation_recovery(self):
+        for drop in ('read_blob_binary','release_job','query'):
+            with self.subTest(drop=drop),connected(drop, ZIPZI_TEST_DROP_RESPONSE_AFTER='1' if drop=='release_job' else '0', ZIPZI_TEST_JOB_COUNT='1') as runtime:
+                s=runtime.sessions.create()
+                with s.open(ROOT/'fixtures/function_v4/smile-v53.zipzi') as job:job.wait()
+                model=s.model
+                if drop=='query':
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:model.describe()
+                    self.assertEqual(len(zipzi.recover_call(lost.exception).motions),3)
+                    continue
+                pose=model.motions["Blink"].at(range(66))
+                with self.assertRaises(zipzi.OutcomeUnknown) as lost:pose.sample()
+                self.assertEqual(len(zipzi.recover_call(lost.exception)),66)
+                self.assertEqual(len(pose.sample()),66)
+
     def test_preflight_recovers_typed_report_after_lost_blob_reply(self):
         with connected('read_blob_binary', ZIPZI_TEST_JOB_COUNT='1') as runtime:
             session = runtime.sessions.create()

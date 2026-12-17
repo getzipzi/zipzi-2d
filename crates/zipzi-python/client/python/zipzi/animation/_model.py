@@ -1,7 +1,7 @@
 """Source-bound discovery. Collection construction finishes all pages before returning."""
 
 from __future__ import annotations
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from functools import wraps
@@ -434,6 +434,12 @@ class Motion(Named):
     track_count: int
     event_count: int
 
+    def at(self, frames: float | Sequence[float]) -> Pose:
+        """Pin ordered authored positions, including subframes and repeats."""
+        return Pose(
+            self, (frames,) if isinstance(frames, (float, int)) else tuple(frames)
+        )
+
     @property
     @steps
     def tracks(self) -> Steps[Tracks]:
@@ -689,3 +695,4 @@ class Model:
 
 
 from ._edit import Edit
+from ._pose import Pose

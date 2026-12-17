@@ -20,7 +20,6 @@ import json
 import math
 import os
 from pathlib import Path
-import struct
 import sys
 import time
 from typing import Any, Literal
@@ -32,7 +31,7 @@ from zipzi import results as r
 from zipzi import values as v
 from zipzi._kernel import _run_steps
 
-CHUNK = 1 << 20
+from zipzi._bulk import CHUNK, observation_packets as observation_packets, read_all as read_all
 
 
 def _wait_steps[T](job: zipzi.Job[T], timeout: float | None = None) -> Generator[Callable[[], Any], Any, T]:
@@ -176,24 +175,6 @@ def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
         mesh = result["created"]
         assert isinstance(mesh, str)
     return mesh
-
-
-def read_all(blob: zipzi.Blob) -> bytes:
-    """Read owned bulk data without exceeding the per-call transfer bound."""
-    if blob.length == 0:
-        return b""
-
-    def steps() -> Generator[Callable[[], Any], Any, bytes]:
-        payload = bytearray()
-        while len(payload) < blob.length:
-            offset = len(payload)
-            chunk: bytes = yield partial(blob.read, offset, min(CHUNK, blob.length - offset))
-            if not chunk:
-                raise ValueError("Unexpected end of Blob")
-            payload.extend(chunk)
-        return bytes(payload)
-
-    return _run_steps(steps())
 
 
 def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) -> Mapping[str, Any]:
@@ -640,27 +621,6 @@ def render_clip(
         return (yield from finish(job))
 
     return _run_steps(steps())
-
-
-def observation_packets(payload: bytes) -> tuple[tuple[Mapping[str, Any], bytes], ...]:
-    """Decode observation headers and PNGs; reject incomplete or trailing packets."""
-    packets: list[tuple[Mapping[str, Any], bytes]] = []
-    offset = 0
-    while offset < len(payload):
-        if len(payload) - offset < 4:
-            raise ValueError("Incomplete observation header length")
-        (header_length,) = struct.unpack_from(">I", payload, offset)
-        offset += 4
-        end = offset + header_length
-        if end > len(payload):
-            raise ValueError("Incomplete observation header")
-        header = json.loads(payload[offset:end])
-        size = header["png_bytes"]
-        if type(size) is not int or size < 0 or end + size > len(payload):
-            raise ValueError("Invalid observation PNG length")
-        packets.append((header, payload[end : end + size]))
-        offset = end + size
-    return tuple(packets)
 
 
 def observe(session: zipzi.Session) -> tuple[tuple[Mapping[str, Any], bytes], ...]:

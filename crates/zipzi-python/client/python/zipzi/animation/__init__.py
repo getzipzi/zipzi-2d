@@ -30,3 +30,13 @@ from ._edit import (
 )
 from ._model import ClockKey as ClockKey, Clock as Clock
 from ._edit import MotionCall as MotionCall
+from ._pose import (
+    Pose as Pose,
+    Frame as Frame,
+    Stamp as Stamp,
+    Difference as Difference,
+    Observation as Observation,
+    BonePose as BonePose,
+    SlotPose as SlotPose,
+    Drawable as Drawable,
+)

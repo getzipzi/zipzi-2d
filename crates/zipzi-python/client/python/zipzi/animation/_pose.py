@@ -1,0 +1,319 @@
+"""Stateless Clip samples and comparisons. Keep jobs alive through lost replies."""
+
+from __future__ import annotations
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, fields, is_dataclass
+import json
+import sys
+from types import MappingProxyType
+from typing import Any, cast
+from .. import values as v
+from .._bulk import read_all, observation_packets
+from .._errors import SdkFailure
+from .._kernel import Job, Blob, WireMap
+from ._model import Motion, Bone, Parameter, Slot, Ref, Steps, seconds, steps, f32
+
+
+@dataclass(frozen=True)
+class Stamp:
+    source: v.QuerySource
+    motion_id: str
+    index: int
+    frame: float
+    selection: None = None
+
+
+@dataclass(frozen=True)
+class Observation:
+    stamp: Stamp
+    packet: tuple[WireMap, bytes]
+
+
+@dataclass(frozen=True)
+class Difference:
+    path: tuple[str | int, ...]
+    left: Any
+    right: Any
+    left_stamp: Stamp
+    right_stamp: Stamp
+
+
+@dataclass(frozen=True)
+class BonePose:
+    local_before_constraints: v.BoneLocal
+    world: Mapping[str, tuple[float, float]]
+    tip: tuple[float, float]
+    active: bool
+
+
+@dataclass(frozen=True)
+class SlotPose:
+    placeholder_id: str | None
+    member_id: str | None
+    mesh_id: str | None
+
+
+@dataclass(frozen=True)
+class Drawable:
+    positions: tuple[tuple[float, float], ...]
+    opacity: float
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Immutable solved pose. Compare explicit fields across sources and selections."""
+
+    stamp: Stamp
+    local_time: float
+    loop_index: int
+    bones: Mapping[str, BonePose]
+    parameters: Mapping[str, float]
+    slots: Mapping[str, SlotPose]
+    drawables: Mapping[str, Drawable]
+    _collected: frozenset[str]
+
+    def compare(
+        self, other: Frame, *, fields: Sequence[str], atol: float = 1e-5
+    ) -> Difference | None:
+        """First difference by field order then stable ID, with absolute tolerance for floats."""
+        if (
+            not fields
+            or isinstance(fields, str)
+            or not set(fields) <= self._collected & other._collected
+        ):
+            raise ValueError("Choose nonempty fields collected in both frames")
+        if f32(atol) < 0:
+            raise ValueError("Expected nonnegative tolerance")
+        for field in fields:
+            diff = self._difference(
+                other, (field,), getattr(self, field), getattr(other, field), atol
+            )
+            if diff:
+                return diff
+        return None
+
+    def _difference(
+        self, other: Frame, path: tuple[str | int, ...], a: Any, b: Any, tol: float
+    ) -> Difference | None:
+        if isinstance(a, Mapping):
+            left, right = cast(WireMap, a), cast(WireMap, b)
+            for id in sorted(left.keys() | right.keys()):
+                if id not in left or id not in right:
+                    return Difference(
+                        (*path, id),
+                        left.get(id),
+                        right.get(id),
+                        self.stamp,
+                        other.stamp,
+                    )
+                if diff := self._difference(
+                    other, (*path, id), left[id], right[id], tol
+                ):
+                    return diff
+        elif is_dataclass(a):
+            for f in fields(a):
+                if diff := self._difference(
+                    other, (*path, f.name), getattr(a, f.name), getattr(b, f.name), tol
+                ):
+                    return diff
+        elif isinstance(a, tuple):
+            for i, (x, y) in enumerate(zip(cast(tuple[Any, ...], a), b)):
+                if diff := self._difference(other, (*path, i), x, y, tol):
+                    return diff
+            if len(cast(tuple[Any, ...], a)) != len(b):
+                return Difference(
+                    (*path, "length"),
+                    len(cast(tuple[Any, ...], a)),
+                    len(b),
+                    self.stamp,
+                    other.stamp,
+                )
+        elif abs(a - b) > tol if isinstance(a, float) else a != b:
+            return Difference(path, a, b, self.stamp, other.stamp)
+        return None
+
+
+@dataclass(frozen=True)
+class Pose:
+    """Ordered read of one raw clip. No playback fades, events or physics replay."""
+
+    _motion: Motion
+    _frames: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not self._frames or any(
+            seconds(t, self._motion.fps) > 600 or t < 0 for t in self._frames
+        ):
+            raise ValueError(
+                "Supply positions between 0 and 600 seconds in author frames"
+            )
+
+    def _ids[T: Ref](
+        self, refs: Sequence[T] | None, kind: type[T]
+    ) -> tuple[str, ...] | None:
+        if refs is None:
+            return None
+        for item in refs:
+            if not isinstance(item, kind):
+                raise TypeError(f"Expected {kind.__name__}")
+            if item._model != self._motion._model:
+                raise ValueError(f"Resolve {item.id} from this Model")
+        return tuple(item.id for item in refs)
+
+    @steps
+    def _batch(
+        self,
+        times: tuple[float, ...],
+        bones: tuple[str, ...] | None,
+        view: v.ObservationView | None,
+    ) -> Steps[tuple[Any, ...]]:
+        model = self._motion._model
+        source = model.source
+        session = model._session
+        pose = v.SampleInputClip(
+            clip=self._motion.id, times=times, unit=v.MotionTimeUnit.FRAMES
+        )
+        job: Job[WireMap]
+        if view is None:
+            request = v.SampleRequest(input=pose, bones=v.BoneSelection(ids=bones))
+            job = yield lambda: session.samples(request, source=source)
+        else:
+            job = yield lambda: session.observe(pose, view, source=source)
+        try:
+            while not job._resolved:
+                yield job.wait
+            blob: Blob = yield job.blob
+            try:
+                payload = yield lambda: read_all(blob)
+            finally:
+                if not isinstance(sys.exception(), GeneratorExit):
+                    yield blob.close
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield job.close
+        if view is None:
+            result = json.loads(payload)
+            rows = tuple(result["frames"])
+            sources = [result["source"]]
+        else:
+            rows = observation_packets(payload)
+            sources = [header["source"] for header, _ in rows]
+        if any(s != source.to_wire() for s in sources) or len(rows) != len(times):
+            raise ValueError("Clip result source or frame count mismatch")
+        return rows
+
+    def _collect[T](
+        self,
+        bones: tuple[str, ...] | None,
+        view: v.ObservationView | None,
+        convert: Callable[[Stamp, Any], T],
+    ) -> Steps[tuple[T, ...]]:
+        model = self._motion._model
+        if view is not None:
+            caps = yield model._session.runtime.capabilities
+            if "gpu_observation" not in caps:
+                raise SdkFailure("UNSUPPORTED_OPERATION", "gpu_observation")
+        result: list[T] = []
+        limit = 64
+        while len(result) < len(self._frames):
+            times = self._frames[len(result) : len(result) + limit]
+            try:
+                rows = yield lambda: self._batch(times, bones, view)
+            except SdkFailure as e:
+                if (
+                    e.code != "RESULT_LIMIT"
+                    or "exceeds" not in str(e)
+                    or len(times) == 1
+                ):
+                    raise
+                limit = max(1, len(times) // 2)
+                continue
+            for t, row in zip(times, rows, strict=True):
+                result.append(
+                    convert(Stamp(model.source, self._motion.id, len(result), t), row)
+                )
+        return tuple(result)
+
+    @steps
+    def observe(self, view: v.ObservationView) -> Steps[tuple[Observation, ...]]:
+        """Capture matching PNG packets. Requires gpu_observation."""
+        if not isinstance(view, v.ObservationView):
+            raise TypeError("Expected an ObservationView")
+        return (yield from self._collect((), view, Observation))
+
+    @steps
+    def sample(
+        self,
+        *,
+        bones: Sequence[Bone] | None = (),
+        parameters: Sequence[Parameter] | None = None,
+        slots: Sequence[Slot] | None = None,
+        drawables: bool = False,
+    ) -> Steps[tuple[Frame, ...]]:
+        """Read numeric frames in request order. None selects all, an empty sequence selects none."""
+        bs = self._ids(bones, Bone)
+        ps = self._ids(parameters, Parameter)
+        ss = self._ids(slots, Slot)
+        collected = frozenset(
+            k
+            for k, x in (
+                ("bones", bs),
+                ("parameters", ps),
+                ("slots", ss),
+                ("drawables", drawables),
+            )
+            if x is None or x
+        )
+
+        def frame(stamp: Stamp, row: WireMap) -> Frame:
+            animation = row["animation"]
+            pos = animation["motion_positions"][0]
+            return Frame(
+                stamp,
+                pos["local_time"],
+                pos["loop_index"],
+                MappingProxyType(
+                    {
+                        b["bone_id"]: BonePose(
+                            v.BoneLocal.from_wire(b["local_before_constraints"]),
+                            MappingProxyType(
+                                {k: (xy[0], xy[1]) for k, xy in b["world"].items()}
+                            ),
+                            (b["tip"][0], b["tip"][1]),
+                            b["active"],
+                        )
+                        for b in row.get("bones", ())
+                    }
+                ),
+                MappingProxyType(
+                    {
+                        id: float(value)
+                        for id, value in animation["parameters"].items()
+                        if ps is None or id in ps
+                    }
+                ),
+                MappingProxyType(
+                    {
+                        s["slot_id"]: SlotPose(
+                            s["placeholder_id"], s["member_id"], s["mesh_id"]
+                        )
+                        for s in row["slots"]
+                        if ss is None or s["slot_id"] in ss
+                    }
+                ),
+                MappingProxyType(
+                    {
+                        d["id"]: Drawable(
+                            tuple(
+                                (float(p["x"]), float(p["y"])) for p in d["positions"]
+                            ),
+                            float(d["opacity"]),
+                        )
+                        for d in row["geometry"]["drawables"]
+                        if drawables and d["renderable"] and d["opacity"] > 0
+                    }
+                ),
+                collected,
+            )
+
+        return (yield from self._collect(bs, None, frame))

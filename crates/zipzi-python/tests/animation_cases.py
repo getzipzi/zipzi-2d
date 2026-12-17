@@ -375,3 +375,71 @@ class AnimationCases:
             self.assertEqual(first(b).id, k.id)
             self.assertAlmostEqual(first(a).value, 0.8)
             self.assertAlmostEqual(first(b).value, 0.4)
+
+    def test_animation_frames(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = scene(s)
+            e = model.edit()
+            idle = e.motion("idle", fps=30, end_frame=180)
+            idle.bone(model.bones["Head"], v.BoneChannel.ROTATION, {0: 0, 180: 5})
+            with s.draft() as d:
+                e.apply(d)
+            original = (
+                s.model.motions["idle"]
+                .at(range(181))
+                .sample(bones=None, drawables=True)
+            )
+            e, fn, shot, strength, turn, blink = listen(s)
+
+            def frames(m):
+                return m.motions.by_id(shot.id).at(range(91)).sample(bones=None)
+
+            with s.draft() as d:
+                e.apply(d)
+                before = frames(d.model)
+            m = s.model
+            head = m.bones["Head"]
+            eyes = m.slots["Eyes"]
+            self.assertAlmostEqual(
+                before[30].bones[head.id].local_before_constraints.rotation,
+                5.4751,
+                places=4,
+            )
+            self.assertEqual(
+                before[30].slots[eyes.id].placeholder_id, eyes.placeholders["shut"].id
+            )
+            self.assertIsNone(before[30].slots[eyes.id].member_id)
+            pose = m.motions.by_id(shot.id).at([30, 28, 30, 120])
+            a, b, c, z = pose.sample(bones=[head])
+            self.assertEqual(z.local_time, 3)
+            self.assertIsNone(a.compare(c, fields=("bones", "slots")))
+            self.assertEqual(
+                a.compare(b, fields=("bones", "slots")).path[-1], "rotation"
+            )
+            with self.assertRaises(ValueError):
+                a.compare(c, fields=("drawables",))
+            if "gpu_observation" not in runtime.capabilities():
+                with self.assertRaisesRegex(zipzi.SdkFailure, "gpu_observation"):
+                    pose.observe(
+                        v.ObservationView(width=64, height=64, roi=(-1, -1, 2, 2))
+                    )
+            path = Path(directory) / "test.zipzi"
+            with s.save(path) as job:
+                job.wait()
+            with s.open(path) as job:
+                job.wait()
+            m = s.model
+            with self.assertRaisesRegex(zipzi.SdkFailure, "STALE_SOURCE"):
+                pose.sample()
+            for i, (a, b) in enumerate(zip(before, frames(m), strict=True)):
+                self.assertEqual(b.stamp.index, i)
+                self.assertIsNone(a.compare(b, fields=("bones", "slots", "parameters")))
+            for a, b in zip(
+                original,
+                m.motions["idle"].at(range(181)).sample(bones=None, drawables=True),
+                strict=True,
+            ):
+                self.assertIsNone(a.compare(b, fields=("bones", "slots", "drawables")))
