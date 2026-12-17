@@ -4553,3 +4553,73 @@ fn weight_grid_selection_change_invalidates_non_mesh_preview(cx: &mut TestAppCon
         assert_eq!(grid.table.rows.len(), 4);
     });
 }
+
+#[gpui_kit::test]
+fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
+    use zipzi_core::function::{CHARACTER_INSTANCE, Target, TimelineTarget};
+    use zipzi_editor_core::ObjectKind;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/sequence.json");
+    let (mut doc, _) = Document::import_spine(&path).unwrap();
+    let plan = doc
+        .plan_parameter_object_creation(ObjectKind::Parameter, "EyeOpen".into(), &[])
+        .unwrap();
+    let axis = doc
+        .execute_organization_authoring(&plan)
+        .unwrap()
+        .suggested_selection[0]
+        .id
+        .clone();
+    let seq = doc
+        .skeletal_document()
+        .skeletal_motion_by_name("seq")
+        .unwrap()
+        .id
+        .clone();
+    let h = super::super::setup_function_document(cx, doc, tempfile::tempdir().unwrap());
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+        let history = h.document(cx).history_lengths();
+        for apply in [false, true] {
+            w.click("axis-add", cx);
+            w.render_frame(cx);
+            w.click("map-motion", cx);
+            w.render_frame(cx);
+            w.click(format!("map-{seq}-false"), cx);
+            w.render_frame(cx);
+            w.click(("map-output", 0usize), cx);
+            w.render_frame(cx);
+            w.click(("map-output", 0usize), cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths(), history);
+            w.click(if apply { "map-confirm" } else { "map-cancel" }, cx);
+            w.render_frame(cx);
+            let doc = h.document(cx);
+            assert_eq!(
+                doc.skeletal_document()
+                    .function_applications(CHARACTER_INSTANCE)
+                    .any(|a| matches!(
+                        a.target,
+                        Target::Timeline {
+                            channel: TimelineTarget::Sequence { .. }
+                        }
+                    )),
+                apply
+            );
+            if !apply {
+                assert_eq!(h.document(cx).history_lengths(), history);
+            }
+        }
+        assert_eq!(h.document(cx).history_lengths().0, history.0 + 1);
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert_eq!(h.document(cx).history_lengths().0, history.0);
+    });
+}

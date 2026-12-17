@@ -274,3 +274,5 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 **1.1**　Character 的 Attachment 与 Sequence 应用按动作局部秒数稀疏采样，输入与物理子步共用。骨架按 Setup、Character、Motion 顺序解析占位符，再按皮肤选成员，帧索引交给有序 Slider 处理。SDK `frame_animation::` 七项、`function_v2::` 22 项、Animation `discrete_blend` 和 Core `skeletal_rig` 29 项通过（另有一项默认忽略），Editor 编译检查通过。新用例覆盖三帧边界、重复接线、换肤、显式清空、稀疏覆盖和重开。路径、物理和链接沿用原有测试，未单独构造三者组合的工程。
 
 **1.2a**　新增单独断开应用的 `RemoveDiscrete`。Runtime 采样使用求解器实际选择的占位符及成员，返回每张序列 Mesh 的源、索引、资产和 Setup 标志。Python 的 `Frame.sequences`、`Pose.explain` 和轨道过滤共用这份结果。Trace 保留局部秒数、键 ID、键时刻和离散值，可定位被覆盖的 Character 写入。八项 SDK 帧动画回归、Contract、Python 生成检查、Local / Connected 和 Editor 编译检查通过。参数轴选择器在 1.2b 交付。
+
+**1.2b**　参数轴和属性面板可选择动作与离散输出，显示输入范围、局部秒数范围、当前轴值的候选结果和已有调用。替换需要明确确认，可单独断开属性。Editor Core 的 `function_v2::` 21 项和 UI 的 `sequence_mapping_preview_cancel_apply_and_undo` 通过，覆盖取消后立即重开、单次提交和撤销。预览显示候选值，尚未在画布上临时覆盖角色。

@@ -20,7 +20,7 @@ mod tabs;
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
-mod mapped;
+pub(crate) mod mapped;
 mod output_links;
 mod parameter_axis;
 mod playback_speed;

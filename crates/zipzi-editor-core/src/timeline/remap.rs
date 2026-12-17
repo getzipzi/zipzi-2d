@@ -23,6 +23,17 @@ pub struct MotionMapping {
     pub presets: Vec<String>,
     pub targets: Vec<String>,
     pub control: Option<String>,
+    pub discrete: Vec<DiscretePreset>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiscretePreset {
+    pub preset: String,
+    pub target: String,
+    pub sequence: bool,
+    pub available: bool,
+    pub existing: Option<String>,
+    pub caller: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +131,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         presets: vec![],
         targets: vec![],
         control: None,
+        discrete: vec![],
     };
     let mut controls = vec![];
     let native = source
@@ -130,10 +142,57 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         .chain(source.curves.iter().map(|c| &c.application))
         .chain(model.function_applications(id))
     {
+        let discrete = match &a.target {
+            Target::Timeline {
+                channel: TimelineTarget::Sequence { attachment },
+            } => Some((
+                attachment,
+                true,
+                model
+                    .mesh(attachment)
+                    .map(|m| m.name.as_str())
+                    .unwrap_or(attachment),
+                matches!(model.sequence_source(attachment), Ok((src,_)) if src==attachment),
+            )),
+            Target::Timeline {
+                channel: TimelineTarget::Attachment { slot },
+            } => Some((
+                slot,
+                false,
+                model.slot(slot).map(|s| s.name.as_str()).unwrap_or(slot),
+                model.slot(slot).is_some(),
+            )),
+            _ => None,
+        };
+        if let Some((target, sequence, name, available)) = discrete {
+            let existing = model
+                .function_applications(CHARACTER_INSTANCE)
+                .find(|app| app.target == a.target);
+            let caller = existing.and_then(|app| {
+                model
+                    .function_program()?
+                    .output_path(CHARACTER_INSTANCE, &app.output_id)
+                    .ok()?
+                    .first()
+                    .cloned()
+            });
+            result.outputs.push(a.output_id.clone());
+            result.presets.push(a.id.clone());
+            result.targets.push(name.to_owned());
+            result.discrete.push(DiscretePreset {
+                preset: a.id.clone(),
+                target: target.clone(),
+                sequence,
+                available,
+                existing: existing.map(|app| app.id.clone()),
+                caller,
+            });
+        }
         if let Target::Control { input_id, .. } = &a.target {
             let name = model.parameter(input_id)?.name.clone();
             controls.push(MotionMapping {
                 control: Some(input_id.clone()),
+                discrete: vec![],
                 name: format!("{} → {}", source.name, name),
                 outputs: vec![a.output_id.clone()],
                 presets: vec![a.id.clone()],
@@ -162,6 +221,20 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         controls.insert(0, result);
     }
     Some(controls)
+}
+
+impl MotionMapping {
+    /// Property inspector entry. Avoid constructing parameter grid projections
+    /// until the author actually chooses an axis.
+    pub fn for_property(model: &DocumentState, target: &str) -> Vec<Self> {
+        model
+            .motion_order()
+            .iter()
+            .filter_map(|id| choices(model, id))
+            .flatten()
+            .filter(|m| m.discrete.iter().any(|d| d.target == target && d.available))
+            .collect()
+    }
 }
 
 impl ParameterTimeline {
@@ -254,11 +327,16 @@ impl ParameterTimeline {
                         .motion_source(id)
                         .is_some_and(|s| s.function_id == edge.function_id)
                 })?;
-                let source = choices(model, id)?.into_iter().find(|m| {
-                    root.outputs
-                        .iter()
-                        .any(|out| out.call_id == edge.id && m.outputs.contains(&out.output_id))
-                })?;
+                let available = choices(model, id)?;
+                let source = available
+                    .iter()
+                    .find(|m| {
+                        root.outputs
+                            .iter()
+                            .any(|out| out.call_id == edge.id && m.outputs.contains(&out.output_id))
+                    })
+                    .or_else(|| available.iter().find(|m| !m.discrete.is_empty()))?
+                    .clone();
                 let seconds = program
                     .arguments_at(CHARACTER_INSTANCE, &args, std::slice::from_ref(&edge.id))
                     .ok()?["time"];

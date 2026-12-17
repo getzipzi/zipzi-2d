@@ -160,7 +160,7 @@ impl FunctionEditor {
                     }),
             );
         }
-        if let Some(add) = self.mapping_menu(&model, view, &address) {
+        if let Some(add) = self.mapping_menu(&model, view, &address, cx.weak_entity()) {
             bar = bar.child(add);
         }
         bar = bar.children(self.template_menu(&model, &address, true));
