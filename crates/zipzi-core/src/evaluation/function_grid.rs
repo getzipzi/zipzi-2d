@@ -9,8 +9,9 @@ use crate::state::{ConversionControl, ConversionLimits};
 use crate::{
     Appearance, BindingAxis, BindingSample, MeshKeyform, Parameter, ParameterKind, Status, Vec2,
 };
+pub(crate) use selection::Selection as GridScratch;
 use std::collections::{BTreeMap, HashSet};
-use zipzi_contract::function::{FunctionDef, FunctionGraph, GridAxis, MeshGrid};
+use zipzi_contract::function::{FunctionDef, FunctionGraph, GridAxis, MeshGrid, ScalarGrid, Unit};
 
 /// A source address is independent of the currently displayed axis order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,9 @@ impl GridPoint {
             };
         }
         match graph.functions.get(&self.function_id) {
+            Some(FunctionDef::ScalarGrid(grid)) => {
+                self.slot(ScalarGrid::OUTPUT, &grid.axes, &grid.cells, |c| &c.samples)
+            }
             Some(FunctionDef::MeshGrid(grid)) => resolve!(grid),
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
@@ -105,6 +109,75 @@ pub struct MeshSample {
     pub appearance: Appearance,
     pub draw_order: f32,
     pub enabled: bool,
+}
+
+pub(crate) const MAX_SCALAR_CELLS: usize = 65_536;
+
+pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), Status> {
+    if !matches!(grid.unit, Unit::Control | Unit::Ratio | Unit::Weight) {
+        return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", id));
+    }
+    if grid.cells.len() > MAX_SCALAR_CELLS {
+        return Err(Status::error("RESOURCE_LIMIT", id));
+    }
+    validate_cells(id, &grid.axes, &grid.cells, |cell| (&[], &cell.samples))?;
+    if grid.cells.iter().any(|c| {
+        !c.value.is_finite() || grid.unit == Unit::Weight && !(0. ..=1.).contains(&c.value)
+    }) {
+        return Err(Status::error("INVALID_GRID_VALUE", id));
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+pub(crate) struct ScalarSelection(Vec<SelectionAxis>);
+
+impl ScalarSelection {
+    pub(crate) fn new(grid: &ScalarGrid) -> Self {
+        Self(
+            grid.axes
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| !a.unassigned)
+                .map(|(index, a)| SelectionAxis {
+                    parameter: index,
+                    keys: a.samples.iter().map(|s| s.value).collect(),
+                    epsilon: 1e-6,
+                })
+                .collect(),
+        )
+    }
+    pub(crate) fn sample(
+        &self,
+        grid: &ScalarGrid,
+        out: &mut GridScratch,
+        input: impl Fn(&str) -> f32,
+    ) -> Option<f32> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let mut coords = [0.; 16];
+        for axis in &self.0 {
+            let v = input(&grid.axes[axis.parameter].id);
+            if v < axis.keys[0] || v > *axis.keys.last().unwrap() {
+                return None;
+            }
+            coords[axis.parameter] = v;
+        }
+        selection::select_prepared_with(&self.0, out, |i| coords[i]);
+        if !out.enabled {
+            return None;
+        }
+        // Normalize the rounded Cartesian weights to preserve constant
+        // tables and avoid a spurious overflow at the finite f32 limits.
+        let mut sum = 0f64;
+        let mut total = 0f64;
+        for (&i, &w) in out.indices.iter().zip(&out.weights) {
+            sum += f64::from(w) * f64::from(grid.cells[i].value);
+            total += f64::from(w);
+        }
+        Some((sum / total) as f32)
+    }
 }
 
 pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {

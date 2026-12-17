@@ -192,6 +192,7 @@ pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
     ScalarOp(ScalarOp),
+    ScalarGrid(ScalarGrid),
     Mapping(ScalarMapping),
     AutoEyeBlink(AutoEyeBlinkDef),
     RigSolver(std::sync::Arc<RigSolverDef>),
@@ -497,7 +498,28 @@ pub struct Curve {
     pub segments: std::sync::Arc<Vec<MotionSegment>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Cell coordinates are stable sample IDs in active axis order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct ScalarCell {
+    pub samples: Vec<String>,
+    pub value: f32,
+}
+
+/// A bounded scalar lookup. The first active Control axis varies fastest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct ScalarGrid {
+    pub unit: Unit,
+    pub axes: Vec<GridAxis>,
+    pub cells: Vec<ScalarCell>,
+}
+
+impl ScalarGrid {
+    pub const OUTPUT: &'static str = "value";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(deny_unknown_fields)]
 pub struct GridAxis {
     /// Pending editing axes have no argument and contribute no coordinate.

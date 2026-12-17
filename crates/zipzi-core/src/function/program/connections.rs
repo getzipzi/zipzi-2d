@@ -26,6 +26,12 @@ impl FunctionProgram {
     /// signature are owned by their native track and have no editable ports.
     pub fn scalar_inputs(&self, id: &str) -> Vec<(&str, Unit)> {
         match self.definition(id) {
+            Some(FunctionDef::ScalarGrid(grid)) => grid
+                .axes
+                .iter()
+                .filter(|a| !a.unassigned)
+                .map(|a| (a.id.as_str(), Unit::Control))
+                .collect(),
             Some(FunctionDef::ScalarOp(op)) => op.ports().collect(),
             Some(FunctionDef::Composite(c)) => c
                 .inputs

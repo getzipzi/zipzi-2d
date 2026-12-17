@@ -254,6 +254,7 @@ impl Results {
 /// out only after a successful pass and never mutated while a checkpoint owns them.
 #[derive(Default)]
 pub struct ControlWorkspace {
+    grid: GridScratch,
     parameters: Vec<f32>,
     next: Results,
 }
@@ -337,7 +338,7 @@ impl ControlWorkspace {
                                 scalar::sample(&call.id, *op, |i| args[usize::from(slots[i])])
                                     .map_err(|error| scalar::at(error, &layout.path(p, i)))?
                             } else {
-                                p.leaf(scope, call, def, |port| {
+                                p.leaf(scope, call, def, &mut self.grid, |port| {
                                     let index = call
                                         .arguments
                                         .keys()

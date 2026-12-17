@@ -1121,6 +1121,8 @@ fields! {
     crate::function::ControlMix => [weight];
     crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
+    crate::function::ScalarGrid => [axes, cells];
+    crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
@@ -1178,6 +1180,7 @@ impl Retained for crate::function::FunctionDef {
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
+            Self::ScalarGrid(v) => v.retained(cost),
             Self::MeshGrid(v) => v.retained(cost),
             Self::PartGrid(v) => v.retained(cost),
             Self::GlueGrid(v) => v.retained(cost),

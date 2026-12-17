@@ -210,6 +210,9 @@ fn routes<'a>(
                 }
             }
             FunctionDef::Mapping(_) => {}
+            FunctionDef::ScalarGrid(grid) => {
+                crate::evaluation::function_grid::validate_scalar_grid(id, grid)?
+            }
             FunctionDef::ScalarOp(op) => scalar::validate(id, *op)?,
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
@@ -523,7 +526,8 @@ fn link<'a>(
                 }
                 1
             }
-            FunctionDef::MeshGrid(MeshGrid { axes, .. })
+            FunctionDef::ScalarGrid(ScalarGrid { axes, .. })
+            | FunctionDef::MeshGrid(MeshGrid { axes, .. })
             | FunctionDef::WarpGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::RotationGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::BoneGrid(OrdinaryGrid { axes, .. })
@@ -615,6 +619,17 @@ fn link<'a>(
                     .inputs
                     .iter()
                     .filter_map(|p| direct(call, &p.id))
+                    .collect(),
+            },
+            FunctionDef::ScalarGrid(grid) if output == ScalarGrid::OUTPUT => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: grid
+                    .axes
+                    .iter()
+                    .filter(|a| !a.unassigned)
+                    .filter_map(|a| direct(call, &a.id))
                     .collect(),
             },
             FunctionDef::ScalarOp(op) if output == ScalarOp::OUTPUT => Route {
@@ -936,7 +951,7 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Timeline(body)
                     }
                     (
-                        FunctionDef::ScalarOp(_),
+                        FunctionDef::ScalarOp(_) | FunctionDef::ScalarGrid(_),
                         Target::Control {
                             instance_id,
                             input_id,

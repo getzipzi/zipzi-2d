@@ -3,6 +3,7 @@
 //! A call evaluates once per occurrence. Only immutable curves are shared.
 use super::*;
 use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
+use crate::evaluation::function_grid::{GridScratch, ScalarSelection};
 use std::sync::Arc;
 mod connections;
 #[path = "controls.rs"]
@@ -62,6 +63,7 @@ pub struct FunctionProgram {
     schedules: Arc<HashMap<String, Schedule>>,
     callers: Arc<HashMap<String, usize>>,
     curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>>,
+    grids: Arc<HashMap<String, ScalarSelection>>,
     units: Arc<HashMap<String, Unit>>,
 }
 
@@ -165,7 +167,16 @@ impl FunctionProgram {
                 }
             }
         }
+        let grids = graph
+            .functions
+            .iter()
+            .filter_map(|(id, def)| match def {
+                FunctionDef::ScalarGrid(grid) => Some((id.clone(), ScalarSelection::new(grid))),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
+            grids: Arc::new(grids),
             graph,
             controls: Arc::new(controls),
             schedules: Arc::new(schedules),
@@ -281,6 +292,7 @@ impl FunctionProgram {
             schedules: self.schedules.clone(),
             callers: self.callers.clone(),
             curves,
+            grids: self.grids.clone(),
             units: self.units.clone(),
         })
     }
@@ -585,7 +597,7 @@ impl FunctionProgram {
                         *x = coordinate(sig.domain, *x);
                     }
                 }
-                self.leaf(c, call, def, |port| args[port])
+                self.leaf(c, call, def, &mut GridScratch::default(), |port| args[port])
                     .map_err(|error| {
                         if matches!(def, FunctionDef::ScalarOp(_)) {
                             scalar::at(error, path)
@@ -617,6 +629,7 @@ impl FunctionProgram {
         c: &Composite,
         call: &Call,
         def: &FunctionDef,
+        scratch: &mut GridScratch,
         input: impl Fn(&str) -> f32,
     ) -> Result<SampleValue, Status> {
         let source = &call.function_id;
@@ -628,6 +641,12 @@ impl FunctionProgram {
             }
         };
         match def {
+            FunctionDef::ScalarGrid(grid) => {
+                match self.grids[source].sample(grid, scratch, input) {
+                    Some(value) => scalar(grid.unit, value),
+                    None => Ok(SampleValue::Inactive),
+                }
+            }
             FunctionDef::ScalarOp(op) => {
                 let mut operands = [0.; scalar::MAX_OPERANDS];
                 for (slot, (port, _)) in operands.iter_mut().zip(op.ports()) {

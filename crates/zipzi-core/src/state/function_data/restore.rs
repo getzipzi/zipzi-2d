@@ -96,6 +96,16 @@ impl FunctionData {
     pub(super) fn check_ordinary_functions(&self) -> Result<(), Status> {
         let graph = &self.function_graph;
         if graph
+            .functions
+            .values()
+            .any(|d| matches!(d, FunctionDef::ScalarGrid(_)))
+        {
+            return Err(Status::error(
+                "PROJECT_VERSION_REQUIRED",
+                "Scalar grids require v58",
+            ));
+        }
+        if graph
             .instances
             .values()
             .flat_map(|i| i.drivers.values())

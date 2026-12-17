@@ -400,3 +400,137 @@ fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
     assert!(Arc::ptr_eq(&prior, frame.as_ref().unwrap()));
     work.advance(&program, &mut x(0.8), &mut frame).unwrap();
 }
+
+fn weighted_grid() -> FunctionGraph {
+    use crate::BindingSample;
+    let mut graph = character();
+    let id = |n| uuid::Uuid::from_u128(n).to_string();
+    let axis = |n: u128| GridAxis {
+        id: id(n),
+        unassigned: false,
+        samples: vec![
+            BindingSample {
+                id: id(n + 1),
+                value: 0.25,
+            },
+            BindingSample {
+                id: id(n + 2),
+                value: 0.75,
+            },
+        ],
+    };
+    let (x, y) = (axis(20), axis(10));
+    let cells = [0., 0.2, 0.6, 0.8]
+        .into_iter()
+        .enumerate()
+        .map(|(i, value)| ScalarCell {
+            samples: vec![x.samples[i % 2].id.clone(), y.samples[i / 2].id.clone()],
+            value,
+        })
+        .collect();
+    let root = edit(&mut graph, CHARACTER_INSTANCE);
+    root.calls.push(op_call(
+        "table",
+        &[(&x.id, "AngleX".into()), (&y.id, "AngleY".into())],
+    ));
+    root.outputs.push(Export {
+        id: "intensity".into(),
+        call_id: "table".into(),
+        output_id: ScalarGrid::OUTPUT.into(),
+    });
+    for key in ["AngleX", "AngleY"] {
+        root.inputs.push(Input {
+            id: key.into(),
+            name: key.into(),
+            domain: CONTROL,
+        });
+    }
+    let instance = graph.instances.get_mut(CHARACTER_INSTANCE).unwrap();
+    for key in ["AngleX", "AngleY"] {
+        instance.drivers.insert(key.into(), Driver::KeyedValue);
+    }
+    instance.applications[0].control.as_mut().unwrap().weight = Argument::Output {
+        call_id: "table".into(),
+        output_id: ScalarGrid::OUTPUT.into(),
+    };
+    graph.functions.insert(
+        "table".into(),
+        FunctionDef::ScalarGrid(ScalarGrid {
+            unit: Unit::Weight,
+            axes: vec![x, y],
+            cells,
+        }),
+    );
+    graph
+}
+
+#[test]
+fn scalar_grid_controls_one_weight_in_range_and_keeps_other_applications_active() {
+    let program = compile(weighted_grid());
+    let mut work = ControlWorkspace::default();
+    let mut frame = None;
+    for (x, y, expected) in [
+        (0.25, 0.25, Some(0.)),
+        (0.75, 0.25, Some(0.2)),
+        (0.25, 0.75, Some(0.6)),
+        (0.75, 0.75, Some(0.8)),
+        (0.5, 0.5, Some(0.4)),
+        (0., 0.5, None),
+        (0.5, 1., None),
+    ] {
+        let mut detailed = Arguments::from([
+            ("AngleX".into(), x),
+            ("AngleY".into(), y),
+            ("drive".into(), 1.),
+            ("x".into(), 0.8),
+            ("eye".into(), 0.5),
+            ("cheek".into(), 0.),
+        ]);
+        let mut fast = detailed.clone();
+        assert_eq!(
+            program.sample(CHARACTER_INSTANCE, &detailed).unwrap()["intensity"].scalar(),
+            expected
+        );
+        let trace = program.apply_controls(&mut detailed).unwrap();
+        work.advance(&program, &mut fast, &mut frame).unwrap();
+        assert!(frame.as_ref().unwrap().contributions.is_empty());
+        assert_eq!(fast, detailed);
+        assert_eq!(
+            trace
+                .contributions
+                .iter()
+                .find(|r| r.application == "eye")
+                .unwrap()
+                .weight,
+            expected
+        );
+        assert!((fast["eye"] - (0.5 - 0.2 * expected.unwrap_or(0.))).abs() < 1e-6);
+        assert_eq!(fast["cheek"], 0.8);
+    }
+}
+
+#[test]
+fn scalar_grid_rejects_invalid_cells_and_units_before_sampling() {
+    for (code, change) in [
+        (
+            "INVALID_GRID_VALUE",
+            (|g: &mut ScalarGrid| g.cells[0].value = 1.01) as fn(&mut ScalarGrid),
+        ),
+        ("INVALID_GRID_VALUE", |g| g.cells[0].value = f32::NAN),
+        ("INVALID_LENGTH", |g| {
+            g.cells.pop();
+        }),
+        ("INVALID_KEY_COMBINATION", |g| g.cells.swap(1, 2)),
+        ("INCOMPATIBLE_FUNCTION_OUTPUT", |g| g.unit = Unit::Seconds),
+    ] {
+        let mut graph = weighted_grid();
+        let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut("table") else {
+            unreachable!()
+        };
+        change(grid);
+        assert_eq!(
+            FunctionProgram::compile(Arc::new(graph)).unwrap_err().code,
+            code
+        );
+    }
+}
