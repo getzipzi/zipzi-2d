@@ -298,6 +298,7 @@ mod tests {
             crate::test_sdk::insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(70),
                     target_id: object.id.clone(),
                     target_kind: BlendShapeTargetKind::Glue,

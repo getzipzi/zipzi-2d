@@ -93,6 +93,12 @@ class BlendAuthoringEditSetBindingTable(BlendAuthoringEdit):
     key_table_id: str
     reset: bool
 
+class BlendConstraintMix(StrEnum):
+    """Determines how a single delta call combines its ordered constraint factors.
+    """
+    MINIMUM = 'minimum'
+    MULTIPLY = 'multiply'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BlendEditTarget(Value):
     """Result of selecting a writable non-neutral BlendShape sample.
@@ -112,6 +118,7 @@ class BlendShapeBinding(Value):
     target_kind: Category of the BlendShape target; must agree with target_id and keyform payload kind.
     key_table_id: Stable BlendShape key-table ID controlling the binding.
     constraint_ids: Ordered IDs of BlendShape constraints applied to this binding.
+    constraint_mix: Combine constraint factors for this binding only. Defaults to minimum.
     keyforms: Shape samples for this binding; coordinate/sample identities must match its axes or key
     table.
     """
@@ -121,6 +128,7 @@ class BlendShapeBinding(Value):
     target_kind: BlendShapeTargetKind
     key_table_id: str
     constraint_ids: tuple[str, ...]
+    constraint_mix: BlendConstraintMix = field(default_factory=lambda: _default(BlendShapeBinding, 'constraint_mix'))
     keyforms: DeltaKeyforms
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -432,12 +440,12 @@ class DeltaWarpKeyform(Value):
 
 __all__ = [
     'BlendAuthoringEdit', 'BlendAuthoringEditCreateTable', 'BlendAuthoringEditCreateConstraint', 'BlendAuthoringEditCreateBinding',
-    'BlendAuthoringEditTable', 'BlendAuthoringEditConstraint', 'BlendAuthoringEditSetBindingTable', 'BlendEditTarget',
-    'BlendShapeBinding', 'BlendShapeConstraint', 'BlendShapeKeyTable', 'BlendShapeTargetKind',
-    'BlendTableOperation', 'BlendTableOperationInsert', 'BlendTableOperationMove', 'BlendTableOperationDelete',
-    'BlendTableOperationSetBase', 'BlendTableOperationSetParameter', 'BlendTableOperationRemapParameter', 'ConstraintSample',
-    'DeltaGlueKeyform', 'DeltaKeyforms', 'DeltaKeyformsMesh', 'DeltaKeyformsWarp',
-    'DeltaKeyformsRotation', 'DeltaKeyformsPart', 'DeltaKeyformsGlue', 'DeltaKeyformsOffscreen',
-    'DeltaMeshKeyform', 'DeltaOffscreenKeyform', 'DeltaPartKeyform', 'DeltaRotationKeyform',
-    'DeltaWarpKeyform',
+    'BlendAuthoringEditTable', 'BlendAuthoringEditConstraint', 'BlendAuthoringEditSetBindingTable', 'BlendConstraintMix',
+    'BlendEditTarget', 'BlendShapeBinding', 'BlendShapeConstraint', 'BlendShapeKeyTable',
+    'BlendShapeTargetKind', 'BlendTableOperation', 'BlendTableOperationInsert', 'BlendTableOperationMove',
+    'BlendTableOperationDelete', 'BlendTableOperationSetBase', 'BlendTableOperationSetParameter', 'BlendTableOperationRemapParameter',
+    'ConstraintSample', 'DeltaGlueKeyform', 'DeltaKeyforms', 'DeltaKeyformsMesh',
+    'DeltaKeyformsWarp', 'DeltaKeyformsRotation', 'DeltaKeyformsPart', 'DeltaKeyformsGlue',
+    'DeltaKeyformsOffscreen', 'DeltaMeshKeyform', 'DeltaOffscreenKeyform', 'DeltaPartKeyform',
+    'DeltaRotationKeyform', 'DeltaWarpKeyform',
 ]

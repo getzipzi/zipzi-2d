@@ -506,6 +506,7 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
         crate::support::insert_blend_binding(
             edit,
             BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: blend.clone(),
                 target_id: meshes[0].clone(),
                 target_kind: BlendShapeTargetKind::Mesh,

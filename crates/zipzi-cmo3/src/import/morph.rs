@@ -266,6 +266,7 @@ pub fn read(
                         .any(|f| f.opacity != 0. || f.multiply.is_some() || f.screen.is_some())
                     {
                         edit(document.create_blend_binding(BlendShapeBinding {
+                            constraint_mix: Default::default(),
                             id: id(),
                             target_id: offscreen.clone(),
                             target_kind: BlendShapeTargetKind::Offscreen,
@@ -278,6 +279,7 @@ pub fn read(
                 }
                 if keep_primary {
                     edit(document.create_blend_binding(BlendShapeBinding {
+                        constraint_mix: Default::default(),
                         id: id(),
                         target_id: target.clone(),
                         target_kind: kind,

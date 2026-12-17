@@ -543,6 +543,7 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
     for n in [3, 4] {
         builder
             .create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(n + 40),
                 target_id: id(n),
                 target_kind: BlendShapeTargetKind::Mesh,

@@ -55,6 +55,7 @@ fn add_blend(s: &mut AuthoringSession, target: &str, warp: bool) {
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: "00000000-0000-4000-8000-000000000432".into(),
                 target_id: target.into(),
                 target_kind: if warp {

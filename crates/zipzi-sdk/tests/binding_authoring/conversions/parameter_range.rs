@@ -243,6 +243,7 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
         for n in [523, 524] {
             {
                 let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(n),
                     target_id: MESH_ID.into(),
                     target_kind: BlendShapeTargetKind::Mesh,

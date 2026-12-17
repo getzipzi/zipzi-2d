@@ -1330,6 +1330,29 @@
         }
       ]
     },
+    "BlendConstraintMix": {
+      "content": null,
+      "doc": "Determines how a single delta call combines its ordered constraint factors.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::model::BlendConstraintMix",
+      "tag": null,
+      "variants": [
+        {
+          "doc": "Start at one and take the smallest interpolated factor.",
+          "fields": [],
+          "form": "unit",
+          "name": "minimum",
+          "rust_name": "Minimum"
+        },
+        {
+          "doc": "Multiply raw interpolated factors in connection order and saturate once.",
+          "fields": [],
+          "form": "unit",
+          "name": "multiply",
+          "rust_name": "Multiply"
+        }
+      ]
+    },
     "BlendEditTarget": {
       "doc": "Result of selecting a writable non-neutral BlendShape sample.",
       "fields": [
@@ -1445,6 +1468,17 @@
               "kind": "string"
             },
             "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": "minimum",
+          "doc": "Combine constraint factors for this binding only. Defaults to minimum.",
+          "name": "constraint_mix",
+          "rust_name": "constraint_mix",
+          "shape": {
+            "kind": "ref",
+            "name": "BlendConstraintMix"
           },
           "skip": false
         },

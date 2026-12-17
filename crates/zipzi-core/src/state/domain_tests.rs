@@ -147,6 +147,7 @@ fn owned() -> OwnedDocument {
         samples: vec![],
     });
     input.blend_bindings.push(BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(12),
         target_kind: BlendShapeTargetKind::Mesh,
         target_id: id(6),

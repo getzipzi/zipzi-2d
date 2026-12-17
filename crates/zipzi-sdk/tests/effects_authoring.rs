@@ -274,6 +274,7 @@ fn effect_families_share_one_publish_and_failed_replacement_preserves_it() {
         )?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(12),
                 target_id: id(3),
                 target_kind: BlendShapeTargetKind::Mesh,

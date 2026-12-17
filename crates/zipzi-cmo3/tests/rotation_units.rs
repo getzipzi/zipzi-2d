@@ -205,6 +205,7 @@ fn fixture_with_units(root_warp: bool, nested_warp: bool, flag: u8) -> (Document
     for n in [2, 4] {
         assert!(doc
             .create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(n + 30),
                 target_id: id(n),
                 target_kind: BlendShapeTargetKind::Rotation,
@@ -229,6 +230,7 @@ fn fixture_with_units(root_warp: bool, nested_warp: bool, flag: u8) -> (Document
     if nested_warp {
         assert!(doc
             .create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(33),
                 target_id: id(3),
                 target_kind: BlendShapeTargetKind::Warp,
@@ -248,6 +250,7 @@ fn fixture_with_units(root_warp: bool, nested_warp: bool, flag: u8) -> (Document
     }
     assert!(doc
         .create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(36),
             target_id: MESH.into(),
             target_kind: BlendShapeTargetKind::Mesh,

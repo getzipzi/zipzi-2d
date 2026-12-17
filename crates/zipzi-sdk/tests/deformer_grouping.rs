@@ -271,6 +271,7 @@ fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_rotation()
             ] {
                 {
                     let binding = BlendShapeBinding {
+                        constraint_mix: Default::default(),
                         id: fixture::id(id),
                         target_id: fixture::id(target),
                         target_kind: kind,
@@ -1159,6 +1160,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                 })?;
                 {
                     let binding = BlendShapeBinding {
+                        constraint_mix: Default::default(),
                         id: fixture::id(502),
                         target_id: fixture::id(3),
                         target_kind: BlendShapeTargetKind::Rotation,
@@ -1311,6 +1313,7 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
         e.replace_transform(parent)?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: fixture::id(501),
                 target_id: fixture::id(3),
                 target_kind: BlendShapeTargetKind::Rotation,

@@ -656,6 +656,7 @@ fn parameter_cleanup_removes_expression_entries_metadata_and_shared_constraints(
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(233),
                 target_id: id(10),
                 target_kind: BlendShapeTargetKind::Mesh,
@@ -914,6 +915,7 @@ fn unconfigured_blend_table_is_not_a_deletion_target() {
     let mut s = fixture();
     s.edit("pending Blend binding", |e| {
         let binding = BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(260),
             target_id: id(10),
             target_kind: BlendShapeTargetKind::Mesh,

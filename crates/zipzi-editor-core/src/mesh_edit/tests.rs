@@ -255,6 +255,7 @@ fn fixture_with_setup(
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(7),
                     target_id: id(1),
                     target_kind: BlendShapeTargetKind::Mesh,
@@ -605,6 +606,7 @@ fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(16),
                     target_id: id(1),
                     target_kind: BlendShapeTargetKind::Mesh,
@@ -716,6 +718,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(21),
                     target_id: id(20),
                     key_table_id: id(6),
@@ -851,6 +854,7 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
                 crate::test_sdk::insert_blend_binding(
                     e,
                     BlendShapeBinding {
+                        constraint_mix: Default::default(),
                         id: id(16),
                         target_id: id(1),
                         target_kind: BlendShapeTargetKind::Mesh,

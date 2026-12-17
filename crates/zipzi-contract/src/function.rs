@@ -439,6 +439,8 @@ pub struct WeightLinks {
     /// An unassigned domain is allowed only for an empty delta.
     pub table: Option<String>,
     pub constraints: Vec<String>,
+    #[serde(default)]
+    pub mix: crate::model::BlendConstraintMix,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

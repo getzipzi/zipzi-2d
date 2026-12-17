@@ -130,6 +130,7 @@ pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
         )?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(n + 2),
                 target_id: id(2),
                 target_kind: BlendShapeTargetKind::Mesh,

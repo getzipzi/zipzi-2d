@@ -1714,6 +1714,7 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(7),
                 target_id: id(2),
                 target_kind: BlendShapeTargetKind::Mesh,
@@ -1744,6 +1745,7 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
         }?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(8),
                 target_id: id(9),
                 target_kind: BlendShapeTargetKind::Warp,

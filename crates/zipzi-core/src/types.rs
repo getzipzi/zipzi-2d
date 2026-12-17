@@ -26,10 +26,10 @@ pub use zipzi_contract::model::{MeshConstraint, MeshConstraintKind, MeshMeshing}
 pub use zipzi_contract::model::{Parameter, ParameterKind};
 
 pub use zipzi_contract::model::{
-    BindingAxis, BindingSample, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
-    BlendShapeTargetKind, ConstraintSample, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform,
-    DeltaOffscreenKeyform, DeltaPartKeyform, DeltaRotationKeyform, DeltaWarpKeyform, Glue,
-    GlueBinding, GlueKeyform, GlueVertexPair,
+    BindingAxis, BindingSample, BlendConstraintMix, BlendShapeBinding, BlendShapeConstraint,
+    BlendShapeKeyTable, BlendShapeTargetKind, ConstraintSample, DeltaGlueKeyform, DeltaKeyforms,
+    DeltaMeshKeyform, DeltaOffscreenKeyform, DeltaPartKeyform, DeltaRotationKeyform,
+    DeltaWarpKeyform, Glue, GlueBinding, GlueKeyform, GlueVertexPair,
 };
 
 pub trait BindingAxisEditing: Sized {

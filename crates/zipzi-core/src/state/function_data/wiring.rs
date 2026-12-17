@@ -671,13 +671,26 @@ impl DocumentState {
                 self.check_expression_export(id)?;
             }
         }
-        let Some(program) = self.function_program() else {
-            return Ok(());
-        };
         let mut conflicts = Vec::new();
+        if motion.is_none() || motion == Some(CHARACTER_INSTANCE) {
+            for id in self.blend_binding_order() {
+                if let Some(binding) = self
+                    .blend_binding(id)
+                    .filter(|b| b.constraint_mix == crate::BlendConstraintMix::Multiply)
+                {
+                    conflicts.push(format!(
+                        "delta/{id} → {} (multiply constraints {:?} would be lost)",
+                        binding.target_id, binding.constraint_ids
+                    ));
+                }
+            }
+        }
         let roots = &self.content.function_wiring.roots;
         let bound = motion.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Included);
         for (id, w) in roots.range::<str, _>((bound, bound)) {
+            let Some(program) = self.function_program() else {
+                break;
+            };
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
                 let path = program.output_path(root, &app.output_id)?;

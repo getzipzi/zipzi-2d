@@ -16,6 +16,7 @@ fn large_fixture() -> AuthoringSession {
         crate::support::insert_mesh(e, mesh)?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(60),
                 target_id: id(70),
                 target_kind: BlendShapeTargetKind::Mesh,

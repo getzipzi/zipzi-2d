@@ -912,6 +912,7 @@ fn offscreen_masks_and_blend_constraints_share_reference_validation_and_history(
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(42),
                 target_id: id(20),
                 target_kind: BlendShapeTargetKind::Mesh,

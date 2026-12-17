@@ -26,6 +26,7 @@ fn offscreen_blend_colors_survive_insert_and_rebase() {
         )?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(2102),
                 target_id: id(2101),
                 target_kind: BlendShapeTargetKind::Offscreen,
@@ -141,6 +142,7 @@ fn offscreen_blend_edits_respect_owner_locks_and_retargeting() {
         }
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(2114),
                 target_id: id(2112),
                 target_kind: BlendShapeTargetKind::Offscreen,

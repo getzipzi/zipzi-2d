@@ -223,6 +223,26 @@ fn evaluate_constraint(c: &BlendShapeConstraint, val: f32) -> f32 {
     c.weights[idx] * (1.0 - t) + c.weights[idx + 1] * t
 }
 
+fn combine_constraints(mix: crate::BlendConstraintMix, factors: impl Iterator<Item = f32>) -> f32 {
+    match mix {
+        crate::BlendConstraintMix::Minimum => factors.fold(1., f32::min),
+        // Interpolate before combining. A factor above one may compensate
+        // for a smaller one later in the chain. Zero also wins over overflow.
+        crate::BlendConstraintMix::Multiply => factors
+            .fold(
+                1f64,
+                |product, x| {
+                    if x == 0. {
+                        0.
+                    } else {
+                        product * f64::from(x)
+                    }
+                },
+            )
+            .clamp(0., 1.) as f32,
+    }
+}
+
 /// A one-dimensional BlendShape table selects at most two non-base keys.
 #[derive(Debug, Clone, Default)]
 pub(super) struct BlendSelection {
@@ -258,11 +278,13 @@ impl BlendSelection {
                 }
             }
         }
-        let mut constraint_weight = 1.0f32;
-        for (slot, constraint) in &input.constraints {
-            constraint_weight =
-                constraint_weight.min(evaluate_constraint(constraint, parameters[*slot].value));
-        }
+        let constraint_weight = combine_constraints(
+            input.mix,
+            input
+                .constraints
+                .iter()
+                .map(|(slot, c)| evaluate_constraint(c, parameters[*slot].value)),
+        );
         if constraint_weight == 0.0 {
             return;
         }
@@ -337,14 +359,13 @@ pub fn evaluate_blend_binding(
         }
     }
 
-    let mut constraint_weight = 1.0f32;
-    for c_id in &b.constraint_ids {
-        if let Some(c) = doc.get_blend_constraint(c_id) {
-            let cv = values.get(&c.parameter_id).copied().unwrap_or(0.0);
-            let cw = evaluate_constraint(c, cv);
-            constraint_weight = constraint_weight.min(cw);
-        }
-    }
+    let constraint_weight = combine_constraints(
+        b.constraint_mix,
+        b.constraint_ids
+            .iter()
+            .filter_map(|id| doc.get_blend_constraint(id))
+            .map(|c| evaluate_constraint(c, values.get(&c.parameter_id).copied().unwrap_or(0.))),
+    );
 
     if constraint_weight == 0.0 {
         return Vec::new();
@@ -600,6 +621,26 @@ mod selection_tests {
     }
 
     #[test]
+    fn delta_mix_interpolates_before_combining_and_saturates_only_once() {
+        use crate::BlendConstraintMix::{Minimum, Multiply};
+        let c = BlendShapeConstraint {
+            id: String::new(),
+            parameter_id: String::new(),
+            samples: vec![],
+            keys: vec![0., 1.],
+            weights: vec![0.5, 2.5],
+        };
+        let raw = evaluate_constraint(&c, 0.5);
+        assert_eq!(raw, 1.5);
+        for (mix, expected) in [(Minimum, 0.5), (Multiply, 0.75)] {
+            assert_eq!(combine_constraints(mix, [raw, 0.5].into_iter()), expected);
+            assert_eq!(combine_constraints(mix, [raw, 2.].into_iter()), 1.);
+            assert_eq!(combine_constraints(mix, std::iter::empty()), 1.);
+            assert_eq!(combine_constraints(mix, [0., 2.].into_iter()), 0.);
+        }
+    }
+
+    #[test]
     fn compiled_blend_selection_matches_reference_at_keys_and_constraints() {
         use crate::{BlendShapeKeyTable, BlendShapeTargetKind, DeltaKeyforms, ParameterKind};
         let id = |n| format!("{n:08x}-1111-4111-8111-111111111111");
@@ -638,6 +679,7 @@ mod selection_tests {
         };
         assert!(doc.create_blend_key_table(table.clone()).is_ok());
         let binding = BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(6),
             target_id: id(7),
             target_kind: BlendShapeTargetKind::Mesh,
@@ -652,6 +694,7 @@ mod selection_tests {
                 table.base_key_idx = base;
                 assert!(doc.replace_blend_key_table(table.clone()).is_ok());
                 let input = super::super::prepared::BlendSelectionInput {
+                    mix: binding.constraint_mix,
                     parameter: 0,
                     keys: table.keys.clone(),
                     base_key: base,

@@ -116,6 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 base_key_idx: 0,
             })?;
             e.create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(n + 2),
                 target_id: id(2),
                 target_kind: BlendShapeTargetKind::Mesh,

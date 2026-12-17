@@ -257,6 +257,7 @@ fn test_offscreen_evaluation_and_blendshapes() {
     builder.create_blend_key_table(bkt).unwrap();
 
     let bb = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(51),
         target_id: id(40),
         target_kind: BlendShapeTargetKind::Offscreen,

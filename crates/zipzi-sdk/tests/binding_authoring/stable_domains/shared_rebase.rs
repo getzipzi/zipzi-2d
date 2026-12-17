@@ -185,6 +185,7 @@ fn shared_table_rebase_preserves_every_target_family_and_offscreen_neutral_slots
             };
             {
                 let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(n),
                     target_id: target,
                     target_kind: kind,

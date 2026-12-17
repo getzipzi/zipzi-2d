@@ -30,7 +30,8 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     match version {
         super::STAGE_DOCUMENT_VERSION
         | super::SCALAR_DOCUMENT_VERSION
-        | super::GRID_DOCUMENT_VERSION => super::functions::decode_staged(text),
+        | super::GRID_DOCUMENT_VERSION
+        | super::DELTA_MIX_DOCUMENT_VERSION => super::functions::decode_staged(text),
         super::FUNCTION_DOCUMENT_VERSION
         | super::CALLABLE_DOCUMENT_VERSION
         | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),
@@ -702,6 +703,7 @@ pub(super) fn decode_wire<
             ),
         };
         input.blend_bindings.push(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: b.id,
             target_id: b.target_id,
             target_kind,

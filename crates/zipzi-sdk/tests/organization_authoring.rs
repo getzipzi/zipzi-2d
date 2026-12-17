@@ -1271,6 +1271,7 @@ fn part_copy_remaps_scene_axes_and_offscreen_slots_but_shares_blend_tables() {
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: blend.clone(),
                 target_id: p.clone(),
                 target_kind: BlendShapeTargetKind::Part,

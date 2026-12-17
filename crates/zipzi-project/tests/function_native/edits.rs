@@ -326,3 +326,38 @@ fn deleting_every_key_only_unbinds_the_selected_track() {
     assert_eq!(state.motion(happy), linked.motion(happy));
     verify_function_archive(&state, &base.resources);
 }
+
+#[test]
+fn delta_mix_defaults_to_minimum_and_multiply_requires_v59() {
+    use zipzi_core::BlendConstraintMix::{Minimum, Multiply};
+    let source = load_native_with_resources(SHARED).unwrap();
+    let doc = &source.document;
+    let id = &doc.blend_binding_order()[0];
+    let mut binding = doc.blend_binding(id).unwrap().clone();
+    assert_eq!(binding.constraint_mix, Minimum);
+    let old = upgrade(doc, &source.resources);
+    let mut old_wire = project_json(&old);
+    old_wire["format_version"] = json!(58);
+    assert_eq!(
+        load_native(&replace_project_json(&old, &old_wire))
+            .unwrap()
+            .blend_binding(id)
+            .unwrap()
+            .constraint_mix,
+        Minimum
+    );
+    binding.constraint_mix = Multiply;
+    let changed = prepare(doc, |b| b.replace_blend_binding(binding.clone()));
+    let bytes = upgrade(&changed, &source.resources);
+    let reopened = load_native(&bytes).unwrap();
+    assert_eq!(reopened.blend_binding(id), Some(&binding));
+    let mut wire = project_json(&bytes);
+    for v in 53..=58 {
+        wire["format_version"] = json!(v);
+        let error = load_native(&replace_project_json(&bytes, &wire)).unwrap_err();
+        // v53–55 reject the staged envelope before decoding the graph.
+        if v >= 56 {
+            assert_eq!(error.code, "PROJECT_VERSION_REQUIRED", "v{v}: {error:?}");
+        }
+    }
+}

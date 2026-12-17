@@ -204,6 +204,7 @@ fn fixture() -> AuthoringSession {
         ] {
             {
                 let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(20 + target),
                     target_id: id(target),
                     target_kind: kind,

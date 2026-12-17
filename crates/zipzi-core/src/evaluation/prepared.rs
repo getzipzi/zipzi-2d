@@ -8,6 +8,7 @@ use crate::types::{BlendShapeConstraint, Status, Vec2};
 
 #[derive(Debug, Clone)]
 pub(super) struct BlendSelectionInput {
+    pub mix: crate::BlendConstraintMix,
     pub parameter: usize,
     pub keys: Vec<f32>,
     pub base_key: usize,
@@ -307,7 +308,7 @@ impl PreparedEvaluation {
                 scene_selections.insert(id.clone(), slot);
             }
         }
-        // Bindings sharing a key table and constraints have identical weights.
+        // Bindings sharing a key table, constraints and mix have identical weights.
         // Resolve their parameter IDs once, retaining declaration order.
         let mut blend_selections = Vec::new();
         let mut blend_slots = HashMap::new();
@@ -327,10 +328,15 @@ impl PreparedEvaluation {
             {
                 continue;
             }
-            let key = (table_id.to_owned(), binding.constraints.to_vec());
+            let key = (
+                table_id.to_owned(),
+                binding.constraints.to_vec(),
+                binding.mix,
+            );
             let slot = *blend_slots.entry(key).or_insert_with(|| {
                 let slot = blend_selections.len();
                 blend_selections.push(BlendSelectionInput {
+                    mix: binding.mix,
                     parameter: parameter_slots[table.parameter_id.as_str()],
                     keys: table.keys.clone(),
                     base_key: table.base_key_idx,

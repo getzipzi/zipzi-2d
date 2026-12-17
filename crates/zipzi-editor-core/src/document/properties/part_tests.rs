@@ -351,6 +351,7 @@ fn part_offscreen_deletion_cleans_owned_blends_but_retains_shared_animation_and_
             crate::test_sdk::insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id.clone(),
                     target_id: target.clone(),
                     target_kind: BlendShapeTargetKind::Offscreen,

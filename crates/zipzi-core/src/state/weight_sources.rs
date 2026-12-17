@@ -151,6 +151,7 @@ impl FunctionPayload for BlendShapeBinding {
         source.call.weights = Some(WeightLinks {
             table: (!self.key_table_id.is_empty()).then_some(self.key_table_id),
             constraints: self.constraint_ids,
+            mix: self.constraint_mix,
         });
         source
     }
@@ -170,6 +171,7 @@ impl FunctionPayload for BlendShapeBinding {
             target_kind: *target_kind,
             key_table_id: links.table.clone().unwrap_or_default(),
             constraint_ids: links.constraints.clone(),
+            constraint_mix: links.mix,
             keyforms: source.definition.rows.clone(),
         }
     }

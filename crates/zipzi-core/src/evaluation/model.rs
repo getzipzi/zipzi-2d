@@ -48,6 +48,7 @@ impl GridAxes<'_> {
 pub struct DeltaRows<'a> {
     pub target: &'a str,
     pub table: Option<&'a str>,
+    pub mix: crate::BlendConstraintMix,
     pub constraints: &'a [String],
     pub rows: &'a DeltaKeyforms,
 }
@@ -136,6 +137,7 @@ pub trait EvaluationModel {
             target: &binding.target_id,
             table: (!binding.key_table_id.is_empty()).then_some(binding.key_table_id.as_str()),
             constraints: &binding.constraint_ids,
+            mix: binding.constraint_mix,
             rows: &binding.keyforms,
         })
     }
@@ -450,6 +452,7 @@ impl EvaluationModel for crate::state::DocumentState {
             target: target_id,
             table: links.table.as_deref(),
             constraints: &links.constraints,
+            mix: links.mix,
             rows: &delta.definition.rows,
         })
     }

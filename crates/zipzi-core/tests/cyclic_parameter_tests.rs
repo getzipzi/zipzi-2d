@@ -333,6 +333,7 @@ fn test_cyclic_constraint_and_blendshape_combination() {
     // BlendShapeBinding on the mesh constrained by the cyclic parameter
     let bb_id = id(13);
     d.create_blend_binding(BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: bb_id,
         target_id: mesh_id,
         target_kind: BlendShapeTargetKind::Mesh,

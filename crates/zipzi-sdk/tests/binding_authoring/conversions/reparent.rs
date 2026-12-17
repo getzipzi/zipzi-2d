@@ -746,6 +746,7 @@ fn snapshot_uses_runtime_blend_driver_normalization_and_rotation_clamps() {
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: "00000000-0000-4000-8000-000000000499".into(),
                 target_id: R.into(),
                 target_kind: BlendShapeTargetKind::Rotation,

@@ -780,6 +780,7 @@ fn removes_owned_blend_bindings_but_keeps_locked_shared_tables_and_constraints()
         for (binding, mesh) in [(63, 10), (64, 12)] {
             {
                 let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(binding),
                     target_id: id(mesh),
                     target_kind: BlendShapeTargetKind::Mesh,

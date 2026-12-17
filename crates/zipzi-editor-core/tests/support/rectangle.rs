@@ -112,6 +112,7 @@ fn rectangle_with_texture(
             insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(908),
                     target_id: mesh.id.clone(),
                     target_kind: BlendShapeTargetKind::Mesh,

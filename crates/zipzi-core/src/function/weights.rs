@@ -6,6 +6,7 @@ use crate::{BlendShapeTargetKind as Kind, DeltaKeyforms};
 
 #[derive(Clone)]
 pub struct BoundWeights<'a> {
+    pub mix: crate::BlendConstraintMix,
     pub table: Option<&'a SampleWeights>,
     pub constraints: Vec<&'a WeightConstraint>,
 }
@@ -135,7 +136,11 @@ pub(super) fn link<'a>(
         computed: false,
         source_id: &delta.function_id,
         inputs: ports,
-        weights: Some(BoundWeights { table, constraints }),
+        weights: Some(BoundWeights {
+            table,
+            constraints,
+            mix: links.mix,
+        }),
     })
 }
 

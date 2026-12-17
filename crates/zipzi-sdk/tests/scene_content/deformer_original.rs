@@ -478,6 +478,7 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
         .map(|_| ())?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(103),
                 target_id: id(2),
                 target_kind: BlendShapeTargetKind::Warp,

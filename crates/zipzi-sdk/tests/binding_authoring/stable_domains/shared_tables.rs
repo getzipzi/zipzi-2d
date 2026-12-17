@@ -588,3 +588,101 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
         root
     );
 }
+
+#[test]
+fn delta_mix_is_per_connection_across_shared_sample_moves_and_undo() {
+    use zipzi_core::BlendConstraintMix::{Minimum, Multiply};
+    let mut s = shared();
+    for (n, parameter_id, weight) in [(1710, PARAMETER_ID.into(), 0.8), (1711, id(1600), 0.6)] {
+        apply(
+            &mut s,
+            E::Blend(B::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    id: id(n),
+                    parameter_id,
+                    samples: vec![],
+                    keys: vec![0., 1.],
+                    weights: vec![weight, weight],
+                },
+            }),
+        );
+    }
+    for n in [1702, 1703] {
+        let mut binding = s
+            .snapshot()
+            .document()
+            .blend_binding(&id(n))
+            .unwrap()
+            .clone();
+        binding.constraint_ids = vec![id(1710), id(1711)];
+        s.edit("link constraints", |e| e.replace_blend_binding(binding))
+            .unwrap();
+    }
+    let check = |s: &AuthoringSession, x: f32, mix: BlendConstraintMix| {
+        let doc = s.snapshot().document();
+        let mut total = 0.;
+        for (n, expected, weight) in [
+            (1702, Minimum, 0.6),
+            (1703, mix, if mix == Minimum { 0.6 } else { 0.48 }),
+        ] {
+            let b = doc.blend_binding(&id(n)).unwrap();
+            assert_eq!(b.constraint_mix, expected);
+            let sample = |x| evaluation::evaluate_blend_binding(doc, &[(id(1700), x)].into(), b);
+            assert!(sample(0.).is_empty());
+            let selected = sample(x);
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].0, 2);
+            assert!((selected[0].1 - weight).abs() < 1e-6);
+            total += weight * 8.;
+        }
+        let pos = |x| frame(s, 0., x).drawables[0].positions[0].x;
+        assert!((pos(x) - pos(0.) - total).abs() < 1e-5);
+    };
+    check(&s, 1., Minimum);
+    let mut binding = s
+        .snapshot()
+        .document()
+        .blend_binding(&id(1703))
+        .unwrap()
+        .clone();
+    binding.constraint_mix = Multiply;
+    s.edit("multiply only this connection", |e| {
+        e.replace_blend_binding(binding)
+    })
+    .unwrap();
+    check(&s, 1., Multiply);
+    let table = id(1701);
+    let sample_id = s
+        .snapshot()
+        .document()
+        .blend_key_table(&table)
+        .unwrap()
+        .samples[2]
+        .id
+        .clone();
+    apply(
+        &mut s,
+        E::Blend(B::Table {
+            id: table,
+            operation: BO::Move {
+                sample_id,
+                value: 0.75,
+            },
+        }),
+    );
+    check(&s, 0.75, Multiply);
+    let reopened = roundtrip(&s);
+    for n in [1702, 1703] {
+        assert_eq!(
+            reopened.delta_function(&id(n)),
+            s.snapshot().document().delta_function(&id(n))
+        );
+    }
+    let err = reopened.check_flat_export(None).unwrap_err();
+    assert!(err.message.contains(&id(1703)));
+    assert!(!err.message.contains(&id(1702)));
+    s.undo(s.version()).unwrap();
+    check(&s, 1., Multiply);
+    s.undo(s.version()).unwrap();
+    check(&s, 1., Minimum);
+}

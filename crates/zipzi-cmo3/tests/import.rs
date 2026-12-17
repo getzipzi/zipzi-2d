@@ -522,6 +522,7 @@ fn morph_roundtrip_uses_interpolated_default_pose_and_appearance() {
     });
     source = prepare(&source, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: uuid(12),
             target_id: MESH.into(),
             target_kind: BlendShapeTargetKind::Mesh,

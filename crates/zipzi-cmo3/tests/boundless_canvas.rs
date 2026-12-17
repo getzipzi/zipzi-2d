@@ -145,6 +145,7 @@ fn fixture_with_hierarchy(kind: u8, flag: u8) -> (DocumentState, Vec<u8>) {
     });
     doc = prepare(&doc, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: "00000000-0000-4000-8000-000000000032".into(),
             target_id: MESH.into(),
             target_kind: BlendShapeTargetKind::Mesh,

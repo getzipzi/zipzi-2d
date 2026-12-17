@@ -110,6 +110,7 @@ impl Model<'_> {
                         .collect()
                 });
                 let b = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id,
                     target_id: target_id.clone(),
                     target_kind,

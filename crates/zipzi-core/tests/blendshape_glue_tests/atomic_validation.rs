@@ -74,6 +74,7 @@ fn warp_grid_edits_validate_blend_dependents_atomically() {
         .unwrap();
     builder
         .create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: BINDING_BS.into(),
             target_id: warp_id.into(),
             target_kind: BlendShapeTargetKind::Warp,
@@ -113,6 +114,7 @@ fn topology_edit_updates_all_dependencies_atomically() {
         })
         .unwrap();
     let blend = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.into(),
         target_id: MESH_A.into(),
         target_kind: BlendShapeTargetKind::Mesh,

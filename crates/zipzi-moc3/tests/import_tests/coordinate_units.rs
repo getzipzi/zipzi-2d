@@ -215,6 +215,7 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
     // that clamp in normalized units, including an origin and angle animation.
     doc = prepare(&doc, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(913),
             target_id: rotation_id.clone(),
             target_kind: BlendShapeTargetKind::Rotation,

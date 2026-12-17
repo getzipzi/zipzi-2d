@@ -511,6 +511,7 @@ fn morph_forms_use_the_ordinary_default_pose_and_keep_constraints() {
     });
     d = prepare(&d, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: "00000000-0000-4000-8000-000000000013".into(),
             target_id: MESH.into(),
             target_kind: BlendShapeTargetKind::Mesh,
@@ -685,6 +686,7 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
             base_key_idx: 0,
         })?;
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: "00000000-0000-4000-8000-000000000026".into(),
             target_id: offscreen_id.into(),
             target_kind: BlendShapeTargetKind::Offscreen,
@@ -701,6 +703,7 @@ fn offscreen_material_and_keyed_glue_remain_editable() {
             ]),
         })?;
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: "00000000-0000-4000-8000-000000000027".into(),
             target_id: part.into(),
             target_kind: BlendShapeTargetKind::Part,

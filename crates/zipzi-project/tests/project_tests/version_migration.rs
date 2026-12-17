@@ -135,6 +135,7 @@ fn test_project_v2_blendshape_and_glue_roundtrip() {
     let bb_id = id(103);
     doc = prepare(&doc, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: bb_id.clone(),
             target_id: mesh_id.clone(),
             target_kind: BlendShapeTargetKind::Mesh,
@@ -487,6 +488,7 @@ fn test_project_v4_blendshape_glue_roundtrip() {
     doc = prepare(&doc, |builder| builder.create_blend_constraint(constraint));
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(25),
         target_id: id(21),
         target_kind: BlendShapeTargetKind::Glue,

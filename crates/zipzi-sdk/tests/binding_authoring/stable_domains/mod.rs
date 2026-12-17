@@ -96,6 +96,7 @@ fn shared() -> AuthoringSession {
     );
     for n in [1702, 1703] {
         let b = BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(n),
             target_id: MESH_ID.into(),
             target_kind: BlendShapeTargetKind::Mesh,

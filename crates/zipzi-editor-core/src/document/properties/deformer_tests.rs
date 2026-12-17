@@ -319,6 +319,7 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
             crate::test_sdk::insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: uuid::Uuid::new_v4().to_string(),
                     target_id: object.id.clone(),
                     target_kind: if rotation {
@@ -582,6 +583,7 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
         crate::test_sdk::insert_blend_binding(
             edit,
             BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: blend.clone(),
                 target_id: object.id.clone(),
                 target_kind: BlendShapeTargetKind::Warp,

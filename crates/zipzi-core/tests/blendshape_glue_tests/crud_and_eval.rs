@@ -21,6 +21,7 @@ fn blend_bindings_share_sample_identities_but_new_tables_refresh_them() {
     let identities = doc.binding_identities();
     let before = doc.clone(); // Retain the previous index, ruling out address reuse.
     let mut binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.into(),
         target_id: MESH_A.into(),
         target_kind: BlendShapeTargetKind::Mesh,
@@ -173,6 +174,7 @@ fn test_blendshape_binding_and_mesh_topology_guard() {
         .state;
 
     let mut binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: MESH_A.to_string(),
         target_kind: BlendShapeTargetKind::Mesh,
@@ -342,6 +344,7 @@ fn test_blendshape_evaluation() {
     // base key (0.0): delta is zero
     // key 1 (1.0): dx = 5.0, dy = 10.0, draw_order = 50.0
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: MESH_A.to_string(),
         target_kind: BlendShapeTargetKind::Mesh,

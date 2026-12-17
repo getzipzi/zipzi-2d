@@ -179,6 +179,21 @@ pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
 
 fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
     let mut doc = root.document;
+    if root.format_version < super::DELTA_MIX_DOCUMENT_VERSION
+        && doc.function_graph.functions.values().any(|def| match def {
+            zipzi_core::function::FunctionDef::Composite(body) => body.calls.iter().any(|c| {
+                c.weights
+                    .as_ref()
+                    .is_some_and(|links| links.mix != zipzi_core::BlendConstraintMix::Minimum)
+            }),
+            _ => false,
+        })
+    {
+        return Err(Status::error(
+            "PROJECT_VERSION_REQUIRED",
+            "Multiplying delta constraints requires v59",
+        ));
+    }
     if root.format_version < super::GRID_DOCUMENT_VERSION
         && doc
             .function_graph
