@@ -11,6 +11,8 @@ use std::collections::{BTreeSet, VecDeque};
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     ConstraintInput,
+    Sequence,
+    Attachment,
     Bone,
     RigConstraint,
     AutoEyeBlink,
@@ -298,6 +300,12 @@ impl Index {
                 let kind = if id == CHARACTER_INSTANCE {
                     match &app.target {
                         Target::Control { .. } => SourceKind::Control,
+                        Target::Timeline {
+                            channel: TimelineTarget::Sequence { .. },
+                        } => SourceKind::Sequence,
+                        Target::Timeline {
+                            channel: TimelineTarget::Attachment { .. },
+                        } => SourceKind::Attachment,
                         Target::Timeline {
                             channel:
                                 TimelineTarget::Scalar {

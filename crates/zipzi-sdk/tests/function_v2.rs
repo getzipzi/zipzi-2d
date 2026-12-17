@@ -1564,13 +1564,13 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
     let doc = reopened.document();
     let prepared = doc.prepared_rig().unwrap().unwrap();
     let sample = |x: f32| {
-        let inputs = zipzi_core::evaluation::sample_constraint_inputs(doc, |_| Some(x), None)
+        let inputs = zipzi_core::evaluation::sample_character_inputs(doc, |_| Some(x), None)
             .unwrap()
             .unwrap();
         assert_eq!(inputs.channels[&id(997)][&ConstraintChannel::Mix], x);
         assert_eq!(inputs.channels[&id(998)][&ConstraintChannel::Wind], 2. * x);
         let pose = RigPoseInput {
-            constraint_inputs: Some(&inputs),
+            character_inputs: Some(&inputs),
             ..Default::default()
         };
         let solved = prepared.pose_worlds(pose).unwrap();

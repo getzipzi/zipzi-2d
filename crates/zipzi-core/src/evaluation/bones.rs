@@ -23,23 +23,34 @@ fn solver_parameters(doc: &impl EvaluationModel) -> impl Iterator<Item = &String
         })
 }
 
-fn drives_constraints(doc: &impl EvaluationModel) -> bool {
+fn character_input(a: &crate::function::Application) -> bool {
+    use crate::function::{Target, TimelineTarget};
+    crate::function::constraint_input(a).is_some()
+        || matches!(
+            a.target,
+            Target::Timeline {
+                channel: TimelineTarget::Attachment { .. } | TimelineTarget::Sequence { .. }
+            }
+        )
+}
+
+fn has_character_inputs(doc: &impl EvaluationModel) -> bool {
     solver_parameters(doc).next().is_some()
         || doc.character_calls().is_some_and(|state| {
             state
                 .function_applications(crate::function::CHARACTER_INSTANCE)
-                .any(|a| crate::function::constraint_input(a).is_some())
+                .any(character_input)
         })
 }
 
 /// Sample only the pure sources, leaving channel precedence, activation and
 /// consumption of pending Slider writes to the ordered solver.
-pub fn sample_constraint_inputs(
+pub fn sample_character_inputs(
     doc: &impl EvaluationModel,
     value: impl Fn(&str) -> Option<f32>,
     controls: Option<&crate::function::ControlFrame>,
-) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
-    if !drives_constraints(doc) {
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
+    if !has_character_inputs(doc) {
         return Ok(None);
     }
     let mut args = crate::function::Arguments::new();
@@ -59,30 +70,30 @@ pub fn sample_constraint_inputs(
         }
         _ => controls,
     };
-    resolve_constraint_inputs(doc, &args, controls, None)
+    resolve_character_inputs(doc, &args, controls, None)
 }
 
-pub(super) fn constraint_inputs(
+pub(super) fn character_inputs(
     doc: &impl EvaluationModel,
     values: impl Iterator<Item = f32>,
     controls: Option<&crate::function::ControlFrame>,
     trace: Option<&mut crate::skeleton::RigFunctionTrace>,
-) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
-    if !drives_constraints(doc) {
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
+    if !has_character_inputs(doc) {
         return Ok(None);
     }
     let args = doc.parameter_order().iter().cloned().zip(values).collect();
-    resolve_constraint_inputs(doc, &args, controls, trace)
+    resolve_character_inputs(doc, &args, controls, trace)
 }
 
-fn resolve_constraint_inputs(
+fn resolve_character_inputs(
     doc: &impl EvaluationModel,
     args: &crate::function::Arguments,
     controls: Option<&crate::function::ControlFrame>,
     mut trace: Option<&mut crate::skeleton::RigFunctionTrace>,
-) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
     use crate::function::{constraint_input, CHARACTER_INSTANCE};
-    let mut inputs = crate::skeleton::ConstraintInputs::default();
+    let mut inputs = crate::skeleton::CharacterInputs::default();
     for parameter in solver_parameters(doc) {
         if let Some(value) = args.get(parameter) {
             inputs.parameters.insert(parameter.clone(), *value);
@@ -92,11 +103,45 @@ fn resolve_constraint_inputs(
         return Ok(Some(inputs));
     };
     for (app, sample) in
-        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, |a| {
-            constraint_input(a).is_some()
-        })?
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, character_input)?
     {
-        let (target, ch) = constraint_input(app).unwrap();
+        let Some((target, ch)) = constraint_input(app) else {
+            use crate::function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget};
+            let Target::Timeline { channel } = &app.target else {
+                unreachable!()
+            };
+            let SampleValue::Timeline { seconds } = sample.value else {
+                continue;
+            };
+            let body = state
+                .function_program()
+                .and_then(|p| p.definition(&sample.definition));
+            match (channel, body) {
+                (
+                    TimelineTarget::Attachment { slot },
+                    Some(FunctionDef::Timeline(Timeline::Attachment(keys))),
+                ) => {
+                    if let Some(i) = keys.partition_point(|k| k.time <= seconds).checked_sub(1) {
+                        inputs
+                            .slots
+                            .insert(slot.clone(), keys[i].placeholder_id.clone());
+                    }
+                }
+                (
+                    TimelineTarget::Sequence { attachment },
+                    Some(FunctionDef::Timeline(Timeline::Sequence(keys))),
+                ) => {
+                    let (source, table) = state.sequence_source(attachment)?;
+                    if let Some(frame) =
+                        crate::curve::sequence_frame(table.frames.len(), keys, seconds)
+                    {
+                        inputs.sequences.insert(source.to_owned(), frame);
+                    }
+                }
+                _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id)),
+            }
+            continue;
+        };
         if let Some(t) = trace.as_deref_mut() {
             let unit = state
                 .skeletal_constraint(target)
@@ -127,7 +172,11 @@ fn resolve_constraint_inputs(
                 .insert(ch, v);
         }
     }
-    Ok((!inputs.channels.is_empty() || !inputs.parameters.is_empty()).then_some(inputs))
+    Ok((!inputs.channels.is_empty()
+        || !inputs.parameters.is_empty()
+        || !inputs.slots.is_empty()
+        || !inputs.sequences.is_empty())
+    .then_some(inputs))
 }
 
 /// Constrained parent matrix for model authoring at the captured parameter values.
@@ -183,14 +232,14 @@ fn bone_worlds_at<'a>(
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
     if prepared.layout.bone_selections.is_empty()
         && !doc.has_character_bone_calls()
-        && !drives_constraints(doc)
+        && !has_character_inputs(doc)
     {
         return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
-    let drivers = sample_constraint_inputs(doc, |id| values.get(id).copied(), None)?;
+    let drivers = sample_character_inputs(doc, |id| values.get(id).copied(), None)?;
     let worlds = rig.pose_worlds(crate::skeleton::RigPoseInput {
-        constraint_inputs: drivers.as_ref(),
+        character_inputs: drivers.as_ref(),
         locals: Some(&locals),
         ..Default::default()
     })?;
@@ -203,7 +252,7 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if drives_constraints(doc) {
+    if has_character_inputs(doc) {
         return Ok(doc.parameter_order().to_vec());
     }
     if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {

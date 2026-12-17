@@ -229,18 +229,25 @@ impl Editor {
             let mut add = |item: Option<&zipzi_animation::Contribution>, axis: usize| {
                 let first = source.inputs.get(axis);
                 let input = match source.kind {
-                    S::Control | S::Shape | S::ConstraintInput | S::Bone => first.cloned(),
+                    S::Control
+                    | S::Shape
+                    | S::ConstraintInput
+                    | S::Bone
+                    | S::Sequence
+                    | S::Attachment => first.cloned(),
                     _ => None,
                 };
                 let from = match source.kind {
                     S::Shape | S::PhysicsInput | S::PoseEntry | S::PoseLink => {
                         first.map_or_else(|| label(model, &source.owner), |id| label(model, id))
                     }
-                    S::Control | S::ConstraintInput | S::Bone => source
-                        .path
-                        .first()
-                        .cloned()
-                        .unwrap_or_else(|| source.record.clone()),
+                    S::Control | S::ConstraintInput | S::Bone | S::Sequence | S::Attachment => {
+                        source
+                            .path
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| source.record.clone())
+                    }
                     _ => label(model, &source.owner),
                 };
                 let step = presented
@@ -473,11 +480,12 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, object)?;
             }
-            S::ConstraintInput | S::Bone if route.input.is_none() => {
-                let kind = if source.kind == S::ConstraintInput {
-                    K::RigConstraint
-                } else {
-                    K::Bone
+            S::ConstraintInput | S::Bone | S::Sequence | S::Attachment if route.input.is_none() => {
+                let kind = match source.kind {
+                    S::ConstraintInput => K::RigConstraint,
+                    S::Sequence => K::Mesh,
+                    S::Attachment => K::Slot,
+                    _ => K::Bone,
                 };
                 let target = source
                     .target
@@ -486,7 +494,7 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, ObjectRef::new(kind, target))?;
             }
-            S::Shape | S::Control | S::ConstraintInput | S::Bone => {
+            S::Shape | S::Control | S::ConstraintInput | S::Bone | S::Sequence | S::Attachment => {
                 let axis = route
                     .input
                     .as_ref()

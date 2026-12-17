@@ -16,7 +16,7 @@ mod rig;
 mod skinning;
 pub mod weights;
 pub use rig::{
-    ConstraintInputs, DisplayedRigPose, PosedControlPath, PreparedRig, RigPoseChannels,
+    CharacterInputs, DisplayedRigPose, PosedControlPath, PreparedRig, RigPoseChannels,
     RigPoseInput, SlotSelection,
 };
 pub use skinning::skin_vertex;

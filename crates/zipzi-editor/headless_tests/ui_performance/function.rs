@@ -3782,7 +3782,7 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
     cx.run_until_parked();
     h.view.update(cx, |v, _| {
         let state = v.editor.document().unwrap().skeletal_document();
-        let values = zipzi_core::evaluation::sample_constraint_inputs(&state, |_| Some(0.25), None)
+        let values = zipzi_core::evaluation::sample_character_inputs(&state, |_| Some(0.25), None)
             .unwrap()
             .unwrap();
         assert_eq!(values.channels[spring][&ConstraintChannel::Wind], 0.25);
@@ -3825,7 +3825,7 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
         w.render_frame(cx);
     });
     let read = |doc: &Document| {
-        zipzi_core::evaluation::sample_constraint_inputs(
+        zipzi_core::evaluation::sample_character_inputs(
             &doc.skeletal_document(),
             |_| Some(0.5),
             None,

@@ -275,7 +275,7 @@ impl Solver {
         let values = Values {
             setup: &self.data.setup,
             driven: pose
-                .constraint_inputs
+                .character_inputs
                 .and_then(|v| v.channels.get(&self.data.id)),
             animated: resolved
                 .or(pose.channels)
@@ -423,7 +423,7 @@ impl Solver {
         let values = Values {
             setup: &self.data.setup,
             driven: pose
-                .constraint_inputs
+                .character_inputs
                 .and_then(|v| v.channels.get(&self.data.id)),
             animated: input,
         };
@@ -850,7 +850,7 @@ impl Values<'_> {
 
 pub(super) struct Pose<'a> {
     pub incoming: Option<&'a RigPoseChannels>,
-    pub driven: Option<&'a ConstraintInputs>,
+    pub driven: Option<&'a CharacterInputs>,
     pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
     pub tree: &'a BoneTree,
     pub lengths: &'a [f32],

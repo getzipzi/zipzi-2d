@@ -489,7 +489,32 @@ impl DocumentState {
             }
         }
         let program = self.compile_data(data)?;
+        let mut discrete = BTreeMap::new();
         for app in self.function_applications(CHARACTER_INSTANCE) {
+            if let Target::Timeline {
+                channel:
+                    channel @ (TimelineTarget::Sequence { .. } | TimelineTarget::Attachment { .. }),
+            } = &app.target
+            {
+                let address = match channel {
+                    TimelineTarget::Sequence { attachment } => {
+                        let (source, _) = self.sequence_source(attachment)?;
+                        if source != attachment {
+                            return Err(Status::error("INVALID_SEQUENCE_SOURCE", attachment));
+                        }
+                        source
+                    }
+                    TimelineTarget::Attachment { slot } => slot.as_str(),
+                    _ => unreachable!(),
+                };
+                if let Some(old) = discrete.insert(address, &app.id) {
+                    return Err(Status::error(
+                        "BINDING_CONFLICT",
+                        format!("{address}: {old}, {}", app.id),
+                    ));
+                }
+                continue;
+            }
             if !matches!(
                 &app.target,
                 Target::Control { .. }

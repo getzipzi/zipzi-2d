@@ -92,7 +92,7 @@ impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
             controls: None,
-            constraint_inputs: None,
+            character_inputs: None,
             locals: (!self.locals.is_empty()).then_some(&self.locals),
             skin_id,
             slots: &self.slots,
@@ -780,7 +780,7 @@ impl<'a> SkeletalPlayer<'a> {
             .prepared_rig()
             .map_err(Clone::clone)?
             .expect("bound rig");
-        let drivers = zipzi_core::evaluation::sample_constraint_inputs(self.document, value, None)?;
+        let drivers = zipzi_core::evaluation::sample_character_inputs(self.document, value, None)?;
         while self.time != Some(end) {
             let next = self.time.map_or(0., |t| (t + 1. / 60.).min(end));
             for (id, track) in &self.clip.channels.physics_resets {
@@ -792,7 +792,7 @@ impl<'a> SkeletalPlayer<'a> {
             let sample = self.clip.sample_rig(rig, next as f32, base, None)?;
             self.output = prepared.advance_physics(
                 RigPoseInput {
-                    constraint_inputs: drivers.as_ref(),
+                    character_inputs: drivers.as_ref(),
                     ..sample.pose(skin)
                 },
                 clock,
@@ -1018,5 +1018,24 @@ impl SkeletalLibrary {
             }
         }
         Ok(Some(result))
+    }
+}
+
+#[cfg(test)]
+mod discrete_blend {
+    use super::*;
+    #[test]
+    fn incoming_motion_replaces_the_whole_discrete_layer_at_half_weight() {
+        for (weight, expected) in [(0.49, Some(0)), (0.5, None), (1., None)] {
+            let mut lower = SkeletalSample::from_base(vec![]);
+            lower.channels.sequences.insert("eye".into(), 0);
+            lower.slots.push(SlotSelection {
+                slot_id: "eyes",
+                placeholder_id: None,
+            });
+            lower.blend(None, SkeletalSample::from_base(vec![]), weight);
+            assert_eq!(lower.channels.sequences.get("eye").copied(), expected);
+            assert_eq!(lower.slots.is_empty(), weight >= 0.5);
+        }
     }
 }

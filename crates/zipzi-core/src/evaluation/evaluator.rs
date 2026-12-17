@@ -478,7 +478,7 @@ fn evaluate_into(
         Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
         _ => None,
     };
-    let driven = match super::bones::constraint_inputs(
+    let driven = match super::bones::character_inputs(
         doc,
         state.frame.parameters.iter().map(|p| p.value),
         controls,
@@ -488,7 +488,7 @@ fn evaluate_into(
         Err(e) => return e,
     };
     let pose = RigPoseInput {
-        constraint_inputs: driven.as_ref().or(pose.constraint_inputs),
+        character_inputs: driven.as_ref().or(pose.character_inputs),
         ..pose
     };
     let mut trace = match &capture {
@@ -499,7 +499,22 @@ fn evaluate_into(
         Some(Capture::Rig(rig)) if rig.paths.is_some() => Some(Vec::new()),
         _ => None,
     };
-    let mut appearance = None;
+    // Keep the large deform buffers borrowed. Only stage the small appearance
+    // maps when Character writes frames, before any ordered Slider writes.
+    let mut appearance = pose
+        .character_inputs
+        .filter(|c| !c.sequences.is_empty())
+        .map(|c| {
+            let mut out = crate::skeleton::RigPoseChannels {
+                sequences: c.sequences.clone(),
+                ..Default::default()
+            };
+            if let Some(motion) = pose.channels.filter(|_| prepared.rig.is_none()) {
+                out.sequences
+                    .extend(motion.sequences.iter().map(|(k, v)| (k.clone(), *v)));
+            }
+            out
+        });
     let worlds = match &prepared.rig {
         Some(rig) => match rig.frame_worlds(
             pose,
@@ -639,7 +654,7 @@ fn evaluate_into(
                 sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
                 constraint_values: {
                     let mut values = pose
-                        .constraint_inputs
+                        .character_inputs
                         .map(|d| d.channels.clone())
                         .unwrap_or_default();
                     if let Some(c) = appearance {

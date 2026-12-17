@@ -561,3 +561,206 @@ fn preview_isolates_sequence_tracks_and_nested_calls_and_restores_on_reset() -> 
     }
     Ok(())
 }
+
+fn map_discrete(doc: &DocumentState, motions: &[&str]) -> Result<DocumentState, Status> {
+    let mut b = doc.builder();
+    if doc.parameter(PHASE).is_none() {
+        b.create_parameter(zipzi_core::Parameter {
+            id: PHASE.into(),
+            name: "EyeOpen".into(),
+            runtime_id: "EyeOpen".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+    }
+    let mut edits = vec![];
+    for v in [0., 1.] {
+        edits.push(FunctionEdit::ScalarKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "phase".into(),
+            axis: PHASE.into(),
+            unit: Unit::Seconds,
+            coordinate: v,
+            value: v,
+        });
+    }
+    for (n, id) in motions.iter().enumerate() {
+        let call = format!("blink{n}");
+        edits.push(FunctionEdit::AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            id: call.clone(),
+            function: doc.motion_source(id).unwrap().function_id.clone(),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Output {
+                    call: "phase".into(),
+                    output: "value".into(),
+                },
+            }],
+        });
+        edits.push(FunctionEdit::ApplyPreset {
+            owner: CHARACTER_INSTANCE.into(),
+            call,
+            source_instance: Some(id.to_string()),
+            presets: None,
+        });
+    }
+    b.edit_function_batch(edits)?;
+    Ok(b.freeze()?.state)
+}
+
+#[test]
+fn character_discrete_outputs_apply_before_skin_motion_and_slider() -> Result<(), Status> {
+    let (session, id, mesh) = session();
+    let original = session.snapshot().document();
+    let hide = &original.skeletal_motion_by_name("hide").unwrap().id;
+    let doc = map_discrete(original, &[&id, hide])?;
+    let slot = doc.slot_member(&mesh).unwrap().0;
+    let sprite = doc
+        .rig()
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == slot.id)
+        .unwrap();
+    let normal = [SlotSelection {
+        slot_id: &slot.id,
+        placeholder_id: Some(&slot.placeholders[0].id),
+    }];
+    let alt = doc
+        .skin_order()
+        .iter()
+        .find(|i| doc.skin(i).unwrap().name == "alt")
+        .unwrap();
+    let read = |model: &DocumentState,
+                x: f32,
+                slots: &[SlotSelection],
+                skin_id: Option<&str>,
+                channels: Option<&RigPoseChannels>| {
+        let mut frame = zipzi_core::DrawableFrame::default();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            model,
+            &[(PHASE.into(), x)].into(),
+            RigPoseInput {
+                skin_id,
+                slots,
+                channels,
+                ..Default::default()
+            },
+            &mut frame,
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        let member = frame.slot_members[sprite].map(|n| slot.members[n].target_id().to_owned());
+        (member, pose.sequences.get(&mesh).copied())
+    };
+    assert_eq!(
+        read(&doc, 0.499, &[], None, None),
+        (Some(mesh.clone()), Some(0))
+    );
+    assert_eq!(read(&doc, 0.5, &[], None, None), (None, Some(1)));
+    assert_eq!(
+        read(&doc, 0.5, &normal, None, None),
+        (Some(mesh.clone()), Some(1))
+    );
+    assert_ne!(
+        read(&doc, 0.5, &normal, Some(alt), None).0,
+        Some(mesh.clone())
+    );
+    let mut channels = RigPoseChannels::default();
+    channels.sequences.insert(mesh.clone(), 0);
+    assert_eq!(read(&doc, 0.5, &normal, None, Some(&channels)).1, Some(0));
+    let with_slider = slider(&doc, &id)?;
+    let input = channels.constraints.entry(SLIDER.into()).or_default();
+    input.insert(ConstraintChannel::Time, 0.5);
+    input.insert(ConstraintChannel::Mix, 0.01);
+    assert_eq!(
+        read(&with_slider, 0.5, &normal, None, Some(&channels)).1,
+        Some(1)
+    );
+    assert_eq!(
+        read(&with_slider, 0.5, &[], None, Some(&channels)).1,
+        Some(0)
+    );
+    assert_eq!(
+        map_discrete(original, &[&id, &id]).err().unwrap().code,
+        "BINDING_CONFLICT"
+    );
+    let snap = Snapshot::new(doc.clone(), session.snapshot().resources().clone())?;
+    let saved = super::support::roundtrip(&snap);
+    assert_eq!(
+        read(saved.document(), 0.5, &[], None, None),
+        (None, Some(1))
+    );
+    assert!(doc
+        .function_sources(&mesh)?
+        .iter()
+        .any(|s| s.kind == SourceKind::Sequence));
+    Ok(())
+}
+
+#[test]
+fn blink_holds_are_sparse_and_motion_only_overrides_after_its_first_key() -> Result<(), Status> {
+    let (mut session, id, mesh) = session();
+    let original = session.snapshot().document();
+    let overlay = original.skeletal_motion_by_name("hide").unwrap().id.clone();
+    let mut table = reorder(&[0, 1]);
+    table.setup = Some(2);
+    table.frames.push(MeshSequenceFrame::Image {
+        asset: original.mesh_sequence(&mesh).unwrap().frames[0]
+            .asset
+            .clone(),
+        uvs: None,
+        positions: None,
+    });
+    let mut blink = original.motion(&id).unwrap().clone();
+    let keys = &mut std::sync::Arc::make_mut(&mut blink.skeletal.as_mut().unwrap().channels)
+        .sequences
+        .get_mut(&mesh)
+        .unwrap()
+        .keys;
+    for (k, (time, index)) in keys.iter_mut().zip([(0., 0), (0.25, 1), (0.75, 2)]) {
+        k.time = time;
+        k.index = index;
+        k.mode = SequenceMode::Hold;
+        k.delay = 0.;
+    }
+    session.edit("create blink", |c| {
+        c.edit_mesh_sequence(&mesh, table)?;
+        c.replace_motion(blink)?;
+        c.edit_motion_curve(&overlay, write(&mesh, 0.4, 0))
+    })?;
+    let doc = map_discrete(session.snapshot().document(), &[&id])?;
+    let mut eval = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+    let mut sample = |x: f32, motion: RigPoseInput| {
+        let status = eval.evaluate_rig_with_pose(
+            &doc,
+            &[(PHASE.into(), x)].into(),
+            motion,
+            &mut frame,
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        pose.sequences[&mesh]
+    };
+    for (x, expected) in [
+        (0., 0),
+        (0.249, 0),
+        (0.25, 1),
+        (0.749, 1),
+        (0.75, 2),
+        (1., 2),
+        (0.5, 1),
+    ] {
+        assert_eq!(sample(x, Default::default()), expected);
+    }
+    let clip = SkeletalClip::bind_motion(&doc, &overlay)?;
+    assert_eq!(sample(0.5, clip.sample(0.399)?.pose(None)), 1);
+    assert_eq!(sample(0.5, clip.sample(0.4)?.pose(None)), 0);
+    assert_eq!(sample(0.5, Default::default()), 1);
+    Ok(())
+}

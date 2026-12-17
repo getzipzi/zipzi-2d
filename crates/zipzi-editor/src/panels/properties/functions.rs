@@ -27,6 +27,8 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::PhysicsOutput if route.open_node => t!("timeline.source_node"),
             S::PhysicsOutput => t!("timeline.source_output"),
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
+            S::Sequence => t!("sequence.title"),
+            S::Attachment => t!("skeletal.slot"),
             S::Bone => t!("skeletal.bone"),
             S::ConstraintInput | S::RigConstraint => t!("timeline.source_constraint"),
             S::Slider => "Slider".into(),
@@ -371,6 +373,7 @@ impl PropertiesPanel {
             _ if matches!(
                 object.kind,
                 K::Mesh
+                    | K::Slot
                     | K::Part
                     | K::Parameter
                     | K::MeshBinding

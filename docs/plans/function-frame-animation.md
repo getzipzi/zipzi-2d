@@ -270,3 +270,5 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 **0.2**　新增 `EditMeshSequence`、`WriteSequenceKey`、删除键和生成的 Python 类型。重排按旧位置重写 Setup 与 Hold，播放偏移保持原值。移除仍被使用的整表需在同一批操作中先解除相关引用，存在冲突的共享定义拒绝修改。新增目标校验与历史无效轨诊断分离。SDK 的四个 `frame_animation::` 测试、Contract、Python 生成测试和 `./tools/test-sdk.sh python` 已通过，含 Local、Connected、取消、锁定、撤销、重做和重开。交互预览留在 0.3。
 
 **0.3**　建模属性中的“序列帧”支持导入多张 PNG、选择已有图片、按 UV 查看缩略图、重排、设置默认帧和重定向删除引用。动画属性和选中的单个序列键可设置七种模式、偏移、秒数或 FPS。动作时长沿用时间线的时长编辑，面板显示实际时长。已通过 SDK 的直接与嵌套隔离用例、Editor Core 的 `timeline::retiming` 七项测试以及 UI 的 `mesh_sequence_dialog_stages_reorders_and_cancels_before_single_undo`。帧表预览限对话框内的裁切结果，未覆盖原生文件选择器和 GPU 像素验收。
+
+**1.1**　Character 的 Attachment 与 Sequence 应用按动作局部秒数稀疏采样，输入与物理子步共用。骨架按 Setup、Character、Motion 顺序解析占位符，再按皮肤选成员，帧索引交给有序 Slider 处理。SDK `frame_animation::` 七项、`function_v2::` 22 项、Animation `discrete_blend` 和 Core `skeletal_rig` 29 项通过（另有一项默认忽略），Editor 编译检查通过。新用例覆盖三帧边界、重复接线、换肤、显式清空、稀疏覆盖和重开。路径、物理和链接沿用原有测试，未单独构造三者组合的工程。

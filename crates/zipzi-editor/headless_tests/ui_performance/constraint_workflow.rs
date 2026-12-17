@@ -2088,7 +2088,7 @@ fn constraint_property_connects_constant_without_parameter_and_disconnects(
                 doc.skeletal_constraint(&id).unwrap().setup[&ConstraintChannel::Time],
                 0.2
             );
-            let value = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
+            let value = zipzi_core::evaluation::sample_character_inputs(&doc, |_| None, None)
                 .unwrap()
                 .and_then(|m| m.channels.get(&id)?.get(&ConstraintChannel::Time).copied());
             assert_eq!(value, expected, "{:?}", v.feedback.error);
@@ -2097,7 +2097,7 @@ fn constraint_property_connects_constant_without_parameter_and_disconnects(
     h.view.update(cx, |v, _| {
         v.editor.execute(EditorCommand::Undo).unwrap();
         let doc = v.editor.document().unwrap().skeletal_document();
-        let values = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
+        let values = zipzi_core::evaluation::sample_character_inputs(&doc, |_| None, None)
             .unwrap()
             .unwrap();
         assert_eq!(values.channels[&id][&ConstraintChannel::Time], 0.4);

@@ -6,15 +6,18 @@ use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
 /// Pure character outputs sampled for the current pose, separate from tracks.
 #[derive(Default, Clone, Debug, PartialEq)]
-pub struct ConstraintInputs {
+pub struct CharacterInputs {
     pub channels: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub parameters: crate::function::Arguments,
+    /// Sparse Character writes, below the already blended motion.
+    pub slots: HashMap<String, Option<String>>,
+    pub sequences: HashMap<String, usize>,
 }
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RigPoseInput<'a> {
-    pub constraint_inputs: Option<&'a ConstraintInputs>,
+    pub character_inputs: Option<&'a CharacterInputs>,
     /// Present when the animation host has already applied character controls.
     pub controls: Option<&'a crate::function::ControlFrame>,
     /// Per-bone local values in Skeleton::bones order. None selects the setup pose.
@@ -711,7 +714,7 @@ impl PreparedRig {
         slots: &[SlotSelection<'_>],
     ) -> Result<Vec<Option<usize>>, Status> {
         let mut result = Vec::with_capacity(self.layout.slots.len());
-        self.select(skin_id, &[], slots, &mut result)?;
+        self.select(skin_id, &[], None, slots, &mut result)?;
         Ok(result)
     }
 
@@ -721,6 +724,7 @@ impl PreparedRig {
         self.select(
             pose.skin_id,
             pose.channels.map_or(&[], |c| c.skins.as_slice()),
+            pose.character_inputs,
             pose.slots,
             &mut out,
         )?;
@@ -731,6 +735,7 @@ impl PreparedRig {
         &self,
         skin_id: Option<&str>,
         layers: &[String],
+        driven: Option<&CharacterInputs>,
         slots: &[SlotSelection<'_>],
         selected: &mut Vec<Option<usize>>,
     ) -> Result<(), Status> {
@@ -756,7 +761,14 @@ impl PreparedRig {
         }
         selected.clear();
         selected.extend(self.slot_setup.iter().map(|s| s.placeholder));
-        for selection in slots {
+        let lower = driven
+            .into_iter()
+            .flat_map(|d| &d.slots)
+            .map(|(slot, placeholder)| SlotSelection {
+                slot_id: slot,
+                placeholder_id: placeholder.as_deref(),
+            });
+        for selection in lower.chain(slots.iter().copied()) {
             let &slot = self
                 .layout
                 .slot_indices
@@ -1211,7 +1223,7 @@ impl PreparedRig {
             locals.extend_from_slice(base);
             let mut pose = super::constraints::Pose {
                 incoming: input.channels,
-                driven: input.constraint_inputs,
+                driven: input.character_inputs,
                 pending: Default::default(),
                 tree: &self.bones,
                 lengths: &self.lengths,
@@ -1266,7 +1278,7 @@ impl PreparedRig {
     }
     fn can_use_setup_worlds(&self, input: RigPoseInput<'_>, trace: bool, paths: bool) -> bool {
         input.locals.is_none()
-            && input.constraint_inputs.is_none()
+            && input.character_inputs.is_none()
             && input.channels.is_none()
             && input.skin_id.is_none()
             && input.slots.is_empty()
@@ -1312,13 +1324,14 @@ impl PreparedRig {
         paths: Option<&mut Vec<PosedControlPath>>,
         appearance: &mut Option<RigPoseChannels>,
     ) -> Result<&'a [BoneWorld], Status> {
-        if self.layout.solvers.iter().any(|s| s.writes_appearance()) {
+        if appearance.is_some() || self.layout.solvers.iter().any(|s| s.writes_appearance()) {
             let out = appearance.get_or_insert_with(Default::default);
             if let Some(input) = input.channels {
                 out.constraints.clone_from(&input.constraints);
                 out.colors.clone_from(&input.colors);
                 out.dark_colors.clone_from(&input.dark_colors);
-                out.sequences.clone_from(&input.sequences);
+                out.sequences
+                    .extend(input.sequences.iter().map(|(k, v)| (k.clone(), *v)));
             }
         }
         if appearance.is_none()
@@ -1503,6 +1516,7 @@ impl PreparedRig {
         self.select(
             input.skin_id,
             input.channels.map_or(&[], |c| c.skins.as_slice()),
+            input.character_inputs,
             input.slots,
             &mut scratch.selected,
         )?;
