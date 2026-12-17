@@ -1023,6 +1023,8 @@ Sample one authored clip on its editing baseline without playback activation or 
 Fractional frames are supported. Looping clips wrap at duration + 1/fps and
 hold their last pose during the tail. One-shot clips hold their final pose.
 
+Use seconds or author frames on the editing baseline. [Workflow](../diagnostics.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `clip` | `str` | Required |  |

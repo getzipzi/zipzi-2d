@@ -5,6 +5,78 @@ run the Python blocks in order in one script with the installed SDK. The pose
 checks run on CPU. The final section saves the project and writes the outputs
 the host supports.
 
+## Find a blink
+
+Local and Connected, CPU. Start with the [inventory](guide.md#inventory-an-unfamiliar-project)
+on an existing Session. A separate Blink can have zero direct tracks. Check
+`motion.calls`, `motion.applications` and `motion.presets`. For an eye parameter
+sample its extremes and check the visible change. For attachment tracks inspect
+**each** slot, including left and right eyes, and verify the selected mesh.
+
+<!-- example: discover-switches -->
+```python
+from zipzi import values as v
+
+model = session.model
+switches = []
+for motion in model.motions:
+    for track in motion.tracks.filter(kind=v.MotionTrackKind.ATTACHMENT):
+        slot = model.slots.by_id(track.target_id)
+        print(motion.name, slot.name, slot.options())
+        keys = tuple(track.keys)
+        if keys:
+            switches.append((motion, track, slot, keys))
+            frames = motion.at([k.frame for k in keys]).sample(slots=[slot])
+            for key, frame in zip(keys, frames, strict=True):
+                print(key.id, key.frame, key.placeholder_id, frame.slots[slot.id])
+```
+
+If there are no switches, check [functions and parameter tracks](functions.md).
+When none exist, verify available artwork or controls before creating a blink.
+With multiple switches choose by the printed slot and track IDs. The next
+fragment uses the single switch track created in [Functions](functions.md).
+It writes only to a trial Draft and cancels it.
+
+<!-- example: copy-switches -->
+```python
+(source, track, slot, keys), = switches
+edit = model.edit()
+trial = edit.motion("Blink copy", fps=24, end_frame=48)
+trial.copy_attachment(track, source_frames=(keys[0].frame, keys[-1].frame), at=8)
+with session.draft("Check independent blink", expected=model.version) as draft:
+    edit.apply(draft)
+    copy = draft.model.motions.by_id(trial.id)
+    first, = copy.at(8).sample()
+    assert first.slots[slot.id].placeholder_id == keys[0].placeholder_id
+    draft.cancel()
+```
+
+For repeated checks, [recipes.py](recipes.py) provides
+`inspect_switches(model)` for all switch positions and
+`compare_motion(before, after, tuple(range(91)))` for a publication and a
+live candidate. Capture the earlier frames before publishing if their source
+will expire.
+
+Choose a shorter source interval to start mid-blink. The held selection at
+the start is copied once, including hidden state. Elapsed seconds are preserved
+across frame rates, so retain fractional destination frames. The last selection
+holds until another key. A second direct track on the same slot is rejected.
+For live updates [reference a preset](functions.md#retime-one-occurrence).
+
+### Native route
+
+For a client without `session.model`, pin `source = session.source` and page
+`QueryMotionSummaries`, then `QueryMotionTracks(clip=..., kind=v.MotionTrackKind.ATTACHMENT, ...)`.
+Decode with `records(v.MotionSummary)` and `records(v.MotionTrackSummary)`.
+Follow `next_offset` until None. Read `QueryMotionKeys` as `v.AttachmentKey`
+and resolve `track.target_id` through `QueryObjects` with `ObjectKind.SLOT`.
+Use `QueryMeshSummaries` for names. For bone hierarchy, slots and skin
+mappings use `QueryCollection` and decode `BoneRecord.bone`, `Slot` and
+`SkinRecord.skin` respectively. The [slot command](rig.md#read-and-edit-slot-animation)
+writes a switch. [Functions](functions.md#native-wiring) shows the native
+equivalents of a shared angle and weight. The triangle below shows motion
+creation, sampling and delivery.
+
 ## Start with a keyed bone
 
 For the demo, create a Part, attach the triangle to a root bone and key its X

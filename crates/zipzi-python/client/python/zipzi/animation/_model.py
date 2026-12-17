@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from functools import wraps
+from inspect import signature
 from math import isfinite
 from struct import pack, unpack
 from types import MappingProxyType
@@ -21,6 +22,11 @@ def steps[**P, T](
     def run(*args: P.args, **kwargs: P.kwargs) -> T:
         return _run_steps(method(*args, **kwargs))
 
+    # The public result of a resumable operation is the generator return value.
+    sig = signature(method)
+    annotation = sig.return_annotation
+    if isinstance(annotation, str) and annotation.startswith("Steps["):
+        setattr(run, "__signature__", sig.replace(return_annotation=annotation[6:-1]))
     return run
 
 

@@ -84,6 +84,8 @@ def _unit(domain: v.Domain) -> v.Unit:
         axis(d.minimum, d.maximum, default=d.default_value)
         return v.Unit.CONTROL if isinstance(domain, v.DomainControl) else v.Unit.DEGREES
     if isinstance(domain, v.DomainSeconds):
+        if f32(domain.duration) <= 0 or f32(domain.fps) <= 0:
+            raise ValueError("Expected positive axis duration and fps")
         return v.Unit.SECONDS
     if isinstance(domain, v.DomainWeight):
         return v.Unit.WEIGHT
@@ -823,6 +825,11 @@ class Edit(_Graph):
     @steps
     def _direct(self, key: Key, independent: bool) -> Steps[bool]:
         t = key.track
+        self._check(t, Track)
+        self._check(t.motion, Motion)
+        tracks = yield lambda: t.motion.tracks
+        if tracks.by_id(t.id) != t:
+            raise ValueError(f"Resolve track {t.id} from the captured motion")
         body = yield lambda: self._local(t.motion)
         call = next((c for c in body["calls"] if c["id"] == t.id), None)
         if not call:
@@ -830,6 +837,16 @@ class Edit(_Graph):
         uses = yield lambda: self._model._pages(
             v.QueryFunctionLocations, definition=call["function_id"]
         )
+        readers = yield lambda: self._model._pages(
+            v.QueryFunctionCall,
+            address=v.FunctionCallAddressPath(instance=t.motion.id, path=(t.id,)),
+        )
+        if (
+            len(readers) != 1
+            or readers[0].get("application") != t.id
+            or readers[0]["kind"] != "application"
+        ):
+            raise ValueError(f"Cannot isolate track {t.id}. Inspect readers {readers}")
         if not uses or (len(uses) > 1 and not independent):
             raise ValueError(
                 f"Shared or unknown track. Inspect paths {uses} or split a parameter track"
@@ -840,7 +857,7 @@ class Edit(_Graph):
         self, key: T, keys: Keys[T], m: Motion, owner: str, frame: float | None
     ) -> float:
         identity = (m.id, owner, key.id)
-        if identity in self._moves or keys.by_id(key.id) != key:
+        if identity in self._moves or not any(other == key for other in keys):
             raise ValueError(f"Invalid or repeated key {identity}")
         t = (
             key.time
@@ -945,21 +962,25 @@ class Edit(_Graph):
         uses = yield lambda: self._model._pages(
             v.QueryFunctionLocations, definition=key.definition
         )
-        readers = [
-            a["id"]
-            for a in body["calls"]
-            for x in a["arguments"].values()
-            if not isinstance(x, str) and x.get("call_id") == driver
-        ]
+        readers = yield lambda: self._model._pages(
+            v.QueryFunctionCall,
+            address=v.FunctionCallAddressPath(instance=c.motion.id, path=(driver,)),
+        )
         if (
             len(uses) != 1
-            or readers != [c.id]
+            or len(readers) != 1
+            or readers[0].get("kind") != "argument"
+            or readers[0].get("call") != c.id
+            or readers[0].get("port") != "time"
             or any(o["call_id"] == driver for o in body["outputs"])
         ):
             raise ValueError(f"Shared clock: {uses}, readers {readers}")
         value = seconds(
             _range(source_frame, 0, author_frame(key._duration, key._fps)), key._fps
         )
+        occurrences = yield lambda: c.motion.calls
+        if occurrences.by_path(c.path) != c:
+            raise ValueError(f"Resolve call {c.path} again")
         clock = yield lambda: c.clock
         t = self._move(key, clock.keys, c.motion, key.definition, frame)
         self._graph.append(
@@ -1021,6 +1042,15 @@ class Edit(_Graph):
             for motion in self._motions.values():
                 commands.extend(motion._commands())
         commands.extend(self._changes)
+        if (
+            any(
+                isinstance(cmd, v.CommandMotionCurve)
+                and isinstance(cmd.edit, v.MotionCurveEditWriteSlotAttachment)
+                for cmd in commands
+            )
+            and "slot_attachment_keys" not in caps
+        ):
+            raise SdkFailure("UNSUPPORTED_OPERATION", "slot_attachment_keys")
         if not commands:
             raise ValueError("Nothing to apply")
         if draft.source != expected:

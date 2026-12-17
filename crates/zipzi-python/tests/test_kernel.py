@@ -306,6 +306,33 @@ class Values(unittest.TestCase):
 
 
 class Lifecycle(AnimationCases, ObservationCases):
+    def test_documented_animation_authoring(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            for ending in ("retime", "saved-key"):
+                s = runtime.sessions.create()
+                scope = dict(session=s, folder=Path(directory))
+                for page, example in [
+                    ("functions", "small-actor"), ("functions", "shared-turn"),
+                    ("functions", "native-amount"),
+                    ("guide", "inventory"), ("guide", "function-inventory"),
+                    ("animation", "discover-switches"), ("animation", "copy-switches"),
+                    ("diagnostics", "explain-turn"),
+                    ("functions" if ending == "retime" else "diagnostics", ending),
+                ]:
+                    with self.subTest(page=page, example=example):
+                        exec(installed_example(page + ".md", example), scope)
+                from zipzi.docs.recipes import inspect_switches, compare_motion
+                self.assertEqual(len(inspect_switches(s.model)), 2)
+                self.assertIsNone(compare_motion(s.model.motions["Listen"], s.model.motions["Listen"], tuple(range(91))))
+                s.close(discard_modified=True)
+            if self.factory is zipzi.local:
+                with patch.object(sys, "argv", ["inspect.py", str(scope["changed"])]):
+                    exec(installed_example("getting-started.md", "existing-project"), {})
+        self.assertIn("diagnostics.md", zipzi.describe("animation.Pose.explain").format())
+        self.assertNotIn("Steps[", zipzi.describe("animation.Pose.sample").signature)
+
     factory = staticmethod(zipzi.local)
 
     def test_spine_preflight_reads_published_and_draft_without_writing(self):
@@ -3899,7 +3926,7 @@ class Recovery(unittest.TestCase):
         scope = {}
         exec(installed_example('animation.md', 'keyed-triangle'), scope)
         with connected('read_blob_binary', ZIPZI_TEST_DROP_RESPONSE_AFTER='1',
-                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch.object(recipes, 'CHUNK', 128):
+                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch('zipzi._bulk.CHUNK', 128):
             session = runtime.sessions.create()
             clip, bone = scope['keyed_triangle'](session)
             selection = v.BoneSelection(ids=(bone,))

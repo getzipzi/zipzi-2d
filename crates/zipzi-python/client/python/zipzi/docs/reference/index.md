@@ -16,6 +16,7 @@ Read installed files with `importlib.resources.files('zipzi').joinpath('docs/ref
 - [Failures and recovery](errors.md)
 - [Response shapes](results.md)
 - [Inspection helpers](inspection.md)
+- [Animation authoring](animation.md)
 - [Shared value methods](value-codec.md)
 - [Values: bindings](values-bindings.md)
 - [Values: blend_shapes](values-blend_shapes.md)
@@ -52,6 +53,7 @@ Read installed files with `importlib.resources.files('zipzi').joinpath('docs/ref
 - `zipzi.values`: domain pages above; each type is also available from its domain module.
 - [zipzi.results](results.md)
 - [zipzi.inspection](inspection.md)
+- [zipzi.animation](animation.md)
 - [zipzi.ApiDescription](runtime.md#zipzi-apidescription)
 - [zipzi.describe](runtime.md#zipzi-describe)
 - [zipzi.Command](values-commands.md#zipzi-values-command)

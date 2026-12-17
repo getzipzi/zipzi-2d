@@ -319,6 +319,10 @@ def model(self) -> Model:
 
 Capture a read-only animation model for discovery, editing and sampling.
 
+Inventory motions before keys. Refresh after publication. [Workflow](../guide.md)
+
+Related: [zipzi.animation.Model](animation.md#zipzi-animation-model)
+
 <a id="zipzi-session-source"></a>
 
 ### zipzi.Session.source
@@ -747,6 +751,10 @@ def model(self) -> Model:
 ```
 
 Capture a read-only animation model for discovery, editing and sampling.
+
+Resolve IDs again after each Draft write. [Workflow](../diagnostics.md)
+
+Related: [zipzi.animation.Model](animation.md#zipzi-animation-model)
 
 <a id="zipzi-draft-source"></a>
 

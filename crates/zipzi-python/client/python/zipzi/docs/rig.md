@@ -6,6 +6,23 @@ in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see
 [pixel picking and chain preview](guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
+## Resolve an eye slot
+
+Use the [switch inventory](animation.md#find-a-blink) on either host. A
+placeholder belongs to one slot. Its name can differ from the mesh name.
+`slot.options().mappings[skin.id]` gives the entries for that skin, including
+an empty tuple for a skin without entries here. Match each entry's
+`placeholder_id` and inspect its `target_id` in the slot members.
+Sample again after changing setup skins in a Draft. The same placeholder
+may now resolve to another mesh.
+
+In `frame.slots[slot.id]`, a missing placeholder means hidden. A selected
+placeholder with no member is unresolved. A member without a mesh can be a
+control. Check each eye separately and write the original slot's placeholder
+or explicit `None`. A placeholder from another slot raises ValueError.
+
+## Build a sleeve slot
+
 This example gives an arm two sleeves. Start with a session, the ID of an
 existing Part (`part_id`), and the IDs of two meshes in that Part
 (`short_mesh` and `long_mesh`). Start with unbound meshes in model space, each

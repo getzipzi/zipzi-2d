@@ -389,6 +389,33 @@ def create_scene(session: zipzi.Session) -> tuple[str, str, str]:
     return parameter, mesh, asset
 
 
+def inspect_switches(model: zipzi.animation.Model) -> tuple[tuple[str, str, str, float, zipzi.animation.SlotPose], ...]:
+    """List motion, track, slot, author frame and resolved state for each direct switch."""
+    rows: list[tuple[str, str, str, float, zipzi.animation.SlotPose]] = []
+    slots = model.slots
+    for motion in model.describe().motions:
+        for track in motion.tracks.filter(kind=v.MotionTrackKind.ATTACHMENT):
+            if track.target_id is None:
+                raise ValueError(f"Missing slot for attachment track {track.id}")
+            slot = slots.by_id(track.target_id)
+            times = tuple(k.frame for k in track.keys)
+            if times:
+                for frame in motion.at(times).sample(slots=[slot], parameters=()):
+                    rows.append((motion.id, track.id, slot.id, frame.stamp.frame, frame.slots[slot.id]))
+    return tuple(rows)
+
+
+def compare_motion(before: zipzi.animation.Motion, after: zipzi.animation.Motion,
+                   frames: tuple[float, ...]) -> zipzi.animation.Difference | None:
+    """Compare visible poses at paired positions on two still-readable sources."""
+    left = before.at(frames).sample(bones=None, drawables=True)
+    right = after.at(frames).sample(bones=None, drawables=True)
+    for a, b in zip(left, right, strict=True):
+        if difference := a.compare(b, fields=("bones", "slots", "drawables")):
+            return difference
+    return None
+
+
 def list_parameters(
     session: zipzi.Session, *, page_size: int = 128
 ) -> tuple[v.Parameter, ...]:

@@ -1,6 +1,6 @@
 # Python SDK 动画创作 API 与随包文档
 
-**API v1 定稿 · 2026-12-17 · 待实现**。v1 只标识 Python 动画创作接口。沿用现有 Session、Draft、Job 和原生工程格式。下文的接口示例是实现与测试依据。使用当前安装包可直接运行[只读盘点脚本](#example)。
+**API v1 定稿 · 2026-12-17 · 已实现**。v1 只标识 Python 动画创作接口。沿用现有 Session、Draft、Job 和原生工程格式。下文的接口示例是实现与测试依据。使用当前安装包可直接运行[只读盘点脚本](#example)。
 
 **从一份确定的模型开始，在同一个 Draft 里检查和发布动作。** 作者用 `session.model` 查清角色靠什么动，用 `model.edit()` 编排参数、函数和动作，用 `edit.apply(draft)` 写入候选。预览直接读取 `draft.model`。保存重开后，仍能用对象、轨道、键和调用路径定位原来的编辑。
 
@@ -9,7 +9,7 @@
 | 交付范围 | 对外承诺 | 实现位置 |
 |---|---|---|
 | 基础 API | 发现、接线、编排、复制、引用、按 ID 修改、完整动作采样与对照 | 新增 `zipzi.animation`，两个宿主共用同一 Python 实现，调用现有查询、命令和 Job |
-| 按能力启用 | `only`、`exclude` 和 Clip 的 `explain` 签名与行为在本文确定 | 需要[新增 Runtime 能力](#runtime)。缺少能力时请求失败，完整采样仍可用 |
+| 按能力启用 | `only`、`exclude` 和 Clip 的 `explain` 签名与行为在本文确定 | 使用[新增的 Runtime 能力](#runtime)。缺少能力时请求失败，完整采样仍可用 |
 | 保持原生入口 | 播放队列、物理、事件、任意图编辑、其他轨道的写入、渲染和文件操作 | 继续使用 `zipzi.values`、`Draft.apply` 与 Session 方法。原型的 `Graph`、`Clip`、`inspect_pose` 不进入包的公开接口 |
 
 <a id="api"></a>
@@ -265,7 +265,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 - 扩展共享的 `SampleInputClip`，`selection=None` 保持原有完整求值，有选择时携带 `mode`（`only` 或 `exclude`）和有类型的 `items`。直接轨用动作内的稳定轨道 ID，嵌套调用用根实例和局部调用 ID 的完整路径。选择一次调用覆盖该次调用映射到父动作的应用，保留其时钟，不连带同定义的其他调用。执行顺序始终按原图。v1 支持参数轨、骨骼标量轨、附件轨及仅写这些目标的可独立调用。无法分离的共享计算或不支持的写入必须在求值前拒绝，禁止漏算或悄悄改成完整动作。
 - 在 [Runtime 的采样和观察路径](../../crates/zipzi-runtime/src/runtime/tasks.rs)使用同一选择，覆盖普通曲线、骨架和嵌套应用。插槽的占位项、成员和最终图像必须来自同一次过滤后的解析，不能再扫描未过滤的附件键拼装 `slots`。选择发生在动作输入侧。默认参数、角色接线、权重、约束和皮肤继续正常求值。不得为 Turn 自动补幅度。求值不发编辑命令、不产生历史或额外事件。
-- 扩展 `SampleRequest.function_target` 对 Clip 的支持。每条贡献记录根实例、调用路径、应用或轨道 ID、实际读取值及来源、权重、写前值、贡献值、写后值和未生效原因。排除的来源与被实际读取的默认值要分开。只有真实追踪才能下结论。当前宿主仅接受播放追踪，播放位置用 `motion_positions.local_time` 对齐，不拿播放结果或静态 `QueryFunctionSources` 代替 Clip 追踪。
+- 扩展 `SampleRequest.function_target` 对 Clip 的支持。每条贡献记录根实例、调用路径、应用或轨道 ID、实际读取值及来源、权重、写前值、贡献值、写后值和未生效原因。排除的来源与被实际读取的默认值要分开。只有真实追踪才能下结论。播放追踪的位置用 `motion_positions.local_time` 对齐，不拿播放结果或静态 `QueryFunctionSources` 代替 Clip 追踪。
 - 能力从 `runtime.capabilities()` 检查。缺失时向调用者报告 `SdkFailure("UNSUPPORTED_OPERATION", ...)` 和能力名。无选择的旧请求保持原有编码。新增字段、生成值、Runtime 和调用方一起更新。
 
 ### 第 30 帧的验收数据
@@ -310,7 +310,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 ### 定稿前的原生命令验证
 
-在本分支的 **Local 和隔离的 Connected CPU 测试宿主**上，用工程副本和现有 SDK 命令验证了以下行为。另用包外临时原型执行了第 1 节主例、第 4 节的附件复制替换片段、双调用和重开试改示例。原型只覆盖这些成功路径，实际写入和求值均由宿主完成。GPU 观察只在 Local 验证。生产 Editor、安装包中的新接口和新增的 Runtime 能力尚未验收。
+在本分支的 **Local 和隔离的 Connected CPU 测试宿主**上，用工程副本和现有 SDK 命令验证了以下行为。另用包外临时原型执行了第 1 节主例、第 4 节的附件复制替换片段、双调用和重开试改示例。原型只覆盖这些成功路径，实际写入和求值均由宿主完成。GPU 观察只在 Local 验证。这轮原型验证未覆盖生产 Editor、安装包中的新接口和新增的 Runtime 能力。实现后的结果见[验收记录](#results)。
 
 | 检查 | 结果 | 对接口的影响 |
 |---|---|---|
@@ -326,7 +326,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 ### 入口先回答“我手上的模型能怎么动”
 
-现有 [随包 README](../../crates/zipzi-python/client/python/zipzi/README.md)按文档类别导航。[guide.md](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)已有任务表，但从安装到陌生角色创作之间还缺一条完整路径。比如，网格摘要在 PSD 小节，Function 接线在分页查询下面，参数曲线在 Job 和 Blob 下面，[插槽示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)从已知 `clip_id` 和 `slot_id` 开始。[动画示例](../../crates/zipzi-python/client/python/zipzi/docs/animation.md)从绑定三角形开始。知道类型名的人可以查到细节，只有动画目标的人很难决定第一步。
+改版前的[随包 README](../../crates/zipzi-python/client/python/zipzi/README.md)按文档类别导航。[guide.md](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)已有任务表，但从安装到陌生角色创作之间还缺一条完整路径。比如，网格摘要在 PSD 小节，Function 接线在分页查询下面，参数曲线在 Job 和 Blob 下面，[插槽示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)从已知 `clip_id` 和 `slot_id` 开始。[动画示例](../../crates/zipzi-python/client/python/zipzi/docs/animation.md)从绑定三角形开始。知道类型名的人可以查到细节，只有动画目标的人很难决定第一步。
 
 安装包 README 首屏按以下任务链接到对应章节与可运行配方，沿用随包文档的语言。
 
@@ -421,7 +421,7 @@ with zipzi.local() as runtime:
 |---|---|---|
 | `RESOURCE_LIMIT` | 是查询响应、输入批次还是采样输出超限 | 列图层改读摘要。完整对象按字节限制调整页大小。分批采样保留同一 source 和原始时间顺序 |
 | 屏幕和采样不一致 | 是否比较了相同 source、局部时间、视口及播放模式 | Draft 编辑后重新取得候选 source。播放模式核对激活、淡入淡出和局部时钟。无 GPU 时报告跳过的图像验证 |
-| `INVALID_SAMPLE_INPUT` 出现在追踪请求 | 是否给 Clip 输入传了 `function_target` | 当前宿主只追踪播放。需要解释编辑帧时检查 `clip_trace_v1`，未支持则明确说明限制 |
+| `INVALID_SAMPLE_INPUT` 出现在追踪请求 | 是否给 Clip 输入传了 `function_target` | 检查 `clip_trace_v1`、目标和选择项。缺少能力时保留完整采样，明确说明追踪限制 |
 | 保存重开后断言失败 | 是对象身份、配置、姿势还是显示差异 | 固定帧与对象 ID，对角度给容差，按预期变化排除新增元数据。不能把跨重开的 content 身份或整个 `geometry` 的相等当成画面一致 |
 | 提交失败或响应丢失 | 检查 `draft.state` 和 `OutcomeUnknown` | 区分入场拒绝、已执行失败和结果未知。结果未知时先恢复原调用，避免重复创建对象或发布 |
 
@@ -452,3 +452,33 @@ uv run --locked python crates/zipzi-python/tools/generate.py --check
 ```
 
 最后一项要求可用 GPU。涉及 Runtime 时另跑受影响的 Rust 契约和求值测试。导航、措辞和示例可根据盲测继续改进，调整公开签名或语义时同步更新本文、调用方与验收用例。
+
+<a id="results"></a>
+
+### 实现与复验记录
+
+在 macOS 上用 Local 和隔离的 Connected 测试宿主验收。安装包验证使用独立环境，GPU 观察使用 Local。未运行生产 Editor。原生工程格式和版本保持不变。
+
+| 阶段 | 复验结果 |
+|---|---|
+| 1 | 从 Session 与 Draft 获取绑定到各自 source 的 Model。用同名对象、空匹配、摘要分页、响应超限和过期读取检查发现路径。 |
+| 2 | 在一个 Draft 批次里写入参数、函数、共享权重和直接轨。检查端口与作用域错误、候选采样、发布和撤销。 |
+| 3 | 按帧率转换附件键，检查隐藏和起点保持状态。用同源双调用与共享参数曲线检查重定时、拆分和按 ID 试改。 |
+| 4 | 验证乱序、重复帧、跨批对照及请求恢复。保存重开和原动作逐帧对照另用下述盲测工程复验。 |
+| 5 | 第 30 帧七组选择通过。只留 Turn 时默认幅度使权重归零，PNG 与空选择相同。在新 API 盲测工程第 37 帧排除眨眼轨后，插槽、可见网格和 PNG 同步恢复睁眼。 |
+| 6 | 从安装资源提取示例并顺序执行，检查离线链接、签名、类型和生成漂移。两组盲测都交付可重跑脚本、独立工程和三秒视频。 |
+
+上述 Python 门槛、Pyright、`zipzi-contract`、`zipzi-animation` 库测试与 `motion_editing_preview`、`zipzi-runtime` 的 `spatial` 测试均通过。可重建用例见 [animation_cases.py](../../crates/zipzi-python/tests/animation_cases.py)。
+
+### 两组独立盲测
+
+两个全新上下文的 Sol 测试者各自只拿到安装包、同一份匿名工程、动作目标和交付要求。工程有 37 根骨骼、17 张网格、0 个参数，原动作 idle 共 45 条轨。两组都找到了 Eyes 的四种眼型。
+
+| 条件 | 发现路径与失败恢复 | 结果 |
+|---|---|---|
+| 只换文档，沿用 `67a7a5600` 客户端 | 从 README、打开工程、盘点进入动画、插槽和函数指南。旧包缺少 `session.model` 和 `zipzi.animation`，改用原生集合和轨道查询。在可取消的 Draft 中查定义，确认标量调用的自动导出，再给新建空动作写参数轨和附件键。 | 第 30 帧偏头 7.65°，发梢第 38、39 帧达峰，蝴蝶结第 44 帧达峰。幅度从 0.85 改为 0.425，四根骨骼的旋转增量减半，第 25–26 帧仍闭眼。 |
+| 启用新 API | 从盘点、眨眼和共享权重示例进入 `describe()`、骨骼树、动作轨和插槽选项。第一次漏解包 `open_or_attach`，查看签名后修正。进入新上下文后复用旧骨骼引用被拒绝，改按 ID 重新解析。编辑全程使用新 API，原生查询用于核对完整 idle，视频用原生渲染。 | 复制原第 48–56 帧到新动作第 34 帧。头颈、发梢、蝴蝶结分别在第 29、35、39 帧达峰。幅度从 1 改为 0.5，11 根骨骼的旋转增量减半，第 37–38 帧仍闭眼，眼型和解析网格逐帧一致。 |
+
+新 API 组用每三帧一个采样键实现缓动。高层构建器未提供逐段曲线手柄，指南给出原生编辑入口。根据两组反馈，随包文档补充了打开已有工程的返回值、切换 source 后重新解析对象、原生查询记录的包装层和单键幅度轨写法。
+
+独立复跑时将两份脚本和输入分别复制到空输出目录。重开后核对原 idle 完整记录和 181 个采样位置，再将两次生成的新动作分别与各自交付结果对照 91 个位置。检查覆盖 37 根骨骼、插槽及 14 张可见网格的位置和不透明度，数值容差为 `1e-5`。四个视频逐帧解码均为 30 fps、90 帧，时间戳为 `i / 30`。工程采样包含结束位置，视频使用半开区间。模型、输出和临时脚本仅留在本地。

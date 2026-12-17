@@ -9,6 +9,9 @@ New users: start with [installation and first run](getting-started.md), then
 
 | What you want to do | Starting point |
 | --- | --- |
+| Discover animation on a character | [Inventory](#inventory-an-unfamiliar-project), [blink](animation.md#find-a-blink), [skin](rig.md#resolve-an-eye-slot) |
+| Apply a curve or reference a timed action | [Functions and motion calls](functions.md) |
+| Compare snapshots or diagnose an inactive write | [Trace and repair](diagnostics.md) |
 | Open an existing project in a background session | [Open or attach by path](#open-a-project-by-path-in-the-background) |
 | Build or refine a PSD mesh | [Generate and preview topology](#generate-and-preview-a-psd-layer-mesh) |
 | Create a bone chain, switch a skin or key an FK pose | [Bones, slots and skins](rig.md) |
@@ -46,6 +49,8 @@ for motion in summary.motions:
 Zero direct tracks can mean nested calls. Check their applications before
 choosing a source. For ambiguous names use `model.bones.match("*")`, then
 `model.bones.by_id(id)`. After STALE_SOURCE restart from a fresh model.
+Never pass a publication's bone directly to a candidate. Keep `bone.id` and
+use `candidate.bones.by_id(bone.id)` for `candidate.motions[name].at(0).sample`.
 List `model.meshes` first and request `mesh.record()` only for geometry.
 
 ## Generate and preview a PSD layer mesh
@@ -312,6 +317,10 @@ if isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
 Compare these fields directly. `repr` is a bounded diagnostic preview, so do not
 parse it to resolve references or compare complete geometry.
 
+The native examples below assume the named controls, calls and IDs already
+exist. Build an equivalent [small character](functions.md) first. Use
+`session.model.functions[name].id` for a definition key.
+
 ### Pass a scalar without an axis
 
 Check for `function_values_v5` in `runtime.capabilities()`. Use a value port for
@@ -459,19 +468,18 @@ to convert units. A rejected direct connection never inserts a mapping.
 Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same
 source on every page. Use `draft.query` while editing a candidate.
 
+<!-- example: function-inventory -->
 ```python
-catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value
-for row in catalog["records"]:
-    key = row["definition"]
-    definition = session.query(v.QueryFunctionDefinition(definition=key)).value
-    print(row["name"], definition["scalar_outputs"], definition["presets"])
-    offset = 0
-    while offset is not None:
-        page = session.query(v.QueryFunctionInstances(
-            definition=key, offset=offset, limit=16)).value
-        for root in page["records"]:
-            print(root["instance"], root["drivers"], root["applications"])
-        offset = page["next_offset"]
+from zipzi import values as v
+
+model = session.model
+for fn in model.functions:
+    detail = fn.detail()
+    print(fn.name, fn.id, detail["scalar_outputs"], detail["presets"])
+    for location in fn.locations():
+        root = session.query(v.QueryFunctionInstance(instance=location["instance"]),
+                             source=model.source).value
+        print(root["instance"], location["path"], root["drivers"], root["applications"])
 ```
 
 Each definition appears once in the catalog. A library function may have

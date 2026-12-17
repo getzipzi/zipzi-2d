@@ -587,3 +587,74 @@ class AnimationCases:
             self.assertEqual(a.reason, "overridden")
             self.assertAlmostEqual(b.after, -6.95, 4)
             self.assertAlmostEqual(a.after, b.before, 4)
+
+    def test_animation_guards_and_paging(self):
+        from dataclasses import replace
+
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            m = scene(s)
+            e = m.edit()
+            spec = v.ParameterCreateSpec(
+                name="Same", runtime_id="one", minimum=0, maximum=1, default_value=0
+            )
+            e.create_parameters(spec, replace(spec, runtime_id="two"))
+            shot = e.motion("Test", fps=30, end_frame=20)
+            head = m.bones["Head"]
+            slot = m.slots["Eyes"]
+            with self.assertRaises(ValueError):
+                shot.attachment(slot, {1: m.slots["Mouth"].placeholders["Mouth"]})
+            shot.attachment(slot, {5: None, 10: slot.placeholders["shut"]})
+            shot.bone(head, v.BoneChannel.ROTATION, {0: 0, 5: 10, 10: 20})
+            with s.draft() as d:
+                e.apply(d)
+                candidate = d.model
+                with self.assertRaisesRegex(LookupError, "2 matches"):
+                    candidate.parameters["Same"]
+                self.assertEqual(len(candidate.parameters.match("S*")), 2)
+                self.assertFalse(candidate.parameters.match("s*"))
+                with self.assertRaises(ValueError):
+                    candidate.motions["Test"].at(0).sample(bones=[head])
+            m = s.model
+            motion = m.motions["Test"]
+            tracks = motion.tracks
+            (bone,) = tracks.filter(kind=v.MotionTrackKind.SCALAR)
+            (switch,) = tracks.filter(kind=v.MotionTrackKind.ATTACHMENT)
+            k = bone.keys.at_frame(5)
+            e = m.edit()
+            for f in [0, -1, 10, 11, 30]:
+                with self.assertRaises(ValueError):
+                    e.set_key(k, value=5, frame=f)
+            with self.assertRaises(ValueError):
+                e.set_attachment(replace(switch.keys.at_frame(5), id="missing"), None)
+            e.set_key(k, value=5, frame=6.5)
+            for start in (0, 7):
+                copy = e.motion(str(start), fps=60, end_frame=30)
+                copy.copy_attachment(switch, source_frames=(start, 10), at=0)
+            with s.draft() as d:
+                e.apply(d)
+                for start, expected in ((0, slot.placeholders["Eyes"].id), (7, None)):
+                    (frame,) = d.model.motions[str(start)].at(0).sample()
+                    self.assertEqual(frame.slots[slot.id].placeholder_id, expected)
+                moved = d.model.motions["Test"].tracks.by_id(bone.id).keys.at_frame(6.5)
+                self.assertEqual((moved.id, moved.value), (k.id, 5))
+                d.cancel()
+            with patch.object(
+                s, "query", side_effect=zipzi.SdkFailure("RESOURCE_LIMIT", "Busy")
+            ) as query:
+                with self.assertRaisesRegex(zipzi.SdkFailure, "Busy"):
+                    m.parameters
+                self.assertEqual(query.call_count, 1)
+            real = s.samples
+
+            def small(request, *, source):
+                self.assertEqual(source, m.source)
+                if len(request.input.times) > 2:
+                    raise zipzi.SdkFailure(
+                        "RESULT_LIMIT", "Task result exceeds admitted bytes"
+                    )
+                return real(request, source=source)
+
+            with patch.object(s, "samples", side_effect=small):
+                frames = motion.at([10, 0, 10, 5, 4]).sample()
+                self.assertEqual([f.stamp.frame for f in frames], [10, 0, 10, 5, 4])

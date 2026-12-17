@@ -9,6 +9,31 @@ from types import ModuleType
 from typing import Any, TypeAliasType, cast, is_typeddict
 
 
+# The reference renderer reads this literal without importing the installed client.
+_TASKS = {
+    "Session.model": ("guide.md", "Inventory motions before keys. Refresh after publication."),
+    "Draft.model": ("diagnostics.md", "Resolve IDs again after each Draft write."),
+    "animation.Model": ("guide.md", "Start with describe(), then motions and slots. Restart stale reads."),
+    "animation.Motion": ("animation.md", "Check tracks and calls. Pass author frames to at()."),
+    "animation.Track": ("animation.md", "Read keys by ID. Native time is in seconds."),
+    "animation.Key": ("diagnostics.md", "Save the motion, track and key IDs before reopening."),
+    "animation.Slot": ("rig.md", "Resolve placeholders per slot, then inspect sampled members."),
+    "animation.Definition": ("functions.md", "Read detail() for units and locations() for shared paths."),
+    "animation.Edit": ("functions.md", "Bind within one source and apply once to a ready Draft."),
+    "animation.Edit.set_key": ("diagnostics.md", "Check curve sharing before moving an existing key."),
+    "animation.FunctionBuilder": ("functions.md", "Export explicit ports. A value port cannot be sampled as an axis."),
+    "animation.MotionBuilder": ("animation.md", "Author frames include the endpoint. Avoid repeated targets."),
+    "animation.MotionBuilder.call": ("functions.md", "Cover both clock endpoints and choose presets once."),
+    "animation.Pose": ("diagnostics.md", "Check clip_selection_v1 and clip_trace_v1 before isolating a write."),
+    "animation.Frame": ("diagnostics.md", "Compare collected fields by stable ID with an absolute tolerance."),
+    "values.QueryMotionSummaries": ("guide.md", "Follow next_offset, then QueryMotionTracks."),
+    "values.QueryMotionTracks": ("animation.md", "QueryMotionKeys reads direct keys. Inspect nested calls separately."),
+    "values.QueryFunctionCatalog": ("functions.md", "Page definitions, then query locations at the same source."),
+    "values.SampleInputClip": ("diagnostics.md", "Use seconds or author frames on the editing baseline."),
+    "values.ClipSelection": ("diagnostics.md", "Choose tracks or independent call subtrees once."),
+    "values.ParameterCreateSpec": ("functions.md", "Use unique explicit runtime IDs for animation controls."),
+}
+
 @dataclass(frozen=True)
 class _Field:
     annotation: Any
@@ -162,6 +187,11 @@ def describe(
                 for name, annotation in annotations.items()
                 if not name.startswith("_")
             )
+    public = canonical.removeprefix("zipzi.")
+    task = _TASKS.get(public) or _TASKS.get(public.rpartition(".")[0])
+    if task:
+        page, hint = task
+        documentation += f"\n\n{hint} See docs/{page}."
     end = offset + limit
     return ApiDescription(
         canonical,

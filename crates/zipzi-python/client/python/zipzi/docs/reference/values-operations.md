@@ -1313,6 +1313,8 @@ class QueryFunctionCatalog(Query)
 Page callable definitions in stable ID order. Each entry includes its
 name, definition ID, direct instance count and reusability. Limit 1–256.
 
+Page definitions, then query locations at the same source. [Workflow](../functions.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `offset` | `int` | Required |  |
@@ -1509,6 +1511,8 @@ class QueryMotionSummaries(Query)
 
 Page lightweight MotionSummary records in document order, optionally for one clip ID.
 
+Follow next_offset, then QueryMotionTracks. [Workflow](../guide.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `clip` | `str \| None` | `null` (`None`) |  |
@@ -1526,6 +1530,8 @@ class QueryMotionTracks(Query)
 ```
 
 Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.
+
+QueryMotionKeys reads direct keys. Inspect nested calls separately. [Workflow](../animation.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

@@ -211,6 +211,8 @@ class ClipSelection(Value)
 
 Choose direct tracks or independent nested writes on the editing baseline.
 
+Choose tracks or independent call subtrees once. [Workflow](../diagnostics.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mode` | `ClipSelectionMode` | Required |  |

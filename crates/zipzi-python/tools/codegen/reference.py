@@ -22,6 +22,10 @@ SOURCES = (
     "results.py",
     "inspection.py",
     "_value_codec.py",
+    "animation/__init__.py",
+    "animation/_model.py",
+    "animation/_edit.py",
+    "animation/_pose.py",
 )
 DOMAIN_GUIDES = {
     "rig": "[Bones, slots and skins](../rig.md)",
@@ -58,6 +62,9 @@ def cell(value):
 
 def signature(node):
     node = deepcopy(node)
+    if isinstance(node.returns, ast.Subscript) and ast.unparse(node.returns.value) == "Steps":
+        node.returns = node.returns.slice
+        node.decorator_list = [d for d in node.decorator_list if ast.unparse(d) != "steps"]
     node.body = [ast.Expr(value=ast.Constant(value=Ellipsis))]
     return ast.unparse(node)
 
@@ -123,6 +130,33 @@ def render(generated, definitions, package, sources=None):
             if n in inspection_names
         ],
         ast.get_docstring(trees["inspection.py"]) or "",
+    )
+    tasks = next(
+        ast.literal_eval(n.value) for n in trees["_documentation.py"].body
+        if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "_TASKS"
+    )
+    animation = {name: node for path, tree in trees.items() if path.startswith("animation/")
+                 for name, node in declarations(tree).items()}
+
+    def public_node(name):
+        node = deepcopy(animation[name])
+        # Include inherited methods such as Edit.call and the IDs on references.
+        if isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                parent = ast.unparse(base).split("[")[0]
+                if parent in animation:
+                    inherited = public_node(parent).body
+                    # Preserve the subclass docstring and discard base prose.
+                    at = int(ast.get_docstring(node) is not None)
+                    node.body[at:at] = [item for item in inherited if not isinstance(item, ast.Expr)]
+            node.bases = []
+        return node
+
+    add_page(
+        "animation.md", "Animation authoring",
+        [("zipzi.animation." + n, public_node(n)) for n in exports(trees["animation/__init__.py"])],
+        "Start with [inventory](../guide.md), [functions](../functions.md) or [diagnostics](../diagnostics.md). "
+        "Use Session.model or Draft.model to obtain references. v denotes zipzi.values.",
     )
     value = declarations(trees["_value_codec.py"])["Value"]
     add_page(
@@ -194,6 +228,8 @@ def render(generated, definitions, package, sources=None):
                     prefix = (
                         "zipzi.results."
                         if path.startswith("zipzi.results.")
+                        else "zipzi.animation."
+                        if path.startswith("zipzi.animation.")
                         else "zipzi.inspection."
                         if path.startswith("zipzi.inspection.")
                         else "zipzi.values."
@@ -203,7 +239,7 @@ def render(generated, definitions, package, sources=None):
                     candidates = (
                         (prefix + token, "zipzi." + token)
                         if prefix != "zipzi."
-                        else ("zipzi." + token,)
+                        else ("zipzi." + token, "zipzi.animation." + token)
                     )
                 for candidate in candidates:
                     if candidate in locations and candidate != path:
@@ -256,6 +292,9 @@ def render(generated, definitions, package, sources=None):
             documentation = documentation.split("\n\nFields:", 1)[0]
         if documentation:
             lines += [documentation.rstrip(), ""]
+        if task := tasks.get(path.removeprefix("zipzi.")):
+            page, hint = task
+            lines += [f"{hint} [Workflow](../{page})", ""]
         if isinstance(node, ast.ClassDef):
             fields = [
                 n
@@ -407,6 +446,8 @@ def render(generated, definitions, package, sources=None):
             )
         elif exported == "results":
             index.append("- [zipzi.results](results.md)")
+        elif exported == "animation":
+            index.append("- [zipzi.animation](animation.md)")
         elif exported == "inspection":
             index.append("- [zipzi.inspection](inspection.md)")
         else:

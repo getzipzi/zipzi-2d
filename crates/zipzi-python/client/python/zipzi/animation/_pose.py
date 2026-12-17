@@ -3,6 +3,7 @@
 from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass, replace
+from math import isfinite
 import json
 import sys
 from types import MappingProxyType
@@ -23,7 +24,6 @@ from ._model import (
     Steps,
     seconds,
     steps,
-    f32,
 )
 
 
@@ -95,7 +95,7 @@ class Frame:
             or not set(fields) <= self._collected & other._collected
         ):
             raise ValueError("Choose nonempty fields collected in both frames")
-        if f32(atol) < 0:
+        if not isfinite(atol) or atol < 0:
             raise ValueError("Expected nonnegative tolerance")
         for field in fields:
             diff = self._difference(
