@@ -154,7 +154,7 @@ impl Editor {
                 return None;
             }
         }
-        let (source, _) = model.sequence_source(mesh).ok()?;
+        let (source, _) = model.sequence_binding(mesh)?;
         model
             .mesh(mesh)?
             .sequence_index(geometry.sequences.get(source).copied())

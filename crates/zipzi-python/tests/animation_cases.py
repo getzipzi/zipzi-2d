@@ -1,12 +1,46 @@
 """Installed client behavior shared by Local and Connected."""
 
+import json
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 import zipzi
 from zipzi import values as v
 
-SMILE = Path(__file__).resolve().parents[3] / "fixtures/function_v4/smile-v53.zipzi"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
+SMILE = FIXTURES / "function_v4/smile-v53.zipzi"
+
+
+def linked_sequence(session, *, animated):
+    source = FIXTURES / "spine_compat/dating"
+    data = json.loads((source / "sequence.json").read_text(encoding="utf-8"))
+    data["slots"].append({"name": "linked", "bone": "root", "attachment": "copy"})
+    attachments = data["skins"][0]["attachments"]
+    base = attachments["sprite"]["tile"]
+    base.update(
+        type="mesh",
+        path="tile" if animated else "tile0",
+        uvs=[0, 0, 1, 0, 0, 1],
+        triangles=[0, 1, 2],
+        vertices=[0, 0, 1, 0, 0, 1],
+    )
+    child = dict(type="linkedmesh", path=base["path"], slot="sprite", source="tile")
+    if animated:
+        # The same key resolves to different frames in the two tables.
+        child["sequence"] = {"count": 1, "start": 0}
+    else:
+        del base["sequence"], data["animations"]["seq"]
+    attachments["linked"] = {"copy": child}
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sequence.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        for name in ("sequence.atlas", "tile.png"):
+            shutil.copy(source / name, path.parent / name)
+        with session.import_project(path, v.ImportFormat.SPINE) as job:
+            job.wait()
+    return session.model
 
 
 def scene(session):
@@ -266,6 +300,43 @@ class AnimationCases:
                 self.assertEqual(d.source.sequence, 1)
                 d.cancel()
 
+    def test_copy_attachment_fractional_endpoint(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = scene(s)
+            edit = model.edit()
+            source = edit.motion("Source", fps=30, end_frame=30)
+            eyes = model.slots["Eyes"]
+            source.attachment(eyes, {0.27: eyes.placeholders["shut"], 5.5: None})
+            with s.draft() as d:
+                edit.apply(d)
+            model = s.model
+            (track,) = model.motions["Source"].tracks
+            edit = model.edit()
+            copies = [
+                (30, 0, 5.5, 0, 5.5),
+                (24, 0.5, 5.5, 3, 7),
+                (30, 0, 0.27, 0, 0.27),
+            ]
+            for fps, start, stop, at, end in copies:
+                dest = edit.motion(str(end), fps=fps, end_frame=end)
+                with self.assertRaisesRegex(ValueError, "Copy interval"):
+                    dest.copy_attachment(
+                        track, source_frames=(start, stop + 0.001), at=at
+                    )
+                dest.copy_attachment(track, source_frames=(start, stop), at=at)
+            with s.draft() as d:
+                edit.apply(d)
+            model = s.model
+            (track,) = model.motions["Source"].tracks
+            for _, _, stop, at, end in copies:
+                (copy,) = model.motions[str(end)].tracks
+                self.assertIsNotNone(copy.keys.at_frame(at).placeholder_id)
+                self.assertEqual(
+                    copy.keys.at_frame(end).placeholder_id,
+                    track.keys.at_frame(stop).placeholder_id,
+                )
+
     def test_animation_retime(self):
         with self.factory() as runtime:
             s = runtime.sessions.create()
@@ -458,6 +529,107 @@ class AnimationCases:
                 strict=True,
             ):
                 self.assertIsNone(a.compare(b, fields=("bones", "slots", "drawables")))
+
+    def test_full_clip_without_sequence_results(self):
+        from zipzi._bulk import read_all
+
+        def legacy_result(blob):
+            payload = json.loads(read_all(blob))
+            for row in payload["frames"]:
+                del row["sequences"]
+            return json.dumps(payload).encode()
+
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            with s.open(SMILE) as job:
+                job.wait()
+            pose = s.model.motions["Blink"].at(0)
+            (current,) = pose.sample()
+            self.assertIsNone(current.compare(current, fields=["sequences"]))
+            with (
+                patch.object(runtime, "capabilities", return_value=("clip_samples",)),
+                patch("zipzi.animation._pose.read_all", side_effect=legacy_result),
+            ):
+                (legacy,) = pose.sample()
+            self.assertEqual(legacy.sequences, {})
+            self.assertIsNone(legacy.compare(current, fields=["slots", "parameters"]))
+            with self.assertRaisesRegex(ValueError, "collected"):
+                legacy.compare(current, fields=["sequences"])
+
+    def test_linked_sequence_with_static_source(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = linked_sequence(s, animated=False)
+            mesh = model.meshes["copy"]
+            image = v.MeshSequenceFrameImage(
+                asset=mesh.record().texture_asset_id.object_id
+            )
+            with s.draft() as d:
+                d.apply(
+                    v.CommandEditMeshSequence(
+                        mesh=mesh.id,
+                        edit=v.MeshSequenceEdit(frames=(image, image), setup=1),
+                    )
+                )
+            model = s.model
+            pose = model.motions["hide"].at(0)
+            (sample,) = pose.sample(drawables=True)
+            self.assertIn(mesh.id, sample.drawables)
+            state = sample.sequences[mesh.id]
+            self.assertTrue(state.setup)
+            self.assertEqual(state.frame, 1)
+            self.assertNotEqual(state.source, mesh.id)
+            self.assertIsNone(model.meshes.by_id(state.source).record().sequence)
+            (trace,) = pose.explain(model.meshes.by_id(mesh.id))
+            self.assertEqual(trace.result, state)
+            self.assertFalse(any(c.discrete for c in trace.contributions))
+            with (
+                self.assertRaisesRegex(zipzi.SdkFailure, "MISSING_MESH_SEQUENCE"),
+                s.draft() as d,
+            ):
+                d.apply(
+                    v.CommandMotionCurve(
+                        clip=model.motions["hide"].id,
+                        edit=v.MotionCurveEditWriteSequenceKey(
+                            mesh=mesh.id,
+                            key=v.SequenceKey(
+                                time=0, mode=v.SequenceMode.HOLD, index=0, delay=0
+                            ),
+                        ),
+                    )
+                )
+            with s.draft() as d:
+                d.apply(
+                    v.CommandEditMeshSequence(
+                        mesh=mesh.id, edit=v.MeshSequenceEdit(frames=())
+                    )
+                )
+            self.assertIsNone(s.model.meshes.by_id(mesh.id).record().sequence)
+
+    def test_linked_sequence_traces_source_key(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = linked_sequence(s, animated=True)
+            mesh = model.meshes["copy"]
+            clip = model.motions["seq"]
+            (track,) = clip.tracks
+            rows = s.query(
+                v.QueryFunctionSources(object=mesh.id), source=model.source
+            ).value
+            self.assertIn(track.id, [r["record"] for r in rows])
+            pose = clip.at(0.5 * clip.fps)
+            (linked,) = pose.explain(mesh)
+            (source,) = pose.explain(model.meshes.by_id(track.target_id))
+            self.assertEqual(linked.result.source, track.target_id)
+            self.assertFalse(linked.result.setup)
+            self.assertEqual((source.result.frame, linked.result.frame), (1, 0))
+            (write,) = [c for c in linked.contributions if c.discrete]
+            (original,) = [c for c in source.contributions if c.discrete]
+            self.assertEqual(write, original)
+            self.assertEqual(write.record_id, track.id)
+            (excluded,) = pose.exclude(track).explain(mesh)
+            self.assertTrue(excluded.result.setup)
+            self.assertFalse(any(c.discrete for c in excluded.contributions))
 
     def test_animation_selection(self):
         with self.factory() as runtime:

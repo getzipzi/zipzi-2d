@@ -564,6 +564,9 @@ impl SkeletalClip {
             }
         }
         use zipzi_core::skeleton::DiscreteWrite;
+        let discrete_start = observation
+            .as_ref()
+            .map_or(0, |(t, ..)| t.contributions.len());
         let mut record = |make: &dyn Fn() -> DiscreteWrite| {
             if let Some((t, slot, weight)) = &mut observation {
                 t.discrete_write(
@@ -676,6 +679,9 @@ impl SkeletalClip {
                 }
                 _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id)),
             }
+        }
+        if let Some((trace, ..)) = observation {
+            trace.finish_motion_discrete(discrete_start);
         }
         Ok(SkeletalSample {
             locals,

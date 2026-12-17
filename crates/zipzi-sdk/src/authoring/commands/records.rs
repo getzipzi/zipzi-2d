@@ -28,6 +28,12 @@ impl Commands<'_> {
             if previous.is_some_and(|mesh| mesh.parent_id != value.parent_id) {
                 this.unlocked(value.parent())?;
             }
+            if previous.is_some_and(|mesh| mesh.sequence != value.sequence) {
+                return Err(Status::error(
+                    "MESH_SEQUENCE_REQUIRES_EDIT",
+                    "Use EditMeshSequence to change a mesh's frame table",
+                ));
+            }
             if value.meshing.is_none() && previous.is_some_and(|mesh| mesh.meshing.is_some()) {
                 return Err(Status::error(
                     "MESH_STRUCTURE_REQUIRES_REMESH",

@@ -501,6 +501,76 @@ fn cancelled_or_locked_frame_edits_leave_the_published_snapshot_untouched() -> R
 }
 
 #[test]
+fn nested_discrete_writes_override_direct_tracks_only_when_executed() -> Result<(), Status> {
+    use zipzi_animation::{MotionEditingPreview, Participation};
+    use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
+
+    let (mut session, seq, mesh) = session();
+    let doc = session.snapshot().document();
+    let parent = doc.skeletal_motion_by_name("hide").unwrap().id.clone();
+    let slot = doc.slot_member(&mesh).unwrap().0.id.clone();
+    session.edit("overlapping discrete tracks", |c| {
+        c.edit_motion_curve(&parent, write(&mesh, 0., 0))?;
+        c.edit_motion_curve(
+            &seq,
+            MotionCurveEdit::WriteSlotAttachment {
+                slot: slot.clone(),
+                placeholder_id: None,
+                time: 0.5,
+                key_id: None,
+                track_id: None,
+            },
+        )
+    })?;
+    let doc = session.snapshot().document();
+    let nested = bind(doc, &seq, &doc.motion_source(&parent).unwrap().function_id)?;
+    let exclude = ClipSelection {
+        mode: ClipSelectionMode::Exclude,
+        items: vec![ClipSelectionItem::Call {
+            instance: parent.clone(),
+            path: vec!["try".into()],
+        }],
+    };
+    let sprite = nested
+        .rig()
+        .unwrap()
+        .slots
+        .iter()
+        .position(|s| s.id == slot)
+        .unwrap();
+    for selection in [None, Some(&exclude)] {
+        let active = selection.is_none();
+        let mut preview = MotionEditingPreview::for_clip(&nested, &parent, selection)?;
+        for target in [&mesh, &slot] {
+            let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+            let (_, trace) = preview
+                .observe_elapsed(&parent, 0., Some(target), Some(&mut pose), None)
+                .unwrap();
+            assert_eq!(pose.sequences[&mesh], usize::from(active));
+            assert_eq!(pose.slot_placeholders[sprite].is_none(), active);
+            let trace = trace.unwrap();
+            let writes: Vec<_> = trace
+                .discrete
+                .iter()
+                .map(|(&i, w)| {
+                    (
+                        w.overridden,
+                        trace.participation[trace.contributions[i].source],
+                    )
+                })
+                .collect();
+            let applied = (false, Participation::Applied);
+            if active {
+                assert_eq!(writes, [(true, Participation::Overridden), applied]);
+            } else {
+                assert_eq!(writes, [applied]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn preview_isolates_sequence_tracks_and_nested_calls_and_restores_on_reset() -> Result<(), Status> {
     use zipzi_animation::MotionEditingPreview;
     use zipzi_contract::kernel_tasks::{

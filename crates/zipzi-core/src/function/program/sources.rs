@@ -85,6 +85,7 @@ impl FunctionSource {
 struct Index {
     records: Vec<FunctionSource>,
     writers: HashMap<String, Vec<usize>>,
+    sequence_writers: HashMap<String, Vec<usize>>,
     addresses: HashMap<String, Vec<usize>>,
 }
 
@@ -175,6 +176,18 @@ impl Index {
         }
         if channel.is_none() {
             queue.extend(self.addresses.get(object).into_iter().flatten().copied());
+            // A linked table reads the source's frame, not all of its mesh writes.
+            if let Some((source, _)) = doc.sequence_binding(object) {
+                if source != object {
+                    queue.extend(
+                        self.sequence_writers
+                            .get(source)
+                            .into_iter()
+                            .flatten()
+                            .copied(),
+                    );
+                }
+            }
         }
         let mut seen = HashSet::new();
         let mut targets = HashSet::new();
@@ -351,6 +364,15 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                if let Target::Timeline {
+                    channel: TimelineTarget::Sequence { attachment },
+                } = &app.target
+                {
+                    self.sequence_writers
+                        .entry(attachment.clone())
+                        .or_default()
+                        .push(self.records.len());
+                }
                 if let Target::Timeline {
                     channel: TimelineTarget::Scalar { channel, .. },
                 } = &app.target

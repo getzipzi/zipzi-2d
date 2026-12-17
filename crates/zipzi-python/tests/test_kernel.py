@@ -100,6 +100,14 @@ def documented_example(name, arguments):
 
 
 class Values(unittest.TestCase):
+    def test_clip_selection_wire_distinguishes_full_and_empty(self):
+        clip = v.SampleInputClip(clip='motion', unit=v.MotionTimeUnit.FRAMES, times=(0,))
+        self.assertNotIn('selection', clip.to_wire())
+        empty = v.ClipSelection(mode=v.ClipSelectionMode.ONLY, items=())
+        filtered = replace(clip, selection=empty)
+        self.assertEqual(filtered.to_wire()['selection'], {'mode': 'only', 'items': []})
+        self.assertEqual(v.SampleInput.from_wire(filtered.to_wire()), filtered)
+
     def test_adaptive_generation_requires_host_capability(self):
         from unittest.mock import Mock
         from zipzi._kernel import Runtime
@@ -1423,6 +1431,27 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertIn((zero, 'reference'), edges)
             paths = session.query(v.QueryParameterInfluences(parameter=parameter, offset=0, limit=32)).value
             self.assertEqual({p['nodes'][-1]['id'] for p in paths['paths']}, {driver, active})
+
+    def test_put_mesh_protects_sequence_table(self):
+        fixture = ROOT / 'fixtures/spine_compat/dating/sequence.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+            model = session.model
+            track, = model.motions['seq'].tracks
+            mesh = model.meshes.by_id(track.target_id).record()
+            table = mesh.sequence
+            for change in (None, replace(table, frames=table.frames[::-1]), replace(table, setup=1)):
+                with (
+                    self.assertRaisesRegex(zipzi.SdkFailure, 'MESH_SEQUENCE_REQUIRES_EDIT'),
+                    session.draft() as draft,
+                ):
+                    draft.apply(v.CommandPutMesh(value=replace(mesh, sequence=change)))
+                self.assertEqual(session.model.source, model.source)
+            with session.draft() as draft:
+                draft.apply(v.CommandPutMesh(value=replace(mesh, name='Renamed')))
+            self.assertEqual(session.model.meshes['Renamed'].record().sequence, table)
 
     def test_mesh_sequence_edit_and_stable_key(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/sequence.json'

@@ -251,6 +251,9 @@ class Value:
             if s.get("transparent") or (s.get("tuple") and len(data) == 1):
                 return next(iter(data.values()))
             return data
+        # Hosts without clip_selection_v1 reject even a null filter.
+        if self._type == "SampleInput" and variant == "clip" and data["selection"] is None:
+            del data["selection"]
         payload = next(iter(data.values())) if shape.get("form") == "newtype" else data
         tag = s.get("tag")
         content = s.get("content")

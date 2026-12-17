@@ -480,7 +480,6 @@ class Pose:
                 ("bones", bs),
                 ("parameters", ps),
                 ("slots", ss),
-                ("sequences", True),
                 ("drawables", drawables),
             )
             if x is None or x
@@ -513,7 +512,10 @@ class Pose:
                     }
                 ),
                 MappingProxyType(
-                    {id: SequencePose(**data) for id, data in row["sequences"].items()}
+                    {
+                        id: SequencePose(**data)
+                        for id, data in row.get("sequences", {}).items()
+                    }
                 ),
                 MappingProxyType(
                     {
@@ -527,7 +529,7 @@ class Pose:
                         if drawables and d["renderable"] and d["opacity"] > 0
                     }
                 ),
-                collected,
+                collected | {"sequences"} if "sequences" in row else collected,
             )
 
         return (yield from self._collect(bs, None, frame))

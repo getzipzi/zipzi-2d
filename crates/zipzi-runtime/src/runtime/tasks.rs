@@ -175,8 +175,7 @@ fn sampled_sequences<'a>(
         .mesh_order()
         .iter()
         .filter_map(|mesh| {
-            let table = document.mesh_sequence(mesh)?;
-            let (source, _) = document.sequence_source(mesh).ok()?;
+            let (source, table) = document.sequence_binding(mesh)?;
             let index = pose.sequences.get(source).copied();
             let frame = document.mesh(mesh)?.sequence_index(index)?;
             Some((

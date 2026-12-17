@@ -468,11 +468,17 @@ class MotionBuilder:
         fps = track.motion.fps
         lo, hi = seconds(start, fps), seconds(end, fps)
         f32(at)
+
+        def destination(frame: float) -> float:
+            offset = frame - start
+            return at + (offset if self.fps == fps else offset * self.fps / fps)
+
+        destination_end = destination(end)
         if (
             not 0 <= start <= end
             or hi > f32(track.motion.duration)
             or at < 0
-            or at + (end - start) * self.fps / fps > self.end_frame
+            or destination_end > self.end_frame
         ):
             raise ValueError("Copy interval exceeds source or destination")
         slots = yield lambda: self._edit._model.slots
@@ -486,7 +492,13 @@ class MotionBuilder:
             if k.time >= lo and k.time == previous:
                 raise ValueError(f"Ambiguous attachment at {k.frame}")
             previous = k.time
-            frame = at if k.time <= lo else at + (k.frame - start) * self.fps / fps
+            # A native f32 key at the boundary may round past it in author frames.
+            if k.time <= lo:
+                frame = at
+            elif k.time == hi:
+                frame = destination_end
+            else:
+                frame = destination(k.frame)
             if k.time > lo and frame in points:
                 raise ValueError("Copied frames coincide")
             points[frame] = k.placeholder_id

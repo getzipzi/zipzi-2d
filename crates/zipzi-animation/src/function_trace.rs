@@ -268,6 +268,18 @@ impl FunctionTrace {
         }
     }
 
+    /// Direct tracks and nested calls write in order within one motion sample.
+    /// Only executed writes can replace an earlier selection, including a clear.
+    pub(crate) fn finish_motion_discrete(&mut self, start: usize) {
+        let mut written = std::collections::HashSet::new();
+        for (&index, write) in self.discrete.range_mut(start..).rev() {
+            if !written.insert((std::mem::discriminant(&write.value), write.target.as_str())) {
+                write.overridden = true;
+                self.participation[self.contributions[index].source] = Participation::Overridden;
+            }
+        }
+    }
+
     pub(crate) fn rig_writes(&mut self, mut trace: zipzi_core::skeleton::RigFunctionTrace) {
         for write in std::mem::take(&mut trace.discrete) {
             let kind = match write.value {

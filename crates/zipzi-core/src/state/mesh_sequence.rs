@@ -12,15 +12,21 @@ document_reads! {
         self.mesh(mesh)?.sequence.as_ref()
     }
 
-    /// Return the address actually read by this drawable and its playback domain.
+    /// A linked drawable can show its own setup frame even if its source is static.
+    pub fn sequence_binding(&self, mesh: &str) -> Option<(&str, &AttachmentSequence)> {
+        let geometry = self.mesh(mesh)?;
+        let table = geometry.sequence.as_ref()?;
+        let source = self.slot_member(mesh)
+            .and_then(|(_, member)| member.timeline_source())
+            .unwrap_or(&geometry.id);
+        Some((source, table))
+    }
+
+    /// Writing playback keys additionally requires a frame domain on the source.
     pub fn sequence_source(&self, mesh: &str) -> Result<(&str, &AttachmentSequence), Status> {
         let missing = || Status::error("MISSING_MESH_SEQUENCE", mesh);
-        let geometry = self.mesh(mesh).ok_or_else(missing)?;
-        let table = geometry.sequence.as_ref().ok_or_else(missing)?;
-        if let Some(source) = self.slot_member(mesh).and_then(|(_, m)| m.timeline_source()) {
-            return Ok((source, self.mesh_sequence(source).ok_or_else(missing)?));
-        }
-        Ok((&geometry.id, table))
+        let (source, _) = self.sequence_binding(mesh).ok_or_else(missing)?;
+        Ok((source, self.mesh_sequence(source).ok_or_else(missing)?))
     }
 }
 
@@ -202,7 +208,9 @@ impl DocumentBuilder {
     ) -> Result<(), Status> {
         let doc = self.preview()?;
         let program = doc.function_snapshot()?;
-        let source = doc.sequence_source(mesh)?.0;
+        let (source, _) = doc
+            .sequence_binding(mesh)
+            .ok_or_else(|| Status::error("MISSING_MESH_SEQUENCE", mesh))?;
         let linked = doc.rig().is_some_and(|rig| {
             rig.members().any(|m| {
                 m.target_id() != mesh
