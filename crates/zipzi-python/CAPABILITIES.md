@@ -63,6 +63,11 @@ and time-ranged key records. `slot_attachment_keys` supports local selection and
 deletion in a Draft. `clip_samples` exposes clip-local frame and second sampling
 on CPU and on hosts advertising `gpu_observation`. [Slot animation](client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
 
+`clip_selection_v1` filters direct parameter, bone and slot tracks or independent
+call occurrences in Clip samples and observations. `clip_trace_v1` records
+executed writes, clock coordinates and parameter reads in Clip samples.
+Full samples omit selection and remain available without either capability.
+
 ## Manual UV mesh editing
 
 Submit `CommandManualMesh` on a Draft using the exact source returned by that

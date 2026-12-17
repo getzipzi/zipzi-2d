@@ -18,6 +18,8 @@ use zipzi_core::{
 
 pub struct MotionEditingPreview {
     document: Arc<DocumentState>,
+    selected: Option<Arc<crate::clip_selection::SelectedClip>>,
+    trace: Option<crate::FunctionTrace>,
     curves: BTreeMap<String, (MotionTrack, CompiledCurve)>,
     #[cfg(test)]
     curve_compilations: usize,
@@ -48,6 +50,8 @@ impl MotionEditingPreview {
             base_opacities: pose.opacities.clone(),
             pose,
             document: Arc::new(document.clone()),
+            selected: None,
+            trace: None,
             curves: BTreeMap::new(),
             #[cfg(test)]
             curve_compilations: 0,
@@ -69,6 +73,21 @@ impl MotionEditingPreview {
             skeletal: None,
             template_locals: None,
         }
+    }
+
+    /// Resolve the request once, before evaluating any frames.
+    pub fn for_clip(
+        document: &DocumentState,
+        id: &str,
+        selection: Option<&zipzi_contract::kernel_tasks::ClipSelection>,
+    ) -> Result<Self, zipzi_core::Status> {
+        let mut preview = Self::new(document);
+        if let Some(selection) = selection {
+            preview.selected = Some(Arc::new(crate::clip_selection::SelectedClip::new(
+                document, id, selection,
+            )?));
+        }
+        Ok(preview)
     }
 
     pub fn control_frame(&self) -> Option<&zipzi_core::function::ControlFrame> {
@@ -141,7 +160,18 @@ impl MotionEditingPreview {
         } else {
             (0, seconds.min(clip.duration))
         };
-        self.sample_clip(Some(clip), local.min(clip.duration))?;
+        let time = local.min(clip.duration);
+        if let Some(selected) = self.selected.clone() {
+            if selected.clip.id != id {
+                return Err(AnimationError::MissingMotion(id.into()));
+            }
+            let samples = selected
+                .samples(&document, time)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            self.sample_editing(Some(&selected.clip), time, Some(Arc::new(samples)), None)?;
+        } else {
+            self.sample_clip(Some(clip), time)?;
+        }
         let position = &mut self.snapshot.motion_positions[0];
         position.local_time = local;
         position.period = period;
@@ -265,6 +295,30 @@ impl MotionEditingPreview {
         } else {
             self.skeletal = None;
         }
+        let overrides =
+            if let Some(motion) = clip.filter(|_| self.trace.is_some() && overrides.is_none()) {
+                let samples = document
+                    .sample_motion_calls(&motion.id, time)
+                    .map_err(|s| AnimationError::Evaluation(s.message))?;
+                Some(Arc::new(
+                    samples
+                        .into_iter()
+                        .map(|(app, s)| (app.output_id.clone(), s))
+                        .collect(),
+                ))
+            } else {
+                overrides
+            };
+        if let (Some(t), Some(motion), Some(samples)) = (&mut self.trace, clip, &overrides) {
+            for app in document.function_applications(&motion.id) {
+                if let Some(&seconds) = samples
+                    .get(&app.output_id)
+                    .and_then(|sample| sample.arguments.get("t"))
+                {
+                    t.clip_times.insert(app.id.clone(), seconds);
+                }
+            }
+        }
         if let Some(rig) = self.skeletal.as_mut() {
             rig.editing_samples.clone_from(&overrides);
         }
@@ -332,7 +386,7 @@ impl MotionEditingPreview {
                 1.,
                 |_| 1.,
                 snapshot,
-                None,
+                self.trace.as_mut().map(|t| (t, 0)),
             )?;
             snapshot.active_motions.push(id.into());
             snapshot.motion_positions.push(MotionPlaybackPosition {
@@ -362,6 +416,9 @@ impl MotionEditingPreview {
         } else {
             None
         };
+        if let (Some(trace), Some(controls)) = (&mut self.trace, &self.controls) {
+            trace.controls(controls);
+        }
         if apply {
             self.resolve_pose();
         }
@@ -384,7 +441,7 @@ impl MotionEditingPreview {
     }
 
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_geometry(None, false, None)
+        self.evaluate_geometry(None, false, None, None, None)
     }
 
     pub fn evaluate_drawables_with_pose(
@@ -394,7 +451,7 @@ impl MotionEditingPreview {
             paths: Some(Vec::new()),
             ..Default::default()
         };
-        let frame = self.evaluate_geometry(Some(&mut pose), false, None)?;
+        let frame = self.evaluate_geometry(Some(&mut pose), false, None, None, None)?;
         Ok((frame, pose))
     }
 
@@ -404,7 +461,100 @@ impl MotionEditingPreview {
         capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
         trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_geometry(capture, true, trace)
+        self.evaluate_geometry(capture, true, trace, None, None)
+    }
+
+    /// Capture switches and contributions from the same solve as the geometry.
+    pub fn observe_elapsed(
+        &mut self,
+        id: &str,
+        seconds: f32,
+        target: Option<&str>,
+        capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+        slots: &mut BTreeMap<String, Option<String>>,
+    ) -> Result<(DrawableFrame, Option<crate::FunctionTrace>), AnimationError> {
+        use zipzi_core::skeleton::{BoneChannel, Channel};
+        if let Some(target) = target {
+            let channel = if self.document.parameter(target).is_some() {
+                None
+            } else if self
+                .document
+                .rig()
+                .is_some_and(|r| r.bones.iter().any(|b| b.id == target))
+            {
+                Some(Channel::Bone(BoneChannel::Rotation))
+            } else {
+                return Err(AnimationError::Evaluation(format!(
+                    "Expected bone or parameter: {target}"
+                )));
+            };
+            let mut sources = self
+                .document
+                .function_sources_for(target, channel)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            sources.retain(|s| s.kind != zipzi_core::function::SourceKind::Motion || s.owner == id);
+            self.trace = Some(crate::FunctionTrace::new(
+                sources,
+                crate::MotionOperation {
+                    preview_id: id.into(),
+                    sequence: 0,
+                    kind: crate::MotionOperationKind::Seek {
+                        requested_time: seconds,
+                    },
+                    actual_time: seconds,
+                },
+                false,
+            ));
+        }
+        let sampled = self.sample_elapsed(id, seconds).map(|_| ());
+        let mut trace = self.trace.take();
+        sampled?;
+        let mut tmp = Default::default();
+        let mut capture = capture;
+        if trace.is_some() {
+            capture.get_or_insert(&mut tmp).function_trace = Some(Default::default());
+        }
+        let frame = self.evaluate_geometry(
+            capture.as_deref_mut(),
+            true,
+            vertex_trace,
+            trace.as_mut(),
+            Some(slots),
+        )?;
+        if let Some(t) = &mut trace {
+            if let Some(rig) = capture.and_then(|c| c.function_trace.take()) {
+                t.rig_writes(rig);
+            }
+            t.finish(&self.document, &self.snapshot)?;
+            t.operation.actual_time = self.snapshot.time;
+            t.clip_reads(&self.base_parameters)?;
+            // Bone offsets within a group all compose from the same incoming
+            // pose. Only a subsequent effective write supersedes a prior one.
+            let mut written = HashSet::new();
+            for write in t.contributions.iter().rev() {
+                let source = &t.sources[write.source];
+                if matches!(
+                    source.kind,
+                    zipzi_core::function::SourceKind::Motion
+                        | zipzi_core::function::SourceKind::Bone
+                ) && matches!(source.channel, Some(Channel::Bone(BoneChannel::Rotation)))
+                    && write.weight != Some(0.)
+                    && write.value.is_some()
+                    && !written.insert((&source.owner, &source.target))
+                {
+                    t.participation[write.source] = crate::Participation::Overridden;
+                }
+            }
+            if let Some(selection) = &self.selected {
+                for (src, state) in t.sources.iter().zip(&mut t.participation) {
+                    if src.owner == id && selection.excluded.contains(&src.record) {
+                        *state = crate::Participation::Excluded;
+                    }
+                }
+            }
+        }
+        Ok((frame, trace))
     }
 
     fn evaluate_geometry(
@@ -412,6 +562,8 @@ impl MotionEditingPreview {
         capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
         include_hidden: bool,
         trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+        mut writes: Option<&mut crate::FunctionTrace>,
+        slots: Option<&mut BTreeMap<String, Option<String>>>,
     ) -> Result<DrawableFrame, AnimationError> {
         let mut workspace = self
             .geometry
@@ -426,20 +578,49 @@ impl MotionEditingPreview {
             }
         }
         let mut frame = DrawableFrame::default();
-        let pose = self
-            .skeletal
-            .as_ref()
-            .map(|clip| {
-                let base = zipzi_core::evaluation::sample_bone_base_with_controls(
-                    self.document.as_ref(),
-                    |id| values.get(id).copied(),
-                    self.controls.as_deref(),
-                )?;
-                clip.sample_on_base(self.snapshot.time, &base)
-            })
-            .transpose()
+        let mut sampled = None;
+        if self.skeletal.is_some() || writes.is_some() {
+            let mut observer = writes.as_deref_mut().map(|t| {
+                move |id: &str, before, value, weight, after| {
+                    t.write(
+                        zipzi_core::function::SourceKind::Bone,
+                        zipzi_core::function::CHARACTER_INSTANCE,
+                        id,
+                        crate::Contribution {
+                            before: Some(before),
+                            value: Some(value),
+                            weight: Some(weight),
+                            after: Some(after),
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+            let base = zipzi_core::evaluation::sample_bone_base_observed(
+                self.document.as_ref(),
+                |id| values.get(id).copied(),
+                self.controls.as_deref(),
+                observer
+                    .as_mut()
+                    .map(|f| f as zipzi_core::evaluation::BoneObserver<'_>),
+            )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        let mut pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
+            sampled = Some(if let Some(clip) = &self.skeletal {
+                clip.sample_on_base(self.snapshot.time, &base, writes)
+                    .map_err(|s| AnimationError::Evaluation(s.message))?
+            } else {
+                crate::skeletal::SkeletalSample::from_base(base)
+            });
+        }
+        if let (Some(slots), Some(sample)) = (slots, &sampled) {
+            slots.extend(
+                sample
+                    .slots
+                    .iter()
+                    .map(|s| (s.slot_id.to_owned(), s.placeholder_id.map(str::to_owned))),
+            );
+        }
+        let mut pose = sampled.as_ref().map(|p| p.pose(None)).unwrap_or_default();
         if let Some(locals) = &self.template_locals {
             pose.locals = Some(locals);
         }

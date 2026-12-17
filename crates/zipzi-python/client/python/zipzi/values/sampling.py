@@ -723,9 +723,13 @@ class SampleInputClip(SampleInput):
     """Sample one authored clip on its editing baseline without playback activation or fades.
     Fractional frames are supported. Looping clips wrap at duration + 1/fps and
     hold their last pose during the tail. One-shot clips hold their final pose.
+
+    Fields:
+    selection: Optional input filter. Requires clip_selection_v1.
     """
     _variant = 'clip'
     clip: str
+    selection: common.ClipSelection | None = None
     unit: motion.MotionTimeUnit
     times: tuple[float, ...]
 
@@ -764,7 +768,7 @@ class SampleRequest(Value):
 
     Fields:
     function_target: Include the ordered writes affecting this object on the final replay
-    step of each Animation frame. Omit to avoid collecting a function trace.
+    step of each Animation frame or the direct Clip solve (clip_trace_v1).
     """
     _type = 'SampleRequest'
     input: SampleInput

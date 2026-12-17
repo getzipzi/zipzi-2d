@@ -51,8 +51,14 @@ fn observation_pose(input: &SampleInput, index: usize) -> SampleInput {
         SampleInput::Parameters { values } => SampleInput::Parameters {
             values: vec![values[index].clone()],
         },
-        SampleInput::Clip { clip, times, unit } => SampleInput::Clip {
+        SampleInput::Clip {
+            clip,
+            times,
+            unit,
+            selection,
+        } => SampleInput::Clip {
             clip: clip.clone(),
+            selection: selection.clone(),
             times: vec![times[index]],
             unit: *unit,
         },
@@ -155,20 +161,12 @@ struct SampledSlot<'a> {
 
 fn sampled_slots<'a>(
     document: &'a DocumentState,
-    clip: &str,
-    time: f32,
+    overrides: &'a std::collections::BTreeMap<String, Option<String>>,
     members: &[Option<usize>],
 ) -> Vec<SampledSlot<'a>> {
     let Some(rig) = document.rig() else {
         return Vec::new();
     };
-    let overrides: HashMap<_, _> = document
-        .motion(clip)
-        .and_then(|c| c.skeletal.as_ref())
-        .into_iter()
-        .flat_map(|s| &s.channels.attachments)
-        .filter_map(|t| Some((t.slot.as_str(), t.key_at(time)?.placeholder_id.as_deref())))
-        .collect();
     rig.slots
         .iter()
         .zip(members)
@@ -178,7 +176,7 @@ fn sampled_slots<'a>(
                 slot_id: &slot.id,
                 placeholder_id: overrides
                     .get(slot.id.as_str())
-                    .copied()
+                    .map(|id| id.as_deref())
                     .unwrap_or(slot.setup_placeholder_id.as_deref()),
                 member_id: member.map(|m| m.target_id()),
                 mesh_id: member.and_then(|m| m.mesh_id()),
@@ -257,11 +255,11 @@ impl Runtime {
     ) -> Result<JobId> {
         let count = validate(&request.input)?;
         if request.function_target.is_some()
-            && !matches!(request.input, SampleInput::Animation { .. })
+            && matches!(request.input, SampleInput::Parameters { .. })
         {
             return Err(error(
                 "INVALID_SAMPLE_INPUT",
-                "Function traces require animation playback",
+                "Function traces require Clip or Animation",
             ));
         }
         sampling_admission(&self.capture(client, source)?)?;
@@ -341,6 +339,7 @@ impl Runtime {
                     })
                     .transpose()?;
                 let mut function_trace = None;
+                let mut switches = std::collections::BTreeMap::new();
                 let frame = if let Some(preview) = &mut animation {
                     if let (Some(object), SampleInput::Animation { times, .. }) =
                         (&request.function_target, &request.input)
@@ -362,17 +361,36 @@ impl Runtime {
                             .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
                             .map_err(animation_error)?
                     }
-                } else if let SampleInput::Clip { clip, times, unit } = &request.input {
+                } else if let SampleInput::Clip {
+                    clip,
+                    times,
+                    unit,
+                    selection,
+                } = &request.input
+                {
                     let doc = snapshot.snapshot.document();
                     let seconds = clip_seconds(doc, clip, *unit, times[index])?;
-                    let preview = clip_preview
-                        .get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
-                    preview
-                        .sample_elapsed(clip, seconds)
+                    if clip_preview.is_none() {
+                        clip_preview = Some(zipzi_animation::MotionEditingPreview::for_clip(
+                            doc,
+                            clip,
+                            selection.as_ref(),
+                        )?);
+                    }
+                    let (frame, writes) = clip_preview
+                        .as_mut()
+                        .unwrap()
+                        .observe_elapsed(
+                            clip,
+                            seconds,
+                            request.function_target.as_deref(),
+                            rig_pose.as_mut(),
+                            vertex_trace.as_mut(),
+                            &mut switches,
+                        )
                         .map_err(animation_error)?;
-                    preview
-                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
-                        .map_err(animation_error)?
+                    function_trace = writes;
+                    frame
                 } else {
                     let SampleInput::Parameters { values } = &request.input else {
                         unreachable!()
@@ -453,12 +471,11 @@ impl Runtime {
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
                 output.json(&pose)?;
-                if let (Some(pose), SampleInput::Clip { clip, .. }) = (sampled, &request.input) {
+                if sampled.is_some() {
                     output.raw(b",\"slots\":")?;
                     output.json(&sampled_slots(
                         snapshot.snapshot.document(),
-                        clip,
-                        pose.time,
+                        &switches,
                         &frame.slot_members,
                     ))?;
                 }
@@ -603,10 +620,11 @@ impl Runtime {
                     let captured = if let Some(preview) = &mut animation {
                         seek(preview, &input, index, cancel)?;
                         ObservationInput::capture_motion(&snapshot, preview, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
-                    } else if let SampleInput::Clip { clip, times, unit } = &input {
+                    } else if let SampleInput::Clip { clip, times, unit, selection } = &input {
                         let doc = snapshot.snapshot.document();
                         let seconds = clip_seconds(doc, clip, *unit, times[index])?;
-                        let raw = clip_preview.get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
+                        if clip_preview.is_none(){clip_preview=Some(zipzi_animation::MotionEditingPreview::for_clip(doc,clip,selection.as_ref())?);}
+                        let raw=clip_preview.as_mut().unwrap();
                         ObservationInput::capture_clip(&snapshot, raw, clip, seconds, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     } else {
                         let SampleInput::Parameters { values } = &input else { unreachable!() };

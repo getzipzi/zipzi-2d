@@ -38,6 +38,7 @@ pub use motion_preview::{
     MotionEventFired, MotionOperation, MotionOperationKind, MotionPlaybackPosition, MotionPreview,
     MotionSnapshot, PreviewGeometryTimings,
 };
+mod clip_selection;
 mod motion_editing_preview;
 pub use motion_editing_preview::MotionEditingPreview;
 

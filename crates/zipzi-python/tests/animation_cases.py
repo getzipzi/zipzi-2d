@@ -286,6 +286,21 @@ class AnimationCases:
                 e.apply(d)
             m = s.model
             calls = m.motions.by_id(pair.id).calls
+            pose = m.motions["Two"].at(12)
+            eye = m.parameters.by_runtime_id("EyeOpen")
+            lid = m.bones["Lid"]
+            (only_eye,) = pose.only(calls.by_path(("eye",))).sample(bones=[lid])
+            (only_lid,) = pose.exclude(calls.by_path(("eye",))).sample(bones=[lid])
+            self.assertEqual(only_eye.parameters[eye.id], 0)
+            self.assertEqual(
+                only_eye.bones[lid.id].local_before_constraints.rotation, 0
+            )
+            self.assertEqual(only_lid.parameters[eye.id], 1)
+            self.assertAlmostEqual(
+                only_lid.bones[lid.id].local_before_constraints.rotation, 15.428572, 4
+            )
+            (trace,) = pose.explain(eye)
+            self.assertAlmostEqual(trace.contributions[0].local_time, 10 / 30, 5)
             key = calls.by_path(("eye",)).clock.keys.at_frame(12)
             self.assertEqual(key.source_frame, 10)
             e = m.edit()
@@ -443,3 +458,132 @@ class AnimationCases:
                 strict=True,
             ):
                 self.assertIsNone(a.compare(b, fields=("bones", "slots", "drawables")))
+
+    def test_animation_selection(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            scene(s)
+            edit, fn, shot, strength, turn, blink = listen(s)
+            with s.draft() as d:
+                edit.apply(d)
+            m = s.model
+            before = s.info()
+            motion = m.motions.by_id(shot.id)
+            head = m.bones["Head"]
+            eyes = m.slots["Eyes"]
+            closed = eyes.placeholders["shut"].id
+            tracks = motion.tracks
+            t, a, b = [tracks.by_id(x.id) for x in (turn, strength, blink)]
+            pose = motion.at(30)
+            for p, angle, shut, x, y in (
+                (pose.only(), 0, False, 0, 0),
+                (pose.only(t), 0, False, 0.98473, 0),
+                (pose.only(t, a), 5.4751, False, 0.98473, 0.8),
+                (pose.only(b), 0, True, 0, 0),
+                (pose.exclude(b), 5.4751, False, 0.98473, 0.8),
+                (pose.exclude(t), 0, True, 0, 0.8),
+                (pose, 5.4751, True, 0.98473, 0.8),
+            ):
+                (f,) = p.sample(bones=[head])
+                self.assertAlmostEqual(
+                    f.bones[head.id].local_before_constraints.rotation, angle, 4
+                )
+                self.assertEqual(f.slots[eyes.id].placeholder_id == closed, shut)
+                self.assertAlmostEqual(f.parameters[t.curve_target.parameter_id], x, 4)
+                self.assertAlmostEqual(f.parameters[a.curve_target.parameter_id], y, 4)
+                (trace,) = p.explain(head)
+                self.assertEqual(trace.result, f.bones[head.id])
+                self.assertEqual(trace.stamp, f.stamp)
+            (trace,) = pose.only(t).explain(head)
+            (bone,) = [c for c in trace.contributions if c.kind == "bone"]
+            self.assertEqual(bone.reason, "zero_weight")
+            self.assertEqual({r.source for r in bone.reads}, {"motion", "default"})
+            self.assertIn("excluded", [c.reason for c in trace.contributions])
+            with self.assertRaises(ValueError):
+                pose.only(t, t)
+            with self.assertRaises(ValueError):
+                pose.only(t).exclude(b)
+            with patch.object(runtime, "capabilities", return_value=()):
+                with self.assertRaisesRegex(zipzi.SdkFailure, "clip_trace_v1"):
+                    pose.explain(head)
+                with self.assertRaisesRegex(zipzi.SdkFailure, "clip_selection_v1"):
+                    pose.only(t).sample()
+                self.assertEqual(len(pose.sample()), 1)
+            self.assertEqual(s.info(), before)
+            self.assertFalse(s.events(m.version))
+            from dataclasses import replace
+
+            with self.assertRaisesRegex(zipzi.SdkFailure, "Unknown tracks"):
+                pose.only(replace(t, id="unknown")).sample()
+            if "gpu_observation" in runtime.capabilities():
+                view = v.ObservationView(width=64, height=64, roi=(-2, -2, 2, 2))
+                (image,) = pose.only(t).observe(view)
+                (empty,) = pose.only().observe(view)
+                self.assertEqual(image.packet[1], empty.packet[1])
+                self.assertEqual(image.stamp, trace.stamp)
+
+    def test_animation_nested_switch(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            m = scene(s)
+            e = m.edit()
+            slot = m.slots["Eyes"]
+            source = e.motion("switch", fps=30, end_frame=30)
+            source.attachment(slot, {5: None, 9: slot.placeholders["shut"]})
+            source.bone(m.bones["Head"], v.BoneChannel.ROTATION, {5: 12})
+            with s.draft() as d:
+                e.apply(d)
+            m = s.model
+            src = m.motions["switch"]
+            e = m.edit()
+            outer = e.motion("parent", fps=24, end_frame=24)
+            call = outer.call(src, at="child", frames={0: 0, 8: 8, 12: 8, 24: 30})
+            call.apply_presets(*src.presets)
+            with s.draft() as d:
+                e.apply(d)
+            m = s.model
+            outer = m.motions["parent"]
+            pose = outer.at([0, 8, 12, 24])
+            child = outer.calls.by_path(("child",))
+            frames = pose.only(child).sample()
+            self.assertEqual(
+                [x.slots[slot.id].placeholder_id for x in frames],
+                [
+                    slot.placeholders["Eyes"].id,
+                    None,
+                    None,
+                    slot.placeholders["shut"].id,
+                ],
+            )
+            self.assertTrue(
+                all(
+                    x.slots[slot.id].placeholder_id == slot.placeholders["Eyes"].id
+                    for x in pose.exclude(child).sample()
+                )
+            )
+            first, *later = pose.only(child).explain(m.bones["Head"])
+            self.assertEqual(first.contributions[0].reason, "inactive")
+            self.assertEqual(later[0].result.local_before_constraints.rotation, 12)
+
+    def test_animation_overwrite(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = scene(s)
+            edit, fn, shot, strength, turn, blink = listen(s)
+            call = edit.call(
+                fn,
+                at="second",
+                inputs={
+                    "turn": v.FunctionValueConstant(unit=v.Unit.CONTROL, value=-1),
+                    "amount": v.FunctionValueConstant(unit=v.Unit.CONTROL, value=1),
+                },
+            )
+            edit.rotate(model.bones["Head"], call["head"])
+            with s.draft() as d:
+                edit.apply(d)
+            m = s.model
+            (trace,) = m.motions.by_id(shot.id).at(30).explain(m.bones["Head"])
+            a, b = [x for x in trace.contributions if x.kind == "bone"]
+            self.assertEqual(a.reason, "overridden")
+            self.assertAlmostEqual(b.after, -6.95, 4)
+            self.assertAlmostEqual(a.after, b.before, 4)

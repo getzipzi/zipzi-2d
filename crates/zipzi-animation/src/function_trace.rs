@@ -40,7 +40,16 @@ pub enum Participation {
     NotExecuted,
     Overridden,
     ZeroWeight,
+    Excluded,
     Disabled,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClipRead {
+    parameter: String,
+    value: f32,
+    /// Index of the last executed write. None identifies the editing default.
+    writer: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,6 +68,12 @@ pub struct FunctionTrace {
     pub(crate) pose_activations: Vec<usize>,
     #[serde(skip)]
     pub(crate) defer_rig: bool,
+    /// Actual clip coordinates per executed motion application, in seconds.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub clip_times: HashMap<String, f32>,
+    /// One list per observed write, in contribution order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clip_reads: Vec<Vec<ClipRead>>,
     pub participation: Vec<Participation>,
     pub contributions: Vec<Contribution>,
     #[serde(skip)]
@@ -107,6 +122,8 @@ impl FunctionTrace {
             pose_activations: Vec::new(),
             defer_rig: false,
             sources,
+            clip_times: HashMap::new(),
+            clip_reads: Vec::new(),
             participation,
             contributions: Vec::new(),
         }
@@ -296,6 +313,50 @@ impl FunctionTrace {
         }
         self.rig = Some(trace);
         self.addresses.clear();
+    }
+
+    // Join only executed reads to earlier parameter writes. In particular a
+    // disabled, excluded or zero-weight application never becomes a writer.
+    pub(crate) fn clip_reads(
+        &mut self,
+        defaults: &std::collections::BTreeMap<String, f32>,
+    ) -> Result<(), AnimationError> {
+        let mut current = HashMap::new();
+        let mut count = 0;
+        for (i, c) in self.contributions.iter().enumerate() {
+            let s = &self.sources[c.source];
+            let mut reads = vec![];
+            if matches!(s.kind, K::Control | K::Bone | K::RigConstraint | K::Shape) {
+                for (index, id) in s.inputs.iter().enumerate() {
+                    if c.input.is_some_and(|n| n != index) {
+                        continue;
+                    }
+                    if let Some(&default) = defaults.get(id) {
+                        let (value, writer) = current.get(id).copied().unwrap_or((default, None));
+                        reads.push(ClipRead {
+                            parameter: id.clone(),
+                            value,
+                            writer,
+                        });
+                        count += 1;
+                        if count > 100_000 {
+                            return Err(AnimationError::Evaluation(
+                                "Clip read limit exceeded".into(),
+                            ));
+                        }
+                    }
+                }
+            }
+            self.clip_reads.push(reads);
+            if matches!(s.kind, K::Motion | K::Control)
+                && self.participation[c.source] == Participation::Applied
+            {
+                if let (Some(id), Some(value)) = (&s.target, c.after) {
+                    current.insert(id, (value, Some(i)));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn finish(

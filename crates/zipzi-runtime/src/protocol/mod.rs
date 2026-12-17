@@ -207,6 +207,8 @@ impl Protocol {
             "request_recovery",
             "binary_blobs",
             "spatial_samples",
+            "clip_selection_v1",
+            "clip_trace_v1",
             "animation_samples",
             "clip_samples",
             "motion_track_queries",

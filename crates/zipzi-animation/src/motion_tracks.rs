@@ -26,6 +26,7 @@ pub(crate) fn motion_calls<'a>(
     };
     document
         .function_applications(clip)
+        .filter(|app| samples.contains_key(&app.output_id))
         .map(|app| {
             let sample = samples.get(&app.output_id).ok_or_else(|| {
                 zipzi_core::Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id)

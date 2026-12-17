@@ -1026,10 +1026,11 @@ hold their last pose during the tail. One-shot clips hold their final pose.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `clip` | `str` | Required |  |
+| `selection` | `common.ClipSelection \| None` | `null` (`None`) | Optional input filter. Requires clip_selection_v1. |
 | `unit` | `motion.MotionTimeUnit` | Required |  |
 | `times` | `tuple[float, ...]` | Required |  |
 
-Related: [zipzi.values.MotionTimeUnit](values-motion.md#zipzi-values-motiontimeunit), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
+Related: [zipzi.values.ClipSelection](values-common.md#zipzi-values-clipselection), [zipzi.values.MotionTimeUnit](values-motion.md#zipzi-values-motiontimeunit), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
 
 <a id="zipzi-values-sampleinputparameters"></a>
 
@@ -1082,7 +1083,7 @@ SampleRequest contract value.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `input` | `SampleInput` | Required |  |
-| `function_target` | `str \| None` | `null` (`None`) | Include the ordered writes affecting this object on the final replay<br>step of each Animation frame. Omit to avoid collecting a function trace. |
+| `function_target` | `str \| None` | `null` (`None`) | Include the ordered writes affecting this object on the final replay<br>step of each Animation frame or the direct Clip solve (clip_trace_v1). |
 | `queries` | `tuple[SpatialQuery, ...]` | `[]` |  |
 | `quality` | `bool` | `false` |  |
 | `skin_weights` | `SampleSkinWeights \| None` | `null` (`None`) |  |

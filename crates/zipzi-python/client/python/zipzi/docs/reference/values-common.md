@@ -13,6 +13,11 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.AutoEyeBlinkDef](values-common.md#zipzi-values-autoeyeblinkdef)
 - [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
 - [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef)
+- [zipzi.values.ClipSelection](values-common.md#zipzi-values-clipselection)
+- [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+- [zipzi.values.ClipSelectionItemTrack](values-common.md#zipzi-values-clipselectionitemtrack)
+- [zipzi.values.ClipSelectionItemCall](values-common.md#zipzi-values-clipselectionitemcall)
+- [zipzi.values.ClipSelectionMode](values-common.md#zipzi-values-clipselectionmode)
 - [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain)
 - [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencyedge)
 - [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
@@ -195,6 +200,83 @@ A sinusoidal contribution at an explicit time in seconds.
 | `center` | `float` | Required | Vertical offset in parameter units. |
 | `amplitude` | `float` | Required | Nonnegative peak deviation from the center. |
 | `phase` | `float` | Required | Initial phase in radians. |
+
+<a id="zipzi-values-clipselection"></a>
+
+## zipzi.values.ClipSelection
+
+```python
+class ClipSelection(Value)
+```
+
+Choose direct tracks or independent nested writes on the editing baseline.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mode` | `ClipSelectionMode` | Required |  |
+| `items` | `tuple[ClipSelectionItem, ...]` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem), [zipzi.values.ClipSelectionMode](values-common.md#zipzi-values-clipselectionmode)
+
+<a id="zipzi-values-clipselectionitem"></a>
+
+## zipzi.values.ClipSelectionItem
+
+```python
+class ClipSelectionItem(Value)
+```
+
+ClipSelectionItem variants; inspect subclasses for constructors.
+
+Variants: [ClipSelectionItemTrack](values-common.md#zipzi-values-clipselectionitemtrack), [ClipSelectionItemCall](values-common.md#zipzi-values-clipselectionitemcall)
+
+<a id="zipzi-values-clipselectionitemtrack"></a>
+
+## zipzi.values.ClipSelectionItemTrack
+
+```python
+class ClipSelectionItemTrack(ClipSelectionItem)
+```
+
+Track variant of ClipSelectionItem.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `str` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+
+<a id="zipzi-values-clipselectionitemcall"></a>
+
+## zipzi.values.ClipSelectionItemCall
+
+```python
+class ClipSelectionItemCall(ClipSelectionItem)
+```
+
+Call variant of ClipSelectionItem.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+| `path` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+
+<a id="zipzi-values-clipselectionmode"></a>
+
+## zipzi.values.ClipSelectionMode
+
+```python
+class ClipSelectionMode(StrEnum)
+```
+
+ClipSelectionMode choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ONLY` | `'only'` |  |
+| `EXCLUDE` | `'exclude'` |  |
 
 <a id="zipzi-values-controldomain"></a>
 

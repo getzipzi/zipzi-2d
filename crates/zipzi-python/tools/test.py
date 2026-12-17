@@ -109,7 +109,7 @@ def main() -> None:
                 tests = ['Recovery']
             elif args.observation:
                 tests = [f'{backend}.{case}' for backend in ('LocalLifecycle', 'ConnectedLifecycle')
-                         for case in ('test_observation_uses_explicit_view_and_bulk_png',
+                         for case in ('test_animation_selection', 'test_observation_uses_explicit_view_and_bulk_png',
                                       'test_animation_export_keeps_frames_and_targets_on_the_host',
                                       'test_animation_movie_uses_the_host_encoder',
                                       'test_clip_frame_sampling_resolves_exclusive_slot_switches',
@@ -126,7 +126,7 @@ def main() -> None:
             elif args.discovery:
                 tests = [f'{backend}.{case}'
                          for backend in ('LocalLifecycle', 'ConnectedLifecycle')
-                         for case in ('test_pagination_rejects_an_old_source_after_publication',
+                         for case in ('test_animation_inventory', 'test_pagination_rejects_an_old_source_after_publication',
                                       'test_detach_preserves_dirty_session_until_explicit_close')]
         subprocess.run([sys.executable, '-I', str(ROOT / 'crates/zipzi-python/tests/test_kernel.py'),
                         '-v', *tests], cwd=tempfile.gettempdir(), env=env, check=True)

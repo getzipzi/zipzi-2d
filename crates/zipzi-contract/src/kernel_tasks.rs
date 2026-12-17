@@ -10,6 +10,28 @@ pub struct ParameterActivation {
     pub value: f32,
 }
 
+/// Choose direct tracks or independent nested writes on the editing baseline.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct ClipSelection {
+    pub mode: ClipSelectionMode,
+    pub items: Vec<ClipSelectionItem>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipSelectionMode {
+    Only,
+    Exclude,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ClipSelectionItem {
+    Track { track: String },
+    Call { instance: String, path: Vec<String> },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SampleInput {
@@ -18,6 +40,9 @@ pub enum SampleInput {
     /// hold their last pose during the tail. One-shot clips hold their final pose.
     Clip {
         clip: String,
+        /// Optional input filter. Requires clip_selection_v1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<ClipSelection>,
         unit: MotionTimeUnit,
         times: Vec<f32>,
     },
@@ -74,7 +99,7 @@ pub struct SampleSkinWeights {
 pub struct SampleRequest {
     pub input: SampleInput,
     /// Include the ordered writes affecting this object on the final replay
-    /// step of each Animation frame. Omit to avoid collecting a function trace.
+    /// step of each Animation frame or the direct Clip solve (clip_trace_v1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function_target: Option<String>,
     #[serde(default)]
@@ -139,4 +164,19 @@ pub struct ExportPreflightIssue {
     pub message: String,
     pub suggestion: String,
     pub details: std::collections::BTreeMap<String, usize>,
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+    #[test]
+    fn full_clip_wire_stays_sparse_and_selection_paths_are_structured() {
+        let full = serde_json::json!({"kind":"clip","clip":"a","times":[1.0],"unit":"frames"});
+        let input: SampleInput = serde_json::from_value(full.clone()).unwrap();
+        assert_eq!(serde_json::to_value(input).unwrap(), full);
+        let mut selected = full;
+        selected["selection"] = serde_json::json!({"mode":"only","items":[{"kind":"call","instance":"a","path":["a/b","c"]},{"kind":"track","track":"turn"}]});
+        let input: SampleInput = serde_json::from_value(selected.clone()).unwrap();
+        assert_eq!(serde_json::to_value(input).unwrap(), selected);
+    }
 }

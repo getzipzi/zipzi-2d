@@ -124,6 +124,7 @@ fn clip_and_playback_use_effective_opacity_without_changing_geometry() {
     );
     for input in [
         SampleInput::Clip {
+            selection: None,
             clip: clip.clone(),
             times: vec![0.5, 0.9],
             unit: MotionTimeUnit::Seconds,

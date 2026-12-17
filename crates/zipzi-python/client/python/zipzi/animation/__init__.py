@@ -40,3 +40,4 @@ from ._pose import (
     SlotPose as SlotPose,
     Drawable as Drawable,
 )
+from ._pose import Trace as Trace, Contribution as Contribution, Read as Read

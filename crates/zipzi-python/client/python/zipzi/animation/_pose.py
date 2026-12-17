@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 import json
 import sys
 from types import MappingProxyType
@@ -11,7 +11,20 @@ from .. import values as v
 from .._bulk import read_all, observation_packets
 from .._errors import SdkFailure
 from .._kernel import Job, Blob, WireMap
-from ._model import Motion, Bone, Parameter, Slot, Ref, Steps, seconds, steps, f32
+from .._value_codec import _freeze
+from ._model import (
+    Occurrence,
+    Track,
+    Motion,
+    Bone,
+    Parameter,
+    Slot,
+    Ref,
+    Steps,
+    seconds,
+    steps,
+    f32,
+)
 
 
 @dataclass(frozen=True)
@@ -20,7 +33,7 @@ class Stamp:
     motion_id: str
     index: int
     frame: float
-    selection: None = None
+    selection: v.ClipSelection | None = None
 
 
 @dataclass(frozen=True)
@@ -134,11 +147,170 @@ class Frame:
 
 
 @dataclass(frozen=True)
+class Read:
+    parameter_id: str
+    value: float
+    source: str
+    record_id: str | None
+
+
+@dataclass(frozen=True)
+class Contribution:
+    instance_id: str
+    path: tuple[str, ...]
+    record_id: str
+    kind: str
+    target_id: str | None
+    reads: tuple[Read, ...]
+    local_time: float | None
+    before: float | None
+    value: float | None
+    weight: float | None
+    after: float | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class Trace:
+    """Ordered writes and participation from this exact solve, including the final world pose."""
+
+    stamp: Stamp
+    target: Bone | Parameter
+    contributions: tuple[Contribution, ...]
+    result: BonePose | float
+    record: WireMap
+
+
+def _bone(b: WireMap) -> BonePose:
+    return BonePose(
+        v.BoneLocal.from_wire(b["local_before_constraints"]),
+        MappingProxyType({k: (xy[0], xy[1]) for k, xy in b["world"].items()}),
+        (b["tip"][0], b["tip"][1]),
+        b["active"],
+    )
+
+
+def _trace(stamp: Stamp, target: Bone | Parameter, row: WireMap) -> Trace:
+    raw = row["function_trace"]
+    animation = row["animation"]
+    params = animation["parameters"]
+    records: list[Contribution] = []
+    observed: set[int] = set()
+
+    def append(i: int, c: WireMap) -> None:
+        s = raw["sources"][i]
+        kind = s["kind"]
+        state = raw["participation"][i]
+        reads: list[Read] = []
+        if c:
+            for read in raw["clip_reads"][len(records)]:
+                writer = (
+                    records[int(read["writer"])] if read["writer"] is not None else None
+                )
+                reads.append(
+                    Read(
+                        read["parameter"],
+                        read["value"],
+                        writer.kind if writer else "default",
+                        writer.record_id if writer else None,
+                    )
+                )
+        local_time = (
+            raw.get("clip_times", {}).get(s["record"], animation["time"])
+            if kind == "motion" and c
+            else None
+        )
+        item = Contribution(
+            s["instance"] or s["owner"],
+            tuple(s["path"]),
+            s["record"],
+            kind,
+            s["target"],
+            tuple(reads),
+            local_time,
+            c.get("before"),
+            c.get("value"),
+            c.get("weight"),
+            c.get("after"),
+            None if state == "applied" else state,
+        )
+        records.append(item)
+
+    for c in raw["contributions"]:
+        observed.add(c["source"])
+        append(c["source"], c)
+    for i in range(len(raw["sources"])):
+        if i not in observed:
+            append(i, {})
+    result = (
+        _bone(row["bones"][0]) if isinstance(target, Bone) else float(params[target.id])
+    )
+    return Trace(stamp, target, tuple(records), result, _freeze(raw))
+
+
+@dataclass(frozen=True)
 class Pose:
     """Ordered read of one raw clip. No playback fades, events or physics replay."""
 
     _motion: Motion
     _frames: tuple[float, ...]
+    _selection: v.ClipSelection | None = None
+
+    def only(self, *items: Track | Occurrence) -> Pose:
+        """Keep just the listed direct tracks or call paths. Empty means editing baseline."""
+        return self._select(v.ClipSelectionMode.ONLY, items)
+
+    def exclude(self, *items: Track | Occurrence) -> Pose:
+        """Remove the listed writes from the full clip without changing the document."""
+        return self._select(v.ClipSelectionMode.EXCLUDE, items)
+
+    def _select(
+        self, mode: v.ClipSelectionMode, items: tuple[Track | Occurrence, ...]
+    ) -> Pose:
+        if self._selection is not None:
+            raise ValueError("Derive each selection from the original Pose")
+        selected: list[v.ClipSelectionItem] = []
+        paths: list[tuple[str, ...]] = []
+        for item in items:
+            if not isinstance(item, (Track, Occurrence)):
+                raise TypeError("Select a direct track or motion call")
+            if item.motion != self._motion or item._model != self._motion._model:
+                raise ValueError("Choose tracks and calls from this motion and source")
+            if isinstance(item, Track):
+                if not (
+                    isinstance(item.channel, v.ChannelBone)
+                    or isinstance(item.curve_target, v.MotionTrackTargetParameter)
+                    or item.kind == v.MotionTrackKind.ATTACHMENT
+                ):
+                    raise ValueError(f"Unsupported track {item.id}")
+                selected.append(v.ClipSelectionItemTrack(track=item.id))
+            else:
+                paths.append(item.path)
+                selected.append(
+                    v.ClipSelectionItemCall(instance=self._motion.id, path=item.path)
+                )
+        paths.sort()
+        if len(
+            {(type(x), x.id if isinstance(x, Track) else x.path) for x in items}
+        ) != len(items) or any(b[: len(a)] == a for a, b in zip(paths, paths[1:])):
+            raise ValueError("Select each track or call subtree only once")
+        return replace(
+            self, _selection=v.ClipSelection(mode=mode, items=tuple(selected))
+        )
+
+    @steps
+    def explain(self, target: Parameter | Bone) -> Steps[tuple[Trace, ...]]:
+        """Trace a parameter or local rotation with the solved world pose. Requires clip_trace_v1."""
+        if not isinstance(target, (Parameter, Bone)):
+            raise TypeError("Trace a Bone or Parameter")
+        if target._model != self._motion._model:
+            raise ValueError("Resolve target from the same Model")
+        bones = (target.id,) if isinstance(target, Bone) else ()
+        return (
+            yield from self._collect(
+                bones, None, lambda stamp, row: _trace(stamp, target, row), target.id
+            )
+        )
 
     def __post_init__(self) -> None:
         if not self._frames or any(
@@ -166,16 +338,22 @@ class Pose:
         times: tuple[float, ...],
         bones: tuple[str, ...] | None,
         view: v.ObservationView | None,
+        target: str | None,
     ) -> Steps[tuple[Any, ...]]:
         model = self._motion._model
         source = model.source
         session = model._session
         pose = v.SampleInputClip(
-            clip=self._motion.id, times=times, unit=v.MotionTimeUnit.FRAMES
+            clip=self._motion.id,
+            selection=self._selection,
+            times=times,
+            unit=v.MotionTimeUnit.FRAMES,
         )
         job: Job[WireMap]
         if view is None:
-            request = v.SampleRequest(input=pose, bones=v.BoneSelection(ids=bones))
+            request = v.SampleRequest(
+                input=pose, function_target=target, bones=v.BoneSelection(ids=bones)
+            )
             job = yield lambda: session.samples(request, source=source)
         else:
             job = yield lambda: session.observe(pose, view, source=source)
@@ -207,18 +385,29 @@ class Pose:
         bones: tuple[str, ...] | None,
         view: v.ObservationView | None,
         convert: Callable[[Stamp, Any], T],
+        target: str | None = None,
     ) -> Steps[tuple[T, ...]]:
         model = self._motion._model
-        if view is not None:
+        required = [
+            cap
+            for cap, arg in (
+                ("gpu_observation", view),
+                ("clip_selection_v1", self._selection),
+                ("clip_trace_v1", target),
+            )
+            if arg is not None
+        ]
+        if required:
             caps = yield model._session.runtime.capabilities
-            if "gpu_observation" not in caps:
-                raise SdkFailure("UNSUPPORTED_OPERATION", "gpu_observation")
+            for cap in required:
+                if cap not in caps:
+                    raise SdkFailure("UNSUPPORTED_OPERATION", cap)
         result: list[T] = []
         limit = 64
         while len(result) < len(self._frames):
             times = self._frames[len(result) : len(result) + limit]
             try:
-                rows = yield lambda: self._batch(times, bones, view)
+                rows = yield lambda: self._batch(times, bones, view, target)
             except SdkFailure as e:
                 if (
                     e.code != "RESULT_LIMIT"
@@ -230,7 +419,16 @@ class Pose:
                 continue
             for t, row in zip(times, rows, strict=True):
                 result.append(
-                    convert(Stamp(model.source, self._motion.id, len(result), t), row)
+                    convert(
+                        Stamp(
+                            model.source,
+                            self._motion.id,
+                            len(result),
+                            t,
+                            self._selection,
+                        ),
+                        row,
+                    )
                 )
         return tuple(result)
 
@@ -273,17 +471,7 @@ class Pose:
                 pos["local_time"],
                 pos["loop_index"],
                 MappingProxyType(
-                    {
-                        b["bone_id"]: BonePose(
-                            v.BoneLocal.from_wire(b["local_before_constraints"]),
-                            MappingProxyType(
-                                {k: (xy[0], xy[1]) for k, xy in b["world"].items()}
-                            ),
-                            (b["tip"][0], b["tip"][1]),
-                            b["active"],
-                        )
-                        for b in row.get("bones", ())
-                    }
+                    {b["bone_id"]: _bone(b) for b in row.get("bones", ())}
                 ),
                 MappingProxyType(
                     {

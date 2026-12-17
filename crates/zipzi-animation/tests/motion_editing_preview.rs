@@ -201,3 +201,52 @@ fn model_effects_mix_keyed_and_unkeyed_parameters_in_cubism_order() {
     assert_eq!(frame.parameters[&id(3)], 0.25);
     assert!(frame.diagnostics.is_empty());
 }
+
+#[test]
+fn excluding_a_parameter_keeps_other_channels_and_rejects_invalid_paths() {
+    use zipzi_contract::kernel_tasks::{
+        ClipSelection, ClipSelectionItem as Item, ClipSelectionMode,
+    };
+    use zipzi_core::document::MotionTrackTarget;
+    let doc = document();
+    let clip = doc.motion(&id(6)).unwrap();
+    let track = clip.tracks.iter().find(|t| matches!(&t.target, MotionTrackTarget::Parameter {parameter_id} if parameter_id==&id(2))).unwrap();
+    let item = Item::Track {
+        track: track.id.clone(),
+    };
+    let preview = |items| {
+        MotionEditingPreview::for_clip(
+            &doc,
+            &clip.id,
+            Some(&ClipSelection {
+                mode: ClipSelectionMode::Exclude,
+                items,
+            }),
+        )
+    };
+    let mut selected = preview(vec![item.clone()]).unwrap();
+    let sample = selected.sample_elapsed(&clip.id, 0.5).unwrap();
+    assert_eq!(sample.parameters[&id(2)], 0.);
+    assert_eq!(sample.model_opacity, 0.5);
+    assert!(preview(vec![item.clone(), item]).is_err());
+    assert!(preview(vec![Item::Track {
+        track: "missing".into()
+    }])
+    .is_err());
+    let call = |path| Item::Call {
+        instance: clip.id.clone(),
+        path,
+    };
+    assert!(preview(vec![
+        call(vec!["a".into()]),
+        call(vec!["a".into(), "b".into()])
+    ])
+    .is_err());
+    assert_eq!(
+        MotionEditingPreview::new(&doc)
+            .sample_elapsed(&clip.id, 0.5)
+            .unwrap()
+            .parameters[&id(2)],
+        0.5
+    );
+}

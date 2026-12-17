@@ -73,6 +73,40 @@ class BreathDef(Value):
     phase: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelection(Value):
+    """Choose direct tracks or independent nested writes on the editing baseline.
+    """
+    _type = 'ClipSelection'
+    mode: ClipSelectionMode
+    items: tuple[ClipSelectionItem, ...]
+
+class ClipSelectionItem(Value):
+    """ClipSelectionItem variants; inspect subclasses for constructors.
+    """
+    _type = 'ClipSelectionItem'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelectionItemTrack(ClipSelectionItem):
+    """Track variant of ClipSelectionItem.
+    """
+    _variant = 'track'
+    track: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelectionItemCall(ClipSelectionItem):
+    """Call variant of ClipSelectionItem.
+    """
+    _variant = 'call'
+    instance: str
+    path: tuple[str, ...]
+
+class ClipSelectionMode(StrEnum):
+    """ClipSelectionMode choices.
+    """
+    ONLY = 'only'
+    EXCLUDE = 'exclude'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ControlDomain(Value):
     """Numerical inputs to selection and evaluation, independent of host metadata.
     """
@@ -976,31 +1010,32 @@ from .rig import (
 
 __all__ = [
     'AnimationDeletionImpact', 'Appearance', 'AutoEyeBlinkDef', 'BlendMode',
-    'BreathDef', 'ControlDomain', 'DependencyEdge', 'DependencyNode',
-    'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
-    'DependencySpecial', 'Domain', 'DomainValue', 'DomainControl',
-    'DomainDegrees', 'DomainWeight', 'DomainSeconds', 'DraftSource',
-    'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress', 'FunctionCallAddressLocal',
-    'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditSetProperty', 'FunctionEditMapProperty',
-    'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
-    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
-    'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample', 'FunctionEditSetArguments',
-    'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall',
-    'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
-    'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditApplyRotation',
-    'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
-    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression',
-    'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue', 'FunctionValueInput',
-    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
-    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
-    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress',
-    'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint',
-    'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
-    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'BreathDef', 'ClipSelection', 'ClipSelectionItem', 'ClipSelectionItemTrack',
+    'ClipSelectionItemCall', 'ClipSelectionMode', 'ControlDomain', 'DependencyEdge',
+    'DependencyNode', 'DependencyRelation', 'DependencyRole', 'DependencyRoleObject',
+    'DependencyRoleSpecial', 'DependencySpecial', 'Domain', 'DomainValue',
+    'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
+    'DraftSource', 'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress',
+    'FunctionCallAddressLocal', 'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditSetProperty',
+    'FunctionEditMapProperty', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
+    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
+    'FunctionEditInsertScalarSample', 'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditApplyRotation', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
+    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression',
+    'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight',
+    'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
+    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
+    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
+    'SolverSourceConstant', 'Status', 'Unit', 'Vec2',
+    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
+    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
+    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

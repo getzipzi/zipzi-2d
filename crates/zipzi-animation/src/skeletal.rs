@@ -420,8 +420,10 @@ impl SkeletalClip {
         &self,
         time: f32,
         base: &[BoneLocal],
+        trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<SkeletalSample<'_>, Status> {
-        self.player().advance_on_base(time, None, base, |_| None)
+        self.player()
+            .advance_on_base(time, None, base, |_| None, trace)
     }
 
     fn sample_rig(
@@ -669,8 +671,13 @@ impl SkeletalClip {
         let base =
             zipzi_core::evaluation::sample_bone_base(document, |id| preview.get(id).copied())?;
         let sample = if self.physics {
-            SkeletalPlayer::new(self, document)
-                .advance_on_base(time, skin_id, &base, |id| preview.get(id).copied())?
+            SkeletalPlayer::new(self, document).advance_on_base(
+                time,
+                skin_id,
+                &base,
+                |id| preview.get(id).copied(),
+                None,
+            )?
         } else {
             self.sample_rig(rig, time, &base, None)?
         };
@@ -723,7 +730,7 @@ impl<'a> SkeletalPlayer<'a> {
         skin: Option<&str>,
     ) -> Result<SkeletalSample<'a>, Status> {
         let base = zipzi_core::evaluation::sample_bone_base(self.document, |_| None)?;
-        self.advance_on_base(time, skin, &base, |_| None)
+        self.advance_on_base(time, skin, &base, |_| None, None)
     }
 
     fn advance_on_base(
@@ -732,6 +739,7 @@ impl<'a> SkeletalPlayer<'a> {
         skin: Option<&str>,
         base: &[BoneLocal],
         value: impl Fn(&str) -> Option<f32>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<SkeletalSample<'a>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
@@ -741,7 +749,9 @@ impl<'a> SkeletalPlayer<'a> {
         }
         let rig = self.document.rig();
         if !self.clip.physics {
-            return self.clip.sample_rig(rig, time, base, None);
+            return self
+                .clip
+                .sample_rig(rig, time, base, trace.map(|t| (t, 0, 1.)));
         }
         let end = f64::from(time.min(self.clip.duration()));
         crate::replay::ReplaySteps::new(end as f32)
@@ -776,7 +786,9 @@ impl<'a> SkeletalPlayer<'a> {
             self.clock = clock;
             self.time = Some(next);
         }
-        let mut sample = self.clip.sample_rig(rig, time, base, None)?;
+        let mut sample = self
+            .clip
+            .sample_rig(rig, time, base, trace.map(|t| (t, 0, 1.)))?;
         sample.channels.physics.clone_from(&self.output);
         Ok(sample)
     }
