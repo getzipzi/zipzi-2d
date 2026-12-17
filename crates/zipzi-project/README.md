@@ -69,12 +69,16 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 56.
+`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 57.
 The v25–37 exception for legacy skeletal attachments still applies.
 Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v56. Keep a copy of the original for use with older builds.
+atomically write v56 by default. Save Upgrade Copy writes v57 to an unused
+path. The v57 copy enables unit-checked scalar operations and keeps v57
+through ordinary saves and history navigation. Use the original file with
+older builds. The v53–v56 readers reject scalar operations even in unused
+definitions.
 
-The [v53–v56 codec](src/codec/functions.rs) stores definitions and instances in
+The [v53–v57 codec](src/codec/functions.rs) stores definitions and instances in
 `function_graph`. The character exposes controls as inputs. Motion instances
 connect clocks to curves and timelines. The scene holds static geometry,
 materials, rig and constraints. The library preserves unused definitions

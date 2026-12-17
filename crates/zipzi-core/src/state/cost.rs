@@ -1109,7 +1109,7 @@ where
 fields! {
     function_data::FunctionWiring => [roots,catalog];
     function_data::RootWiring => [projected,calls,outputs,applications];
-    function_data::FunctionTemplate => [name,applications];
+    function_data::FunctionTemplate => [name,output_names,applications];
     crate::function::Composite => [inputs, calls, outputs];
     crate::function::Export => [id, call_id, output_id];
     crate::function::Call => [id, function_id, arguments, weights];

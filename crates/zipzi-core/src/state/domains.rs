@@ -35,26 +35,32 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
-        Self::build(input, None, false)
+        Self::build(input, None, false, false)
     }
 
     pub fn from_function_data(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
-        Self::build(scene, Some(data), false)
+        Self::build(scene, Some(data), false, false)
     }
 
     pub fn from_callable_functions(
         scene: OwnedDocument,
         data: FunctionData,
     ) -> Result<Self, Status> {
-        Self::build(scene, Some(data), true)
+        Self::build(scene, Some(data), true, false)
+    }
+
+    pub fn from_scalar_functions(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
+        Self::build(scene, Some(data), true, true)
     }
 
     fn build(
         mut input: OwnedDocument,
         functions: Option<FunctionData>,
         callable: bool,
+        scalar_functions: bool,
     ) -> Result<Self, Status> {
         let mut builder = Self::empty(std::mem::take(&mut input.id), input.setup)?.builder();
+        builder.base.scalar_functions = scalar_functions;
         let spare = if let Some(data) = functions {
             Arc::make_mut(&mut builder.content.function_wiring).enabled = callable;
             builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;

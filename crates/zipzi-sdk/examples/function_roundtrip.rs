@@ -1,6 +1,6 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-add|edit-physics|edit-pose|edit-slider]
+//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|edit-add|edit-physics|edit-pose|edit-slider]
 #[path = "function_roundtrip/stages.rs"]
 mod stages;
 use std::{path::PathBuf, sync::Arc};
@@ -60,6 +60,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut draft = session.begin_draft();
             draft.batch(draft.source(), |c| c.replace_motion(blink))?;
             session.publish(draft.prepare("Change Blink eyelid angle")?)?;
+        }
+        Some("edit-narrow") => {
+            use zipzi_core::function::{FunctionEdit, Unit};
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| {
+                c.edit_function(FunctionEdit::ScalarKey {
+                    owner: "NarrowEyes".into(),
+                    call: "gain".into(),
+                    axis: "x".into(),
+                    unit: Unit::Ratio,
+                    coordinate: 1.,
+                    value: 0.25,
+                })
+            })?;
+            session.publish(draft.prepare("Adjust the shared eye ratio")?)?;
         }
         Some("edit-joy") => {
             use zipzi_core::function::{FunctionEdit, Unit};

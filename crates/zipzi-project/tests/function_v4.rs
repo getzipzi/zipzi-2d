@@ -58,3 +58,97 @@ fn original_joy_eye_mix_reaches_physics_once() {
         }
     }
 }
+
+use serde_json::json;
+use support::{
+    load_native_with_resources, native_bytes_with_resources, project_json, replace_project_json,
+};
+use zipzi_project::{LoadedProject, ProjectIo, ResourceStore};
+
+fn upgrade_joy() -> LoadedProject {
+    let src = load_native_with_resources(JOY).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    let io = ProjectIo::new(dir.path(), ResourceStore::default()).for_upgrade_copy();
+    io.save(&src.document, &src.resources, &path, None, || true)
+        .unwrap();
+    let loaded = io.load(&path, || true).unwrap();
+    assert_eq!(loaded.document_version, 57);
+    assert!(loaded.document.scalar_functions_enabled());
+    loaded
+}
+
+#[test]
+fn only_an_upgraded_copy_admits_even_dormant_scalar_operations() {
+    let source = load_native_with_resources(JOY).unwrap();
+    let add = |b: &mut zipzi_core::state::DocumentBuilder| {
+        b.edit_functions(|graph, catalog| {
+            catalog
+                .get_mut("NarrowEyes")
+                .unwrap()
+                .output_names
+                .insert("gain".into(), "眼睛比例".into());
+            graph.functions.insert(
+                "lerp".into(),
+                FunctionDef::ScalarOp(ScalarOp::Lerp { unit: Unit::Ratio }),
+            );
+            Ok(())
+        })
+    };
+    assert_eq!(
+        add(&mut source.document.builder()).unwrap_err().code,
+        "PROJECT_VERSION_REQUIRED"
+    );
+    let original = native_bytes_with_resources(&source.document, &source.resources);
+    assert_eq!(project_json(&original)["format_version"], 56);
+    let mut loaded = upgrade_joy();
+    loaded.document = prepare(&loaded.document, add);
+    let expected = json!({"kind":"scalar_op","op":"lerp","unit":"ratio"});
+    for _ in 0..2 {
+        let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let wire = project_json(&bytes);
+        assert_eq!(wire["format_version"], 57);
+        assert_eq!(
+            wire["document"]["function_graph"]["functions"]["lerp"],
+            expected
+        );
+        loaded = load_native_with_resources(&bytes).unwrap();
+        assert_eq!(
+            loaded.document.function_catalog()["NarrowEyes"].output_names["gain"],
+            "眼睛比例"
+        );
+        let mut dangling = wire.clone();
+        dangling["document"]["function_catalog"]["NarrowEyes"]["output_names"]["ghost"] =
+            json!("unknown");
+        assert!(load_native(&replace_project_json(&bytes, &dangling)).is_err());
+        let mut bad = wire.clone();
+        bad["document"]["function_graph"]["functions"]["lerp"]["extra"] = json!(3);
+        assert!(load_native(&replace_project_json(&bytes, &bad)).is_err());
+        let mut staged = wire;
+        staged["document"]["function_catalog"]["NarrowEyes"]
+            .as_object_mut()
+            .unwrap()
+            .remove("output_names");
+        staged["format_version"] = json!(56);
+        assert_eq!(
+            load_native(&replace_project_json(&bytes, &staged))
+                .unwrap_err()
+                .code,
+            "PROJECT_VERSION_REQUIRED"
+        );
+    }
+    for seed in [
+        include_bytes!("../../../fixtures/function_v2/single-v53.zipzi").as_slice(),
+        include_bytes!("../../../fixtures/function_v2/blink-v54.zipzi").as_slice(),
+        JOY,
+    ] {
+        let mut old = project_json(seed);
+        old["document"]["function_graph"]["functions"]["lerp"] = expected.clone();
+        assert_eq!(
+            load_native(&replace_project_json(seed, &old))
+                .unwrap_err()
+                .code,
+            "PROJECT_VERSION_REQUIRED"
+        );
+    }
+}

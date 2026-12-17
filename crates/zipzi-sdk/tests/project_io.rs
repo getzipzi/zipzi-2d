@@ -683,3 +683,41 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
 
 #[path = "function_v2.rs"]
 mod function_v2;
+
+#[test]
+fn scalar_upgrade_capability_follows_the_file_across_history_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let upgrade = io.clone().for_upgrade_copy();
+    let original = dir.path().join("v56.zipzi");
+    let copy = dir.path().join("v57.zipzi");
+    let texture = dir.path().join("mesh.png");
+    png(&texture, 20);
+    let mut s = session(&texture);
+    s.save_as(&io, &original, None, || true).unwrap();
+    let before = fs::read(&original).unwrap();
+    let version = s.version();
+    let history = s.history_state();
+    assert!(s.save_as(&upgrade, &original, None, || true).is_err());
+    assert!(s.save_as(&upgrade, &copy, None, || false).is_err());
+    assert!(!copy.exists());
+    assert!(!s.snapshot().document().scalar_functions_enabled());
+    assert_eq!(s.save_document_version(), 56);
+    let receipt = s.save_as(&upgrade, &copy, None, || true).unwrap();
+    assert_eq!(receipt.document_version, 57);
+    assert_eq!(s.version(), version);
+    assert_eq!(s.history_state(), history);
+    assert!(!s.is_dirty());
+    assert_eq!(s.save_document_version(), 57);
+    s.undo(s.version()).unwrap();
+    assert!(s.snapshot().document().scalar_functions_enabled());
+    s.redo(s.version()).unwrap();
+    assert!(s.snapshot().document().scalar_functions_enabled());
+    assert_eq!(s.save(&io, || true).unwrap().document_version, 57);
+    let (loaded, _) = AuthoringSession::open(&io, &copy, || true).unwrap();
+    assert_eq!(loaded.save_document_version(), 57);
+    assert_eq!(fs::read(&original).unwrap(), before);
+    let (prior, _) = AuthoringSession::open(&io, &original, || true).unwrap();
+    s.replace(s.version(), prior.snapshot().clone()).unwrap();
+    assert_eq!(s.save_document_version(), 56);
+}

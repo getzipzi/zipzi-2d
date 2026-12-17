@@ -75,6 +75,23 @@ impl Root {
 }
 
 impl FunctionData {
+    pub fn check_scalar_version(&self, enabled: bool) -> Result<(), Status> {
+        if !enabled
+            && (self.catalog.values().any(|t| !t.output_names.is_empty())
+                || self
+                    .function_graph
+                    .functions
+                    .values()
+                    .any(|d| matches!(d, FunctionDef::ScalarOp(_))))
+        {
+            return Err(Status::error(
+                "PROJECT_VERSION_REQUIRED",
+                "Save a v57 upgrade copy before adding scalar operations or output labels",
+            ));
+        }
+        Ok(())
+    }
+
     /// Host-owned leaves and bindings can only enter through the stage
     /// registrations. This includes dormant definitions and templates.
     pub(super) fn check_ordinary_functions(&self) -> Result<(), Status> {
@@ -97,7 +114,6 @@ impl FunctionData {
                 matches!(
                     d,
                     FunctionDef::Mapping(_)
-                        | FunctionDef::ScalarOp(_)
                         | FunctionDef::Constant(_)
                         | FunctionDef::PhysicsRig(_)
                         | FunctionDef::PoseGroup(_)
@@ -241,6 +257,7 @@ impl FunctionData {
                 "Typed calls require v54",
             ));
         }
+        self.check_scalar_version(builder.base.scalar_functions)?;
         self.validate(scene, builder.content.rig())?;
         if builder.content.function_wiring.enabled {
             let wiring = FunctionWiring::split(&mut self)?;

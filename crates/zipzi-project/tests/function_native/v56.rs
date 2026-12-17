@@ -2,13 +2,31 @@ use super::*;
 use zipzi_project::codec::STAGE_DOCUMENT_VERSION;
 
 pub(super) fn check_copy(old: &zipzi_project::LoadedProject) {
+    check_version(
+        old,
+        upgrade(&old.document, &old.resources),
+        STAGE_DOCUMENT_VERSION,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("upgrade.zipzi");
+    ProjectIo::new(dir.path(), ResourceStore::default())
+        .for_upgrade_copy()
+        .save(&old.document, &old.resources, &path, None, || true)
+        .unwrap();
+    check_version(
+        old,
+        std::fs::read(path).unwrap(),
+        zipzi_project::codec::SCALAR_DOCUMENT_VERSION,
+    );
+}
+
+fn check_version(old: &zipzi_project::LoadedProject, mut bytes: Vec<u8>, version: u64) {
     let expected = old.document.function_snapshot().unwrap();
-    let mut bytes = upgrade(&old.document, &old.resources);
     for _ in 0..2 {
         let wire = project_json(&bytes);
-        assert_eq!(wire["format_version"], STAGE_DOCUMENT_VERSION);
+        assert_eq!(wire["format_version"], version);
         let copy = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(copy.document_version, STAGE_DOCUMENT_VERSION);
+        assert_eq!(copy.document_version, version);
         assert_eq!(
             copy.document.function_snapshot().unwrap().graph(),
             expected.graph()

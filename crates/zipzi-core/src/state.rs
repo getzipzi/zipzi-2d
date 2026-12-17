@@ -162,6 +162,8 @@ struct Content {
 /// Frozen persistent content. Clones only retain shared roots.
 #[derive(Debug, Clone)]
 pub struct DocumentState {
+    // File capability, independent of the content identity and Undo entries.
+    scalar_functions: bool,
     read_cache: Arc<StateReadCache>,
     content_id: ContentId,
     frame_input_id: ContentId,
@@ -216,6 +218,7 @@ impl DocumentState {
         }
         let content_id = ContentId::new();
         Ok(Self {
+            scalar_functions: false,
             read_cache: Arc::default(),
             content_id,
             frame_input_id: content_id,
@@ -661,6 +664,7 @@ impl DocumentBuilder {
                 CandidateValidation::NeedsValidation => unreachable!("candidate was validated"),
             };
             DocumentState {
+                scalar_functions: self.base.scalar_functions,
                 scene_lock_layout_id: if scene_lock_layout_changed {
                     content_id
                 } else {

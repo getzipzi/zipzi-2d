@@ -13,6 +13,9 @@ pub type FunctionCatalog = BTreeMap<String, FunctionTemplate>;
 #[serde(deny_unknown_fields)]
 pub struct FunctionTemplate {
     pub name: String,
+    /// Optional display labels keyed by stable export ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub output_names: BTreeMap<String, String>,
     pub applications: Vec<Application>,
 }
 
@@ -84,6 +87,7 @@ impl FunctionWiring {
                             body,
                             Some(
                                 FunctionDef::Composite(_)
+                                    | FunctionDef::ScalarOp(_)
                                     | FunctionDef::Curve(_)
                                     | FunctionDef::Timeline(_)
                             )
@@ -232,6 +236,15 @@ impl DocumentState {
             Arc::make_mut(&mut Arc::make_mut(&mut self.content).function_wiring).enabled = true;
         }
         self
+    }
+
+    /// Called by the project owner after publishing an upgraded copy.
+    pub fn enable_scalar_functions(&mut self) {
+        self.scalar_functions = true;
+    }
+
+    pub fn scalar_functions_enabled(&self) -> bool {
+        self.scalar_functions
     }
 
     pub fn callable_functions_enabled(&self) -> bool {
@@ -442,6 +455,7 @@ impl DocumentState {
                 matches!(
                     &**d,
                     FunctionDef::Composite(_)
+                        | FunctionDef::ScalarOp(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_),
                             ..
@@ -474,6 +488,11 @@ impl DocumentState {
                 return Err(Status::error("MISSING_COMPOSITE", id));
             };
             if t.applications.iter().any(|a| a.control.is_some())
+                || t.output_names.iter().any(|(output, label)| {
+                    label.trim().is_empty()
+                        || label.contains('\0')
+                        || !def.outputs.iter().any(|e| &e.id == output)
+                })
                 || t.name.trim().is_empty()
                 || t.name.contains('\0')
                 || t.applications
@@ -537,6 +556,7 @@ impl DocumentBuilder {
             }
             // Check orphan definitions too. An invalid free body must not
             // first be discovered by Save.
+            data.check_scalar_version(doc.scalar_functions)?;
             data.check_ordinary_functions()?;
             let wiring = FunctionWiring::split(&mut data)?;
             FunctionWiring::split(&mut before)?;

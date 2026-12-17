@@ -454,6 +454,7 @@ fn isolated_path_forks_nested_composites_with_one_undo_and_shared_siblings() {
             templates.insert(
                 "middle".into(),
                 zipzi_core::state::function_data::FunctionTemplate {
+                    output_names: Default::default(),
                     name: "Middle".into(),
                     applications,
                 },

@@ -197,6 +197,7 @@ fn apply(
                 id,
                 FunctionTemplate {
                     name,
+                    output_names: Default::default(),
                     applications: vec![],
                 },
             );
@@ -641,6 +642,9 @@ fn apply(
                 .map(|e| e.id.clone())
                 .collect();
             c.outputs.retain(|e| e.call_id != call);
+            if let Some(template) = catalog.get_mut(&owner) {
+                template.output_names.retain(|id, _| !outputs.contains(id));
+            }
             targets_mut(graph, catalog, &owner)?.retain(|app| {
                 if outputs.contains(&app.output_id) {
                     writes.release_weight(app);
@@ -933,6 +937,10 @@ fn fork(
                 new_id.clone(),
                 FunctionTemplate {
                     name: format!("{name} · {}", &new_id[..6]),
+                    output_names: catalog
+                        .get(&source)
+                        .map(|t| t.output_names.clone())
+                        .unwrap_or_default(),
                     applications,
                 },
             );
@@ -1011,7 +1019,14 @@ fn extract_meshes(
             outputs,
         }),
     )?;
-    catalog.insert(source.clone(), FunctionTemplate { name, applications });
+    catalog.insert(
+        source.clone(),
+        FunctionTemplate {
+            name,
+            applications,
+            output_names: Default::default(),
+        },
+    );
     let root = definition_mut(graph, CHARACTER_INSTANCE)?;
     root.calls.retain(|a| !selected.contains(&a.id));
     root.calls.push(Call {

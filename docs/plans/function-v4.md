@@ -378,3 +378,9 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ### 4.0 · 2 角色联动
 
 同一次调用的 Ratio 以乘法写入眼睛，Control 以覆盖写入脸颊。使用 Remap 动态产生 Weight。四行数值、完整采样和普通推进的两条来源路径及实参均一致。普通推进在构建布局时解析运算的端口顺序，运行时不再按名称查找操作数。另测嵌套调用的动态零跨度，两个执行路径均定位到 `smile/gain/from/to`，保留上帧且能重试。Core 库测试 125 项通过。
+
+### 4.0 · 3 试写副本与构建 A
+
+普通写入保持 v56，另存升级副本使用 v57。新能力跟随文件，保存失败不启用，Undo、Redo 不降级。为避免改动原有导出和宿主重建逻辑，导出显示名放在 `function_catalog[definition].output_names[output_id]`。省略时显示 ID，删除导出同步删除标签。v53–56 拒绝新运算，v57 仍拒绝越权阶段定义。
+
+构建 A 使用 `cargo build --locked -p zipzi-sdk --example function_roundtrip`，保留本机可执行文件 `target/function-v4/reader-a`，SHA-256 为 `4c05c264a117cdf6e09bfbd4ddd7498478d69000d555bb4e51ced436150e24c1`。将原 Joy 以 `upgrade` 另存为 `target/function-v4/joy-a-v57.zipzi`，SHA-256 为 `2d14f0bea07c80ba65c64dac0abf1d970caf9d381d60c5696d9b311ac6eafa4c`。该构建可用 `edit-narrow` 修改已有曲线。历史工程组已覆盖两种保存路径，Project 四个测试目标 88 项通过，1 项历史夹具录制按原配置忽略。SDK 工程读写 24 项通过。

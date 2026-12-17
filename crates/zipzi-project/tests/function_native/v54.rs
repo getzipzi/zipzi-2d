@@ -78,6 +78,7 @@ fn add_calls(base: &DocumentState) -> DocumentState {
             catalog.insert(
                 "blink".into(),
                 FunctionTemplate {
+                    output_names: Default::default(),
                     name: "Blink".into(),
                     applications: vec![Application {
                         control: None,
