@@ -359,7 +359,12 @@ fn project(e: &Editor, channels: &FunctionChannels, time: f32) -> Vec<Path> {
                         Blend::Multiply => "×",
                         Blend::Overwrite => "=",
                     };
-                    let value = if model.expression_curve(id, &row.id).is_some() {
+                    let value = if let Some(link) = model
+                        .expression_calls(id)
+                        .find(|l| l.outputs.contains_key(&row.id))
+                    {
+                        format!("{} · {}", link.function, link.outputs[&row.id])
+                    } else if model.expression_curve(id, &row.id).is_some() {
                         "ƒ(t)".into()
                     } else {
                         number(row.value)

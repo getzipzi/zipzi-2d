@@ -816,7 +816,7 @@ impl MotionPreview {
             time,
             &mut self.snapshot.parameters,
             trace.as_deref_mut(),
-        );
+        )?;
         self.snapshot.active_expressions = self.expressions.active_ids();
         if !self.breath_targets.is_empty() {
             // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the

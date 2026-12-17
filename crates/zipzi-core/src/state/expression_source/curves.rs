@@ -79,6 +79,15 @@ impl DocumentState {
     }
 
     pub fn check_expression_export(&self, id: &str) -> Result<(), Status> {
+        if let Some(link) = self.expression_calls(id).next() {
+            return Err(Status::error(
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                format!(
+                    "expression/{id}/{} → {}: exp3 cannot represent a shared call",
+                    link.id, link.function
+                ),
+            ));
+        }
         if let Some(item) = self
             .expression_function(id)
             .and_then(|s| s.calls.iter().find(|c| c.curve().is_some()))
@@ -100,6 +109,14 @@ impl DocumentState {
     ) -> Result<Self, Status> {
         let mut b = self.builder();
         for id in self.expression_order() {
+            let links = self.expression_function(id).unwrap().read_links(graph)?;
+            if !links.is_empty() {
+                b.expression_calls.insert(id.clone(), links);
+                b.touched
+                    .entry(RecordDomain::Expression)
+                    .or_default()
+                    .insert(id.clone());
+            }
             for c in &self.expression_function(id).unwrap().calls {
                 if let Some(FunctionDef::Curve(curve)) = graph.functions.get(&c.call.function_id) {
                     b.contribution_edits
@@ -111,7 +128,7 @@ impl DocumentState {
                 }
             }
         }
-        if b.contribution_edits.is_empty() {
+        if b.contribution_edits.is_empty() && b.expression_calls.is_empty() {
             Ok(self)
         } else {
             Ok(b.freeze()?.state)
@@ -127,8 +144,35 @@ impl DocumentBuilder {
             return Ok(());
         };
         let mut curves = std::mem::take(&mut self.contribution_edits);
+        let mut links = std::mem::take(&mut self.expression_calls);
         for id in ids {
             if let Some(source) = self.base.expression_function(id) {
+                if !source.links.is_empty() {
+                    let next = links
+                        .entry(id.clone())
+                        .or_insert_with(|| source.links.clone());
+                    if let Some(asset) = self.expression(id) {
+                        for old in &source.calls {
+                            let entry = old.entry();
+                            if next.values().any(|l| l.outputs.contains_key(&entry.id))
+                                && source
+                                    .links
+                                    .values()
+                                    .any(|l| l.outputs.contains_key(&entry.id))
+                            {
+                                let proposed = asset.entries.iter().find(|e| e.id == entry.id);
+                                if proposed.is_none_or(|e| e.value != entry.value)
+                                    || curves.contains_key(&entry.id)
+                                {
+                                    return Err(Status::error(
+                                        "EXPRESSION_SOURCE_CONNECTED",
+                                        &entry.id,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
                 for item in &source.calls {
                     if let Some(curve) = item.curve() {
                         curves
@@ -138,19 +182,23 @@ impl DocumentBuilder {
                 }
             }
         }
-        if curves.is_empty() {
+        if curves.is_empty() && links.is_empty() {
             return Ok(());
         }
         for id in ids {
             let Some(asset) = self.expression(id) else {
                 continue;
             };
-            if !asset.entries.iter().any(|e| curves.contains_key(&e.id)) {
+            if !links.contains_key(id) && !asset.entries.iter().any(|e| curves.contains_key(&e.id))
+            {
                 continue;
             }
             let mut source = asset
                 .clone()
                 .into_source(self.base.content.expressions.source_at(id));
+            if let Some(next) = links.remove(id) {
+                source.links = next;
+            }
             for item in &mut source.calls {
                 if let Some(Some(curve)) = curves.remove(&item.call.id) {
                     Arc::make_mut(item).animate(curve)?;
@@ -158,7 +206,11 @@ impl DocumentBuilder {
             }
             let mut graph = FunctionGraph::default();
             source.append_graph(&mut graph)?;
-            FunctionProgram::compile(Arc::new(graph))?;
+            // Shared definitions are checked against the full candidate after
+            // the ordinary library edits in this batch have also been applied.
+            if source.links.is_empty() {
+                FunctionProgram::compile(Arc::new(graph))?;
+            }
             self.content.expressions.insert(
                 id.clone(),
                 FunctionRecord::Published {

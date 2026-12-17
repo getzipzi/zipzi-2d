@@ -352,7 +352,7 @@ impl MotionEditingPreview {
                 0.,
                 crate::ExpressionTransition::Immediate,
             )?;
-            runtime.evaluate(document, time, &mut snapshot.parameters, None);
+            runtime.evaluate(document, time, &mut snapshot.parameters, None)?;
             snapshot.active_expressions = runtime.active_ids();
         }
         self.controls = if apply {

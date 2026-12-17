@@ -25,7 +25,9 @@ impl Document {
                 )
             });
         let expression = match edits.as_slice() {
-            [FunctionEdit::ExpressionCurve { entry, .. }] => self
+            [FunctionEdit::BindExpression { expression, .. }] => Some(expression.clone()),
+            [FunctionEdit::DisconnectExpression { entry }]
+            | [FunctionEdit::ExpressionCurve { entry, .. }] => self
                 .model()
                 .expression_entry(entry)
                 .map(|(e, _)| e.id.clone()),

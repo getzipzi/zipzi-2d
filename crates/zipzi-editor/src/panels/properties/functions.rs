@@ -47,6 +47,9 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         }
         if let Some(n) = route.activation {
             label.push_str(&format!("  #{}", n + 1));
+            if let Some(t) = route.elapsed {
+                label.push_str(&format!("  {} s", number(t)));
+            }
         }
         if let Some(n) = route.substep {
             label.push_str(&format!("  {} {n}", t!("timeline.source_step")));

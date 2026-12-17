@@ -1916,6 +1916,34 @@ class Lifecycle(ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(query)
 
+    def test_function_v5_expressions_share_a_definition_and_keep_local_entries(self):
+        with self.factory() as runtime:
+            self.assertIn('function_expressions_v5', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v5/happy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            uses = v.QueryFunctionLocations(definition='SmileResponse', offset=0, limit=8)
+            occurrences = session.query(uses).value['records']
+            self.assertEqual(len(occurrences), 2)
+            self.assertEqual({row['path'] for row in occurrences}, {('face',)})
+            key = lambda i: f'60000000-0000-4000-8000-{i:012}'
+            owner = 'expression/' + key(10)
+            detail = session.query(v.QueryFunctionDefinition(definition=owner)).value
+            parameter = next(port for port in detail['value_inputs'][key(11)]
+                             if port.startswith('before/'))
+            query = v.QueryFunctionSamples(definition=owner, outputs=(),
+                                           inputs={'elapsed': .5, parameter: .8})
+            def values(reader):
+                raw = reader.query(query).value
+                return [round(raw[key(i)]['value']['value'], 6) for i in (11, 12)]
+            self.assertEqual(values(session), [.8, .4])
+            with session.draft('Disconnect just one row') as draft:
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditDisconnectExpression(
+                    entry=key(11)),)))
+                self.assertEqual(values(draft), [1., .4])
+            session.undo()
+            self.assertEqual(values(session), [.8, .4])
+
     def test_function_v5_periodic_and_independent_bone_weights(self):
         with self.factory() as runtime:
             self.assertIn('function_rotation_v5', runtime.capabilities())

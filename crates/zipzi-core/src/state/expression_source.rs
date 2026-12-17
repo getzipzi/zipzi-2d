@@ -2,6 +2,7 @@
 //! private, separately identified motion and never contributes a second time.
 use super::*;
 mod curves;
+mod links;
 use crate::function::{
     Application, Call, Composite, Constant, Export, FunctionDef, FunctionGraph, Instance, Stage,
     StageBinding, Target, Unit,
@@ -11,9 +12,10 @@ use zipzi_contract::document::ExpressionAsset as Payload;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct ExpressionSource {
-    pub(super) binding: StageBinding,
+    pub(crate) binding: StageBinding,
     pub(super) registration: Registration,
     pub(crate) calls: Vec<Arc<Contribution>>,
+    pub(crate) links: BTreeMap<String, crate::function::ExpressionCall>,
     pub(super) scene: Option<Arc<FunctionRecord<MotionClip>>>,
 }
 
@@ -130,6 +132,7 @@ impl ExpressionSource {
                 opaque_source_content_hash: fields.opaque_source_content_hash,
             },
             calls,
+            links: previous.map(|s| s.links.clone()).unwrap_or_default(),
             scene,
         }
     }
@@ -182,6 +185,7 @@ impl ExpressionSource {
             });
             instance.applications.push(c.application.clone());
         }
+        self.append_links(graph, &mut body, &mut instance)?;
         if graph
             .functions
             .insert(id.clone(), FunctionDef::Composite(body))

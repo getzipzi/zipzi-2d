@@ -167,3 +167,72 @@ fn immediate_expression_transitions_replace_the_queue_and_invalidate_cached_fade
         .unwrap();
     assert_eq!(preview.advance(0.).unwrap().parameters[PARAM], 0.);
 }
+
+#[test]
+fn shared_expression_call_samples_pre_queue_inputs_and_each_activation_clock() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function_v5/happy-v53.zipzi");
+    let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+        .load(&path, || true)
+        .unwrap();
+    let doc = &loaded.document;
+    let expression = "60000000-0000-4000-8000-000000000010";
+    let id = |name| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let (smile, eye, cheek) = (id("Smile"), id("EyeOpen"), id("Cheek"));
+    let mut runtime = MotionPreview::new(doc);
+    let mut solo = zipzi_animation::ExpressionPreview::new(doc);
+    for (id, v) in [(&smile, 0.8), (&eye, 1.), (&cheek, 0.)] {
+        runtime.set_base_parameter(id, v).unwrap();
+        solo.set_base_parameter(id, v).unwrap();
+    }
+    runtime.schedule_expression(expression, 0.).unwrap();
+    solo.schedule_expression(expression, 0.).unwrap();
+    for (t, x, y) in [
+        (0., 1., 0.),
+        (0.5, 0.8, 0.4),
+        (1., 0.6, 0.8),
+        (2., 0.6, 0.8),
+        (0.5, 0.8, 0.4),
+    ] {
+        let s = runtime.seek(t).unwrap().clone();
+        let z = solo.seek(t).unwrap();
+        for (id, v) in [(&eye, x), (&cheek, y)] {
+            assert!(
+                (s.parameters[id] - v).abs() < 1e-6,
+                "{t} {id} {}",
+                s.parameters[id]
+            );
+            assert!((z.parameters[id] - v).abs() < 1e-6);
+        }
+        let trace = runtime.seek_with_trace(t, &eye, |_, _| true).unwrap();
+        assert_eq!(runtime.snapshot(), &s);
+        assert!(trace.sources.iter().any(|row| row.owner == expression
+            && row.path.first().is_some_and(|v| v == "face")
+            && row.inputs.contains(&smile)));
+    }
+    runtime.set_seek_cache_budget(0);
+    runtime
+        .replace_expression_schedule([(expression, 0.25), (expression, 0.5), (expression, 0.5)])
+        .unwrap();
+    assert_eq!(runtime.seek(0.).unwrap().parameters[&eye], 1.);
+    assert!(runtime.seek_with_progress(3., |_, _| false).is_err());
+    for t in [0.5, 0.75, 0.5] {
+        let before = runtime.seek(t).unwrap().clone();
+        let trace = runtime.seek_with_trace(t, &cheek, |_, _| true).unwrap();
+        assert_eq!(runtime.snapshot(), &before);
+        let rows = trace
+            .contributions
+            .iter()
+            .filter(|c| trace.sources[c.source].owner == expression)
+            .collect::<Vec<_>>();
+        if t == 0.5 {
+            assert_eq!(rows.len(), 3);
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(row.activation, Some(i));
+                let elapsed = if i == 0 { 0.25 } else { 0. };
+                assert_eq!(row.elapsed, Some(elapsed));
+                assert!((row.value.unwrap() - 0.8 * elapsed).abs() < 1e-6);
+            }
+        }
+    }
+}

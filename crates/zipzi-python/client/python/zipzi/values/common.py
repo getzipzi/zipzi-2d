@@ -566,6 +566,21 @@ class FunctionEditIndependentPhysics(FunctionEdit):
     changes: tuple[physics.PhysicsProperty, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditBindExpression(FunctionEdit):
+    """Replace one expression-local call and its complete entry mapping.
+    """
+    _variant = 'bind_expression'
+    expression: str
+    call: expressions.ExpressionCall
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDisconnectExpression(FunctionEdit):
+    """Restore just one entry to its original constant or activation curve.
+    """
+    _variant = 'disconnect_expression'
+    entry: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditExpressionCurve(FunctionEdit):
     """Replace the tail after the current expression entry's time-zero value.
     An empty tail returns to a constant. Time is local to each activation.
@@ -921,16 +936,16 @@ __all__ = [
     'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
     'FunctionEditApplyRotation', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
     'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
-    'FunctionOutput', 'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant',
-    'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'Input',
-    'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
-    'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument',
-    'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint', 'PropertyAddressParameter',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression',
+    'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight',
+    'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
+    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
+    'SlotColorChannel', 'Status', 'Unit', 'Vec2',
+    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
+    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

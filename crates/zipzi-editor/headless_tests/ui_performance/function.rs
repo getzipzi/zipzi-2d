@@ -4249,3 +4249,72 @@ fn value_only_definition_edits_raw_numbers_without_a_ruler(cx: &mut TestAppConte
         });
     });
 }
+
+#[gpui_kit::test]
+fn expression_mapping_disconnects_one_entry_and_reconnects_both(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("happy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v5/happy-v53.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    let id = "60000000-0000-4000-8000-000000000010";
+    let eye = "60000000-0000-4000-8000-000000000011";
+    let cheek = "60000000-0000-4000-8000-000000000012";
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .open_expression(v.editor.active_id().unwrap(), id)
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("expression-source-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("expression-disconnect", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        let link = model.expression_calls(id).next().unwrap();
+        assert!(!link.outputs.contains_key(eye));
+        assert_eq!(link.outputs[cheek], "cheek");
+        w.click(format!("expression-source-{cheek}"), cx);
+        w.render_frame(cx);
+        w.click("expression-function-SmileResponse", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click(format!("expression-map-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("expression-bind-apply", cx);
+    });
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(
+            model.expression_calls(id).next().unwrap().outputs[eye],
+            "eyeRatio"
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .expression_calls(id)
+                .next()
+                .unwrap()
+                .outputs
+                .len(),
+            1
+        );
+    });
+}

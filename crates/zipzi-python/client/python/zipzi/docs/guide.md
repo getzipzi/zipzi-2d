@@ -324,6 +324,32 @@ instance. Select by application ID. Omit the selection to use all eligible
 presets. Multiple applications can share one exported value. An empty preset
 list on a definition still allows calling it and wiring its outputs.
 
+### Use a function in an expression
+
+The expression owns the local call ID. Every activation gets its own elapsed
+time and samples the parameters visible before the expression queue. Choose
+existing entries and map each ID to an output of the shared definition. The
+entry owns its blend mode. Multiply expects Ratio, Add and Overwrite expect
+Control. The manager applies its fades after the call.
+
+```python
+call = v.ExpressionCall(id="face", function="SmileResponse", arguments={
+    "smile": v.ExpressionInputParameter(parameter=smile_id),
+    "strength": v.ExpressionInputConstant(unit=v.Unit.WEIGHT, value=.5),
+}, outputs={eye_entry: "eyeRatio", cheek_entry: "cheek"})
+with session.draft("Connect expression") as draft:
+    draft.apply(v.CommandFunction(edits=(
+        v.FunctionEditBindExpression(expression=expression_id, call=call),
+    )))
+```
+
+Replace the complete mapping under the same call ID to change that use.
+`ExpressionInputElapsed()` passes activation seconds without a duration
+limit. `ExpressionInputCurve` samples a local keyed curve. Inspect
+`QueryFunctionLocations` to distinguish two expressions sharing a definition.
+`FunctionEditDisconnectExpression(entry=eye_entry)` restores one row to its
+own constant or curve. A connected row cannot be flattened on exp3 export.
+
 ### Local rotation and explicit time
 
 `FunctionEditApplyRotation` accepts an output in degrees and a Weight. The

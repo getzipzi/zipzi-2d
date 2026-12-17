@@ -373,6 +373,7 @@ impl ObjectClipboard {
             );
             builder.replace_expression(asset)?;
         }
+        builder.copy_expression_links(&self.source, map)?;
         Ok(())
     }
 }

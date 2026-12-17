@@ -28,3 +28,14 @@ shasum -a 256 fixtures/function_v5/turn-v53.zipzi
 ```
 
 提交文件的 SHA-256 为 `367344b30af498bf3b4c38283cc45259dfdb214f07ebc2912f72950e8a0f28a0`。[双目标集成测试](../../crates/zipzi-sdk/tests/function_v4.rs)对比直接采样、播放、追踪和重开。
+
+## 表情按激活时间调用共享函数
+
+[happy-v53.zipzi](happy-v53.zipzi) 保留 SmileResponse，解除角色直连的眼睛与脸颊应用。Happy smile 和 Happy reprise 各持有一处 face 调用，读取进入表情队列时的 Smile。将 Smile 设为 0.8，EyeOpen 设为 1，Cheek 设为 0。在 0、0.5、1 秒，眼睛和脸颊分别为 (1, 0)、(0.8, 0.4)、(0.6, 0.8)。[调度测试](../../crates/zipzi-animation/tests/motion_preview/expression_schedules.rs)覆盖重复激活与回拖。
+
+```sh
+cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v4/smile-v53.zipzi target/python/scratch/happy-v53.zipzi happy
+shasum -a 256 fixtures/function_v5/happy-v53.zipzi
+```
+
+提交文件的 SHA-256 为 `0c9f33b89a0a586304f0b5aa4a86afd27aa78863d9f6005eea6fb26e1d5440ce`。

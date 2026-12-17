@@ -15,6 +15,11 @@ pub struct DisabledExpressionEntry {
 #[derive(Debug, Clone)]
 pub struct ExpressionProjection {
     pub entries: Vec<ExpressionEntry>,
+    pub(crate) linked: Option<(
+        std::sync::Arc<crate::function::FunctionProgram>,
+        String,
+        Vec<String>,
+    )>,
     pub(crate) curves: BTreeMap<String, (crate::curve::CompiledCurve, bool)>,
     pub native_to_runtime: BTreeMap<String, Option<usize>>,
     pub runtime_to_native: Vec<String>,
@@ -27,6 +32,7 @@ impl Model<'_> {
     ) -> Result<ExpressionProjection, Status> {
         let mut result = ExpressionProjection {
             entries: vec![],
+            linked: None,
             curves: BTreeMap::new(),
             native_to_runtime: BTreeMap::new(),
             runtime_to_native: vec![],
@@ -66,6 +72,39 @@ impl Model<'_> {
 }
 
 impl ExpressionProjection {
+    /// One pure sample for all first matching, connected rows of this activation.
+    pub fn sample_links(
+        &self,
+        elapsed: f32,
+        values: &BTreeMap<String, f32>,
+    ) -> Result<crate::function::Samples, Status> {
+        use crate::function::{Arguments, Domain, FunctionDef};
+        let Some((program, root, outputs)) = &self.linked else {
+            return Ok(Default::default());
+        };
+        let Some(FunctionDef::Composite(body)) = program.definition(root) else {
+            return Err(Status::error("MISSING_EXPRESSION", root));
+        };
+        let mut args = Arguments::new();
+        for input in &body.inputs {
+            let value = if let Some(id) = input.id.strip_prefix("before/") {
+                *values
+                    .get(id)
+                    .ok_or_else(|| Status::error("MISSING_PARAMETER", id))?
+            } else if let Domain::Seconds { duration, .. } = input.domain {
+                elapsed.clamp(0., duration)
+            } else {
+                elapsed.max(0.)
+            };
+            args.insert(input.id.clone(), value);
+        }
+        program.sample_outputs(
+            root,
+            &args,
+            &outputs.iter().map(String::as_str).collect::<Vec<_>>(),
+        )
+    }
+
     pub fn contribution(&self, entry: &ExpressionEntry, elapsed: f32) -> f32 {
         self.curves
             .get(&entry.id)

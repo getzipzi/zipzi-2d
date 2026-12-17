@@ -59,6 +59,7 @@ fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
         include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v5/happy-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v5/turn-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v5/soften-v53.zipzi"),
     ] {

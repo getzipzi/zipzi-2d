@@ -1,5 +1,6 @@
 use super::*;
 mod activation;
+mod links;
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
 use crate::ui::object_reference;
 use crate::ui::slide_number_input::{
@@ -326,6 +327,16 @@ impl FunctionEditor {
             let revision = doc.model_generation();
             let model = doc.skeletal_document();
 
+            let linked = model
+                .expression_calls(editor.expression_target().unwrap_or_default())
+                .any(|l| l.outputs.contains_key(&object.id));
+            element = element.children(links::button(
+                self.owner.clone(),
+                editor,
+                &model,
+                &object.id,
+                disabled,
+            ));
             let animated = model
                 .expression_entry(&object.id)
                 .is_some_and(|(a, _)| model.expression_curve(&a.id, &object.id).is_some());
@@ -405,6 +416,9 @@ impl FunctionEditor {
                         menu
                     }),
             );
+            if linked {
+                return element.into_any_element();
+            }
             let entry = object.id.clone();
             let label = t!("timeline.contribution_curve").into_owned();
             element = element.child(

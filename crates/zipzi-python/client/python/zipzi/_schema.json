@@ -9074,6 +9074,57 @@
         }
       ]
     },
+    "ExpressionCall": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "function",
+          "rust_name": "function",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Function port to activation-local driver.",
+          "name": "arguments",
+          "rust_name": "arguments",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "ref",
+              "name": "ExpressionInput"
+            }
+          },
+          "skip": false
+        },
+        {
+          "doc": "Existing expression entry ID to library output ID.",
+          "name": "outputs",
+          "rust_name": "outputs",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "string"
+            }
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::edit::ExpressionCall",
+      "transparent": false,
+      "tuple": false
+    },
     "ExpressionEdit": {
       "content": null,
       "doc": "All positions use stable entry IDs; None appends to the destination.",
@@ -9489,6 +9540,111 @@
       "name": "zipzi_contract::document::ExpressionEntryFields",
       "transparent": false,
       "tuple": false
+    },
+    "ExpressionInput": {
+      "content": null,
+      "doc": "Arguments are read once per activation from the pre-expression snapshot.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::edit::ExpressionInput",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter",
+          "rust_name": "Parameter"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "elapsed",
+          "rust_name": "Elapsed"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "constant",
+          "rust_name": "Constant"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "fps",
+              "rust_name": "fps",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "initial",
+              "rust_name": "initial",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "segments",
+              "rust_name": "segments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionSegment"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "curve",
+          "rust_name": "Curve"
+        }
+      ]
     },
     "ExpressionTarget": {
       "content": null,
@@ -11098,6 +11254,50 @@
           "form": "record",
           "name": "independent_physics",
           "rust_name": "IndependentPhysics"
+        },
+        {
+          "doc": "Replace one expression-local call and its complete entry mapping.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "expression",
+              "rust_name": "expression",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "ref",
+                "name": "ExpressionCall"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bind_expression",
+          "rust_name": "BindExpression"
+        },
+        {
+          "doc": "Restore just one entry to its original constant or activation curve.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "entry",
+              "rust_name": "entry",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "disconnect_expression",
+          "rust_name": "DisconnectExpression"
         },
         {
           "doc": "Replace the tail after the current expression entry's time-zero value.\nAn empty tail returns to a constant. Time is local to each activation.",

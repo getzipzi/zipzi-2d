@@ -360,3 +360,92 @@ pub fn turn(c: &mut Commands) -> Result<(), Status> {
     ]);
     c.edit_function_batch(edits)
 }
+
+pub fn happy_id(n: u32) -> String {
+    format!("60000000-0000-4000-8000-{n:012}")
+}
+
+/// Keep the shared definition. Only the expression queue now applies its two results.
+pub fn happy(c: &mut Commands) -> Result<(), Status> {
+    use zipzi_core::document::{
+        ExpressionAsset, ExpressionEntry, ExpressionTarget, MotionCurve, MotionKey, MotionSegment,
+    };
+    use FunctionEdit::*;
+    c.edit_function_batch(vec![
+        RemoveControl {
+            id: "apply-NarrowEyes".into(),
+        },
+        RemoveControl {
+            id: "apply-Cheek".into(),
+        },
+        RemoveCall {
+            owner: CHARACTER_INSTANCE.into(),
+            call: USE.into(),
+        },
+    ])?;
+    let doc = c.read_document()?;
+    let param = |name: &str| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    for (n, name) in [(10, "Happy smile"), (20, "Happy reprise")] {
+        let mut entries = vec![];
+        for (i, parameter_id, blend, value) in [
+            (1, param("EyeOpen"), ExpressionBlend::Multiply, 1.),
+            (2, CHEEK.into(), ExpressionBlend::Overwrite, 0.),
+        ] {
+            entries.push(ExpressionEntry {
+                id: happy_id(n + i),
+                target: ExpressionTarget::Resolved { parameter_id },
+                value,
+                blend: Some(blend),
+                extensions: Default::default(),
+            });
+        }
+        c.create_expression(ExpressionAsset {
+            id: happy_id(n),
+            name: name.into(),
+            file_type: Some("Live2D Expression".into()),
+            fade_in: Some(0.),
+            fade_out: Some(0.5),
+            entries,
+            source_scene: None,
+            extensions: Default::default(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })?;
+        let strength = ExpressionInput::Curve {
+            unit: Unit::Weight,
+            fps: 30.,
+            initial: 0.,
+            segments: vec![MotionSegment::new(
+                MotionKey {
+                    id: happy_id(n + 3),
+                    time: 1.,
+                    value: 1.,
+                },
+                MotionCurve::Linear {},
+            )],
+        };
+        c.edit_function(BindExpression {
+            expression: happy_id(n),
+            call: ExpressionCall {
+                id: "face".into(),
+                function: RESPONSE.into(),
+                arguments: [
+                    (
+                        "smile".into(),
+                        ExpressionInput::Parameter {
+                            parameter: param("Smile"),
+                        },
+                    ),
+                    ("strength".into(), strength),
+                ]
+                .into(),
+                outputs: [
+                    (happy_id(n + 1), "eyeRatio".into()),
+                    (happy_id(n + 2), "cheek".into()),
+                ]
+                .into(),
+            },
+        })?;
+    }
+    Ok(())
+}

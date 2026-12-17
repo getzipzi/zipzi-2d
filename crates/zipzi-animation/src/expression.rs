@@ -139,7 +139,7 @@ impl ExpressionRuntime {
         time: f32,
         values: &mut BTreeMap<String, f32>,
         trace: Option<&mut crate::FunctionTrace>,
-    ) {
+    ) -> Result<(), AnimationError> {
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
         {
@@ -161,7 +161,7 @@ impl ExpressionRuntime {
             });
             self.next_activation += 1;
         }
-        self.update_expressions(document, time, values, trace);
+        self.update_expressions(document, time, values, trace)
     }
     fn update_expressions(
         &mut self,
@@ -169,7 +169,7 @@ impl ExpressionRuntime {
         time: f32,
         values: &mut BTreeMap<String, f32>,
         mut trace: Option<&mut crate::FunctionTrace>,
-    ) {
+    ) -> Result<(), AnimationError> {
         if self.projection_source != Some(document.content_id()) {
             self.projections.clear();
             self.projection_source = Some(document.content_id());
@@ -182,7 +182,7 @@ impl ExpressionRuntime {
                     std::sync::Arc::new(
                         document
                             .expression_projection(&playing.id)
-                            .expect("validated expression projects"),
+                            .map_err(|e| AnimationError::Evaluation(e.message))?,
                     ),
                 );
             }
@@ -212,6 +212,11 @@ impl ExpressionRuntime {
             latest_fade = weight;
             let projection = &self.projections[&playing.id];
             let elapsed = time - self.activations[playing.activation].time;
+            // The manager writes values only after the entire queue, so every
+            // activation sees the same pre-expression parameter snapshot.
+            let linked = projection
+                .sample_links(elapsed, values)
+                .map_err(|e| AnimationError::Evaluation(e.message))?;
             let entries = &projection.entries;
             for entry in entries {
                 if let ExpressionTarget::Resolved { parameter_id } = &entry.target {
@@ -232,7 +237,17 @@ impl ExpressionRuntime {
                 let entry = entries.iter().find(|entry| {
                     matches!(&entry.target, ExpressionTarget::Resolved { parameter_id } if parameter_id == id)
                 });
-                let value = entry.map_or(0., |e| projection.contribution(e, elapsed));
+                let entry = entry.filter(|e| {
+                    linked
+                        .get(&e.id)
+                        .is_none_or(|sample| sample.scalar().is_some())
+                });
+                let value = entry.map_or(0., |e| {
+                    linked
+                        .get(&e.id)
+                        .and_then(|sample| sample.scalar())
+                        .unwrap_or_else(|| projection.contribution(e, elapsed))
+                });
                 if let (Some(t), Some(e)) = (trace.as_deref_mut(), entry) {
                     t.write(
                         zipzi_core::function::SourceKind::Expression,
@@ -240,6 +255,7 @@ impl ExpressionRuntime {
                         &e.id,
                         crate::Contribution {
                             activation: Some(playing.activation),
+                            elapsed: Some(elapsed),
                             before: Some(current),
                             value: Some(value),
                             weight: Some(weight),
@@ -309,6 +325,7 @@ impl ExpressionRuntime {
             }
             values.insert(id, after);
         }
+        Ok(())
     }
 }
 

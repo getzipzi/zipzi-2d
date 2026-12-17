@@ -157,7 +157,10 @@ fn charge(remaining: &mut usize, leaf: &str, def: &FunctionDef) -> Result<()> {
         FunctionDef::PhysicsRig(r) => r.inputs.len() + r.nodes.len(),
         FunctionDef::Curve(c) => c.segments.len() + 1,
         FunctionDef::PoseGroup(g) => g.entries.len(),
-        FunctionDef::RigSolver(_) | FunctionDef::Mapping(_) | FunctionDef::Constant(_) => 1,
+        FunctionDef::RigSolver(_)
+        | FunctionDef::Mapping(_)
+        | FunctionDef::Constant(_)
+        | FunctionDef::Composite(_) => 1,
         _ => return Err(invalid(leaf)),
     };
     *remaining = remaining
@@ -176,7 +179,16 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
                 charge(
                     &mut remaining,
                     key,
-                    graph.functions.get(key).ok_or_else(|| invalid(key))?,
+                    graph
+                        .functions
+                        .get(key)
+                        .or_else(|| {
+                            d.function_graph
+                                .functions
+                                .get(key)
+                                .filter(|d| matches!(d, FunctionDef::Composite(_)))
+                        })
+                        .ok_or_else(|| invalid(key))?,
                 )?;
             }
         }
@@ -369,6 +381,16 @@ impl Reader<'_> {
         };
         for call in &c.calls {
             let leaf = &call.function_id;
+            // Shared library composites remain owned by the document.
+            if b.phase == Stage::Expression
+                && matches!(
+                    self.graph.functions.get(leaf),
+                    Some(FunctionDef::Composite(_))
+                )
+            {
+                charge(&mut self.remaining, leaf, &self.graph.functions[leaf])?;
+                continue;
+            }
             if let Some(def) = self.graph.functions.remove(leaf) {
                 require(!matches!(def, FunctionDef::Composite(_)), leaf)?;
                 self.stages.functions.insert(leaf.clone(), def);
@@ -393,11 +415,19 @@ impl Reader<'_> {
     fn expression(&mut self, mut r: ExpressionUse) -> Result<Expression> {
         let (root, inst, stages) = self.take(&r.binding, Stage::Expression)?;
         let mut entries = Vec::new();
-        for (call, app) in root.calls.iter().zip(&inst.applications) {
+        let calls: std::collections::HashMap<_, _> =
+            root.calls.iter().map(|c| (&c.id, c)).collect();
+        for app in &inst.applications {
+            // Every entry still owns the value to restore on disconnect.
+            let call = calls.get(&app.id).ok_or_else(|| invalid(&app.id))?;
             let Target::Expression { parameter, blend } = &app.target else {
                 return Err(invalid(&app.id));
             };
-            let value = match &stages.functions[&call.function_id] {
+            let value = match stages
+                .functions
+                .get(&call.function_id)
+                .ok_or_else(|| invalid(&call.function_id))?
+            {
                 FunctionDef::Constant(c) => c.value,
                 FunctionDef::Curve(c) => c.initial.value,
                 _ => return Err(invalid(&call.id)),

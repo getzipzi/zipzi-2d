@@ -398,12 +398,30 @@ impl Index {
                 };
                 let mut row = FunctionSource::new(SourceKind::Expression, id, &e.id, None);
                 row.instance = Some(doc.expression_binding(id).unwrap().instance_id.clone());
-                row.path.push(contribution.call.id.clone());
-                if let Some(c) = contribution.curve() {
-                    row.inputs.push(c.input_id.clone());
-                }
                 row.output = Some(e.output_id.clone());
-                row.definition = Some(contribution.call.function_id.clone());
+                if let Some(link) = source
+                    .links
+                    .values()
+                    .find(|l| l.outputs.contains_key(&e.id))
+                {
+                    let root = row.instance.as_deref().unwrap();
+                    row.path = program
+                        .output_path(root, &e.output_id)
+                        .expect("validated expression output");
+                    row.definition = Some(link.function.clone());
+                    row.inputs = program
+                        .output_inputs(root, &e.output_id)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|id| id.strip_prefix("before/").unwrap_or(id).to_owned())
+                        .collect();
+                } else {
+                    row.path.push(contribution.call.id.clone());
+                    if let Some(c) = contribution.curve() {
+                        row.inputs.push(c.input_id.clone());
+                    }
+                    row.definition = Some(contribution.call.function_id.clone());
+                }
                 row.status = match parameter {
                     ExpressionTarget::Resolved { parameter_id } => {
                         row.target = Some(parameter_id.clone());

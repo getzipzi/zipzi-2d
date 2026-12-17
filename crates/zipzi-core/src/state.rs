@@ -360,6 +360,7 @@ pub struct DocumentBuilder {
     base: DocumentState,
     content: Content,
     contribution_edits: BTreeMap<String, Option<crate::function::Curve>>,
+    expression_calls: BTreeMap<String, BTreeMap<String, crate::function::ExpressionCall>>,
     touched_assets: BTreeSet<String>,
     touched_parameters: BTreeSet<String>,
     setup_touched: bool,
@@ -390,6 +391,7 @@ impl DocumentBuilder {
             content: (*base.content).clone(),
             base,
             contribution_edits: BTreeMap::new(),
+            expression_calls: BTreeMap::new(),
             touched_assets: BTreeSet::new(),
             touched_parameters: BTreeSet::new(),
             setup_touched: false,
@@ -716,6 +718,7 @@ impl DocumentBuilder {
             }
         }
         state.check_stage_names()?;
+        state.check_expression_calls(&self.base, matches!(mode, FreezeMode::Load))?;
         if slider_changed {
             state.prepared_rig().map_err(Clone::clone)?;
         }

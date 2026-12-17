@@ -530,6 +530,8 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 D 通过。两个表情引用同一份定义时，改共享键同时影响两者。改一个表情的实参只影响该处。删除仍被引用的函数被拒绝。保存重开后条目、路径、首条匹配、淡化和来源追踪都可复查。
 
+**5.5 实施记录**　[表情根](../../crates/zipzi-core/src/state/expression_source/links.rs)按条目 ID 解析输出，保留断开时恢复的本地常量或曲线。库定义只保存一次。[表情面板](../../crates/zipzi-editor/src/panels/timeline/expressions/links.rs)可选择参数、常量、经过时间或线性力度曲线并分配多个条目，完整曲线可通过 [SDK](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#use-a-function-in-an-expression) 传入。[Happy 工程](../../fixtures/function_v5/README.md)与[回放测试](../../crates/zipzi-animation/tests/motion_preview/expression_schedules.rs)覆盖独立预览、同帧重复激活、回拖和来源追踪。
+
 ### 5.6　骨架求解位置的函数调用
 
 1. **定义有序步骤。** 在 [骨架约束模型](../../crates/zipzi-contract/src/skeleton/constraints.rs)与原生阶段注册中加入可定位的纯函数步骤，更新创建、移动、删除、皮肤引用和锁检查。普通函数库不持有具体骨骼 ID。

@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "f0634b1b4badea1d935394e93eefc9f2be2ceef3fafe383d401eb30a5c86153c"
+      "sha256": "dedd0367275ff6bdc7289ae8342dbfceae0a368b8269d2bfc0ca479219ef3fc5"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -54,7 +54,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "b97bc1fb643a35c3a679fb7e6027eb4709a3920018cc396561f74170fad6d3d6"
+      "sha256": "b542ab7e8921a32d98ad9d9531d7a5b0bc98b7e1a9d6e73243ddef89432019a2"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-deletion.md",
@@ -64,7 +64,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-expressions.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "f44e7120faee4a3f1d45a1cf9f0372c7c89cfe9522201eb829eaefc994141e24"
+      "sha256": "138fb325cc0c5e1f35dc2b2e1ce183324962760631c9c07fecbdc795a376d42e"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-meshes.md",
@@ -139,7 +139,7 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "da0d9efaba47ad57cb51860a0507077ead24d7266634347398b47e788a53a3fc"
+      "sha256": "f3fcf4ae2bd5fc023559fa7ea16e0da31b204e0ce2ca0d2fccae4cd68beaf5d9"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
@@ -159,7 +159,7 @@
     {
       "path": "client/python/zipzi/values/common.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ea4e656507b86e35340bbe03227c5d721022216c18ebee7d430d7db996c0b849"
+      "sha256": "cc0144d6e8d26fe8dea603dd33bd05bc929698fe4b5df83cb90f03107adb344c"
     },
     {
       "path": "client/python/zipzi/values/deletion.py",
@@ -169,7 +169,7 @@
     {
       "path": "client/python/zipzi/values/expressions.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "2bd6d70eba49e65b8d261e6355379aa53eb63cade9cdfef1c4feb7de6a90c4f9"
+      "sha256": "3b05862ed06ebfad267f38260e3988909abf45862d077ce49bbe613abf065ad6"
     },
     {
       "path": "client/python/zipzi/values/meshes.py",

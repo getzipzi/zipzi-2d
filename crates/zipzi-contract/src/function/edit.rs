@@ -63,6 +63,37 @@ pub enum PropertyAddress {
     },
 }
 
+/// Arguments are read once per activation from the pre-expression snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExpressionInput {
+    Parameter {
+        parameter: String,
+    },
+    Elapsed,
+    Constant {
+        unit: Unit,
+        value: f32,
+    },
+    Curve {
+        unit: Unit,
+        fps: f32,
+        initial: f32,
+        segments: Vec<crate::document::MotionSegment>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct ExpressionCall {
+    pub id: String,
+    pub function: String,
+    /// Function port to activation-local driver.
+    pub arguments: std::collections::BTreeMap<String, ExpressionInput>,
+    /// Existing expression entry ID to library output ID.
+    pub outputs: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
@@ -291,6 +322,15 @@ pub enum FunctionEdit {
     IndependentPhysics {
         group: String,
         changes: Vec<crate::physics_document::PhysicsProperty>,
+    },
+    /// Replace one expression-local call and its complete entry mapping.
+    BindExpression {
+        expression: String,
+        call: ExpressionCall,
+    },
+    /// Restore just one entry to its original constant or activation curve.
+    DisconnectExpression {
+        entry: String,
     },
     /// Replace the tail after the current expression entry's time-zero value.
     /// An empty tail returns to a constant. Time is local to each activation.

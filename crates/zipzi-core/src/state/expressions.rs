@@ -29,6 +29,31 @@ impl DocumentState {
             .content
             .model()
             .project_contributions(source.entries())?;
+        if !source.links.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            let bound: std::collections::HashSet<_> = source
+                .links
+                .values()
+                .flat_map(|l| l.outputs.keys())
+                .collect();
+            let outputs: Vec<_> = projection
+                .entries
+                .iter()
+                .filter_map(|e| {
+                    let ExpressionTarget::Resolved { parameter_id } = &e.target else {
+                        return None;
+                    };
+                    (seen.insert(parameter_id) && bound.contains(&e.id)).then(|| e.id.clone())
+                })
+                .collect();
+            if !outputs.is_empty() {
+                projection.linked = Some((
+                    self.function_snapshot()?,
+                    source.binding.instance_id.clone(),
+                    outputs,
+                ));
+            }
+        }
         for item in &source.calls {
             if let Some(curve) = item.curve() {
                 let crate::function::Domain::Seconds {
@@ -133,6 +158,11 @@ impl DocumentBuilder {
     pub fn edit_expression(&mut self, edit: ExpressionEdit) -> Result<(), Status> {
         self.write(|this| {
             let changes = this.content.model().expression_changes(edit)?;
+            let copied = changes
+                .copied_entries
+                .iter()
+                .cloned()
+                .collect::<BTreeMap<_, _>>();
             if !changes.copied_entries.is_empty() {
                 // The edit planner pairs IDs in document order, which can
                 // differ from selection order. Include earlier edits in this draft.
@@ -192,6 +222,9 @@ impl DocumentBuilder {
                 if this.expression_order() != changes.order {
                     this.reorder(RecordDomain::Expression, changes.order)?;
                 }
+            }
+            if !copied.is_empty() {
+                this.copy_expression_links(&this.base.clone(), &copied)?;
             }
             Ok(())
         })

@@ -18,6 +18,7 @@ pub struct Contribution {
     pub input: Option<usize>,
     /// Zero-based index in the ordered motion or expression schedule.
     pub activation: Option<usize>,
+    pub elapsed: Option<f32>,
     /// One-based physics substep. None at final interpolation.
     pub substep: Option<u32>,
     pub before: Option<f32>,

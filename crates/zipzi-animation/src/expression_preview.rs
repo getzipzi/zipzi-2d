@@ -105,7 +105,7 @@ impl ExpressionPreview {
         let time = self.snapshot.time + dt;
         self.snapshot.parameters.clone_from(&self.base);
         self.stage
-            .evaluate(&self.document, time, &mut self.snapshot.parameters, None);
+            .evaluate(&self.document, time, &mut self.snapshot.parameters, None)?;
         self.snapshot.time = time;
         self.snapshot.active_expressions = self.stage.active_ids();
         Ok(&self.snapshot)

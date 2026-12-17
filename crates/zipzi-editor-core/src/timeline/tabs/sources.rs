@@ -16,6 +16,7 @@ pub struct SourceRoute {
     pub overridden_by: Option<String>,
     pub solver_position: Option<usize>,
     pub activation: Option<usize>,
+    pub elapsed: Option<f32>,
     pub substep: Option<u32>,
     pub value: Option<f32>,
     pub input: Option<String>,
@@ -214,6 +215,7 @@ impl Editor {
                             overridden_by: None,
                             solver_position: None,
                             activation: None,
+                            elapsed: None,
                             substep: None,
                             value: None,
                         }),
@@ -248,6 +250,7 @@ impl Editor {
                     overridden_by: decisions[i].and_then(|(_, w)| w).map(|id| label(model, id)),
                     solver_position: decisions[i].and_then(|(read, _)| read.map(|r| r.position)),
                     activation: item.and_then(|c| c.activation),
+                    elapsed: item.and_then(|c| c.elapsed),
                     substep: item.and_then(|c| c.substep),
                     value: item.and_then(|c| c.value),
                 };

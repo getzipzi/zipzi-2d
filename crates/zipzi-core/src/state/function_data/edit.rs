@@ -389,6 +389,8 @@ fn apply(
         | SetProperty { .. }
         | SharePhysics { .. }
         | IndependentPhysics { .. }
+        | BindExpression { .. }
+        | DisconnectExpression { .. }
         | ExpressionCurve { .. } => {
             unreachable!("stage edits are dispatched to the owning record")
         }
@@ -1175,6 +1177,17 @@ impl DocumentBuilder {
                         .edits(source)?,
                 );
                 continue;
+            }
+            match edit {
+                BindExpression { expression, call } => {
+                    self.bind_expression(&expression, call)?;
+                    continue;
+                }
+                DisconnectExpression { entry } => {
+                    self.disconnect_expression(&entry)?;
+                    continue;
+                }
+                _ => {}
             }
             let id = match &edit {
                 SharePhysics { group, .. } | IndependentPhysics { group, .. } => group.clone(),

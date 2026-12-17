@@ -999,3 +999,93 @@ fn two_targets_share_one_call_but_weights_and_history_are_independent() {
     let (reopened, _) = AuthoringSession::open(&io, &path, || true).unwrap();
     check(reopened.snapshot().document(), 15., 0.5);
 }
+
+#[test]
+fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_are_local() {
+    use smile::happy_id as id;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let (_, change) = prepared(&session, smile::happy).unwrap();
+    session.publish(change).unwrap();
+    let check = |doc: &DocumentState, n, expected: f32, cheek: f32| {
+        let mut p = MotionPreview::new(doc);
+        let eye = &doc.parameter_by_runtime_id("EyeOpen").unwrap().id;
+        let smile = &doc.parameter_by_runtime_id("Smile").unwrap().id;
+        p.set_base_parameter(eye, 1.).unwrap();
+        p.set_base_parameter(smile, 0.8).unwrap();
+        p.schedule_expression(&id(n), 0.).unwrap();
+        let sample = p.seek(1.).unwrap();
+        assert!(
+            (sample.parameters[eye] - expected).abs() < 1e-6,
+            "{}",
+            sample.parameters[eye]
+        );
+        assert!((sample.parameters[CHEEK] - cheek).abs() < 1e-6);
+    };
+    let doc = session.snapshot().document();
+    for n in [10, 20] {
+        check(doc, n, 0.6, 0.8);
+    }
+    assert!(doc.check_expression_export(&id(10)).is_err());
+    let mut asset = doc.expression(&id(10)).unwrap().clone();
+    asset.entries[0].value = 0.25;
+    assert!(prepared(&session, |c| c.replace_expression(asset)).is_err());
+    let mut usage = doc.expression_calls(&id(10)).next().unwrap().clone();
+    usage.arguments.insert(
+        "strength".into(),
+        ExpressionInput::Constant {
+            unit: Unit::Weight,
+            value: 0.5,
+        },
+    );
+    let apply = |session: &mut AuthoringSession, edit| {
+        let (_, plan) = prepared(session, |c| c.edit_function(edit)).unwrap();
+        session.publish(plan).unwrap();
+    };
+    assert!(
+        prepared(&session, |c| c.edit_function(FunctionEdit::RemoveOutput {
+            owner: RESPONSE.into(),
+            id: "eyeRatio".into()
+        }))
+        .is_err()
+    );
+    apply(
+        &mut session,
+        FunctionEdit::BindExpression {
+            expression: id(10),
+            call: usage,
+        },
+    );
+    check(session.snapshot().document(), 10, 0.8, 0.4);
+    check(session.snapshot().document(), 20, 0.6, 0.8);
+    apply(
+        &mut session,
+        FunctionEdit::ScalarKey {
+            owner: "NarrowEyes".into(),
+            call: "gain".into(),
+            axis: "x".into(),
+            unit: Unit::Ratio,
+            coordinate: 1.,
+            value: 0.25,
+        },
+    );
+    check(session.snapshot().document(), 10, 0.7, 0.4);
+    check(session.snapshot().document(), 20, 0.4, 0.8);
+    apply(
+        &mut session,
+        FunctionEdit::DisconnectExpression { entry: id(11) },
+    );
+    check(session.snapshot().document(), 10, 1., 0.4);
+    session.undo(session.version()).unwrap();
+    check(session.snapshot().document(), 10, 0.7, 0.4);
+    let path = session
+        .save_as(&io, &dir.path().join("happy.zipzi"), None, || true)
+        .unwrap()
+        .path;
+    let (again, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    check(again.snapshot().document(), 10, 0.7, 0.4);
+    check(again.snapshot().document(), 20, 0.4, 0.8);
+}
