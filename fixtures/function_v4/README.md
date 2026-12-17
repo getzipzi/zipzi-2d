@@ -45,3 +45,14 @@ to recreate the graph. Run `edit-narrow` on that copy, then `center` on
 a second copy. The latter inserts both center samples, changes the center
 weight to 0.75 and retains all four original corners. The eye results in
 sequence are 0.92, 0.88 and 0.775. Reopen each copy before proceeding.
+
+## Manual Slider
+
+[slider-v60.zipzi](slider-v60.zipzi) uses the nested lid motions from
+the SDK test `constraint_input_slider_reads_seconds_below_tracks_and_disconnects_without_baking`.
+The parameter Slider phase drives a local Seconds curve from 0 to 1.
+At 0.5 the Slider samples the nested translate-X track at 0.5 seconds,
+giving X = 15. A Time track at 0.75 seconds wins and gives X = 17.5.
+Disconnecting reveals the setup time of zero and gives X = 10.
+
+SHA-256 is `5350afa2178e2b8e27f0887a035217ff4a38d6ba7759d05a5abdd27f439803e4`.

@@ -288,7 +288,10 @@ impl Slider {
                             .cloned()
                             .unwrap_or_default()
                     });
-                    let current = channels.get(ch).unwrap_or(setup);
+                    let current = channels
+                        .get(ch)
+                        .or_else(|| s.driven?.get(target)?.get(ch))
+                        .unwrap_or(setup);
                     let result = if additive {
                         current + mix * value
                     } else if mix == 1. {

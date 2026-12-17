@@ -140,6 +140,13 @@ pub enum FunctionEdit {
         call: String,
         output: String,
     },
+    /// Connect a pure scalar output to one constraint setup channel.
+    /// A missing source disconnects it, revealing the unchanged setup value.
+    SetConstraintInput {
+        constraint: String,
+        channel: crate::skeleton::ConstraintChannel,
+        source: Option<FunctionValue>,
+    },
     /// Create or retarget one application of a character call's scalar result.
     ApplyControl {
         id: String,

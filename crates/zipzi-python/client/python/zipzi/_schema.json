@@ -10209,6 +10209,47 @@
           "rust_name": "ExportOutput"
         },
         {
+          "doc": "Connect a pure scalar output to one constraint setup channel.\nA missing source disconnects it, revealing the unchanged setup value.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "ConstraintChannel"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionValue"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_constraint_input",
+          "rust_name": "SetConstraintInput"
+        },
+        {
           "doc": "Create or retarget one application of a character call's scalar result.",
           "fields": [
             {

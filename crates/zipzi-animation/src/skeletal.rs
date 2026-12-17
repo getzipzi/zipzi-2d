@@ -91,6 +91,7 @@ impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
             controls: None,
+            constraint_inputs: None,
             locals: (!self.locals.is_empty()).then_some(&self.locals),
             skin_id,
             slots: &self.slots,
@@ -420,7 +421,7 @@ impl SkeletalClip {
         time: f32,
         base: &[BoneLocal],
     ) -> Result<SkeletalSample<'_>, Status> {
-        self.player().advance_on_base(time, None, base)
+        self.player().advance_on_base(time, None, base, |_| None)
     }
 
     fn sample_rig(
@@ -644,7 +645,8 @@ impl SkeletalClip {
         let base =
             zipzi_core::evaluation::sample_bone_base(document, |id| preview.get(id).copied())?;
         let sample = if self.physics {
-            SkeletalPlayer::new(self, document).advance_on_base(time, skin_id, &base)?
+            SkeletalPlayer::new(self, document)
+                .advance_on_base(time, skin_id, &base, |id| preview.get(id).copied())?
         } else {
             self.sample_rig(rig, time, &base)?
         };
@@ -697,7 +699,7 @@ impl<'a> SkeletalPlayer<'a> {
         skin: Option<&str>,
     ) -> Result<SkeletalSample<'a>, Status> {
         let base = zipzi_core::evaluation::sample_bone_base(self.document, |_| None)?;
-        self.advance_on_base(time, skin, &base)
+        self.advance_on_base(time, skin, &base, |_| None)
     }
 
     fn advance_on_base(
@@ -705,6 +707,7 @@ impl<'a> SkeletalPlayer<'a> {
         time: f32,
         skin: Option<&str>,
         base: &[BoneLocal],
+        value: impl Fn(&str) -> Option<f32>,
     ) -> Result<SkeletalSample<'a>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
@@ -728,6 +731,7 @@ impl<'a> SkeletalPlayer<'a> {
             .prepared_rig()
             .map_err(Clone::clone)?
             .expect("bound rig");
+        let drivers = zipzi_core::evaluation::sample_constraint_inputs(self.document, value, None)?;
         while self.time != Some(end) {
             let next = self.time.map_or(0., |t| (t + 1. / 60.).min(end));
             for (id, track) in &self.clip.channels.physics_resets {
@@ -737,7 +741,14 @@ impl<'a> SkeletalPlayer<'a> {
             }
             let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
             let sample = self.clip.sample_rig(rig, next as f32, base)?;
-            self.output = prepared.advance_physics(sample.pose(skin), clock, &mut self.history)?;
+            self.output = prepared.advance_physics(
+                RigPoseInput {
+                    constraint_inputs: drivers.as_ref(),
+                    ..sample.pose(skin)
+                },
+                clock,
+                &mut self.history,
+            )?;
             self.clock = clock;
             self.time = Some(next);
         }

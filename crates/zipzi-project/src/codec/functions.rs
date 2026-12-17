@@ -179,6 +179,23 @@ pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
 
 fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
     let mut doc = root.document;
+    if root.format_version < super::CONSTRAINT_INPUT_DOCUMENT_VERSION
+        && doc
+            .function_graph
+            .instances
+            .get(&doc.character_instance)
+            .is_some_and(|actor| {
+                actor
+                    .applications
+                    .iter()
+                    .any(|a| zipzi_core::function::constraint_input(a).is_some())
+            })
+    {
+        return Err(Status::error(
+            "PROJECT_VERSION_REQUIRED",
+            "Character constraint inputs require v60",
+        ));
+    }
     if root.format_version < super::DELTA_MIX_DOCUMENT_VERSION
         && doc.function_graph.functions.values().any(|def| match def {
             zipzi_core::function::FunctionDef::Composite(body) => body.calls.iter().any(|c| {

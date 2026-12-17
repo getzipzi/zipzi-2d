@@ -44,6 +44,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey)
 - [zipzi.values.FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey)
 - [zipzi.values.FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput)
+- [zipzi.values.FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput)
 - [zipzi.values.FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol)
 - [zipzi.values.FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol)
 - [zipzi.values.FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol)
@@ -394,7 +395,7 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
 
 <a id="zipzi-values-functioneditcreate"></a>
 
@@ -718,6 +719,25 @@ Re-export a child output from a reusable composite, without binding a scene targ
 | `output` | `str` | Required |  |
 
 Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetconstraintinput"></a>
+
+## zipzi.values.FunctionEditSetConstraintInput
+
+```python
+class FunctionEditSetConstraintInput(FunctionEdit)
+```
+
+Connect a pure scalar output to one constraint setup channel.
+A missing source disconnects it, revealing the unchanged setup value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `channel` | `rig.ConstraintChannel` | Required |  |
+| `source` | `FunctionValue \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
 
 <a id="zipzi-values-functioneditapplycontrol"></a>
 

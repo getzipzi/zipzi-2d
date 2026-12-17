@@ -680,6 +680,71 @@ fn apply(
                 apps.push(app);
             }
         }
+        SetConstraintInput {
+            constraint,
+            channel,
+            source,
+        } => {
+            let target = Target::Timeline {
+                channel: TimelineTarget::Scalar {
+                    target: constraint.clone(),
+                    channel: Channel::Constraint(channel),
+                },
+            };
+            let (apps, exports) = character_links(graph)?;
+            let previous = apps.iter().position(|a| a.target == target);
+            let mut export = None;
+            if let Some(index) = previous {
+                let old = &apps[index];
+                if !apps
+                    .iter()
+                    .any(|a| a.id != old.id && a.output_id == old.output_id)
+                {
+                    let i = exports
+                        .iter()
+                        .position(|e| e.id == old.output_id)
+                        .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
+                    if source.is_none() {
+                        exports.remove(i);
+                    } else {
+                        export = Some(i);
+                    }
+                }
+            }
+            match source {
+                Some(FunctionValue::Output { call, output }) => {
+                    let key = if let Some(slot) = export {
+                        exports[slot].call_id = call;
+                        exports[slot].output_id = output;
+                        exports[slot].id.clone()
+                    } else {
+                        let key = id();
+                        exports.push(Export {
+                            id: key.clone(),
+                            call_id: call,
+                            output_id: output,
+                        });
+                        key
+                    };
+                    if let Some(i) = previous {
+                        apps[i].output_id = key;
+                    } else {
+                        apps.push(Application {
+                            id: id(),
+                            output_id: key,
+                            target,
+                            control: None,
+                        });
+                    }
+                }
+                None => {
+                    let i = previous
+                        .ok_or_else(|| Status::error("MISSING_CONSTRAINT_INPUT", &constraint))?;
+                    apps.remove(i);
+                }
+                _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &constraint)),
+            }
+        }
         MoveControl { id, before } => {
             let apps = targets_mut(graph, catalog, CHARACTER_INSTANCE)?;
             let index = control_index(apps, &id)?;

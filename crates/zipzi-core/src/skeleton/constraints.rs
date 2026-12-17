@@ -243,6 +243,7 @@ impl Solver {
         }
         let values = Values {
             setup: &self.data.setup,
+            driven: pose.constraint_inputs.and_then(|v| v.get(&self.data.id)),
             animated: resolved
                 .or(pose.channels)
                 .and_then(|c| c.constraints.get(&self.data.id)),
@@ -369,6 +370,7 @@ impl Solver {
         });
         let values = Values {
             setup: &self.data.setup,
+            driven: pose.constraint_inputs.and_then(|v| v.get(&self.data.id)),
             animated: input,
         };
         let sample = |s: &Pose<'_>, i: usize| BoneSample {
@@ -703,12 +705,14 @@ impl PropertyMix for TransformProperty {
 }
 struct Values<'a> {
     setup: &'a BTreeMap<ConstraintChannel, f32>,
+    driven: Option<&'a BTreeMap<ConstraintChannel, f32>>,
     animated: Option<&'a BTreeMap<ConstraintChannel, f32>>,
 }
 impl Values<'_> {
     fn get(&self, k: ConstraintChannel, default: f64) -> f64 {
         self.animated
             .and_then(|m| m.get(&k))
+            .or_else(|| self.driven.and_then(|d| d.get(&k)))
             .or_else(|| self.setup.get(&k))
             .copied()
             .map_or(default, f64::from)
@@ -717,6 +721,7 @@ impl Values<'_> {
 
 pub(super) struct Pose<'a> {
     pub incoming: Option<&'a RigPoseChannels>,
+    pub driven: Option<&'a ConstraintInputs>,
     pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
     pub tree: &'a BoneTree,
     pub lengths: &'a [f32],

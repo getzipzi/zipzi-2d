@@ -1111,3 +1111,236 @@ fn property_driver_retimes_only_the_selected_blink_and_reconnects_the_curve() {
     session.undo(session.version()).unwrap();
     check(session.snapshot().document());
 }
+
+fn constraint_curve(
+    constraint: &str,
+    channel: ConstraintChannel,
+    unit: Unit,
+    hi: f32,
+) -> Vec<FunctionEdit> {
+    let call = format!("driver-{constraint}-{channel:?}");
+    let key = |x, value| FunctionEdit::ScalarKey {
+        owner: CHARACTER_INSTANCE.into(),
+        call: call.clone(),
+        axis: id(995),
+        unit,
+        coordinate: x,
+        value,
+    };
+    vec![
+        key(0., 0.),
+        key(1., hi),
+        FunctionEdit::SetConstraintInput {
+            constraint: constraint.into(),
+            channel,
+            source: Some(FunctionValue::Output {
+                call,
+                output: "value".into(),
+            }),
+        },
+    ]
+}
+
+#[test]
+fn constraint_input_slider_reads_seconds_below_tracks_and_disconnects_without_baking() {
+    let (doc, _) = nested_lid_motion(true);
+    let slider = doc.rig().unwrap().constraints[0].id.clone();
+    let mut b = doc.builder();
+    b.create_parameter(zipzi_core::Parameter {
+        id: id(995),
+        name: "Slider phase".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut s = AuthoringSession::new(
+        Snapshot::new(b.freeze().unwrap().state, Default::default()).unwrap(),
+    );
+    let check = |doc: &DocumentState, x: f32, track: Option<f32>, expected: f64| {
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+            function_trace: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut ch = RigPoseChannels::default();
+        if let Some(t) = track {
+            ch.constraints
+                .entry(slider.clone())
+                .or_default()
+                .insert(ConstraintChannel::Time, t);
+        }
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            doc,
+            &[(id(995), x)].into(),
+            RigPoseInput {
+                channels: Some(&ch),
+                ..Default::default()
+            },
+            &mut Default::default(),
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        assert_eq!(pose.function_trace.as_ref().unwrap().sliders.len(), 1);
+        assert!(
+            (pose.worlds[1].origin[0] - expected).abs() < 1e-5,
+            "{:?}",
+            pose.worlds[1]
+        );
+    };
+    let apply = |s: &mut AuthoringSession, edits| {
+        s.edit("drive constraint", |c| c.edit_function_batch(edits))
+    };
+    assert!(apply(
+        &mut s,
+        constraint_curve(&slider, ConstraintChannel::Time, Unit::Weight, 1.)
+    )
+    .is_err());
+    assert!(apply(
+        &mut s,
+        constraint_curve(&slider, ConstraintChannel::Wind, Unit::Control, 1.)
+    )
+    .is_err());
+    apply(
+        &mut s,
+        constraint_curve(&slider, ConstraintChannel::Time, Unit::Seconds, 1.),
+    )
+    .unwrap();
+    let restored = crate::support::roundtrip(s.snapshot());
+    for doc in [s.snapshot().document(), restored.document()] {
+        for x in [0., 0.5, 1., 0.25, 0.5] {
+            check(doc, x, None, 10. + 10. * f64::from(x));
+            check(doc, x, Some(0.75), 17.5);
+        }
+    }
+    apply(
+        &mut s,
+        vec![FunctionEdit::SetConstraintInput {
+            constraint: slider.clone(),
+            channel: ConstraintChannel::Time,
+            source: None,
+        }],
+    )
+    .unwrap();
+    check(s.snapshot().document(), 0.5, None, 10.);
+    s.undo(s.version()).unwrap();
+    check(s.snapshot().document(), 0.5, None, 15.);
+}
+
+#[test]
+fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
+    let (doc, _) = nested_lid_motion(false);
+    let mut b = doc.builder();
+    let lid = doc.bone_order()[1].clone();
+    b.create_bone(
+        id(898).into(),
+        Bone {
+            id: id(996),
+            name: "Aim".into(),
+            parent_id: None,
+            inherit: Inherit::Normal,
+            length: 1.,
+            setup: BoneLocal {
+                y: 10.,
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    b.create_parameter(zipzi_core::Parameter {
+        id: id(995),
+        name: "Force".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    for (n, target, kind) in [
+        (
+            997,
+            id(996),
+            ConstraintKind::Ik {
+                scale_y: ScaleYMode::None,
+            },
+        ),
+        (
+            998,
+            lid.clone(),
+            ConstraintKind::Physics(PhysicsConfig {
+                translation: [1., 1.],
+                rotate: 0.,
+                shear: 0.,
+                scale: 0.,
+                scale_y: ScaleYMode::None,
+                fps: 60.,
+                limit: 5000.,
+                reference_scale: 100.,
+            }),
+        ),
+    ] {
+        b.create_skeletal_constraint(RigConstraint {
+            id: id(n),
+            name: format!("Solver {n}"),
+            target,
+            bones: vec![lid.clone()],
+            kind,
+            setup: Default::default(),
+            skin_required: false,
+            legacy_spine_42: false,
+            globals: vec![],
+        })
+        .unwrap();
+    }
+    let doc = b.freeze().unwrap().state;
+    let mut b = doc.builder();
+    let mut edits = constraint_curve(&id(997), ConstraintChannel::Mix, Unit::Weight, 1.);
+    edits.extend(constraint_curve(
+        &id(998),
+        ConstraintChannel::Wind,
+        Unit::Control,
+        2.,
+    ));
+    b.edit_function_batch(edits).unwrap();
+    let saved = Snapshot::new(b.freeze().unwrap().state, Default::default()).unwrap();
+    let reopened = crate::support::roundtrip(&saved);
+    let doc = reopened.document();
+    let prepared = doc.prepared_rig().unwrap().unwrap();
+    let sample = |x: f32| {
+        let inputs = zipzi_core::evaluation::sample_constraint_inputs(doc, |_| Some(x), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(inputs[&id(997)][&ConstraintChannel::Mix], x);
+        assert_eq!(inputs[&id(998)][&ConstraintChannel::Wind], 2. * x);
+        let pose = RigPoseInput {
+            constraint_inputs: Some(&inputs),
+            ..Default::default()
+        };
+        let solved = prepared.pose_worlds(pose).unwrap();
+        let angle = solved[1].x_axis[1].atan2(solved[1].x_axis[0]).to_degrees();
+        assert!((angle - 90. * f64::from(x)).abs() < 1e-4, "{angle}");
+        let mut history = SkeletalPhysics::default();
+        let mut channels = RigPoseChannels::default();
+        for tick in 0..=12 {
+            channels.physics = prepared
+                .advance_physics(pose, f64::from(tick) / 60., &mut history)
+                .unwrap();
+        }
+        let draw = || {
+            prepared
+                .pose_worlds(RigPoseInput {
+                    channels: Some(&channels),
+                    ..pose
+                })
+                .unwrap()[1]
+                .origin
+        };
+        let result = draw();
+        assert_eq!(draw(), result);
+        result
+    };
+    let calm = sample(0.);
+    let windy = sample(1.);
+    assert_ne!(calm, windy);
+    sample(0.5);
+    assert_eq!(windy, sample(1.));
+    assert_eq!(calm, sample(0.));
+}

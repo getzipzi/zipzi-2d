@@ -473,6 +473,18 @@ fn evaluate_into(
     } else {
         pose
     };
+    let driven = match super::bones::constraint_inputs(
+        doc,
+        state.frame.parameters.iter().map(|p| p.value),
+        controls,
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let pose = RigPoseInput {
+        constraint_inputs: driven.as_ref().or(pose.constraint_inputs),
+        ..pose
+    };
     let mut functions = match &capture {
         Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
         _ => None,
@@ -623,9 +635,15 @@ fn evaluate_into(
                     .to_vec(),
                 constraint_effects,
                 sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
-                constraint_values: appearance
-                    .map(|c| c.constraints.clone())
-                    .unwrap_or_default(),
+                constraint_values: {
+                    let mut values = pose.constraint_inputs.cloned().unwrap_or_default();
+                    if let Some(c) = appearance {
+                        for (id, channels) in &c.constraints {
+                            values.entry(id.clone()).or_default().extend(channels);
+                        }
+                    }
+                    values
+                },
                 function_trace: functions,
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),

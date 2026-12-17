@@ -137,7 +137,7 @@ in the animation library still changes the activation schedule.
   In the parameter inspector, assign multiple outputs of one call, review
   the resulting parameter values, then apply or cancel the batch. Drag
   a fixed Weight argument to preview all contributions before release.
-  Saving writes v59. Choose Save a Copy to keep an older project intact.
+  Saving writes v60. Choose Save a Copy to keep an older project intact.
 - **Expressions.** Open the expression itself to filter entries, edit values
   or choose a blend mode. The curve button opens a separate activation axis.
   Times there are measured in seconds from activation. Editing the initial

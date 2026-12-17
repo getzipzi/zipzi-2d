@@ -900,10 +900,19 @@ impl MotionPreview {
                 .prepared_rig()
                 .map_err(|s| AnimationError::Evaluation(s.message.clone()))?
                 .expect("physics rig");
+            let drivers = zipzi_core::evaluation::sample_constraint_inputs(
+                self.document.as_ref(),
+                |id| self.snapshot.parameters.get(id).copied(),
+                self.controls.as_deref(),
+            )
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
             self.motion.spring_clock += f64::from(dt);
             self.motion.spring_pose = prepared
                 .advance_physics(
-                    sample.pose(None),
+                    zipzi_core::skeleton::RigPoseInput {
+                        constraint_inputs: drivers.as_ref(),
+                        ..sample.pose(None)
+                    },
                     self.motion.spring_clock,
                     &mut self.motion.springs,
                 )

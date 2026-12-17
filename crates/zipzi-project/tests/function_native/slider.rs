@@ -163,3 +163,34 @@ fn diamond_json() {
 fn diamond_binary() {
     diamond("skel");
 }
+
+#[test]
+fn manual_time_requires_v60_and_rejects_duplicate_writers() {
+    let bytes = include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi");
+    let doc = load_native_with_resources(bytes).unwrap();
+    assert_eq!(doc.document_version, 60);
+    verify_function_archive(&doc.document, &doc.resources);
+    let mut wire = project_json(bytes);
+    for version in 56..=59 {
+        wire["format_version"] = json!(version);
+        assert_eq!(
+            load_native(&replace_project_json(bytes, &wire))
+                .unwrap_err()
+                .code,
+            "PROJECT_VERSION_REQUIRED"
+        );
+    }
+    wire["format_version"] = json!(60);
+    let apps = wire["document"]["function_graph"]["instances"]["character"]["applications"]
+        .as_array_mut()
+        .unwrap();
+    let mut duplicate = apps[0].clone();
+    duplicate["id"] = json!("second");
+    apps.push(duplicate);
+    assert_eq!(
+        load_native(&replace_project_json(bytes, &wire))
+            .unwrap_err()
+            .code,
+        "BINDING_CONFLICT"
+    );
+}

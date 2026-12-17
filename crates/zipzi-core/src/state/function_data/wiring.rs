@@ -503,7 +503,8 @@ impl DocumentState {
                     | Target::Mesh { .. }
                     | Target::Timeline {
                         channel: TimelineTarget::Scalar {
-                            channel: crate::skeleton::Channel::Bone(_),
+                            channel: crate::skeleton::Channel::Bone(_)
+                                | crate::skeleton::Channel::Constraint(_),
                             ..
                         }
                     }

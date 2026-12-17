@@ -347,6 +347,16 @@ class FunctionEditExportOutput(FunctionEdit):
     output: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetConstraintInput(FunctionEdit):
+    """Connect a pure scalar output to one constraint setup channel.
+    A missing source disconnects it, revealing the unchanged setup value.
+    """
+    _variant = 'set_constraint_input'
+    constraint: str
+    channel: rig.ConstraintChannel
+    source: FunctionValue | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditApplyControl(FunctionEdit):
     """Create or retarget one application of a character call's scalar result.
     """
@@ -738,16 +748,16 @@ __all__ = [
     'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
     'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs',
     'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
-    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
-    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
+    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
+    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
+    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

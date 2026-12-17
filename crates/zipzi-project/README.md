@@ -69,10 +69,10 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 59.
+`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 60.
 The v25–37 exception for legacy skeletal attachments still applies.
 Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v59. Scalar operations and named outputs are available
+atomically write v60. Scalar operations and named outputs are available
 immediately in memory. Save Upgrade Copy requires an unused path and
 preserves the original. Use the original file with
 older builds. The v53–v56 readers reject scalar operations even in unused
@@ -80,9 +80,10 @@ definitions. Versions before v58 also reject scalar grids. A grid owns its
 axes, sample identities and cell values. It retains its output unit across saves.
 
 v59 adds per-binding multiplication of interpolated BlendShape constraints.
-Missing mix fields retain the historical minimum.
+Missing mix fields retain the historical minimum. v60 allows character outputs
+to drive supported constraint channels below their animation tracks.
 
-The [v53–v59 codec](src/codec/functions.rs) stores definitions and instances in
+The [v53–v60 codec](src/codec/functions.rs) stores definitions and instances in
 `function_graph`. The character exposes controls as inputs. Motion instances
 connect clocks to curves and timelines. The scene holds static geometry,
 materials, rig and constraints. The library preserves unused definitions
@@ -118,7 +119,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
 The v39–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v59 writer stores these samples in the corresponding functions.
+`keyforms`. The v60 writer stores these samples in the corresponding functions.
 
 Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.

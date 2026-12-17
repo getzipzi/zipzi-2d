@@ -4,9 +4,14 @@ use std::sync::Arc;
 use super::{BoneConstraintEffect, BoneLocal, BonePhysicsOffset, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
+/// Pure character outputs sampled for the current pose, separate from tracks.
+pub type ConstraintInputs =
+    HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>;
+
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RigPoseInput<'a> {
+    pub constraint_inputs: Option<&'a ConstraintInputs>,
     /// Present when the animation host has already applied character controls.
     pub controls: Option<&'a crate::function::ControlFrame>,
     /// Per-bone local values in Skeleton::bones order. None selects the setup pose.
@@ -1178,6 +1183,7 @@ impl PreparedRig {
             locals.extend_from_slice(base);
             let mut pose = super::constraints::Pose {
                 incoming: input.channels,
+                driven: input.constraint_inputs,
                 pending: Default::default(),
                 tree: &self.bones,
                 lengths: &self.lengths,
@@ -1229,6 +1235,7 @@ impl PreparedRig {
     }
     fn can_use_setup_worlds(&self, input: RigPoseInput<'_>, trace: bool, paths: bool) -> bool {
         input.locals.is_none()
+            && input.constraint_inputs.is_none()
             && input.channels.is_none()
             && input.skin_id.is_none()
             && input.slots.is_empty()

@@ -33,6 +33,40 @@ pub fn physics_instance(owner: &str) -> String {
 
 pub const CHARACTER_INSTANCE: &str = "character";
 
+/// Only these numeric inputs can be replaced without changing the solver's
+/// coordinate system or the meaning of imported animation channels.
+pub fn constraint_input_unit(
+    kind: &crate::skeleton::ConstraintKind,
+    channel: crate::skeleton::ConstraintChannel,
+) -> Option<Unit> {
+    use crate::skeleton::{ConstraintChannel as C, ConstraintKind as K, SliderSource};
+    match (kind, channel) {
+        (
+            K::Slider {
+                source: SliderSource::Manual,
+                ..
+            },
+            C::Time,
+        ) => Some(Unit::Seconds),
+        (K::Slider { .. } | K::Ik { .. } | K::Physics(_), C::Mix) => Some(Unit::Weight),
+        (K::Physics(_), C::Wind) => Some(Unit::Control),
+        _ => None,
+    }
+}
+
+pub fn constraint_input(app: &Application) -> Option<(&str, crate::skeleton::ConstraintChannel)> {
+    match &app.target {
+        Target::Timeline {
+            channel:
+                TimelineTarget::Scalar {
+                    target,
+                    channel: crate::skeleton::Channel::Constraint(channel),
+                },
+        } => Some((target, *channel)),
+        _ => None,
+    }
+}
+
 /// A single source can have several uses, each with its own target and inputs.
 pub enum BoundOutput<'a> {
     /// Sample through the enclosing program. A source alone does not identify
@@ -777,7 +811,10 @@ impl<'a> FunctionPlan<'a> {
             rig,
         } = targets;
         let LinkedGraph {
-            routes, schedules, ..
+            routes,
+            schedules,
+            units,
+            ..
         } = routes(graph, ranges)?;
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
@@ -866,6 +903,7 @@ impl<'a> FunctionPlan<'a> {
                 .filter(|e| nested.contains(&e.call_id))
                 .map(|e| &e.id)
                 .collect();
+            let mut constraint_inputs = HashSet::new();
             let mut channels = None;
             let mut events = false;
             for app in &instance.applications {
@@ -913,6 +951,44 @@ impl<'a> FunctionPlan<'a> {
                     }
                 }
                 let output = match (leaf, &app.target) {
+                    (
+                        _,
+                        Target::Timeline {
+                            channel:
+                                TimelineTarget::Scalar {
+                                    target,
+                                    channel: crate::skeleton::Channel::Constraint(ch),
+                                },
+                        },
+                    ) if id == character && id == CHARACTER_INSTANCE => {
+                        let constraint = rig
+                            .and_then(|rig| rig.constraints.iter().find(|c| c.id == *target))
+                            .ok_or_else(|| Status::error("MISSING_CONSTRAINT", target))?;
+                        let expected = constraint_input_unit(&constraint.kind, *ch)
+                            .ok_or_else(|| Status::error("UNSUPPORTED_CONSTRAINT_INPUT", target))?;
+                        let unit = schedule::output_unit(
+                            graph,
+                            &routes,
+                            &units,
+                            &instance.function_id,
+                            &app.output_id,
+                        )?;
+                        if unit != expected
+                            || matches!(
+                                leaf,
+                                FunctionDef::Curve(Curve {
+                                    signature: None,
+                                    ..
+                                })
+                            )
+                        {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        if !constraint_inputs.insert((target, *ch)) {
+                            return Err(Status::error("BINDING_CONFLICT", target));
+                        }
+                        BoundOutput::Computed
+                    }
                     (
                         FunctionDef::Curve(curve),
                         Target::Timeline {

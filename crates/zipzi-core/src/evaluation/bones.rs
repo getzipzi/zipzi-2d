@@ -7,6 +7,86 @@ use crate::{
 
 use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
 
+fn drives_constraints(doc: &impl EvaluationModel) -> bool {
+    doc.character_calls().is_some_and(|state| {
+        state
+            .function_applications(crate::function::CHARACTER_INSTANCE)
+            .any(|a| crate::function::constraint_input(a).is_some())
+    })
+}
+
+/// Sample only the pure sources, leaving channel precedence, activation and
+/// consumption of pending Slider writes to the ordered solver.
+pub fn sample_constraint_inputs(
+    doc: &impl EvaluationModel,
+    value: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
+    if !drives_constraints(doc) {
+        return Ok(None);
+    }
+    let mut args = crate::function::Arguments::new();
+    for id in doc.parameter_order() {
+        let domain = doc.control_domain(id).unwrap();
+        let v = value(id).unwrap_or(domain.default_value);
+        if !v.is_finite() {
+            return Err(Status::error("NON_FINITE", id));
+        }
+        args.insert(id.clone(), super::parameters::normalize(domain, v).0);
+    }
+    let resolved;
+    let controls = match (controls, super::parameters::control_program(doc)) {
+        (None, Some(p)) => {
+            resolved = p.apply_controls(&mut args)?;
+            Some(&resolved)
+        }
+        _ => controls,
+    };
+    resolve_constraint_inputs(doc.character_calls().unwrap(), &args, controls)
+}
+
+pub(super) fn constraint_inputs(
+    doc: &impl EvaluationModel,
+    values: impl Iterator<Item = f32>,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
+    if !drives_constraints(doc) {
+        return Ok(None);
+    }
+    let state = doc.character_calls().unwrap();
+    let args = doc.parameter_order().iter().cloned().zip(values).collect();
+    resolve_constraint_inputs(state, &args, controls)
+}
+
+fn resolve_constraint_inputs(
+    state: &crate::state::DocumentState,
+    args: &crate::function::Arguments,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
+    use crate::function::{constraint_input, CHARACTER_INSTANCE};
+    let mut inputs = crate::skeleton::ConstraintInputs::new();
+    for (app, sample) in
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, |a| {
+            constraint_input(a).is_some()
+        })?
+    {
+        let (target, ch) = constraint_input(app).unwrap();
+        if let Some(v) = sample.scalar() {
+            if !v.is_finite()
+                || match ch {
+                    crate::skeleton::ConstraintChannel::Mix => !(0.0..=1.).contains(&v),
+                    crate::skeleton::ConstraintChannel::Time => v < 0.,
+                    _ => false,
+                }
+            {
+                return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
+            }
+            inputs.entry(target.to_owned()).or_default().insert(ch, v);
+        }
+    }
+    Ok((!inputs.is_empty()).then_some(inputs))
+}
+
 /// Constrained parent matrix for model authoring at the captured parameter values.
 pub fn bone_world_at(
     doc: &impl EvaluationModel,
@@ -58,11 +138,16 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
+    if prepared.layout.bone_selections.is_empty()
+        && !doc.has_character_bone_calls()
+        && !drives_constraints(doc)
+    {
         return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
+    let drivers = sample_constraint_inputs(doc, |id| values.get(id).copied(), None)?;
     let worlds = rig.pose_worlds(crate::skeleton::RigPoseInput {
+        constraint_inputs: drivers.as_ref(),
         locals: Some(&locals),
         ..Default::default()
     })?;
@@ -75,6 +160,9 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
+    if drives_constraints(doc) {
+        return Ok(doc.parameter_order().to_vec());
+    }
     if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(vec![]);
     }

@@ -31,7 +31,8 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
         super::STAGE_DOCUMENT_VERSION
         | super::SCALAR_DOCUMENT_VERSION
         | super::GRID_DOCUMENT_VERSION
-        | super::DELTA_MIX_DOCUMENT_VERSION => super::functions::decode_staged(text),
+        | super::DELTA_MIX_DOCUMENT_VERSION
+        | super::CONSTRAINT_INPUT_DOCUMENT_VERSION => super::functions::decode_staged(text),
         super::FUNCTION_DOCUMENT_VERSION
         | super::CALLABLE_DOCUMENT_VERSION
         | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),
