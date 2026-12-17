@@ -21,7 +21,27 @@ pub struct GridPoint {
 }
 
 impl GridPoint {
-    /// Resolve against the current definition, never against a cached slot.
+    /// Resolve a stable address against this exact graph. Never retain the
+    /// resulting slot across an axis reorder or a sample insertion.
+    pub fn resolve_slot(&self, graph: &FunctionGraph) -> Result<usize, Status> {
+        macro_rules! resolve {
+            ($grid:expr) => {
+                self.slot(&$grid.output_id, &$grid.axes, &$grid.keyforms, |form| {
+                    &form.samples
+                })
+            };
+        }
+        match graph.functions.get(&self.function_id) {
+            Some(FunctionDef::MeshGrid(grid)) => resolve!(grid),
+            Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
+            Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
+            Some(FunctionDef::WarpGrid(grid)) => resolve!(grid),
+            Some(FunctionDef::RotationGrid(grid)) => resolve!(grid),
+            Some(FunctionDef::BoneGrid(grid)) => resolve!(grid),
+            _ => Err(Status::error("MISSING_FUNCTION", &self.function_id)),
+        }
+    }
+
     pub fn resolve_mut<'a>(
         &self,
         graph: &'a mut FunctionGraph,
@@ -29,12 +49,25 @@ impl GridPoint {
         let Some(FunctionDef::MeshGrid(grid)) = graph.functions.get_mut(&self.function_id) else {
             return Err(Status::error("MISSING_FUNCTION", &self.function_id));
         };
-        let active = grid.axes.iter().filter(|a| !a.unassigned).count();
-        if grid.output_id != self.output_id || active == 0 || self.samples.len() != active {
+        let slot = self.slot(&grid.output_id, &grid.axes, &grid.keyforms, |form| {
+            &form.samples
+        })?;
+        Ok(&mut grid.keyforms[slot])
+    }
+
+    fn slot<K>(
+        &self,
+        output: &str,
+        axes: &[GridAxis],
+        cells: &[K],
+        samples: impl Fn(&K) -> &[String],
+    ) -> Result<usize, Status> {
+        let active = axes.iter().filter(|a| !a.unassigned).count();
+        if output != self.output_id || active == 0 || self.samples.len() != active {
             return Err(Status::error("INVALID_GRID_ADDRESS", &self.output_id));
         }
         let mut slot = 0usize;
-        for axis in grid.axes.iter().rev().filter(|a| !a.unassigned) {
+        for axis in axes.iter().rev().filter(|a| !a.unassigned) {
             let sample = self
                 .samples
                 .get(&axis.id)
@@ -49,17 +82,18 @@ impl GridPoint {
                 .and_then(|n| n.checked_add(index))
                 .ok_or_else(|| Status::error("INVALID_GRID_ADDRESS", &self.output_id))?;
         }
-        grid.keyforms
-            .get_mut(slot)
-            .filter(|form| {
-                form.samples.len() == active
-                    && grid
-                        .axes
+        cells
+            .get(slot)
+            .map(samples)
+            .filter(|ids| {
+                ids.len() == active
+                    && axes
                         .iter()
                         .filter(|a| !a.unassigned)
-                        .zip(&form.samples)
+                        .zip(ids.iter())
                         .all(|(axis, sample)| self.samples.get(&axis.id) == Some(sample))
             })
+            .map(|_| slot)
             .ok_or_else(|| Status::error("INVALID_GRID_ADDRESS", &self.output_id))
     }
 }
@@ -349,5 +383,123 @@ impl<'a> PreparedMeshGrid<'a> {
         };
         validate_grid(self.id, &grid)?;
         Ok(grid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zipzi_contract::{
+        function::OrdinaryGrid,
+        model::{BoneKeyform, GlueKeyform, PartKeyform, RotationKeyform, WarpKeyform},
+    };
+
+    #[test]
+    fn six_grid_payloads_share_addressing_and_selection() {
+        let axis = |prefix: &str, unassigned| GridAxis {
+            id: prefix.into(),
+            unassigned,
+            samples: (0..=1)
+                .map(|i| BindingSample {
+                    id: format!("{prefix}{i}"),
+                    value: i as f32,
+                })
+                .collect(),
+        };
+        let mut graph = FunctionGraph::default();
+        let mut address = GridPoint {
+            function_id: String::new(),
+            output_id: "value".into(),
+            samples: BTreeMap::from([("x".into(), "x0".into()), ("y".into(), "y1".into())]),
+        };
+        for reverse in [false, true] {
+            let mut axes = vec![axis("x", false), axis("pending", true), axis("y", false)];
+            if reverse {
+                axes.reverse();
+            }
+            let cells = (0..4)
+                .map(|i| {
+                    vec![
+                        axes[0].samples[i % 2].id.clone(),
+                        axes[2].samples[i / 2].id.clone(),
+                    ]
+                })
+                .collect::<Vec<_>>();
+            let prepared = [0usize, 2].map(|i| SelectionAxis {
+                parameter: usize::from(axes[i].id == "y"),
+                keys: vec![0., 1.],
+                epsilon: 0.001,
+            });
+            let mut selection = selection::Selection::default();
+            selection::select_prepared_with(&prepared, &mut selection, |slot| [0.25, 0.75][slot]);
+            assert!(selection.enabled);
+            let mut insert = |id: &str, def| {
+                graph.functions.insert(id.into(), def);
+            };
+            insert(
+                "mesh",
+                FunctionDef::MeshGrid(MeshGrid {
+                    output_id: "value".into(),
+                    axes: axes.clone(),
+                    vertex_ids: vec![],
+                    keyforms: cells
+                        .iter()
+                        .map(|samples| MeshKeyform {
+                            samples: samples.clone(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                }),
+            );
+            macro_rules! ordinary {
+                ($id:literal,$kind:ident,$form:ident) => {
+                    insert(
+                        $id,
+                        FunctionDef::$kind(OrdinaryGrid {
+                            output_id: "value".into(),
+                            axes: axes.clone(),
+                            keyforms: cells
+                                .iter()
+                                .map(|samples| $form {
+                                    samples: samples.clone(),
+                                    ..Default::default()
+                                })
+                                .collect(),
+                        }),
+                    );
+                };
+            }
+            ordinary!("part", PartGrid, PartKeyform);
+            ordinary!("bone", BoneGrid, BoneKeyform);
+            ordinary!("warp", WarpGrid, WarpKeyform);
+            ordinary!("rotation", RotationGrid, RotationKeyform);
+            insert(
+                "glue",
+                FunctionDef::GlueGrid(OrdinaryGrid {
+                    output_id: "value".into(),
+                    axes: axes.clone(),
+                    keyforms: cells
+                        .iter()
+                        .map(|samples| GlueKeyform {
+                            samples: samples.clone(),
+                            intensity: 1.,
+                        })
+                        .collect(),
+                }),
+            );
+            for id in graph.functions.keys() {
+                address.function_id = id.clone();
+                let slot = address.resolve_slot(&graph).unwrap();
+                assert_eq!(slot, if reverse { 1 } else { 2 });
+                let index = selection.indices.iter().position(|s| *s == slot).unwrap();
+                assert_eq!(selection.weights[index], 0.75 * 0.75);
+                let mut missing = address.clone();
+                missing.samples.insert("x".into(), "deleted".into());
+                assert_eq!(
+                    missing.resolve_slot(&graph).unwrap_err().code,
+                    "MISSING_SAMPLE"
+                );
+            }
+        }
     }
 }

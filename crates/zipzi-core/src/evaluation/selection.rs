@@ -95,33 +95,20 @@ pub(super) fn select<'a>(
     binding: &[crate::types::BindingAxis],
     out: &'a mut Selection,
 ) -> &'a Selection {
-    out.indices.clear();
-    out.weights.clear();
-    out.indices.push(0);
-    out.weights.push(1.0);
-    out.enabled = true;
-    let mut stride = 1;
-    for axis in binding.iter().filter(|a| !a.parameter_id.is_empty()) {
-        let p = doc.control_domain(&axis.parameter_id).unwrap();
-        let epsilon = 0.1f32.powi(p.decimal_places);
-        let segment = find_key_segment(
-            values[&axis.parameter_id],
-            &axis.keys,
-            epsilon,
-            epsilon * 1.5,
-        );
-        out.enabled &= !segment.is_outside;
-        let count = out.indices.len();
-        for i in 0..count {
-            out.indices[i] += segment.index as usize * stride;
-            if segment.weight != 0.0 {
-                out.indices.push(out.indices[i] + stride);
-                out.weights.push(out.weights[i] * segment.weight);
-                out.weights[i] *= 1.0 - segment.weight;
-            }
-        }
-        stride *= axis.keys.len();
-    }
+    select_grid(
+        binding
+            .iter()
+            .filter(|a| !a.parameter_id.is_empty())
+            .map(|axis| {
+                let p = doc.control_domain(&axis.parameter_id).unwrap();
+                (
+                    &axis.keys[..],
+                    values[&axis.parameter_id],
+                    0.1f32.powi(p.decimal_places),
+                )
+            }),
+        out,
+    );
     out
 }
 
@@ -140,19 +127,24 @@ pub(super) fn select_prepared_with(
     out: &mut Selection,
     values: impl Fn(usize) -> f32,
 ) {
+    select_grid(
+        axes.iter()
+            .map(|axis| (&axis.keys[..], values(axis.parameter), axis.epsilon)),
+        out,
+    );
+}
+
+/// Expand active axes in declaration order. Both direct and prepared
+/// consumers use this order for floating-point accumulation and storage.
+fn select_grid<'a>(axes: impl Iterator<Item = (&'a [f32], f32, f32)>, out: &mut Selection) {
     out.indices.clear();
     out.weights.clear();
     out.indices.push(0);
     out.weights.push(1.0);
     out.enabled = true;
     let mut stride = 1;
-    for axis in axes {
-        let segment = find_key_segment(
-            values(axis.parameter),
-            &axis.keys,
-            axis.epsilon,
-            axis.epsilon * 1.5,
-        );
+    for (keys, value, epsilon) in axes {
+        let segment = find_key_segment(value, keys, epsilon, epsilon * 1.5);
         out.enabled &= !segment.is_outside;
         let count = out.indices.len();
         for i in 0..count {
@@ -163,7 +155,7 @@ pub(super) fn select_prepared_with(
                 out.weights[i] *= 1.0 - segment.weight;
             }
         }
-        stride *= axis.keys.len();
+        stride *= keys.len();
     }
 }
 
