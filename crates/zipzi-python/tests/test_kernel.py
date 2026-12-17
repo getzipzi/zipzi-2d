@@ -1848,8 +1848,15 @@ class Lifecycle(ObservationCases):
             inputs = {joy: 1., smile: 0., eye: 1.}
             outputs = ('apply-NarrowEyes',)
             query = v.QueryFunctionControls(inputs=inputs, outputs=outputs)
+            weights = v.QueryFunctionWeightConnections(application=outputs[0], offset=0, limit=32)
 
             def check(reader, delta):
+                options = reader.query(weights).value
+                self.assertEqual(options['unit'], 'weight')
+                sources = {row['value']['input']: row for row in options['records']
+                           if row['value']['kind'] == 'input'}
+                self.assertEqual(sources[eye]['error']['code'], 'CONTROL_CYCLE')
+                self.assertEqual(sources[joy]['suggested_mapping']['op'], 'remap')
                 result = reader.query(query).value
                 controls_only = reader.query(replace(query, outputs=())).value
                 self.assertFalse(controls_only['outputs'])

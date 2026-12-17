@@ -628,6 +628,16 @@ class QueryFunctionConnections(Query):
     limit: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionWeightConnections(Query):
+    """Page sources for an existing character application's Weight.
+    Includes suggested mappings and feedback errors. Limit is 1 to 32.
+    """
+    _variant = 'function_weight_connections'
+    application: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionSamples(Query):
     """Sample a composite without playback or events. Supply every declared
     input in native units. An empty outputs list requests all outputs.
@@ -856,11 +866,11 @@ __all__ = [
     'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
     'OperationSaveUpgradeCopy', 'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities',
     'QuerySummary', 'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition',
-    'QueryFunctionConnections', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources',
-    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
-    'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryFunctionConnections', 'QueryFunctionWeightConnections', 'QueryFunctionSamples', 'QueryFunctionControls',
+    'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
+    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
+    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
+    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
+    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
+    'QueryObjects', 'QueryCollection',
 ]

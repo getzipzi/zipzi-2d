@@ -364,3 +364,84 @@ fn connection_pages_explain_type_and_control_cycles_without_an_edit() {
         .is_err());
     assert_eq!(session.history_state(), history);
 }
+
+#[test]
+fn property_driver_maps_a_control_to_weight_and_rejects_feedback() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let original = doc.function_data().unwrap();
+    let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap().id.clone();
+    let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
+    let application = "apply-NarrowEyes";
+    let page = doc.weight_connections(application, 0, 32).unwrap();
+    assert_eq!(page.unit, Unit::Weight);
+    let source = |id: &str| {
+        page.records
+            .iter()
+            .find(|r| matches!(&r.value,FunctionValue::Input{input} if input==id))
+            .unwrap()
+    };
+    assert_eq!(source(&eye).error.as_ref().unwrap().code, "CONTROL_CYCLE");
+    assert!(source(&eye).suggested_mapping.is_none());
+    assert_eq!(
+        source(&joy).suggested_mapping,
+        Some(ScalarOp::Remap {
+            input: Unit::Control,
+            unit: Unit::Weight
+        })
+    );
+    let binding = doc
+        .function_program()
+        .unwrap()
+        .weight_binding(application)
+        .unwrap();
+    let plan = |id: &str| {
+        binding.remap(
+            source(id).value.clone(),
+            source(id).unit,
+            [0., 1.],
+            [0., 0.5],
+        )
+    };
+    let baseline = session.history_state();
+    assert!(prepared(&session, |c| c.edit_function_batch(plan(&eye))).is_err());
+    assert_eq!(session.history_state(), baseline);
+    let (_, change) = prepared(&session, |c| c.edit_function_batch(plan(&joy))).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let value = |joy_value| {
+        let mut values = Arguments::from([(joy.clone(), joy_value), (eye.clone(), 0.5)]);
+        let frame = doc.apply_character_controls(&mut values).unwrap().unwrap();
+        let actual = frame
+            .contributions
+            .iter()
+            .find(|c| c.application == application)
+            .unwrap();
+        assert_eq!(actual.weight, Some(0.5 * joy_value));
+        values[&eye]
+    };
+    assert!((value(1.) - 0.45).abs() < 1e-5);
+    assert!((value(0.5) - 0.4875).abs() < 1e-5);
+    let mapped = doc
+        .function_program()
+        .unwrap()
+        .weight_binding(application)
+        .unwrap();
+    assert!(mapped.before_mapping.is_none());
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(mapped.connect(binding.current))
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    check(session.snapshot().document(), 1., 0.5, 0.4, 0.4);
+    session.undo(session.version()).unwrap();
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        original
+    );
+}

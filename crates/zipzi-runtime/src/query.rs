@@ -499,6 +499,14 @@ pub(crate) fn read(
             &s.function_connections(&owner, &call, &port, offset, limit)?,
             &mut remaining,
         )?,
+        Query::FunctionWeightConnections {
+            application,
+            offset,
+            limit,
+        } => bounded(
+            &s.weight_connections(&application, offset, limit)?,
+            &mut remaining,
+        )?,
         Query::FunctionSamples {
             definition,
             inputs,

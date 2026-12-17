@@ -7,7 +7,7 @@ use std::sync::Arc;
 mod connections;
 #[path = "controls.rs"]
 mod controls;
-pub use connections::{ConnectionSource, FunctionConnections};
+pub use connections::{ConnectionSource, FunctionBinding, FunctionConnections};
 pub(super) use controls::ControlPlan;
 pub use controls::{ControlContribution, ControlFrame, ControlWorkspace};
 

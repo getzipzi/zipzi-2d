@@ -1051,3 +1051,63 @@ fn removing_mapping_releases_parameter() {
     b.remove_parameter(&axis).unwrap();
     b.freeze().unwrap();
 }
+
+#[test]
+fn property_driver_retimes_only_the_selected_blink_and_reconnects_the_curve() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = setup(&io);
+    let owner = format!("motion/{HAPPY}");
+    let binding = |model: &DocumentState| {
+        model
+            .function_program()
+            .unwrap()
+            .argument_binding(&owner, "blink", "time")
+            .unwrap()
+    };
+    let doc = session.snapshot().document();
+    let original = doc.function_data().unwrap();
+    let port = binding(doc);
+    assert_eq!(port.unit, Unit::Seconds);
+    assert!(matches!(port.current, FunctionValue::Output { .. }));
+    let edits = port.remap(
+        port.current.clone(),
+        port.unit,
+        [0., 10. / 30.],
+        [0., 5. / 30.],
+    );
+    let (_, change) = prepared(&session, |c| c.edit_function_batch(edits)).unwrap();
+    session.publish(change).unwrap();
+    let check = |doc: &DocumentState| {
+        assert_frame(doc, HAPPY, 48, 0.5, 9.);
+        assert_frame(doc, IDLE, 20, 0., 18.);
+        assert_eq!(binding(doc).before_mapping.as_ref(), Some(&port.current));
+        let graph = doc.function_data().unwrap().function_graph;
+        for (id, def) in &original.function_graph.functions {
+            if id != &owner {
+                assert_eq!(&graph.functions[id], def, "{id}");
+            }
+        }
+    };
+    check(session.snapshot().document());
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        original
+    );
+    session.redo(session.version()).unwrap();
+    let path = dir.path().join("half-speed.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    let doc = session.snapshot().document();
+    check(doc);
+    let mapped = binding(doc);
+    let reconnect = mapped.connect(mapped.before_mapping.clone().unwrap());
+    let (_, change) = prepared(&session, |c| c.edit_function(reconnect)).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    assert_eq!(binding(doc).current, port.current);
+    assert_frame(doc, HAPPY, 48, 0., 18.);
+    session.undo(session.version()).unwrap();
+    check(session.snapshot().document());
+}

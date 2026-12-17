@@ -1,4 +1,4 @@
-//! Source discovery for an existing local argument. Only the requested page
+//! Source discovery for an existing local argument or control weight. Only the requested page
 //! performs edit validation. No trial builder is published or retained.
 use super::*;
 use crate::state::DocumentState;
@@ -78,46 +78,92 @@ impl FunctionProgram {
     }
 }
 
-fn set_argument(owner: &str, call: &str, port: &str, value: FunctionValue) -> FunctionEdit {
-    FunctionEdit::SetArgument {
-        owner: owner.into(),
-        call: call.into(),
-        argument: FunctionArgument {
-            port: port.into(),
-            value,
-        },
-    }
+/// Resolved on one snapshot. Replacing the source keeps the destination's
+/// identity, application order, blend and sampled output intact.
+#[derive(Debug, Clone)]
+pub struct FunctionBinding {
+    pub current: FunctionValue,
+    pub unit: Unit,
+    pub before_mapping: Option<FunctionValue>,
+    destination: Destination,
 }
 
-impl ConnectionSource {
-    /// Build the explicit adapter offered by the source menu. The caller
-    /// chooses both endpoint pairs before submitting this as one edit batch.
+#[derive(Debug, Clone)]
+enum Destination {
+    Argument {
+        owner: String,
+        call: String,
+        port: String,
+    },
+    Weight {
+        id: String,
+        call: String,
+        output: String,
+        parameter: String,
+        blend: crate::document::ExpressionBlend,
+    },
+}
+
+impl FunctionBinding {
+    fn owner(&self) -> &str {
+        match &self.destination {
+            Destination::Argument { owner, .. } => owner,
+            Destination::Weight { .. } => CHARACTER_INSTANCE,
+        }
+    }
+
+    pub fn connect(&self, value: FunctionValue) -> FunctionEdit {
+        match &self.destination {
+            Destination::Argument { owner, call, port } => FunctionEdit::SetArgument {
+                owner: owner.clone(),
+                call: call.clone(),
+                argument: FunctionArgument {
+                    port: port.clone(),
+                    value,
+                },
+            },
+            Destination::Weight {
+                id,
+                call,
+                output,
+                parameter,
+                blend,
+            } => FunctionEdit::ApplyControl {
+                id: id.clone(),
+                call: call.clone(),
+                output: output.clone(),
+                parameter: parameter.clone(),
+                blend: *blend,
+                weight: value,
+            },
+        }
+    }
+
+    /// Insert a local Remap without changing the previous producer. This
+    /// also handles same-unit adapters such as retiming one motion instance.
     pub fn remap(
         &self,
-        owner: &str,
-        call: &str,
-        port: &str,
+        source: FunctionValue,
+        input: Unit,
         from: [f32; 2],
         to: [f32; 2],
-    ) -> Result<Vec<FunctionEdit>, Status> {
-        let Some(operation @ ScalarOp::Remap { input, unit }) = self.suggested_mapping else {
-            return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", port));
-        };
+    ) -> Vec<FunctionEdit> {
+        let unit = self.unit;
         let literal = |port: &str, unit, value| FunctionArgument {
             port: port.into(),
             value: FunctionValue::Constant { unit, value },
         };
         let id = uuid::Uuid::new_v4().to_string();
-        Ok(vec![
+        vec![
             FunctionEdit::AddScalarOp {
-                owner: owner.into(),
+                owner: self.owner().into(),
                 id: id.clone(),
                 function: uuid::Uuid::new_v4().to_string(),
-                operation,
+                operation: ScalarOp::Remap { input, unit },
                 arguments: vec![
                     FunctionArgument {
                         port: "x".into(),
-                        value: self.value.clone(),
+                        value: source,
                     },
                     literal("from", input, from[0]),
                     literal("to", input, from[1]),
@@ -125,27 +171,135 @@ impl ConnectionSource {
                     literal("end", unit, to[1]),
                 ],
             },
-            set_argument(
-                owner,
-                call,
-                port,
-                FunctionValue::Output {
-                    call: id,
-                    output: ScalarOp::OUTPUT.into(),
-                },
-            ),
-        ])
+            self.connect(FunctionValue::Output {
+                call: id,
+                output: ScalarOp::OUTPUT.into(),
+            }),
+        ]
+    }
+}
+
+impl FunctionProgram {
+    fn binding(
+        &self,
+        scope: &Composite,
+        destination: Destination,
+        unit: Unit,
+        current: &Argument,
+    ) -> FunctionBinding {
+        let before_mapping = match current {
+            Argument::Output { call_id, .. } => scope
+                .calls
+                .iter()
+                .find(|c| c.id == *call_id)
+                .filter(|c| {
+                    matches!(self.definition(&c.function_id),
+                    Some(FunctionDef::ScalarOp(ScalarOp::Remap { input, .. })) if *input == unit)
+                })
+                .map(|c| FunctionValue::from(&c.arguments["x"])),
+            _ => None,
+        };
+        FunctionBinding {
+            unit,
+            current: current.into(),
+            before_mapping,
+            destination,
+        }
+    }
+
+    pub fn argument_binding(
+        &self,
+        owner: &str,
+        call: &str,
+        port: &str,
+    ) -> Result<FunctionBinding, Status> {
+        let Some(FunctionDef::Composite(scope)) = self.definition(owner) else {
+            return Err(Status::error("MISSING_COMPOSITE", owner));
+        };
+        let dest = scope
+            .calls
+            .iter()
+            .find(|c| c.id == call)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call))?;
+        let unit = self
+            .scalar_inputs(&dest.function_id)
+            .into_iter()
+            .find(|(p, _)| *p == port)
+            .map(|(_, u)| u)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", port))?;
+        Ok(self.binding(
+            scope,
+            Destination::Argument {
+                owner: owner.into(),
+                call: call.into(),
+                port: port.into(),
+            },
+            unit,
+            &dest.arguments[port],
+        ))
+    }
+
+    pub fn weight_binding(&self, id: &str) -> Result<FunctionBinding, Status> {
+        let Some(FunctionDef::Composite(scope)) = self.definition(CHARACTER_INSTANCE) else {
+            return Err(Status::error("MISSING_COMPOSITE", CHARACTER_INSTANCE));
+        };
+        let app = self
+            .instances()
+            .get(CHARACTER_INSTANCE)
+            .and_then(|i| i.applications.iter().find(|a| a.id == id))
+            .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))?;
+        let (Target::Control { input_id, .. }, Some(mix)) = (&app.target, &app.control) else {
+            return Err(Status::error("INVALID_CONTROL_APPLICATION", id));
+        };
+        let export = scope
+            .outputs
+            .iter()
+            .find(|e| e.id == app.output_id)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+        Ok(self.binding(
+            scope,
+            Destination::Weight {
+                id: id.into(),
+                call: export.call_id.clone(),
+                output: export.output_id.clone(),
+                parameter: input_id.clone(),
+                blend: mix.blend,
+            },
+            Unit::Weight,
+            &mix.weight,
+        ))
     }
 }
 
 impl DocumentState {
-    /// Query an existing destination on a frozen document or Draft snapshot.
-    /// Fixed values can always be entered separately in the destination unit.
     pub fn function_connections(
         &self,
         owner: &str,
         call: &str,
         port: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<FunctionConnections, Status> {
+        let program = self.function_snapshot()?;
+        let binding = program.argument_binding(owner, call, port)?;
+        self.connection_page(&program, binding, offset, limit)
+    }
+
+    pub fn weight_connections(
+        &self,
+        application: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<FunctionConnections, Status> {
+        let program = self.function_snapshot()?;
+        let binding = program.weight_binding(application)?;
+        self.connection_page(&program, binding, offset, limit)
+    }
+
+    fn connection_page(
+        &self,
+        program: &FunctionProgram,
+        binding: FunctionBinding,
         offset: usize,
         limit: usize,
     ) -> Result<FunctionConnections, Status> {
@@ -155,29 +309,25 @@ impl DocumentState {
                 "Connection page size must be 1–32",
             ));
         }
-        let program = self.function_snapshot()?;
+        let owner = binding.owner();
         let Some(FunctionDef::Composite(scope)) = program.definition(owner) else {
             return Err(Status::error("MISSING_COMPOSITE", owner));
         };
-        let dest = scope
-            .calls
-            .iter()
-            .find(|c| c.id == call)
-            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call))?;
-        let unit = program
-            .scalar_inputs(&dest.function_id)
-            .into_iter()
-            .find(|(p, _)| *p == port)
-            .map(|(_, u)| u)
-            .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", port))?;
-        let current = FunctionValue::from(&dest.arguments[port]);
+        let unit = binding.unit;
         let mut sources = program.scalar_sources(owner, scope).skip(offset);
         let mut records = Vec::new();
         for mut source in sources.by_ref().take(limit) {
             if unit != source.unit {
                 source.error = Some(Status::error(
                     "INCOMPATIBLE_FUNCTION_INPUT",
-                    format!("{owner}/{call}/{port} ({:?} → {unit:?})", source.unit),
+                    match &binding.destination {
+                        Destination::Argument { call, port, .. } => {
+                            format!("{owner}/{call}/{port} ({:?} → {unit:?})", source.unit)
+                        }
+                        Destination::Weight { id, .. } => {
+                            format!("{owner}/{id}/weight ({:?} → {unit:?})", source.unit)
+                        }
+                    },
                 ));
                 if !source.requires_session {
                     source.suggested_mapping = Some(ScalarOp::Remap {
@@ -187,7 +337,8 @@ impl DocumentState {
                     // A unit conversion cannot fix cycles or a locked target.
                     // Probe a valid interval before offering the mapping.
                     let mut trial = self.builder();
-                    let edits = source.remap(owner, call, port, [0., 1.], [0., 1.])?;
+                    let edits =
+                        binding.remap(source.value.clone(), source.unit, [0., 1.], [0., 1.]);
                     if let Err(e) = trial
                         .edit_function_batch(edits)
                         .and_then(|_| trial.preview())
@@ -199,16 +350,17 @@ impl DocumentState {
             } else {
                 let mut builder = self.builder();
                 source.error = builder
-                    .edit_function(set_argument(owner, call, port, source.value.clone()))
+                    .edit_function(binding.connect(source.value.clone()))
                     .and_then(|_| builder.preview())
                     .err();
             }
             records.push(source);
         }
         let next_offset = sources.next().map(|_| offset + records.len());
+        drop(sources);
         Ok(FunctionConnections {
             unit,
-            current,
+            current: binding.current,
             records,
             next_offset,
         })

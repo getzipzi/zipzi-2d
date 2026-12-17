@@ -23573,6 +23573,41 @@
           "rust_name": "FunctionConnections"
         },
         {
+          "doc": "Page sources for an existing character application's Weight.\nIncludes suggested mappings and feedback errors. Limit is 1 to 32.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_weight_connections",
+          "rust_name": "FunctionWeightConnections"
+        },
+        {
           "doc": "Sample a composite without playback or events. Supply every declared\ninput in native units. An empty outputs list requests all outputs.\nEach result includes the leaf ID, call path, arguments and typed value.",
           "fields": [
             {
@@ -33469,6 +33504,12 @@
       ],
       [
         "FunctionConnections",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionWeightConnections",
         {
           "shape": "record"
         }

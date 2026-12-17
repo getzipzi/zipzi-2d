@@ -432,3 +432,9 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 普通保存、另存和升级副本现在统一写入 v57。打开历史工程即可在内存中编辑数值函数。文件版本与内容历史分开，只有发布成功才更新文件版本。升级副本仍要求目标路径未占用。v53–56 入口在组装前拒绝新运算和输出显示名。
 
 工程组 350 项通过、7 项忽略，SDK 工程组 27 项、运行时升级 1 项、编辑器升级 5 项通过。覆盖首次覆盖提示取消、另存副本和再次保存。安装包 Connected 组 111 项、恢复 15 项和真实 Editor 宿主 82 项通过，包含历史 Joy 工程直接增加数值函数、查询 Draft、Undo、Redo、保存和重开。
+
+### 4.1 · 1 实参和应用权重
+
+[FunctionBinding](../../crates/zipzi-core/src/function/program/connections.rs) 从冻结图解析调用实参或角色应用权重。可直接改线、插入带两端范围的 Remap，或在单位相同时重接映射前的来源。使用现有 SetArgument 或 ApplyControl 和 AddScalarOp 批量提交。FunctionWeightConnections 和 FunctionConnections 共用分页、试接和环检查。Python Local 和 Connected 均通过。
+
+SDK 验证 Happy 第 48 帧的 Blink 从第 10 帧变为第 5 帧，眼睛从 0 变为 0.5，眼皮骨角度从 18° 变为 9°。Idle 第 20 帧、Blink 和原曲线所有键保持原样。保存重开可接回原曲线。Joy 经 [0,1] → [0,0.5] 映射控制眼睛应用的权重，EyeOpen 反接自己会返回 CONTROL_CYCLE，失败不入历史。
