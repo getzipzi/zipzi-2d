@@ -1762,6 +1762,23 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertEqual(session.query(sample).value, result)
 
+            extract = v.FunctionEditExtractPure(owner='response', definition='shared',
+                                                name='Shared', call='nested', calls=('eye', 'cheek'))
+            with session.draft('Extract both branches') as draft:
+                draft.apply(v.CommandFunction(edits=(extract,)))
+                nested = draft.query(sample).value
+                for port in ('eye', 'cheek'):
+                    self.assertEqual(tuple(nested[port]['path']), ('nested', port))
+                    self.assertEqual(nested[port]['value'], result[port]['value'])
+            session.undo()
+            self.assertEqual(session.query(sample).value, result)
+            session.redo()
+            with session.save() as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(sample).value, nested)
+
     def test_scalar_grid_expands_a_slice_and_reopens_by_sample_identity(self):
         def gid(n):
             return f'58000000-0000-4000-8000-{n:012}'
