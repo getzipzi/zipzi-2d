@@ -1,0 +1,98 @@
+{
+  "skeleton": {
+    "spine": "4.3.26",
+    "referenceScale": 100
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "spring",
+      "parent": "root"
+    }
+  ],
+  "slots": [
+    {
+      "name": "sprite",
+      "bone": "spring",
+      "attachment": "tile"
+    },
+    {
+      "name": "empty",
+      "bone": "root"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "sprite": {
+          "tile": {
+            "width": 2,
+            "height": 2,
+            "sequence": {
+              "count": 2,
+              "start": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "alt",
+      "attachments": {
+        "sprite": {
+          "tile": {
+            "path": "tile0",
+            "width": 2,
+            "height": 2
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "seq": {
+      "attachments": {
+        "default": {
+          "sprite": {
+            "tile": {
+              "sequence": [
+                {
+                  "index": 0
+                },
+                {
+                  "time": 0.5,
+                  "mode": "loop",
+                  "index": 1,
+                  "delay": 0.125
+                },
+                {
+                  "time": 1,
+                  "index": 0
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "hide": {
+      "slots": {
+        "sprite": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "tile"
+            },
+            {
+              "time": 0.5,
+              "name": null
+            }
+          ]
+        }
+      }
+    }
+  }
+}

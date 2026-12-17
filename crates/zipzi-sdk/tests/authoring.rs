@@ -475,6 +475,7 @@ mod physics_authoring;
 mod physics_editing;
 
 mod mesh_deform_motion;
+mod frame_animation;
 mod support;
 
 #[path = "motion_library.rs"]
