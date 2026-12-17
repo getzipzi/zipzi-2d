@@ -196,3 +196,35 @@ impl Document {
         self.plan_functions(edits)
     }
 }
+
+impl Document {
+    pub fn plan_delta_links(
+        &self,
+        id: &str,
+        mix: zipzi_core::BlendConstraintMix,
+        constraints: Vec<String>,
+    ) -> Result<EditPreview<FunctionTarget>> {
+        self.ensure_authoring_idle()?;
+        ensure!(
+            !self.has_pending_edit(),
+            "Finish the pending edit before changing the delta"
+        );
+        let mut binding = self
+            .model()
+            .blend_binding(id)
+            .ok_or_else(|| anyhow::anyhow!("MISSING_BINDING"))?
+            .clone();
+        binding.constraint_mix = mix;
+        binding.constraint_ids = constraints;
+        Ok(EditPreview::prepare(
+            &self.session,
+            "Edit delta constraints",
+            None,
+            |commands| {
+                commands
+                    .replace_blend_binding(binding)
+                    .map(|_| FunctionTarget(self.tabs.generation, None))
+            },
+        )?)
+    }
+}

@@ -190,6 +190,7 @@ impl FunctionEditor {
             at: view.cursor,
             revision: model.content_id(),
         };
+        self.delta_links(channels, &model, &address);
         let axis_id = axis.id.clone();
         if !channels.inspector && !view.linked_preview {
             let panel = cx.weak_entity();

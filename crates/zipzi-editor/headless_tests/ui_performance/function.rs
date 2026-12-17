@@ -3565,3 +3565,53 @@ fn weight_grid_review_axes_and_replace_source_atomically(cx: &mut TestAppContext
             .is_none()
     );
 }
+
+#[gpui_kit::test]
+fn delta_mix_controls_one_binding_of_a_shared_table(cx: &mut TestAppContext) {
+    use zipzi_core::BlendConstraintMix::{Minimum, Multiply};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v1/shared-table-v48.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.save(&dir.path().join("upgraded.zipzi")).unwrap();
+    let model = doc.skeletal_document();
+    let users = model.blend_binding_order();
+    let first = &users[0];
+    let second = &users[1];
+    let table = &model.blend_binding(first).unwrap().key_table_id;
+    assert_eq!(table, &model.blend_binding(second).unwrap().key_table_id);
+    let axis = &model.blend_key_table(table).unwrap().parameter_id;
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+        w.click(format!("delta-mix-{second}"), cx);
+        w.render_frame(cx);
+        w.click(format!("delta-mode-{second}-Multiply"), cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (1, 0));
+        let state = doc.skeletal_document();
+        assert_eq!(state.blend_binding(first).unwrap().constraint_mix, Minimum);
+        assert_eq!(
+            state.blend_binding(second).unwrap().constraint_mix,
+            Multiply
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        let restored = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(restored.blend_binding(second), model.blend_binding(second));
+    });
+}
