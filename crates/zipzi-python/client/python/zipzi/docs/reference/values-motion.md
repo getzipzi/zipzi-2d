@@ -127,6 +127,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
 - [zipzi.values.ScalarGrid](values-motion.md#zipzi-values-scalargrid)
 - [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
+- [zipzi.values.ScalarOpPeriodic](values-motion.md#zipzi-values-scalaropperiodic)
 - [zipzi.values.ScalarOpIdentity](values-motion.md#zipzi-values-scalaropidentity)
 - [zipzi.values.ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant)
 - [zipzi.values.ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp)
@@ -2176,7 +2177,23 @@ class ScalarOp(Value)
 
 ScalarOp variants; inspect subclasses for constructors.
 
-Variants: [ScalarOpIdentity](values-motion.md#zipzi-values-scalaropidentity), [ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant), [ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp), [ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd), [ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract), [ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply), [ScalarOpMin](values-motion.md#zipzi-values-scalaropmin), [ScalarOpMax](values-motion.md#zipzi-values-scalaropmax), [ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp), [ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
+Variants: [ScalarOpPeriodic](values-motion.md#zipzi-values-scalaropperiodic), [ScalarOpIdentity](values-motion.md#zipzi-values-scalaropidentity), [ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant), [ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp), [ScalarOpAdd](values-motion.md#zipzi-values-scalaropadd), [ScalarOpSubtract](values-motion.md#zipzi-values-scalaropsubtract), [ScalarOpMultiply](values-motion.md#zipzi-values-scalaropmultiply), [ScalarOpMin](values-motion.md#zipzi-values-scalaropmin), [ScalarOpMax](values-motion.md#zipzi-values-scalaropmax), [ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp), [ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
+
+<a id="zipzi-values-scalaropperiodic"></a>
+
+## zipzi.values.ScalarOpPeriodic
+
+```python
+class ScalarOpPeriodic(ScalarOp)
+```
+
+A stateless oscillator sampled at an explicit time in seconds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `preset` | `common.BreathDef` | Required |  |
+
+Related: [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef), [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
 
 <a id="zipzi-values-scalaropidentity"></a>
 

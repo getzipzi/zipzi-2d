@@ -11,6 +11,9 @@ pub(super) fn validate(id: &str, op: ScalarOp) -> Result<(), Status> {
         {
             Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", id))
         }
+        ScalarOp::Periodic { preset } if !preset.valid() => {
+            Err(Status::error("INVALID_FUNCTION_PERIOD", id))
+        }
         ScalarOp::Constant { unit, value } if !unit.accepts(value) => {
             Err(Status::error("INVALID_FUNCTION_CONSTANT", id))
         }
@@ -79,6 +82,7 @@ pub(super) fn sample(
         }
     }
     let value = match op {
+        ScalarOp::Periodic { preset } => preset.sample(input(0)),
         ScalarOp::Identity { .. } => input(0),
         ScalarOp::Constant { value, .. } => value,
         ScalarOp::Add { .. } => input(0) + input(1),

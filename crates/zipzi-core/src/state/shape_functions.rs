@@ -43,6 +43,7 @@ impl<F> ShapeFunction<F> {
                     .collect(),
             },
             application: Application {
+                rotation_weight: None,
                 control: None,
                 id: id.clone(),
                 output_id: id,

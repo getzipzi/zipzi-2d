@@ -556,6 +556,7 @@ fn control_instance(port: &str) -> Instance {
                 instance_id: CHARACTER_INSTANCE.into(),
                 input_id: "x".into(),
             },
+            rotation_weight: None,
             control: None,
         }],
     }

@@ -1404,13 +1404,14 @@ impl MotionPreview {
         }
         let mut trace = trace;
         let mut observer = trace.as_deref_mut().map(|t| {
-            move |id: &str, before, value, after| {
+            move |id: &str, before, value, weight, after| {
                 t.write(
                     zipzi_core::function::SourceKind::Bone,
                     zipzi_core::function::CHARACTER_INSTANCE,
                     id,
                     crate::Contribution {
                         before: Some(before),
+                        weight: Some(weight),
                         value: Some(value),
                         after: Some(after),
                         ..Default::default()

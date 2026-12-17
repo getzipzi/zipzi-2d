@@ -1916,6 +1916,35 @@ class Lifecycle(ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(query)
 
+    def test_function_v5_periodic_and_independent_bone_weights(self):
+        with self.factory() as runtime:
+            self.assertIn('function_rotation_v5', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v5/turn-v53.zipzi') as job:
+                job.wait(timeout=15)
+            weight = v.PropertyAddressApplicationWeight(application='turn-link')
+            query = v.QueryFunctionConnections(address=weight, offset=0, limit=8)
+            self.assertEqual(session.query(query).value['read_at'], 'bone_base')
+            preset = v.BreathDef(period=4., center=.5, amplitude=.25, phase=0.)
+            edits = (
+                v.FunctionEditSetProperty(address=weight, source=v.FunctionValueOutput(
+                    call='head', output='weight')),
+                v.FunctionEditCreateComposite(id='wave', name='Wave', inputs=(
+                    v.Input(id='t', name='Time', domain=v.DomainValue(unit=v.Unit.SECONDS)),)),
+                v.FunctionEditAddScalarOp(owner='wave', id='read', function='oscillator',
+                    operation=v.ScalarOpPeriodic(preset=preset), arguments=(
+                        v.FunctionArgument(port='time', value=v.FunctionValueInput(input='t')),)),
+                v.FunctionEditExportOutput(owner='wave', id='wave', call='read', output='value'))
+            with session.draft('Weight and periodic') as draft:
+                draft.apply(v.CommandFunction(edits=edits))
+                self.assertEqual(draft.query(query).value['current']['output'], 'weight')
+                for t, expected in enumerate((.5, .75, .5, .25, .5)):
+                    result = draft.query(v.QueryFunctionSamples(
+                        definition='wave', inputs={'t': float(t)}, outputs=())).value
+                    self.assertAlmostEqual(result['wave']['value']['value'], expected, places=6)
+            session.undo()
+            self.assertEqual(session.query(query).value['current']['value'], .5)
+
     def test_function_v5_value_ports_are_independent_and_persist(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             self.assertIn('function_values_v5', runtime.capabilities())

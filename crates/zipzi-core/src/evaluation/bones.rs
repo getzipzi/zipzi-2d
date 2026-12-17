@@ -226,7 +226,7 @@ pub fn sample_bone_base_with_controls(
 
 /// Ordered writes to the pre-motion local pose. Observers consume the original
 /// samples, including values that a later motion or constraint can replace.
-pub type BoneObserver<'a> = &'a mut dyn FnMut(&str, f32, f32, f32);
+pub type BoneObserver<'a> = &'a mut dyn FnMut(&str, f32, f32, f32, f32);
 
 pub fn sample_bone_base_observed(
     doc: &impl EvaluationModel,
@@ -331,12 +331,18 @@ pub(super) fn apply_calls(
     apply_bone_outputs(
         doc,
         locals,
-        state.sample_calls_with_controls(
-            CHARACTER_INSTANCE,
-            &inputs,
-            controls,
-            is_bone_application,
-        )?,
+        state
+            .function_program()
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", CHARACTER_INSTANCE))?
+            .sample_bone_applications(
+                CHARACTER_INSTANCE,
+                &inputs,
+                state
+                    .function_applications(CHARACTER_INSTANCE)
+                    .filter(|a| is_bone_application(a))
+                    .collect(),
+                controls,
+            )?,
         observer,
     )
 }
@@ -361,7 +367,7 @@ pub fn sample_template_bones(
     let outputs = template
         .applications
         .iter()
-        .filter_map(|a| Some((a, samples.get(&a.output_id)?.clone())));
+        .filter_map(|a| Some((a, samples.get(&a.output_id)?.clone(), Some(1.))));
     apply_bone_outputs(doc, &mut locals, outputs, None)?;
     Ok(locals)
 }
@@ -373,6 +379,7 @@ fn apply_bone_outputs<'a>(
         Item = (
             &'a crate::function::Application,
             crate::function::FunctionSample,
+            Option<f32>,
         ),
     >,
     mut observer: Option<BoneObserver<'_>>,
@@ -381,7 +388,11 @@ fn apply_bone_outputs<'a>(
     use crate::skeleton::Channel;
     let Some(rig) = doc.rig() else { return Ok(()) };
     let mut bases = std::collections::HashMap::new();
-    for (application, sample) in outputs {
+    for (application, sample, weight) in outputs {
+        let Some(weight) = weight else { continue };
+        if !(0.0..=1.).contains(&weight) {
+            return Err(Status::error("INVALID_ROTATION_WEIGHT", &application.id));
+        }
         let (
             Target::Timeline {
                 channel:
@@ -401,9 +412,22 @@ fn apply_bone_outputs<'a>(
             .position(|b| b.id == *target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
         let base = *bases.entry(i).or_insert(locals[i]);
-        let after = channel.compose(channel.value(base), value);
+        let after = if weight == 0. {
+            channel.value(locals[i])
+        } else {
+            channel.compose(channel.value(base), value * weight)
+        };
+        if !after.is_finite() {
+            return Err(Status::error("NON_FINITE", &application.id));
+        }
         if let Some(record) = observer.as_deref_mut() {
-            record(&application.id, channel.value(locals[i]), value, after);
+            record(
+                &application.id,
+                channel.value(locals[i]),
+                value,
+                weight,
+                after,
+            );
         }
         channel.set(&mut locals[i], after);
     }

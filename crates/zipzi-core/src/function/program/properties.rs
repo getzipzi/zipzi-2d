@@ -11,6 +11,7 @@ pub enum ReadPosition {
     Control,
     Constraint,
     Physics,
+    BoneBase,
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -86,6 +87,13 @@ impl PropertySlot {
                         source: None,
                     }
                 }
+                DisconnectPolicy::RemoveApplication
+                    if matches!(self.address, PropertyAddress::BoneRotation { .. }) =>
+                {
+                    FunctionEdit::RemoveRotation {
+                        id: self.application.clone().ok_or_else(invalid)?,
+                    }
+                }
                 DisconnectPolicy::RemoveApplication => FunctionEdit::RemoveControl {
                     id: self.application.clone().ok_or_else(|| {
                         Status::error("MISSING_CONTROL_APPLICATION", self.owner())
@@ -135,6 +143,16 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
+            PropertyAddress::BoneRotation { bone, .. } => FunctionEdit::ApplyRotation {
+                id: self
+                    .application
+                    .clone()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                call,
+                output,
+                bone: bone.clone(),
+                weight: self.weight.clone().unwrap_or_else(full),
+            },
             PropertyAddress::Parameter {
                 parameter, blend, ..
             } => FunctionEdit::ApplyControl {
@@ -217,10 +235,36 @@ impl DocumentState {
                     _ => None,
                 };
             }
+            PropertyAddress::BoneRotation { bone, application } => {
+                self.bone(bone)
+                    .ok_or_else(|| Status::error("MISSING_BONE", bone))?;
+                slot.unit = Unit::Degrees;
+                slot.setup = Some(0.);
+                slot.read_at = ReadPosition::BoneBase;
+                slot.disconnect = DisconnectPolicy::RemoveApplication;
+                if let Some(id) = application {
+                    let app = actor()?
+                        .applications
+                        .iter()
+                        .find(|a| a.id == *id && a.rotation_bone() == Some(bone.as_str()))
+                        .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", id))?;
+                    slot.application = Some(id.clone());
+                    slot.current = Some(value(app)?);
+                    slot.weight = app.weight().map(Into::into);
+                }
+            }
             PropertyAddress::ApplicationWeight { application } => {
                 slot.binding = Some(p.weight_binding(application)?);
                 slot.application = Some(application.clone());
-                slot.read_at = ReadPosition::Control;
+                slot.read_at = if actor()?
+                    .applications
+                    .iter()
+                    .any(|a| a.id == *application && a.rotation_bone().is_some())
+                {
+                    ReadPosition::BoneBase
+                } else {
+                    ReadPosition::Control
+                };
                 slot.disconnect = DisconnectPolicy::FullWeight;
                 slot.setup = Some(1.);
             }

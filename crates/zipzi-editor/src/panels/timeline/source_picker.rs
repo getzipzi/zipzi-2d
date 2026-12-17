@@ -137,7 +137,9 @@ fn page(
                 Some(t!("timeline.scalar_remap"))
             } else if matches!(
                 at.address,
-                PropertyAddress::Constraint { .. } | PropertyAddress::Parameter { .. }
+                PropertyAddress::Constraint { .. }
+                    | PropertyAddress::Parameter { .. }
+                    | PropertyAddress::BoneRotation { .. }
             ) {
                 match &source {
                     Some(FunctionValue::Input { .. }) => Some(t!("timeline.scalar_identity")),
@@ -265,6 +267,55 @@ fn page(
                 deferred(m, cx, move |m, w, cx| self::page(m, at, next, w, cx))
             },
         );
+    }
+    menu
+}
+
+pub(crate) fn rotation(
+    mut menu: PopupMenu,
+    owner: WeakEntity<EditorView>,
+    bone: &str,
+    w: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let Some(doc) = host.read(cx).editor.document() else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let mut options = vec![(
+        t!("timeline.call_rotation").into_owned(),
+        PropertyAddress::BoneRotation {
+            bone: bone.into(),
+            application: None,
+        },
+    )];
+    for app in model
+        .function_applications(CHARACTER_INSTANCE)
+        .filter(|a| a.rotation_bone() == Some(bone))
+    {
+        options.push((
+            format!("{} · °", app.id),
+            PropertyAddress::BoneRotation {
+                bone: bone.into(),
+                application: Some(app.id.clone()),
+            },
+        ));
+        options.push((
+            format!("{} · {}", app.id, scalar::unit_name(Unit::Weight)),
+            PropertyAddress::ApplicationWeight {
+                application: app.id.clone(),
+            },
+        ));
+    }
+    for (label, address) in options {
+        let owner = owner.clone();
+        menu = menu.submenu(label, w, cx, move |m, _, cx| {
+            let (address, owner) = (address.clone(), owner.clone());
+            deferred(m, cx, move |m, w, cx| self::menu(m, owner, address, w, cx))
+        });
     }
     menu
 }

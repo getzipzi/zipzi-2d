@@ -115,8 +115,15 @@ struct Trace<'a> {
     override_inputs: Option<&'a Arguments>,
     found: Option<Arguments>,
     controls: Option<&'a ControlFrame>,
+    // Additional local weight ports sampled with the root's exported values.
+    weights: &'a [(usize, &'a str)],
+    weight_values: Vec<Option<f32>>,
 }
 
+#[cfg(test)]
+pub(super) mod counters {
+    std::thread_local! {pub static INVOCATIONS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};}
+}
 impl FunctionProgram {
     pub fn compile(graph: Arc<FunctionGraph>) -> Result<Self, Status> {
         Self::compile_with_ranges(graph, &HashMap::new(), None)
@@ -500,8 +507,7 @@ impl FunctionProgram {
             inspect: self.inspection(root, path),
             path,
             override_inputs: Some(local),
-            found: None,
-            controls: None,
+            ..Default::default()
         };
         let result = self.eval(root, inputs, outputs, &mut vec![], &mut trace)?;
         if trace.found.is_none() {
@@ -595,6 +601,11 @@ impl FunctionProgram {
             demand[j].insert(e.output_id.as_str());
             selected.push((e, j));
         }
+        if path.is_empty() {
+            for &(i, port) in trace.weights {
+                demand[i].insert(port);
+            }
+        }
         let trace_call = trace
             .path
             .strip_prefix(path.as_slice())
@@ -650,6 +661,14 @@ impl FunctionProgram {
             )?;
             results[i].extend(fresh);
         }
+        if path.is_empty() {
+            trace.weight_values.extend(
+                trace
+                    .weights
+                    .iter()
+                    .map(|&(i, port)| results[i][port].scalar()),
+            );
+        }
         Ok(selected
             .into_iter()
             .map(|(e, i)| (e.id.clone(), results[i][&e.output_id].clone()))
@@ -667,6 +686,8 @@ impl FunctionProgram {
         trace: &mut Trace<'_>,
         read: impl Fn(&str, &str) -> Option<f32>,
     ) -> Result<Samples, Status> {
+        #[cfg(test)]
+        counters::INVOCATIONS.set(counters::INVOCATIONS.get() + 1);
         let mut sampled = Samples::new();
         let mut args = Arguments::new();
         let mut active = true;
@@ -913,7 +934,7 @@ impl FunctionProgram {
         other: &Self,
         owner: &str,
         output: &str,
-        mix: Option<&ControlMix>,
+        weight: Option<&Argument>,
     ) -> bool {
         let mut pending = vec![(owner, output)];
         let mut seen = HashSet::new();
@@ -942,11 +963,7 @@ impl FunctionProgram {
             }
             let mut edges = vec![(&e.call_id, &e.output_id)];
             if id == owner {
-                if let Some(ControlMix {
-                    weight: Argument::Output { call_id, output_id },
-                    ..
-                }) = mix
-                {
+                if let Some(Argument::Output { call_id, output_id }) = weight {
                     edges.push((call_id, output_id));
                 }
             }

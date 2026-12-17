@@ -233,3 +233,130 @@ pub fn center(c: &mut Commands) -> Result<(), Status> {
     });
     c.edit_function_batch(edits)
 }
+
+pub const HEAD: &str = "59000000-0000-4000-8000-000000000002";
+pub const AMOUNT: &str = "59000000-0000-4000-8000-000000000003";
+
+/// One occurrence feeds both character controls and the incoming bone pose.
+pub fn turn(c: &mut Commands) -> Result<(), Status> {
+    use zipzi_core::skeleton::{Bone, BoneLocal, Inherit};
+    use FunctionEdit::*;
+    let part = "59000000-0000-4000-8000-000000000001";
+    c.create_part(zipzi_core::Part {
+        id: part.into(),
+        name: "Head rig".into(),
+        runtime_id: "HeadRig".into(),
+        ..Default::default()
+    })?;
+    c.create_bone(
+        part.into(),
+        Bone {
+            id: HEAD.into(),
+            name: "Head".into(),
+            length: 12.,
+            parent_id: None,
+            inherit: Inherit::Normal,
+            setup: BoneLocal {
+                rotation: 10.,
+                ..Default::default()
+            },
+        },
+    )?;
+    c.create_parameter(Parameter {
+        id: AMOUNT.into(),
+        name: "Amount".into(),
+        runtime_id: "Amount".into(),
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    let owner = "HeadTurn";
+    let mut edits = vec![CreateComposite {
+        id: owner.into(),
+        name: "Head turn".into(),
+        inputs: vec![Input {
+            id: "x".into(),
+            name: "Amount".into(),
+            domain: Domain::Value {
+                unit: Unit::Control,
+            },
+        }],
+    }];
+    let out = |call: &str, output: &str| FunctionValue::Output {
+        call: call.into(),
+        output: output.into(),
+    };
+    for (id, operation, arguments) in [
+        (
+            "pass",
+            ScalarOp::Identity {
+                unit: Unit::Control,
+            },
+            vec![arg("x", input("x"))],
+        ),
+        (
+            "factor",
+            ScalarOp::Remap {
+                input: Unit::Control,
+                unit: Unit::Weight,
+            },
+            vec![
+                arg("x", out("pass", "value")),
+                arg("from", literal(Unit::Control, 0.)),
+                arg("to", literal(Unit::Control, 1.)),
+                arg("start", literal(Unit::Weight, 0.)),
+                arg("end", literal(Unit::Weight, 1.)),
+            ],
+        ),
+        (
+            "angle",
+            ScalarOp::Lerp {
+                unit: Unit::Degrees,
+            },
+            vec![
+                arg("a", literal(Unit::Degrees, 0.)),
+                arg("b", literal(Unit::Degrees, 20.)),
+                arg("k", out("factor", "value")),
+            ],
+        ),
+    ] {
+        edits.push(AddScalarOp {
+            owner: owner.into(),
+            id: id.into(),
+            function: format!("turn-{id}"),
+            operation,
+            arguments,
+        });
+    }
+    for (id, call) in [("amount", "pass"), ("turn", "angle"), ("weight", "factor")] {
+        edits.push(ExportOutput {
+            owner: owner.into(),
+            id: id.into(),
+            call: call.into(),
+            output: "value".into(),
+        });
+    }
+    edits.extend([
+        AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            function: owner.into(),
+            id: "head".into(),
+            arguments: vec![arg("x", literal(Unit::Control, 0.5))],
+        },
+        ApplyControl {
+            id: "amount-link".into(),
+            call: "head".into(),
+            output: "amount".into(),
+            parameter: AMOUNT.into(),
+            blend: ExpressionBlend::Overwrite,
+            weight: literal(Unit::Weight, 1.),
+        },
+        ApplyRotation {
+            id: "turn-link".into(),
+            call: "head".into(),
+            output: "turn".into(),
+            bone: HEAD.into(),
+            weight: literal(Unit::Weight, 0.5),
+        },
+    ]);
+    c.edit_function_batch(edits)
+}

@@ -62,6 +62,7 @@ impl Contribution {
             application: Application {
                 id: entry.id.clone(),
                 output_id: entry.id,
+                rotation_weight: None,
                 control: None,
                 target: Target::Expression {
                     parameter: entry.target,

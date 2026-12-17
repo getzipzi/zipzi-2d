@@ -118,6 +118,27 @@ impl ControlPlan {
     ) -> Result<Self, Status> {
         for (id, instance) in &graph.instances {
             for a in &instance.applications {
+                if a.rotation_weight.is_some()
+                    && (id != CHARACTER_INSTANCE || a.rotation_bone().is_none())
+                {
+                    return Err(Status::error("INVALID_ROTATION_APPLICATION", &a.id));
+                }
+                if id == CHARACTER_INSTANCE && a.rotation_bone().is_some() {
+                    let schedule = &schedules[&instance.function_id];
+                    if schedule.requires_session(&a.output_id) {
+                        return Err(Status::error("FUNCTION_SESSION_REQUIRED", &a.id));
+                    }
+                    if schedule::output_unit(
+                        graph,
+                        routes,
+                        units,
+                        &instance.function_id,
+                        &a.output_id,
+                    )? != Unit::Degrees
+                    {
+                        return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id));
+                    }
+                }
                 if a.control.is_some()
                     && (id != CHARACTER_INSTANCE || !matches!(&a.target, Target::Control { .. }))
                 {
@@ -131,7 +152,7 @@ impl ControlPlan {
         let apps = &instance.applications;
         if !apps
             .iter()
-            .any(|a| matches!(a.target, Target::Control { .. }))
+            .any(|a| matches!(a.target, Target::Control { .. }) || a.rotation_weight.is_some())
         {
             return Ok(Self::default());
         }
@@ -157,6 +178,45 @@ impl ControlPlan {
         let mut ports = vec![HashSet::new(); c.calls.len()];
         let mut pending = Vec::new();
         for (i, app) in apps.iter().enumerate() {
+            if let Some(weight) = app.weight() {
+                match weight {
+                    Argument::Constant {
+                        unit: Unit::Weight,
+                        value,
+                    } if (0.0..=1.0).contains(value) => {}
+                    Argument::Output { call_id, output_id } => {
+                        let j = *schedule
+                            .calls
+                            .get(call_id)
+                            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call_id))?;
+                        if schedule::output_unit(
+                            graph,
+                            routes,
+                            units,
+                            &c.calls[j].function_id,
+                            output_id,
+                        )? != Unit::Weight
+                        {
+                            return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id));
+                        }
+                        if schedule.blocked_call(graph, schedules, &c.calls[j], output_id) {
+                            return Err(session_error(
+                                graph,
+                                schedules,
+                                root,
+                                &format!("{}.weight", app.id),
+                                &c.calls[j],
+                                output_id,
+                            ));
+                        }
+                        ports[j].insert(output_id.as_str());
+                        if app.control.is_some() {
+                            sources[i].push((j, output_id.as_str()));
+                        }
+                    }
+                    _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
+                }
+            }
             let Target::Control {
                 instance_id,
                 input_id,
@@ -195,43 +255,12 @@ impl ControlPlan {
             if let Some(prior) = previous.insert(input_id.as_str(), node) {
                 deps[node].push(prior);
             }
-            if let Some(mix) = &app.control {
-                match &mix.weight {
-                    Argument::Constant {
-                        unit: Unit::Weight,
-                        value,
-                    } if (0.0..=1.0).contains(value) => {}
-                    Argument::Output { call_id, output_id } => {
-                        let j = *schedule
-                            .calls
-                            .get(call_id)
-                            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call_id))?;
-                        if schedule::output_unit(
-                            graph,
-                            routes,
-                            units,
-                            &c.calls[j].function_id,
-                            output_id,
-                        )? != Unit::Weight
-                        {
-                            return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id));
-                        }
-                        if schedule.blocked_call(graph, schedules, &c.calls[j], output_id) {
-                            return Err(session_error(
-                                graph,
-                                schedules,
-                                root,
-                                &format!("{}.weight", app.id),
-                                &c.calls[j],
-                                output_id,
-                            ));
-                        }
-                        ports[j].insert(output_id.as_str());
-                        sources[node].push((j, output_id.as_str()));
-                    }
-                    _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
-                }
-            }
+        }
+        if !apps
+            .iter()
+            .any(|a| matches!(a.target, Target::Control { .. }))
+        {
+            return Ok(Self::default());
         }
         // Keep pre-physics siblings used by other applications, but don't
         // demand an unconnected export just because it shares an occurrence.
@@ -496,6 +525,52 @@ impl FunctionProgram {
             .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
         let ids = outputs.iter().map(String::as_str).collect::<Vec<_>>();
         self.sample_after_controls(&actor.function_id, inputs, &ids, Some(frame))
+    }
+
+    pub(crate) fn sample_bone_applications<'a>(
+        &self,
+        root: &str,
+        inputs: &Arguments,
+        apps: Vec<&'a Application>,
+        frame: Option<&ControlFrame>,
+    ) -> Result<Vec<(&'a Application, FunctionSample, Option<f32>)>, Status> {
+        if let Some(frame) = frame {
+            frame.validate(Some(self))?;
+        }
+        let outputs = apps
+            .iter()
+            .map(|a| a.output_id.as_str())
+            .collect::<Vec<_>>();
+        self.check_outputs(root, &outputs)?;
+        let schedule = &self.schedules[root];
+        let weights = apps
+            .iter()
+            .filter_map(|a| match &a.rotation_weight {
+                Some(Argument::Output { call_id, output_id }) => {
+                    Some((schedule.calls[call_id], output_id.as_str()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut trace = Trace {
+            controls: frame,
+            weights: &weights,
+            ..frame.map(ControlFrame::trace).unwrap_or_default()
+        };
+        let samples = self.eval(root, inputs, &outputs, &mut vec![], &mut trace)?;
+        let mut values = trace.weight_values.into_iter();
+        Ok(apps
+            .into_iter()
+            .map(|a| {
+                let weight = match &a.rotation_weight {
+                    None => Some(1.),
+                    Some(Argument::Constant { value, .. }) => Some(*value),
+                    Some(Argument::Output { .. }) => values.next().expect("sampled local weight"),
+                    _ => unreachable!("validated rotation weight"),
+                };
+                (a, samples[&a.output_id].clone(), weight)
+            })
+            .collect())
     }
 
     pub(crate) fn sample_after_controls(

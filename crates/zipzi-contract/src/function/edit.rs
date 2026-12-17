@@ -44,6 +44,11 @@ pub enum PropertyAddress {
         call: String,
         port: String,
     },
+    /// Character rotation offset. Omit the application identity to add a new writer.
+    BoneRotation {
+        bone: String,
+        application: Option<String>,
+    },
     ApplicationWeight {
         application: String,
     },
@@ -218,6 +223,18 @@ pub enum FunctionEdit {
         parameter: String,
         blend: crate::document::ExpressionBlend,
         weight: FunctionValue,
+    },
+    /// Apply a result in degrees to a bone relative to its incoming local pose.
+    ApplyRotation {
+        id: String,
+        call: String,
+        output: String,
+        bone: String,
+        weight: FunctionValue,
+    },
+    /// Remove one character rotation offset and its unshared export.
+    RemoveRotation {
+        id: String,
     },
     /// Reorder contributions to the same parameter. None places the entry last.
     MoveControl {

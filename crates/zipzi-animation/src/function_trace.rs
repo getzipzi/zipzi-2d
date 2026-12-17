@@ -128,7 +128,11 @@ impl FunctionTrace {
                 }
             }
             item.source = i;
+            let zero = kind == K::Bone && item.weight == Some(0.);
             self.push(item);
+            if zero {
+                self.participation[i] = Participation::ZeroWeight;
+            }
         }
     }
 

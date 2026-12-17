@@ -639,6 +639,9 @@ pub struct Application {
     /// the control is overwritten at full strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlMix>,
+    /// Character local rotation offset. Omission means full weight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_weight: Option<Argument>,
     pub id: String,
     pub output_id: String,
     pub target: Target,
@@ -717,4 +720,26 @@ pub enum Target {
 pub struct ControlMix {
     pub blend: crate::document::ExpressionBlend,
     pub weight: Argument,
+}
+
+impl Application {
+    pub fn weight(&self) -> Option<&Argument> {
+        self.control
+            .as_ref()
+            .map(|m| &m.weight)
+            .or(self.rotation_weight.as_ref())
+    }
+    pub fn rotation_bone(&self) -> Option<&str> {
+        match &self.target {
+            Target::Timeline {
+                channel:
+                    TimelineTarget::Scalar {
+                        target,
+                        channel:
+                            crate::skeleton::Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+                    },
+            } => Some(target),
+            _ => None,
+        }
+    }
 }

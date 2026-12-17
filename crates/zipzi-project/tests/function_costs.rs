@@ -287,6 +287,7 @@ fn measure_shared_controls(lerp: bool) {
                     instance_id: CHARACTER_INSTANCE.into(),
                     input_id: "x".into(),
                 },
+                rotation_weight: None,
                 control: None,
             });
         }

@@ -147,11 +147,7 @@ impl BatchWrites {
     }
 
     fn release_weight(&mut self, app: &Application) {
-        if let Some(ControlMix {
-            weight: Argument::Output { call_id, .. },
-            ..
-        }) = &app.control
-        {
+        if let Some(Argument::Output { call_id, .. }) = app.weight() {
             self.release_control_source(call_id);
         }
     }
@@ -177,11 +173,7 @@ impl BatchWrites {
             }
             if owner == CHARACTER_INSTANCE {
                 for app in &graph.instances[CHARACTER_INSTANCE].applications {
-                    if let Some(ControlMix {
-                        weight: Argument::Output { call_id, .. },
-                        ..
-                    }) = &app.control
-                    {
+                    if let Some(Argument::Output { call_id, .. }) = app.weight() {
                         unused.remove(call_id);
                     }
                 }
@@ -279,9 +271,8 @@ fn apply_preset(
     let mut apps = vec![];
     for app in choices {
         if app
-            .control
-            .as_ref()
-            .is_some_and(|mix| !matches!(mix.weight, Argument::Constant { .. }))
+            .weight()
+            .is_some_and(|weight| !matches!(weight, Argument::Constant { .. }))
         {
             return Err(Status::error("PRESET_WEIGHT_SOURCE_REQUIRED", &app.id));
         }
@@ -298,6 +289,7 @@ fn apply_preset(
             id: format!("{call}/{}", app.id),
             output_id: output.clone(),
             target: app.target.clone(),
+            rotation_weight: app.rotation_weight.clone(),
             control: app.control.clone(),
         });
     }
@@ -311,6 +303,75 @@ fn apply_preset(
         } else {
             dest.push(app);
         }
+    }
+    Ok(())
+}
+
+fn apply_character(
+    graph: &mut FunctionGraph,
+    writes: &mut BatchWrites,
+    app_id: String,
+    call: String,
+    output: String,
+    target: Target,
+    control: Option<ControlMix>,
+    rotation_weight: Option<Argument>,
+) -> Result<(), Status> {
+    let (apps, exports) = character_links(graph)?;
+    let previous = apps.iter().position(|a| a.id == app_id);
+    let mut output_id = None;
+    if let Some(i) = previous {
+        if !matches!(
+            (&apps[i].target, &target),
+            (Target::Control { .. }, Target::Control { .. })
+        ) && !(apps[i].rotation_bone().is_some() && matches!(target, Target::Timeline { .. }))
+        {
+            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
+        }
+        let old = &apps[i];
+        writes.release_weight(old);
+        let export = exports
+            .iter_mut()
+            .find(|e| e.id == old.output_id)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
+        if export.call_id == call && export.output_id == output {
+            output_id = Some(export.id.clone());
+        } else if !apps
+            .iter()
+            .any(|a| a.id != app_id && a.output_id == old.output_id)
+        {
+            writes.release_control_source(&export.call_id);
+            export.call_id.clone_from(&call);
+            export.output_id.clone_from(&output);
+            output_id = Some(export.id.clone());
+        }
+    }
+    // A shared export belongs to all its readers. Split only the
+    // application being rewired, leaving its siblings on the old port.
+    let output_id = output_id.unwrap_or_else(|| {
+        let key = if exports.iter().any(|e| e.id == app_id) {
+            id()
+        } else {
+            app_id.clone()
+        };
+        exports.push(Export {
+            id: key.clone(),
+            call_id: call,
+            output_id: output,
+        });
+        key
+    });
+    let app = Application {
+        id: app_id,
+        output_id,
+        target,
+        control,
+        rotation_weight,
+    };
+    if let Some(i) = previous {
+        apps[i] = app
+    } else {
+        apps.push(app)
     }
     Ok(())
 }
@@ -678,61 +739,46 @@ fn apply(
             blend,
             weight,
         } => {
-            let (apps, exports) = character_links(graph)?;
-            let previous = apps.iter().position(|a| a.id == app_id);
-            let mut output_id = None;
-            if let Some(i) = previous {
-                control_index(apps, &app_id)?;
-                let old = &apps[i];
-                writes.release_weight(old);
-                let export = exports
-                    .iter_mut()
-                    .find(|e| e.id == old.output_id)
-                    .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
-                if export.call_id == call && export.output_id == output {
-                    output_id = Some(export.id.clone());
-                } else if !apps
-                    .iter()
-                    .any(|a| a.id != app_id && a.output_id == old.output_id)
-                {
-                    writes.release_control_source(&export.call_id);
-                    export.call_id.clone_from(&call);
-                    export.output_id.clone_from(&output);
-                    output_id = Some(export.id.clone());
-                }
-            }
-            // A shared export belongs to all its readers. Split only the
-            // application being rewired, leaving its siblings on the old port.
-            let output_id = output_id.unwrap_or_else(|| {
-                let key = if exports.iter().any(|e| e.id == app_id) {
-                    id()
-                } else {
-                    app_id.clone()
-                };
-                exports.push(Export {
-                    id: key.clone(),
-                    call_id: call,
-                    output_id: output,
-                });
-                key
-            });
-            let app = Application {
-                id: app_id,
-                output_id,
-                control: Some(ControlMix {
-                    blend,
-                    weight: argument(weight),
-                }),
-                target: Target::Control {
+            apply_character(
+                graph,
+                writes,
+                app_id,
+                call,
+                output,
+                Target::Control {
                     instance_id: CHARACTER_INSTANCE.into(),
                     input_id: parameter,
                 },
+                Some(ControlMix {
+                    blend,
+                    weight: argument(weight),
+                }),
+                None,
+            )?;
+        }
+        ApplyRotation {
+            id,
+            call,
+            output,
+            bone,
+            weight,
+        } => {
+            let target = Target::Timeline {
+                channel: TimelineTarget::Scalar {
+                    target: bone,
+                    channel: Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+                },
             };
-            if let Some(i) = previous {
-                apps[i] = app;
-            } else {
-                apps.push(app);
-            }
+            apply_character(
+                graph,
+                writes,
+                id,
+                call,
+                output,
+                target,
+                None,
+                Some(argument(weight)),
+            )?;
         }
         SetConstraintInput {
             constraint,
@@ -787,6 +833,7 @@ fn apply(
                             id: id(),
                             output_id: key,
                             target,
+                            rotation_weight: None,
                             control: None,
                         });
                     }
@@ -818,19 +865,8 @@ fn apply(
             };
             apps.insert(at, app);
         }
-        RemoveControl { id } => {
-            let (apps, exports) = character_links(graph)?;
-            let index = control_index(apps, &id)?;
-            let app = apps.remove(index);
-            writes.release_weight(&app);
-            if !apps.iter().any(|a| a.output_id == app.output_id) {
-                let slot = exports
-                    .iter()
-                    .position(|e| e.id == app.output_id)
-                    .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
-                writes.release_control_source(&exports.remove(slot).call_id);
-            }
-        }
+        RemoveControl { id } => remove_character(graph, writes, id, false)?,
+        RemoveRotation { id } => remove_character(graph, writes, id, true)?,
         RotationKey {
             owner,
             bone,
@@ -874,6 +910,7 @@ fn apply(
                     output_id: "value".into(),
                 });
                 targets_mut(graph, catalog, &owner)?.push(Application {
+                    rotation_weight: None,
                     control: None,
                     id: track.clone(),
                     output_id: track,
@@ -960,6 +997,33 @@ fn character_links(
         return Err(Status::error("MISSING_COMPOSITE", &actor.function_id));
     };
     Ok((&mut actor.applications, &mut root.outputs))
+}
+
+fn remove_character(
+    graph: &mut FunctionGraph,
+    writes: &mut BatchWrites,
+    id: String,
+    rotation: bool,
+) -> Result<(), Status> {
+    let (apps, exports) = character_links(graph)?;
+    let index = if rotation {
+        apps.iter()
+            .position(|a| a.id == id && a.rotation_bone().is_some())
+            .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", &id))?
+    } else {
+        control_index(apps, &id)?
+    };
+
+    let app = apps.remove(index);
+    writes.release_weight(&app);
+    if !apps.iter().any(|a| a.output_id == app.output_id) {
+        let slot = exports
+            .iter()
+            .position(|e| e.id == app.output_id)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+        writes.release_control_source(&exports.remove(slot).call_id);
+    }
+    Ok(())
 }
 
 fn control_index(apps: &[Application], id: &str) -> Result<usize, Status> {

@@ -169,6 +169,12 @@ enum Destination {
         call: String,
         port: String,
     },
+    Rotation {
+        id: String,
+        call: String,
+        output: String,
+        bone: String,
+    },
     Weight {
         id: String,
         call: String,
@@ -182,7 +188,7 @@ impl FunctionBinding {
     fn owner(&self) -> &str {
         match &self.destination {
             Destination::Argument { owner, .. } => owner,
-            Destination::Weight { .. } => CHARACTER_INSTANCE,
+            Destination::Rotation { .. } | Destination::Weight { .. } => CHARACTER_INSTANCE,
         }
     }
 
@@ -195,6 +201,18 @@ impl FunctionBinding {
                     port: port.clone(),
                     value,
                 },
+            },
+            Destination::Rotation {
+                id,
+                call,
+                output,
+                bone,
+            } => FunctionEdit::ApplyRotation {
+                id: id.clone(),
+                call: call.clone(),
+                output: output.clone(),
+                bone: bone.clone(),
+                weight: value,
             },
             Destination::Weight {
                 id,
@@ -348,6 +366,27 @@ impl FunctionProgram {
             .get(CHARACTER_INSTANCE)
             .and_then(|i| i.applications.iter().find(|a| a.id == id))
             .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))?;
+        let export = scope
+            .outputs
+            .iter()
+            .find(|e| e.id == app.output_id)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+        if let Some(bone) = app.rotation_bone() {
+            return Ok(self.binding(
+                scope,
+                Destination::Rotation {
+                    id: id.into(),
+                    call: export.call_id.clone(),
+                    output: export.output_id.clone(),
+                    bone: bone.into(),
+                },
+                Unit::Weight,
+                app.rotation_weight.as_ref().unwrap_or(&Argument::Constant {
+                    unit: Unit::Weight,
+                    value: 1.,
+                }),
+            ));
+        }
         let Target::Control { input_id, .. } = &app.target else {
             return Err(Status::error("INVALID_CONTROL_APPLICATION", id));
         };
@@ -361,11 +400,6 @@ impl FunctionProgram {
             },
         };
         let mix = app.control.as_ref().unwrap_or(&implicit);
-        let export = scope
-            .outputs
-            .iter()
-            .find(|e| e.id == app.output_id)
-            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
         Ok(self.binding(
             scope,
             Destination::Weight {

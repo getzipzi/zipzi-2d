@@ -34,6 +34,7 @@ pub(super) fn unit_name(unit: Unit) -> String {
 pub(super) fn label(op: ScalarOp) -> String {
     use ScalarOp::*;
     match op {
+        Periodic { .. } => t!("timeline.scalar_periodic"),
         Identity { .. } => t!("timeline.scalar_identity"),
         Constant { .. } => t!("timeline.scalar_constant"),
         Lerp { .. } => t!("timeline.scalar_lerp"),
@@ -59,6 +60,11 @@ fn operations(unit: Unit, input: Unit) -> Vec<ScalarOp> {
         Constant { unit, value: 0. },
         Identity { unit },
     ];
+    if unit == Unit::Control {
+        ops.push(Periodic {
+            preset: zipzi_core::function::BreathDef::STANDARD,
+        });
+    }
     if !matches!(unit, Unit::Weight | Unit::Seconds) {
         ops.extend([Add { unit }, Subtract { unit }, Multiply { unit }]);
     }
@@ -89,7 +95,8 @@ fn insert(
     let arguments = op
         .ports()
         .map(|(port, unit)| {
-            let axis_input = matches!(port, "x" | "a") && !matches!(op, ScalarOp::Lerp { .. })
+            let axis_input = matches!(port, "x" | "a" | "time")
+                && !matches!(op, ScalarOp::Lerp { .. })
                 || port == "b" && matches!(op, ScalarOp::Lerp { .. });
             let input = if port == "k" {
                 inputs.iter().find(|p| p.domain.unit() == Unit::Weight)

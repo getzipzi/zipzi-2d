@@ -302,7 +302,7 @@ impl Index {
                 row.output = Some(app.output_id.clone());
                 row.path = program.output_path(root, &app.output_id)?;
                 row.definition = Some(program.definition_at(root, &row.path)?.into());
-                row.weight = app.control.as_ref().map(|mix| mix.weight.clone());
+                row.weight = app.weight().cloned();
                 if id == CHARACTER_INSTANCE {
                     let (source, export) = schedule.export(body, &app.output_id)?;
                     let mut stack = vec![(source.id.as_str(), export.output_id.as_str())];

@@ -70,6 +70,7 @@ impl FunctionPayload for PhysicsSetting {
             .map(|row| Application {
                 id: row.id.clone(),
                 output_id: row.id.clone(),
+                rotation_weight: None,
                 control: None,
                 target: Target::Physics { mapping: row },
             })

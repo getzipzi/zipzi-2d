@@ -211,6 +211,7 @@ fn control_workspace_and_retained_outputs_obey_value_dependencies() {
                 instance_id: CHARACTER_INSTANCE.into(),
                 input_id: port.into(),
             },
+            rotation_weight: None,
             control: None,
         });
     }
@@ -404,5 +405,67 @@ fn identity_forwards_negative_and_out_of_axis_values() {
             program.sample("root", &x(v)).unwrap()["out"].scalar(),
             Some(v)
         );
+    }
+}
+
+#[test]
+fn periodic_uses_only_the_supplied_seconds() {
+    let preset = BreathDef {
+        period: 4.,
+        center: 0.5,
+        amplitude: 0.25,
+        phase: 0.,
+    };
+    let mut g = FunctionGraph::default();
+    g.functions.insert(
+        "wave".into(),
+        FunctionDef::ScalarOp(ScalarOp::Periodic { preset }),
+    );
+    let mut edge = call("osc", "wave", "x".into());
+    edge.arguments = BTreeMap::from([("time".into(), "x".into())]);
+    g.functions.insert(
+        "root".into(),
+        composite(
+            Domain::Value {
+                unit: Unit::Seconds,
+            },
+            vec![edge],
+            &[("phase", "osc", "value")],
+        ),
+    );
+    let p = compile(g.clone());
+    for (time, v) in [
+        (0., 0.5),
+        (1., 0.75),
+        (2., 0.5),
+        (3., 0.25),
+        (4., 0.5),
+        (1., 0.75),
+    ] {
+        let value = p.sample("root", &x(time)).unwrap()["phase"]
+            .scalar()
+            .unwrap();
+        assert!((value - v).abs() < 1e-6);
+        assert_eq!(value, preset.sample(time));
+    }
+    for bad in [
+        BreathDef {
+            period: 0.,
+            ..preset
+        },
+        BreathDef {
+            phase: f32::INFINITY,
+            ..preset
+        },
+        BreathDef {
+            amplitude: -1.,
+            ..preset
+        },
+    ] {
+        g.functions.insert(
+            "wave".into(),
+            FunctionDef::ScalarOp(ScalarOp::Periodic { preset: bad }),
+        );
+        assert!(FunctionProgram::compile(Arc::new(g.clone())).is_err());
     }
 }

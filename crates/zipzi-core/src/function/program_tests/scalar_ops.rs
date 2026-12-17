@@ -315,6 +315,7 @@ fn character() -> FunctionGraph {
                 instance_id: CHARACTER_INSTANCE.into(),
                 input_id: target.into(),
             },
+            rotation_weight: None,
             control: Some(ControlMix {
                 blend,
                 weight: literal(Unit::Weight, 1.),
@@ -583,5 +584,61 @@ fn scalar_grid_rejects_invalid_cells_and_units_before_sampling() {
             FunctionProgram::compile(Arc::new(graph)).unwrap_err().code,
             code
         );
+    }
+}
+
+#[test]
+fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
+    use crate::function::program::counters::INVOCATIONS;
+    let mut g = character();
+    g.functions.insert(
+        "eye".into(),
+        FunctionDef::ScalarOp(ScalarOp::Lerp {
+            unit: Unit::Degrees,
+        }),
+    );
+    let eye = &mut edit(&mut g, "smile").calls[0];
+    eye.arguments.insert("a".into(), literal(Unit::Degrees, 0.));
+    eye.arguments
+        .insert("b".into(), literal(Unit::Degrees, 20.));
+    let app = &mut g
+        .instances
+        .get_mut(CHARACTER_INSTANCE)
+        .unwrap()
+        .applications[0];
+    app.control = None;
+    app.rotation_weight = Some(Argument::Output {
+        call_id: "mix".into(),
+        output_id: "value".into(),
+    });
+    app.target = Target::Timeline {
+        channel: TimelineTarget::Scalar {
+            target: "head".into(),
+            channel: crate::skeleton::Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+        },
+    };
+    let p = compile(g);
+    let mut args = Arguments::from([("x".into(), 0.5), ("drive".into(), 0.5)]);
+    let mut fast = args.clone();
+    let mut compact = None;
+    ControlWorkspace::default()
+        .advance(&p, &mut fast, &mut compact)
+        .unwrap();
+    INVOCATIONS.set(0);
+    let detailed = p.apply_controls(&mut args).unwrap();
+    assert_eq!(
+        INVOCATIONS.get(),
+        4,
+        "mix, smile, eye and cheek each run once"
+    );
+    let app = &p.instances()[CHARACTER_INSTANCE].applications[0];
+    args.insert("drive".into(), 0.);
+    for f in [compact.as_ref().unwrap(), &detailed] {
+        INVOCATIONS.set(0);
+        let rows = p
+            .sample_bone_applications(CHARACTER_INSTANCE, &args, vec![app], Some(f))
+            .unwrap();
+        assert_eq!((rows[0].1.scalar(), rows[0].2), (Some(10.), Some(0.5)));
+        assert_eq!(INVOCATIONS.get(), 0);
     }
 }

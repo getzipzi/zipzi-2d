@@ -309,7 +309,7 @@ pub(super) fn call(
         .into_iter()
         .flat_map(|i| &i.applications)
         .flat_map(|app| {
-            let weight = app.control.as_ref().and_then(|mix| match &mix.weight {
+            let weight = app.weight().and_then(|weight| match weight {
                 Argument::Output { call_id, output_id } if call_id == id => Some(Reader::Weight {
                     application: &app.id,
                     output: output_id,

@@ -996,6 +996,33 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Computed
                     }
                     (
+                        FunctionDef::ScalarOp(_)
+                        | FunctionDef::ScalarGrid(_)
+                        | FunctionDef::Curve(Curve {
+                            signature: Some(_), ..
+                        }),
+                        _,
+                    ) if id == character
+                        && id == CHARACTER_INSTANCE
+                        && app.rotation_bone().is_some() =>
+                    {
+                        let target = app.rotation_bone().unwrap();
+                        if rig.and_then(|r| r.bone(target)).is_none() {
+                            return Err(Status::error("MISSING_BONE", target));
+                        }
+                        if schedule::output_unit(
+                            graph,
+                            &routes,
+                            &units,
+                            &instance.function_id,
+                            &app.output_id,
+                        )? != Unit::Degrees
+                        {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        BoundOutput::Computed
+                    }
+                    (
                         FunctionDef::Curve(curve),
                         Target::Timeline {
                             channel:

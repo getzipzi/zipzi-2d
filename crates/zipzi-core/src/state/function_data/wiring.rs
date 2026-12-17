@@ -466,7 +466,7 @@ impl DocumentState {
             let Some(FunctionDef::Composite(def)) = data.function_graph.functions.get(id) else {
                 return Err(Status::error("MISSING_COMPOSITE", id));
             };
-            if t.applications.iter().any(|a| a.control.is_some())
+            if t.applications.iter().any(|a| a.weight().is_some())
                 || t.output_names.iter().any(|(output, label)| {
                     label.trim().is_empty()
                         || label.contains('\0')
@@ -683,9 +683,14 @@ impl DocumentState {
                     Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
                     _ => String::new(),
                 };
-                let mix = app.control.as_ref().map_or_else(String::new, |control| {
-                    format!(", {:?} with weight {:?}", control.blend, control.weight)
-                });
+                let mix = app.control.as_ref().map_or_else(
+                    || {
+                        app.rotation_weight.as_ref().map_or_else(String::new, |w| {
+                            format!(", weighted local rotation {w:?}")
+                        })
+                    },
+                    |control| format!(", {:?} with weight {:?}", control.blend, control.weight),
+                );
                 conflicts.push(format!(
                     "{id} / {}{source} → {:?} (application {}{mix}, sampled output would be lost)",
                     path.join(" / "),
@@ -744,7 +749,7 @@ impl DocumentState {
             || root
                 .applications
                 .values()
-                .all(|app| a.same_output(b, owner, &app.output_id, app.control.as_ref()))
+                .all(|app| a.same_output(b, owner, &app.output_id, app.weight()))
     }
 
     pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {
@@ -766,7 +771,7 @@ impl DocumentState {
                         .and_then(|w| w.applications.get(&pos))
                         == Some(app)
                         && b.function_program().is_some_and(|other| {
-                            program.same_output(other, owner, &app.output_id, app.control.as_ref())
+                            program.same_output(other, owner, &app.output_id, app.weight())
                         })
                     {
                         continue;

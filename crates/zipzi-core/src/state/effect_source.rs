@@ -70,6 +70,7 @@ impl FunctionPayload for Model3Settings {
                 .map(|e| Application {
                     id: e.id,
                     output_id: "value".into(),
+                    rotation_weight: None,
                     control: None,
                     target: Target::EffectMember { member: e.target },
                 })

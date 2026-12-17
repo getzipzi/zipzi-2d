@@ -464,6 +464,24 @@ class FunctionEditApplyControl(FunctionEdit):
     weight: FunctionValue
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyRotation(FunctionEdit):
+    """Apply a result in degrees to a bone relative to its incoming local pose.
+    """
+    _variant = 'apply_rotation'
+    id: str
+    call: str
+    output: str
+    bone: str
+    weight: FunctionValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveRotation(FunctionEdit):
+    """Remove one character rotation offset and its unshared export.
+    """
+    _variant = 'remove_rotation'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditMoveControl(FunctionEdit):
     """Reorder contributions to the same parameter. None places the entry last.
     """
@@ -739,6 +757,14 @@ class PropertyAddressArgument(PropertyAddress):
     port: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressBoneRotation(PropertyAddress):
+    """Character rotation offset. Omit the application identity to add a new writer.
+    """
+    _variant = 'bone_rotation'
+    bone: str
+    application: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class PropertyAddressApplicationWeight(PropertyAddress):
     """ApplicationWeight variant of PropertyAddress.
     """
@@ -893,17 +919,18 @@ __all__ = [
     'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
     'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
     'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
-    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
-    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint',
-    'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'FunctionEditApplyRotation', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
+    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
+    'FunctionOutput', 'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant',
+    'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'Input',
+    'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
+    'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument',
+    'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight', 'PropertyAddressConstraint', 'PropertyAddressParameter',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

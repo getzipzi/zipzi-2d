@@ -10701,6 +10701,77 @@
           "rust_name": "ApplyControl"
         },
         {
+          "doc": "Apply a result in degrees to a bone relative to its incoming local pose.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "weight",
+              "rust_name": "weight",
+              "shape": {
+                "kind": "ref",
+                "name": "FunctionValue"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "apply_rotation",
+          "rust_name": "ApplyRotation"
+        },
+        {
+          "doc": "Remove one character rotation offset and its unshared export.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_rotation",
+          "rust_name": "RemoveRotation"
+        },
+        {
           "doc": "Reorder contributions to the same parameter. None places the entry last.",
           "fields": [
             {
@@ -23808,6 +23879,36 @@
           "rust_name": "Argument"
         },
         {
+          "doc": "Character rotation offset. Omit the application identity to add a new writer.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone_rotation",
+          "rust_name": "BoneRotation"
+        },
+        {
           "fields": [
             {
               "doc": "",
@@ -28628,6 +28729,24 @@
       "name": "zipzi_contract::function::scalar::ScalarOp",
       "tag": "op",
       "variants": [
+        {
+          "doc": "A stateless oscillator sampled at an explicit time in seconds.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "preset",
+              "rust_name": "preset",
+              "shape": {
+                "kind": "ref",
+                "name": "BreathDef"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "periodic",
+          "rust_name": "Periodic"
+        },
         {
           "fields": [
             {

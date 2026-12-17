@@ -370,6 +370,7 @@ impl PropertiesPanel {
                     | K::PoseEntry
                     | K::PoseLink
             ) => {}
+            EditTarget::Setup | EditTarget::Character if object.kind == K::Bone => {}
             EditTarget::Motion | EditTarget::Result => {
                 let p = editor.timeline_projection()?;
                 if !p.channels.iter().any(|c| {
@@ -382,6 +383,16 @@ impl PropertiesPanel {
         }
         let object = object.clone();
         let owner = self.owner.clone();
+        let rotation = (object.kind == K::Bone
+            && matches!(target, EditTarget::Setup | EditTarget::Character))
+        .then(|| {
+            let (bone, owner) = (object.id.clone(), owner.clone());
+            compact::header_button(Button::new("bone-rotation-sources"))
+                .label(format!("{} · °", t!("timeline.property_source")))
+                .dropdown_menu(move |m, w, cx| {
+                    crate::panels::timeline::source_picker::rotation(m, owner.clone(), &bone, w, cx)
+                })
+        });
         let trace = trace_panel(state, owner.clone(), &object, false);
         Some(
             div()
@@ -446,6 +457,7 @@ impl PropertiesPanel {
                             menu
                         }),
                 )
+                .children(rotation)
                 .children(trace)
                 .into_any_element(),
         )

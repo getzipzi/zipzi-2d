@@ -33,6 +33,7 @@ impl TimelineUse {
                 weights: None,
             },
             application: Application {
+                rotation_weight: None,
                 control: None,
                 id: id.into(),
                 output_id: id.into(),

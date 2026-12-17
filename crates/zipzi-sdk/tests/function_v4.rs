@@ -879,3 +879,123 @@ fn parameter_property_add_replace_and_remove_are_independent() {
         original
     );
 }
+
+#[test]
+fn two_targets_share_one_call_but_weights_and_history_are_independent() {
+    use smile::{AMOUNT, HEAD};
+    use zipzi_core::evaluation::{sample_bone_base, EvaluatedRigPose};
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::turn).unwrap();
+    session.publish(change).unwrap();
+    let check = |doc: &DocumentState, expected: f32, amount: f32| {
+        let index = doc
+            .rig()
+            .unwrap()
+            .bones
+            .iter()
+            .position(|b| b.id == HEAD)
+            .unwrap();
+        let rotation = sample_bone_base(doc, |_| None).unwrap()[index].rotation;
+        assert!(
+            (rotation - expected).abs() < 1e-5,
+            "base {rotation} expected {expected}"
+        );
+        let mut preview = MotionPreview::new(doc);
+        let mut pose = EvaluatedRigPose::default();
+        preview.seek(0.).unwrap();
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        assert_eq!(preview.snapshot().parameters[AMOUNT], amount);
+        assert!((pose.locals[index].rotation - expected).abs() < 1e-5);
+        let mut traced = EvaluatedRigPose::default();
+        let (_, trace) = preview
+            .observe_with_trace(0., HEAD, |_, _| true, Some(&mut traced), None)
+            .unwrap();
+        assert_eq!(traced.locals, pose.locals);
+        if expected == 15. && amount == 0.5 {
+            let pos = trace
+                .sources
+                .iter()
+                .position(|s| s.record == "turn-link")
+                .unwrap();
+            let row = trace
+                .contributions
+                .iter()
+                .find(|c| c.source == pos)
+                .unwrap();
+            assert_eq!(
+                (row.before, row.value, row.weight, row.after),
+                (Some(10.), Some(10.), Some(0.5), Some(15.))
+            );
+        }
+    };
+    let doc = session.snapshot().document();
+    check(doc, 15., 0.5);
+    let rotation = PropertyAddress::BoneRotation {
+        bone: HEAD.into(),
+        application: Some("turn-link".into()),
+    };
+    let weight = PropertyAddress::ApplicationWeight {
+        application: "turn-link".into(),
+    };
+    let out = |output: &str| {
+        Some(FunctionValue::Output {
+            call: "head".into(),
+            output: output.into(),
+        })
+    };
+    assert_eq!(doc.property_slot(&rotation).unwrap().current, out("turn"));
+    assert!(doc.plan_function_source(&rotation, out("amount")).is_err());
+    assert!(doc.plan_function_source(&weight, out("turn")).is_err());
+    let fixed = |unit, value| Some(FunctionValue::Constant { unit, value });
+    let input = PropertyAddress::Argument {
+        owner: CHARACTER_INSTANCE.into(),
+        call: "head".into(),
+        port: "x".into(),
+    };
+    for (address, source, expected, amount) in [
+        (weight.clone(), out("weight"), 15., 0.5),
+        (input, fixed(Unit::Control, 0.25), 11.25, 0.25),
+        (weight.clone(), None, 15., 0.25),
+        (weight.clone(), fixed(Unit::Weight, 0.), 10., 0.25),
+        (rotation.clone(), None, 10., 0.25),
+    ] {
+        let (_, change) = prepared(&session, |c| {
+            c.edit_function(FunctionEdit::SetProperty { address, source })
+        })
+        .unwrap();
+        session.publish(change).unwrap();
+        check(session.snapshot().document(), expected, amount);
+    }
+    for _ in 0..5 {
+        session.undo(session.version()).unwrap();
+    }
+    check(session.snapshot().document(), 15., 0.5);
+    // Later zero weights retain the last positive offset. Positive offsets
+    // use the group's incoming pose and never accumulate the earlier offset.
+    for (weight, expected) in [(0., 15.), (0.25, 12.5)] {
+        let (_, change) = prepared(&session, |c| {
+            c.edit_function(FunctionEdit::ApplyRotation {
+                id: "other-rotation".into(),
+                call: "head".into(),
+                output: "turn".into(),
+                bone: HEAD.into(),
+                weight: FunctionValue::Constant {
+                    unit: Unit::Weight,
+                    value: weight,
+                },
+            })
+        })
+        .unwrap();
+        session.publish(change).unwrap();
+        check(session.snapshot().document(), expected, 0.5);
+        session.undo(session.version()).unwrap();
+    }
+    let path = session
+        .save_as(&io, &dir.path().join("turn.zipzi"), None, || true)
+        .unwrap()
+        .path;
+    let (reopened, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    check(reopened.snapshot().document(), 15., 0.5);
+}

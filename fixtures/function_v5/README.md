@@ -17,3 +17,14 @@ shasum -a 256 fixtures/function_v5/soften-v53.zipzi
 - 角色输入 Joy 为 1、EyeOpen 为 0.5、Smile 为 0 时，Smile 到达 0.8，EyeOpen 与 Cheek 都到达 0.4。生成命令中 EyeOpen 的起始值为 1，所以终值为 0.8。
 
 [SDK 样例 A 对照](../../crates/zipzi-sdk/tests/function_v4.rs)同时覆盖精确选区和包含上游。[两次保存重开测试](../../crates/zipzi-project/tests/function_native/stages.rs)检查图、资源和宿主记录。
+
+## 一次调用驱动参数与局部旋转
+
+[turn-v53.zipzi](turn-v53.zipzi) 由 Joy 工程生成。HeadTurn 的 x 为 0.5 时，amount 覆盖 Amount 到 0.5，turn 输出 10°。Head 的局部基础角为 10°，应用权重为 0.5，得到 15°。断开旋转后 Amount 不变。对照[二维权重表](../function_v4/grid-v53.zipzi)可验证样例 B 的 EyeOpen 为 0.92。
+
+```sh
+cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v3/joy-v53.zipzi target/python/scratch/turn-v53.zipzi turn
+shasum -a 256 fixtures/function_v5/turn-v53.zipzi
+```
+
+提交文件的 SHA-256 为 `367344b30af498bf3b4c38283cc45259dfdb214f07ebc2912f72950e8a0f28a0`。[双目标集成测试](../../crates/zipzi-sdk/tests/function_v4.rs)对比直接采样、播放、追踪和重开。

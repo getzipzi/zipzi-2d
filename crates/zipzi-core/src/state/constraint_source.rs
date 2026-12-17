@@ -58,6 +58,7 @@ impl FunctionPayload for RigConstraint {
         let application = Application {
             id,
             output_id: "pose".into(),
+            rotation_weight: None,
             control: None,
             target: Target::Rig {
                 binding: Box::new(RigBinding {
