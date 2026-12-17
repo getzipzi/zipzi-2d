@@ -547,3 +547,144 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     session.undo(session.version()).unwrap();
     check(session.snapshot().document());
 }
+
+#[test]
+fn extract_pure_keeps_public_ports_and_independent_occurrence_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let before = session.snapshot().document().clone();
+    let extract = |calls: Vec<&str>| FunctionEdit::ExtractPure {
+        owner: RESPONSE.into(),
+        definition: "shared-smile".into(),
+        name: "Shared smile".into(),
+        call: "nested-smile".into(),
+        calls: calls.into_iter().map(str::to_owned).collect(),
+    };
+    for calls in [vec![], vec!["missing"]] {
+        assert!(prepared(&session, |c| c.edit_function(extract(calls))).is_err());
+    }
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(extract(vec!["eyeRatio", "cheek"]))
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let graph = session.snapshot().document();
+    let FunctionDef::Composite(outer) = graph.function_definition(RESPONSE).unwrap() else {
+        panic!()
+    };
+    let FunctionDef::Composite(inner) = graph.function_definition("shared-smile").unwrap() else {
+        panic!()
+    };
+    assert_eq!(outer.calls.len(), 1);
+    assert_eq!(inner.calls.len(), 3);
+    assert_eq!(inner.inputs, outer.inputs);
+    assert_eq!(
+        graph.function_catalog()[RESPONSE],
+        before.function_catalog()[RESPONSE]
+    );
+    assert_eq!(
+        graph.function_catalog()["shared-smile"].output_names,
+        graph.function_catalog()[RESPONSE].output_names
+    );
+    for x in [0., 0.25, 1.] {
+        let args = [("smile".into(), x), ("strength".into(), 0.5)].into();
+        let sample = |doc: &DocumentState| {
+            doc.function_program()
+                .unwrap()
+                .sample(RESPONSE, &args)
+                .unwrap()
+        };
+        for (id, v) in sample(&before) {
+            let row = sample(graph);
+            assert_eq!(v.scalar(), row[&id].scalar());
+            assert_eq!(row[&id].path[0], "nested-smile");
+        }
+    }
+    let arguments = vec![
+        FunctionArgument {
+            port: "smile".into(),
+            value: FunctionValue::Input {
+                input: "smile".into(),
+            },
+        },
+        FunctionArgument {
+            port: "strength".into(),
+            value: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        },
+    ];
+    session
+        .edit("reuse", |c| {
+            c.edit_function_batch(vec![
+                FunctionEdit::AddCall {
+                    owner: RESPONSE.into(),
+                    id: "second".into(),
+                    function: "shared-smile".into(),
+                    arguments,
+                    outputs: None,
+                },
+                FunctionEdit::ReplaceOutput {
+                    owner: RESPONSE.into(),
+                    id: "cheek".into(),
+                    call: "second".into(),
+                    output: "cheek".into(),
+                },
+            ])
+        })
+        .unwrap();
+    let sample = |doc: &DocumentState| {
+        let p = doc.function_program().unwrap();
+        let result = p
+            .sample(
+                RESPONSE,
+                &[("smile".into(), 0.8), ("strength".into(), 0.5)].into(),
+            )
+            .unwrap();
+        assert_eq!(result["eyeRatio"].path, ["nested-smile", "eyeRatio"]);
+        assert_eq!(result["cheek"].path, ["second", "cheek"]);
+        assert_eq!(result["eyeRatio"].scalar(), Some(0.8));
+        result["cheek"].scalar()
+    };
+    assert_eq!(sample(session.snapshot().document()), Some(0.8));
+    session
+        .edit("edit second only", |c| {
+            c.edit_function(FunctionEdit::SetArgument {
+                owner: RESPONSE.into(),
+                call: "second".into(),
+                argument: FunctionArgument {
+                    port: "strength".into(),
+                    value: FunctionValue::Constant {
+                        unit: Unit::Weight,
+                        value: 0.25,
+                    },
+                },
+            })
+        })
+        .unwrap();
+    assert_eq!(
+        sample(crate::support::roundtrip(session.snapshot()).document()),
+        Some(0.2)
+    );
+    session.undo(session.version()).unwrap();
+    assert_eq!(sample(session.snapshot().document()), Some(0.8));
+    for _ in 0..2 {
+        session.undo(session.version()).unwrap();
+    }
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        before.function_data().unwrap()
+    );
+    // A consumer outside the selection receives a new port for the
+    // intermediate Ratio instead of a copied curve or a guessed domain.
+    session
+        .edit("extract narrow", |c| {
+            c.edit_function(extract(vec!["narrow"]))
+        })
+        .unwrap();
+    check(session.snapshot().document(), 1., 0.5, 0.4, 0.4);
+}

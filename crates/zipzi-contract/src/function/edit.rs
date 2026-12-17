@@ -22,6 +22,15 @@ pub struct FunctionArgument {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
+    /// Move selected pure calls and their local upstream dependencies into
+    /// a named definition. Preserve the original public inputs and outputs.
+    ExtractPure {
+        owner: String,
+        definition: String,
+        name: String,
+        call: String,
+        calls: Vec<String>,
+    },
     /// Create a named, single-axis control function. The input ID is x.
     Create {
         id: String,

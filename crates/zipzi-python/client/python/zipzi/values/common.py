@@ -204,6 +204,18 @@ class FunctionEdit(Value):
     _type = 'FunctionEdit'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExtractPure(FunctionEdit):
+    """Move selected pure calls and their local upstream dependencies into
+    a named definition. Preserve the original public inputs and outputs.
+    """
+    _variant = 'extract_pure'
+    owner: str
+    definition: str
+    name: str
+    call: str
+    calls: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditCreate(FunctionEdit):
     """Create a named, single-axis control function. The input ID is x.
     """
@@ -771,20 +783,21 @@ __all__ = [
     'DependencyRelation', 'DependencyRole', 'DependencyRoleObject', 'DependencyRoleSpecial',
     'DependencySpecial', 'Domain', 'DomainControl', 'DomainDegrees',
     'DomainWeight', 'DomainSeconds', 'DraftSource', 'FunctionArgument',
-    'FunctionEdit', 'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs',
-    'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample',
-    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
-    'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
-    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey',
-    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
-    'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue', 'FunctionValueInput',
-    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
-    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
-    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
-    'SliderSourceBone', 'SlotColorChannel', 'Status', 'Unit',
-    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'FunctionEdit', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
+    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
+    'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput',
+    'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs', 'FunctionEditSetArgument',
+    'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput',
+    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

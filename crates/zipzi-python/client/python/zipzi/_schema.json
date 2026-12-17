@@ -9562,6 +9562,62 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Move selected pure calls and their local upstream dependencies into\na named definition. Preserve the original public inputs and outputs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "calls",
+              "rust_name": "calls",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "extract_pure",
+          "rust_name": "ExtractPure"
+        },
+        {
           "doc": "Create a named, single-axis control function. The input ID is x.",
           "fields": [
             {

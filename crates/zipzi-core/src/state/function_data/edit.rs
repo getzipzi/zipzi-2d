@@ -1,6 +1,7 @@
 //! Authoring at a composite boundary. A call has no playback state and
 //! never implicitly acquires event cursors or a second constraint solver.
 use super::*;
+mod extract;
 use crate::document::{MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
 use std::collections::HashSet;
@@ -243,6 +244,13 @@ fn apply(
                 }],
             )?;
         }
+        ExtractPure {
+            owner,
+            definition,
+            name,
+            call,
+            calls,
+        } => extract::pure(graph, catalog, owner, definition, name, call, calls)?,
         CreateComposite { id, name, inputs } => create_composite(graph, catalog, id, name, inputs)?,
         EditInputs { owner, inputs } => {
             if !catalog.contains_key(&owner) {
