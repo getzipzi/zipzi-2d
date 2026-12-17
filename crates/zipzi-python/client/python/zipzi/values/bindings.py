@@ -163,6 +163,18 @@ class ConversionDomain(Value):
     minimum: float
     maximum: float
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class GridAxis(Value):
+    """GridAxis contract value.
+
+    Fields:
+    unassigned: Pending editing axes have no argument and contribute no coordinate.
+    """
+    _type = 'GridAxis'
+    unassigned: bool = field(default_factory=lambda: _default(GridAxis, 'unassigned'))
+    id: str
+    samples: tuple[BindingSample, ...]
+
 class GridOperation(Value):
     """Edit an ordinary binding grid using stable axis and sample identities.
     """
@@ -688,17 +700,17 @@ __all__ = [
     'AxisReduction', 'AxisReductionSlice', 'AxisReductionResample', 'BindingAxis',
     'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
     'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
-    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridOperation',
-    'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes',
-    'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
-    'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
-    'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights', 'MeshBindingEditAuto',
-    'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate', 'MeshConstraint',
-    'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
-    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
-    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
-    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
-    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
-    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
-    'WarpKeyform',
+    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridAxis',
+    'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter',
+    'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample',
+    'GridOperationRemoveAxis', 'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec',
+    'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights',
+    'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate',
+    'MeshConstraint', 'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec',
+    'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic',
+    'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding', 'SceneKeyform',
+    'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone',
+    'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart',
+    'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary',
+    'ShapeTargetBlend', 'WarpKeyform',
 ]

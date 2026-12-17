@@ -290,6 +290,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
     for version in [
         zipzi_project::codec::STAGE_DOCUMENT_VERSION,
         zipzi_project::codec::SCALAR_DOCUMENT_VERSION,
+        zipzi_project::codec::GRID_DOCUMENT_VERSION,
     ] {
         let mut mislabeled = original.clone();
         mislabeled["format_version"] = version.into();
@@ -307,7 +308,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
         50,
         51,
         52,
-        zipzi_project::codec::SCALAR_DOCUMENT_VERSION + 1,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1,
     ] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();

@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 use zipzi_core::{state::DocumentState, Vec2};
+use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
 use zipzi_project::{ProjectImporter, TransferFormat, TransferSnapshot};
 use zipzi_sdk::{AuthoringSession, NameTarget, ProjectIo, ResourceStore, Snapshot};
 const DOCUMENT: &str = "00000000-0000-4000-8000-000000000001";
@@ -413,7 +414,7 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     let (mut session, _) = AuthoringSession::open(&default, &path, || true).unwrap();
     assert!(!session.is_dirty());
     assert!(session.upgrade_pending());
-    assert_eq!(session.save_document_version(), 57);
+    assert_eq!(session.save_document_version(), CURRENT_DOCUMENT_VERSION);
     let project = session.project().unwrap().clone();
     assert_eq!(project.document_version(), 48);
     let version = session.version();
@@ -434,8 +435,11 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     let completed = pending.write(|| true).unwrap();
     assert_eq!(session.project(), Some(&project));
     let receipt = session.complete_save(&completed).unwrap();
-    assert_eq!(receipt.document_version, 57);
-    assert_eq!(session.project().unwrap().document_version(), 57);
+    assert_eq!(receipt.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(
+        session.project().unwrap().document_version(),
+        CURRENT_DOCUMENT_VERSION
+    );
     assert_eq!(
         session.project().unwrap().path(),
         default.normalize_path(&copy).unwrap()
@@ -447,10 +451,10 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     assert_eq!(session.saved_marker(), marker);
     assert_eq!(
         session.save(&default, || true).unwrap().document_version,
-        57
+        CURRENT_DOCUMENT_VERSION
     );
     let reopened = default.load(&copy, || true).unwrap();
-    assert_eq!(reopened.document_version, 57);
+    assert_eq!(reopened.document_version, CURRENT_DOCUMENT_VERSION);
     assert_eq!(
         session.snapshot().document().function_data().unwrap(),
         reopened.document.function_data().unwrap()
@@ -508,7 +512,10 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
     })
     .unwrap();
     session.publish(share).unwrap();
-    assert_eq!(session.save(&io, || true).unwrap().document_version, 57);
+    assert_eq!(
+        session.save(&io, || true).unwrap().document_version,
+        CURRENT_DOCUMENT_VERSION
+    );
     let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
     let doc = session.snapshot().document();
     assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);
@@ -701,24 +708,27 @@ fn current_writer_preserves_history_and_original_across_copy_and_replacement() {
     assert!(s.save_as(&upgrade, &original, None, || true).is_err());
     assert!(s.save_as(&upgrade, &copy, None, || false).is_err());
     assert!(!copy.exists());
-    assert_eq!(s.save_document_version(), 57);
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
     let receipt = s.save_as(&upgrade, &copy, None, || true).unwrap();
-    assert_eq!(receipt.document_version, 57);
+    assert_eq!(receipt.document_version, CURRENT_DOCUMENT_VERSION);
     assert_eq!(s.version(), version);
     assert_eq!(s.history_state(), history);
     assert!(!s.is_dirty());
-    assert_eq!(s.save_document_version(), 57);
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
     s.undo(s.version()).unwrap();
-    assert_eq!(s.save_document_version(), 57);
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
     s.redo(s.version()).unwrap();
-    assert_eq!(s.save_document_version(), 57);
-    assert_eq!(s.save(&io, || true).unwrap().document_version, 57);
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    assert_eq!(
+        s.save(&io, || true).unwrap().document_version,
+        CURRENT_DOCUMENT_VERSION
+    );
     let (loaded, _) = AuthoringSession::open(&io, &copy, || true).unwrap();
-    assert_eq!(loaded.save_document_version(), 57);
+    assert_eq!(loaded.save_document_version(), CURRENT_DOCUMENT_VERSION);
     assert_eq!(fs::read(&original).unwrap(), before);
     let (prior, _) = AuthoringSession::open(&io, &original, || true).unwrap();
     s.replace(s.version(), prior.snapshot().clone()).unwrap();
-    assert_eq!(s.save_document_version(), 57);
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
 }
 #[path = "function_v4.rs"]
 mod function_v4;

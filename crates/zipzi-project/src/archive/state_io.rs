@@ -30,7 +30,7 @@ impl crate::codec::DecodedState {
     // Admission tests measure this same path, including the v56 graph check.
     pub(super) fn freeze(self) -> Result<(DocumentState, Vec<crate::ResourceDiagnostic>)> {
         let document = match self.functions {
-            Some(data) if self.version == crate::codec::SCALAR_DOCUMENT_VERSION => {
+            Some(data) if self.version >= crate::codec::SCALAR_DOCUMENT_VERSION => {
                 DocumentState::from_scalar_functions(self.model, data)?
             }
             Some(data) if self.version >= crate::codec::CALLABLE_DOCUMENT_VERSION => {

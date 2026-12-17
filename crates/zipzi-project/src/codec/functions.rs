@@ -179,6 +179,18 @@ pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
 
 fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
     let mut doc = root.document;
+    if root.format_version < super::GRID_DOCUMENT_VERSION
+        && doc
+            .function_graph
+            .functions
+            .values()
+            .any(|def| matches!(def, zipzi_core::function::FunctionDef::ScalarGrid(_)))
+    {
+        return Err(Status::error(
+            "PROJECT_VERSION_REQUIRED",
+            "Scalar grids require v58",
+        ));
+    }
     if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
         zipzi_core::function::restore_slider_calls(
             &mut doc.function_graph,

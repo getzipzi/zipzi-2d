@@ -5,6 +5,7 @@ mod support;
 use support::{load_native, prepare};
 use zipzi_animation::MotionPreview;
 use zipzi_core::{document::ExpressionBlend, function::*, state::DocumentState};
+use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
 
 const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v55.zipzi");
 
@@ -73,7 +74,7 @@ fn upgrade_joy() -> LoadedProject {
     io.save(&src.document, &src.resources, &path, None, || true)
         .unwrap();
     let loaded = io.load(&path, || true).unwrap();
-    assert_eq!(loaded.document_version, 57);
+    assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
     loaded
 }
 
@@ -96,7 +97,10 @@ fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_record
     };
     let edited = prepare(&source.document, add);
     let saved = native_bytes_with_resources(&edited, &source.resources);
-    assert_eq!(project_json(&saved)["format_version"], 57);
+    assert_eq!(
+        project_json(&saved)["format_version"],
+        CURRENT_DOCUMENT_VERSION
+    );
     assert_eq!(
         load_native(&saved).unwrap().function_data().unwrap(),
         edited.function_data().unwrap()
@@ -108,7 +112,7 @@ fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_record
     for _ in 0..2 {
         let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
         let wire = project_json(&bytes);
-        assert_eq!(wire["format_version"], 57);
+        assert_eq!(wire["format_version"], CURRENT_DOCUMENT_VERSION);
         assert_eq!(
             wire["document"]["function_graph"]["functions"]["lerp"],
             expected
@@ -217,5 +221,41 @@ fn flat_exports_report_both_lerp_paths_before_writing() {
             .find(|d| d.object_id == doc.id() && d.code == "FUNCTION_EXPORT_UNSUPPORTED")
             .unwrap()
             .message,
+    );
+}
+
+#[test]
+fn scalar_grid_keeps_samples_and_rejects_older_headers_and_damaged_tables() {
+    let bytes = include_bytes!("../../../fixtures/function_v4/grid-v58.zipzi");
+    let loaded = load_native_with_resources(bytes).unwrap();
+    assert_eq!(loaded.document_version, 58);
+    support::verify_function_archive(&loaded.document, &loaded.resources);
+    let original = project_json(bytes);
+    for version in 53..=57 {
+        let mut old = original.clone();
+        old["format_version"] = json!(version);
+        assert!(load_native(&replace_project_json(bytes, &old)).is_err());
+    }
+    for key in ["rows", "value", "id"] {
+        let mut damaged = original.clone();
+        let cells = &mut damaged["document"]["function_graph"]["functions"]["eye-weight"]["cells"];
+        assert_eq!(cells.as_array().unwrap().len(), 4);
+        match key {
+            "rows" => cells.as_array_mut().unwrap().swap(1, 2),
+            "value" => cells[1]["value"] = json!(1.1),
+            _ => cells[1]["samples"][0] = json!("unknown"),
+        }
+        assert!(load_native(&replace_project_json(bytes, &damaged)).is_err());
+    }
+    let mut dormant = project_json(include_bytes!(
+        "../../../fixtures/function_v4/smile-v57.zipzi"
+    ));
+    dormant["document"]["function_graph"]["functions"]["unused"] =
+        original["document"]["function_graph"]["functions"]["eye-weight"].clone();
+    assert_eq!(
+        load_native(&replace_project_json(bytes, &dormant))
+            .unwrap_err()
+            .code,
+        "PROJECT_VERSION_REQUIRED"
     );
 }

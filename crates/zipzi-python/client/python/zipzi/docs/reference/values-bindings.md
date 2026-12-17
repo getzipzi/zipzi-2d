@@ -23,6 +23,7 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
 - [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform)
 - [zipzi.values.ConversionDomain](values-bindings.md#zipzi-values-conversiondomain)
+- [zipzi.values.GridAxis](values-bindings.md#zipzi-values-gridaxis)
 - [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
 - [zipzi.values.GridOperationAddAxis](values-bindings.md#zipzi-values-gridoperationaddaxis)
 - [zipzi.values.GridOperationRemapParameter](values-bindings.md#zipzi-values-gridoperationremapparameter)
@@ -301,6 +302,24 @@ Parameter range captured for a binding conversion or reparenting plan.
 | `parameter_id` | `str` | Required | Stable document parameter ID, not its exported runtime identifier. |
 | `minimum` | `float` | Required | Lower endpoint of the parameter domain, in parameter units. |
 | `maximum` | `float` | Required | Upper endpoint of the parameter domain, in parameter units. |
+
+<a id="zipzi-values-gridaxis"></a>
+
+## zipzi.values.GridAxis
+
+```python
+class GridAxis(Value)
+```
+
+GridAxis contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unassigned` | `bool` | `false` | Pending editing axes have no argument and contribute no coordinate. |
+| `id` | `str` | Required |  |
+| `samples` | `tuple[BindingSample, ...]` | Required |  |
+
+Related: [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
 
 <a id="zipzi-values-gridoperation"></a>
 

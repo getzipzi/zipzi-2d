@@ -49,6 +49,26 @@ pub enum FunctionEdit {
         operation: ScalarOp,
         arguments: Vec<FunctionArgument>,
     },
+    /// Add one scalar table and bind its assigned axes to Control sources.
+    AddScalarGrid {
+        owner: String,
+        id: String,
+        function: String,
+        grid: super::ScalarGrid,
+        arguments: Vec<FunctionArgument>,
+    },
+    /// Set a cell by axis ID to sample ID. Addresses survive insertion.
+    SetScalarCell {
+        function: String,
+        samples: std::collections::BTreeMap<String, String>,
+        value: f32,
+    },
+    /// Insert an interior sample and interpolate the entire new slice.
+    InsertScalarSample {
+        function: String,
+        axis: String,
+        sample: crate::model::BindingSample,
+    },
     /// Replace all arguments, including added or removed input ports.
     SetArguments {
         owner: String,

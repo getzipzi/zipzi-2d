@@ -2302,6 +2302,7 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
 
 #[test]
 fn function_upgrade_survives_cancel_retry_and_second_save() {
+    use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
     let (mut r, c, s) = setup();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgrade.zipzi");
@@ -2331,14 +2332,14 @@ fn function_upgrade_survives_cancel_retry_and_second_save() {
             .unwrap();
         run(&mut r);
         assert!(
-            matches!(result(&r,c,save),Ok(JobValue::Saved(receipt)) if receipt.document_version==57)
+            matches!(result(&r,c,save),Ok(JobValue::Saved(receipt)) if receipt.document_version == CURRENT_DOCUMENT_VERSION)
         );
         let current = r.session_read(c, s).unwrap();
         assert_eq!(current.version(), source);
         assert!(!current.is_dirty());
         assert!(!current.upgrade_pending());
         assert_eq!(current.history_state().undo_steps, 0);
-        assert_eq!(current.project().unwrap().document_version(), 57);
-        assert_eq!(default.load(&path, || true).unwrap().document_version, 57);
+        assert_eq!(current.project().unwrap().document_version(), CURRENT_DOCUMENT_VERSION);
+        assert_eq!(default.load(&path, || true).unwrap().document_version, CURRENT_DOCUMENT_VERSION);
     }
 }

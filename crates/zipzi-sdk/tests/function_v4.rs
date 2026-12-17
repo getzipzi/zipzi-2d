@@ -445,3 +445,105 @@ fn property_driver_maps_a_control_to_weight_and_rejects_feedback() {
         original
     );
 }
+
+#[test]
+fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
+    use smile::grid_id;
+    use zipzi_core::BindingSample;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let input =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/smile-v57.zipzi");
+    let (mut session, _) = AuthoringSession::open(&io, &input, || true).unwrap();
+    let (_, change) = prepared(&session, smile::grid).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let original = doc.function_data().unwrap();
+    let check = |doc: &DocumentState| {
+        let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
+        for (x, y, expected) in [
+            (-30., -30., 0.),
+            (30., -30., 0.2),
+            (-30., 30., 0.6),
+            (30., 30., 0.8),
+            (0., 0., 0.4),
+            (15., -15., 0.3),
+        ] {
+            let mut values =
+                Arguments::from([(joy.clone(), 1.), (grid_id(10), x), (grid_id(20), y)]);
+            let frame = doc.apply_character_controls(&mut values).unwrap().unwrap();
+            let row = frame
+                .contributions
+                .iter()
+                .find(|r| r.application == "apply-NarrowEyes")
+                .unwrap();
+            assert!((row.weight.unwrap() - expected).abs() < 1e-6);
+            assert!((row.after - (1. - 0.2 * expected)).abs() < 1e-6);
+            assert_eq!(values[CHEEK], 0.4);
+        }
+    };
+    check(doc);
+    let insert = |n: u32, value| FunctionEdit::InsertScalarSample {
+        function: "eye-weight".into(),
+        axis: grid_id(n + 1),
+        sample: BindingSample {
+            id: grid_id(n + 4),
+            value,
+        },
+    };
+    let stale = FunctionEdit::SetScalarCell {
+        function: "eye-weight".into(),
+        samples: [(grid_id(11), grid_id(14)), (grid_id(21), grid_id(24))].into(),
+        value: 1.,
+    };
+    assert!(prepared(&session, |c| c.edit_function(stale.clone())).is_err());
+    for x in [-31., -30., 30., 31.] {
+        assert!(prepared(&session, |c| c.edit_function(insert(10, x))).is_err());
+    }
+    let (_, plan) = prepared(&session, |c| {
+        c.edit_function_batch(vec![insert(20, 0.), insert(10, 0.)])
+    })
+    .unwrap();
+    session.publish(plan).unwrap();
+    let expanded = session.snapshot().document();
+    check(expanded);
+    let graph = expanded.function_data().unwrap();
+    let Some(FunctionDef::ScalarGrid(table)) = graph.function_graph.functions.get("eye-weight")
+    else {
+        panic!()
+    };
+    assert_eq!(table.cells.len(), 9);
+    for cell in &table.cells {
+        if let FunctionDef::ScalarGrid(old) = &original.function_graph.functions["eye-weight"] {
+            if let Some(prior) = old.cells.iter().find(|c| c.samples == cell.samples) {
+                assert_eq!(prior, cell);
+            }
+        }
+    }
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        original
+    );
+    session.redo(session.version()).unwrap();
+    let (_, plan) = prepared(&session, |c| c.edit_function(stale)).unwrap();
+    session.publish(plan).unwrap();
+    let path = dir.path().join("grid.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap();
+    assert_eq!(
+        reopened.document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    let Some(FunctionDef::ScalarGrid(table)) = reopened.document.function_definition("eye-weight")
+    else {
+        panic!()
+    };
+    assert_eq!(table.cells[4].value, 1.);
+    assert_eq!(
+        reopened.document.function_data().unwrap(),
+        session.snapshot().document().function_data().unwrap()
+    );
+    session.undo(session.version()).unwrap();
+    check(session.snapshot().document());
+}

@@ -12,11 +12,7 @@ pub(super) fn check_copy(old: &zipzi_project::LoadedProject) {
         .for_upgrade_copy()
         .save(&old.document, &old.resources, &path, None, || true)
         .unwrap();
-    check_version(
-        old,
-        std::fs::read(path).unwrap(),
-        zipzi_project::codec::SCALAR_DOCUMENT_VERSION,
-    );
+    check_version(old, std::fs::read(path).unwrap(), CURRENT_DOCUMENT_VERSION);
 }
 
 fn check_version(old: &zipzi_project::LoadedProject, mut bytes: Vec<u8>, version: u64) {
@@ -62,6 +58,8 @@ fn staged_archive_retains_all_function_generations() {
         include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
         include_bytes!("../../../../fixtures/function_v3/hair-v55.zipzi"),
         include_bytes!("../../../../fixtures/function_v3/slider-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
     ] {
         check_copy(&load_native_with_resources(source).unwrap());
     }

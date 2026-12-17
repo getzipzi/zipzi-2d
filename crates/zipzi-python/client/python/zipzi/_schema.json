@@ -9583,6 +9583,138 @@
           "rust_name": "AddScalarOp"
         },
         {
+          "doc": "Add one scalar table and bind its assigned axes to Control sources.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "grid",
+              "rust_name": "grid",
+              "shape": {
+                "kind": "ref",
+                "name": "ScalarGrid"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "arguments",
+              "rust_name": "arguments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionArgument"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add_scalar_grid",
+          "rust_name": "AddScalarGrid"
+        },
+        {
+          "doc": "Set a cell by axis ID to sample ID. Addresses survive insertion.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "string"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_scalar_cell",
+          "rust_name": "SetScalarCell"
+        },
+        {
+          "doc": "Insert an interior sample and interpolate the entire new slice.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axis",
+              "rust_name": "axis",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "sample",
+              "rust_name": "sample",
+              "shape": {
+                "kind": "ref",
+                "name": "BindingSample"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "insert_scalar_sample",
+          "rust_name": "InsertScalarSample"
+        },
+        {
           "doc": "Replace all arguments, including added or removed input ports.",
           "fields": [
             {
@@ -10653,6 +10785,46 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::GlueVertexPair",
+      "transparent": false,
+      "tuple": false
+    },
+    "GridAxis": {
+      "fields": [
+        {
+          "default": false,
+          "doc": "Pending editing axes have no argument and contribute no coordinate.",
+          "name": "unassigned",
+          "rust_name": "unassigned",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "samples",
+          "rust_name": "samples",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BindingSample"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::GridAxis",
       "transparent": false,
       "tuple": false
     },
@@ -27627,6 +27799,36 @@
       "transparent": false,
       "tuple": false
     },
+    "ScalarCell": {
+      "doc": "Cell coordinates are stable sample IDs in active axis order.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "samples",
+          "rust_name": "samples",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "value",
+          "rust_name": "value",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::ScalarCell",
+      "transparent": false,
+      "tuple": false
+    },
     "ScalarCurve": {
       "fields": [
         {
@@ -27658,6 +27860,51 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::animation::ScalarCurve",
+      "transparent": false,
+      "tuple": false
+    },
+    "ScalarGrid": {
+      "doc": "A bounded scalar lookup. The first active Control axis varies fastest.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "unit",
+          "rust_name": "unit",
+          "shape": {
+            "kind": "ref",
+            "name": "Unit"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "axes",
+          "rust_name": "axes",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "GridAxis"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "cells",
+          "rust_name": "cells",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ScalarCell"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::ScalarGrid",
       "transparent": false,
       "tuple": false
     },

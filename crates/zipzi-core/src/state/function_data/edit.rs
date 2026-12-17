@@ -251,6 +251,48 @@ fn apply(
             check_inputs(&inputs)?;
             definition_mut(graph, &owner)?.inputs = inputs;
         }
+        AddScalarGrid {
+            owner,
+            id,
+            function,
+            grid,
+            arguments,
+        } => {
+            crate::evaluation::function_grid::validate_scalar_grid(&function, &grid)?;
+            insert(graph, function.clone(), FunctionDef::ScalarGrid(grid))?;
+            definition_mut(graph, &owner)?.calls.push(Call {
+                id,
+                function_id: function,
+                arguments: arguments_by_port(arguments)?,
+                weights: None,
+            });
+        }
+        SetScalarCell {
+            function,
+            samples,
+            value,
+        } => {
+            let address = crate::function::GridPoint {
+                function_id: function.clone(),
+                output_id: ScalarGrid::OUTPUT.into(),
+                samples,
+            };
+            let slot = address.resolve_slot(graph)?;
+            let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
+                return Err(Status::error("MISSING_SCALAR_GRID", function));
+            };
+            grid.cells[slot].value = value;
+        }
+        InsertScalarSample {
+            function,
+            axis,
+            sample,
+        } => {
+            let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
+                return Err(Status::error("MISSING_SCALAR_GRID", function));
+            };
+            crate::evaluation::function_grid::insert_scalar_sample(&function, grid, &axis, sample)?;
+        }
         AddScalarOp {
             owner,
             id,
@@ -334,7 +376,7 @@ fn apply(
             let inputs = arguments_by_port(arguments)?;
             let source = if matches!(
                 graph.functions.get(&function),
-                Some(FunctionDef::ScalarOp(_))
+                Some(FunctionDef::ScalarOp(_) | FunctionDef::ScalarGrid(_))
             ) {
                 &[][..]
             } else {

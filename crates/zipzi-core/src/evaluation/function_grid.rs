@@ -130,7 +130,7 @@ pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), St
 }
 
 #[derive(Debug)]
-pub(crate) struct ScalarSelection(Vec<SelectionAxis>);
+pub(crate) struct ScalarSelection(Vec<(usize, Vec<f32>)>);
 
 impl ScalarSelection {
     pub(crate) fn new(grid: &ScalarGrid) -> Self {
@@ -139,11 +139,7 @@ impl ScalarSelection {
                 .iter()
                 .enumerate()
                 .filter(|(_, a)| !a.unassigned)
-                .map(|(index, a)| SelectionAxis {
-                    parameter: index,
-                    keys: a.samples.iter().map(|s| s.value).collect(),
-                    epsilon: 1e-6,
-                })
+                .map(|(index, a)| (index, a.samples.iter().map(|s| s.value).collect()))
                 .collect(),
         )
     }
@@ -156,15 +152,38 @@ impl ScalarSelection {
         if self.0.is_empty() {
             return None;
         }
-        let mut coords = [0.; 16];
-        for axis in &self.0 {
-            let v = input(&grid.axes[axis.parameter].id);
-            if v < axis.keys[0] || v > *axis.keys.last().unwrap() {
-                return None;
-            }
-            coords[axis.parameter] = v;
-        }
-        selection::select_prepared_with(&self.0, out, |i| coords[i]);
+        // Pure calls have no host slider precision. Resolve exact keys even
+        // at large magnitudes or when two samples are less than 1e-6 apart.
+        selection::expand_grid(
+            self.0.iter().map(|(i, keys)| {
+                let value = input(&grid.axes[*i].id);
+                let hi = keys.partition_point(|k| *k < value);
+                let exact = keys.get(hi) == Some(&value);
+                let outside = !exact && (hi == 0 || hi == keys.len());
+                let (index, weight) = if exact {
+                    (hi, 0.)
+                } else if outside {
+                    (0, 0.)
+                } else {
+                    (
+                        hi - 1,
+                        ((f64::from(value) - f64::from(keys[hi - 1]))
+                            / (f64::from(keys[hi]) - f64::from(keys[hi - 1])))
+                            as f32,
+                    )
+                };
+                (
+                    keys.len(),
+                    crate::keyforms::KeySearchResult {
+                        index: index as i32,
+                        weight,
+                        is_outside: outside,
+                        needs_check: false,
+                    },
+                )
+            }),
+            out,
+        );
         if !out.enabled {
             return None;
         }
@@ -178,6 +197,58 @@ impl ScalarSelection {
         }
         Some((sum / total) as f32)
     }
+}
+
+/// Validate and size before allocating. Only an interior coordinate has
+/// an old interpolated value. Existing cells move without rewriting IDs.
+pub(crate) fn insert_scalar_sample(
+    id: &str,
+    grid: &mut ScalarGrid,
+    axis: &str,
+    sample: BindingSample,
+) -> Result<(), Status> {
+    validate_scalar_grid(id, grid)?;
+    let invalid = || Status::error("INVALID_KEYS", axis);
+    let position = grid
+        .axes
+        .iter()
+        .position(|a| a.id == axis && !a.unassigned)
+        .ok_or_else(|| Status::error("MISSING_AXIS", axis))?;
+    let keys = &grid.axes[position].samples;
+    let hi = keys.partition_point(|s| s.value < sample.value);
+    if !sample.value.is_finite() || hi == 0 || hi == keys.len() || keys[hi].value == sample.value {
+        return Err(invalid());
+    }
+    let count = grid.cells.len() / keys.len();
+    if grid.cells.len() + count > MAX_SCALAR_CELLS {
+        return Err(Status::error("RESOURCE_LIMIT", id));
+    }
+    let active = grid.axes[..position].iter().filter(|a| !a.unassigned);
+    let index = active.clone().count();
+    let stride = active.map(|a| a.samples.len()).product::<usize>();
+    let block = stride * keys.len();
+    let fraction = (f64::from(sample.value) - f64::from(keys[hi - 1].value))
+        / (f64::from(keys[hi].value) - f64::from(keys[hi - 1].value));
+    let mut cells = Vec::with_capacity(grid.cells.len() + count);
+    let mut old = std::mem::take(&mut grid.cells).into_iter();
+    let split = hi * stride;
+    // Finish the whole new slice before moving any cell of the upper
+    // neighbor. The faster axes contribute one contiguous row each.
+    while !old.as_slice().is_empty() {
+        cells.extend(old.by_ref().take(split));
+        let lower = cells.len() - stride;
+        for (offset, cell) in old.as_slice()[..stride].iter().enumerate() {
+            let mut next = cell.clone();
+            next.samples[index] = sample.id.clone();
+            let v = f64::from(cells[lower + offset].value);
+            next.value = (v + (f64::from(cell.value) - v) * fraction) as f32;
+            cells.push(next);
+        }
+        cells.extend(old.by_ref().take(block - split));
+    }
+    grid.axes[position].samples.insert(hi, sample);
+    grid.cells = cells;
+    validate_scalar_grid(id, grid)
 }
 
 pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {

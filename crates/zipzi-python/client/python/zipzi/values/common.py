@@ -2,6 +2,7 @@
 
 """Generated common values; available through zipzi.values too."""
 from __future__ import annotations
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
@@ -213,6 +214,35 @@ class FunctionEditAddScalarOp(FunctionEdit):
     function: str
     operation: motion.ScalarOp
     arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddScalarGrid(FunctionEdit):
+    """Add one scalar table and bind its assigned axes to Control sources.
+    """
+    _variant = 'add_scalar_grid'
+    owner: str
+    id: str
+    function: str
+    grid: motion.ScalarGrid
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetScalarCell(FunctionEdit):
+    """Set a cell by axis ID to sample ID. Addresses survive insertion.
+    """
+    _variant = 'set_scalar_cell'
+    function: str
+    samples: Mapping[str, str]
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditInsertScalarSample(FunctionEdit):
+    """Insert an interior sample and interpolate the entire new slice.
+    """
+    _variant = 'insert_scalar_sample'
+    function: str
+    axis: str
+    sample: bindings.BindingSample
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditSetArguments(FunctionEdit):
@@ -704,19 +734,20 @@ __all__ = [
     'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'Domain',
     'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
     'DraftSource', 'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate',
-    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditSetArguments',
-    'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall',
-    'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
-    'FunctionEditExportOutput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
-    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid',
+    'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
+    'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditExposeOutputs',
+    'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
+    'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditRotationKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve', 'FunctionValue',
+    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
+    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

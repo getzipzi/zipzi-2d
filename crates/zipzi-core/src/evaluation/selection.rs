@@ -137,14 +137,26 @@ pub(super) fn select_prepared_with(
 /// Expand active axes in declaration order. Both direct and prepared
 /// consumers use this order for floating-point accumulation and storage.
 fn select_grid<'a>(axes: impl Iterator<Item = (&'a [f32], f32, f32)>, out: &mut Selection) {
+    expand_grid(
+        axes.map(|(keys, value, epsilon)| {
+            let segment = find_key_segment(value, keys, epsilon, epsilon * 1.5);
+            (keys.len(), segment)
+        }),
+        out,
+    );
+}
+
+pub(super) fn expand_grid(
+    segments: impl Iterator<Item = (usize, crate::keyforms::KeySearchResult)>,
+    out: &mut Selection,
+) {
     out.indices.clear();
     out.weights.clear();
     out.indices.push(0);
     out.weights.push(1.0);
     out.enabled = true;
     let mut stride = 1;
-    for (keys, value, epsilon) in axes {
-        let segment = find_key_segment(value, keys, epsilon, epsilon * 1.5);
+    for (length, segment) in segments {
         out.enabled &= !segment.is_outside;
         let count = out.indices.len();
         for i in 0..count {
@@ -155,7 +167,7 @@ fn select_grid<'a>(axes: impl Iterator<Item = (&'a [f32], f32, f32)>, out: &mut 
                 out.weights[i] *= 1.0 - segment.weight;
             }
         }
-        stride *= keys.len();
+        stride *= length;
     }
 }
 

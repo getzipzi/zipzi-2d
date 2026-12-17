@@ -117,7 +117,7 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
         wrong["format_version"] = json!(54);
         assert!(load_native(&replace_project_json(&bytes, &wrong)).is_err());
         let saved = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(saved.document_version, 57);
+        assert_eq!(saved.document_version, CURRENT_DOCUMENT_VERSION);
         assert_eq!(
             doc.function_data().unwrap(),
             saved.document.function_data().unwrap()

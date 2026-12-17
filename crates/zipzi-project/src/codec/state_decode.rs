@@ -28,9 +28,9 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     match version {
-        super::STAGE_DOCUMENT_VERSION | super::SCALAR_DOCUMENT_VERSION => {
-            super::functions::decode_staged(text)
-        }
+        super::STAGE_DOCUMENT_VERSION
+        | super::SCALAR_DOCUMENT_VERSION
+        | super::GRID_DOCUMENT_VERSION => super::functions::decode_staged(text),
         super::FUNCTION_DOCUMENT_VERSION
         | super::CALLABLE_DOCUMENT_VERSION
         | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),

@@ -1762,6 +1762,37 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertEqual(session.query(sample).value, result)
 
+    def test_scalar_grid_expands_a_slice_and_reopens_by_sample_identity(self):
+        def gid(n):
+            return f'58000000-0000-4000-8000-{n:012}'
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v4/grid-v58.zipzi') as job:
+                job.wait(timeout=15)
+            table = v.QueryFunctionDefinition(definition='eye-weight')
+            before = session.query(table).value['body']
+            self.assertEqual(len(before['cells']), 4)
+            edits = [v.FunctionEditInsertScalarSample(function='eye-weight', axis=gid(n+1),
+                     sample=v.BindingSample(id=gid(n+4), value=0.)) for n in (10, 20)]
+            with session.draft('Add center samples') as draft:
+                draft.apply(v.CommandFunction(edits=tuple(edits)))
+                cells = draft.query(table).value['body']['cells']
+                self.assertEqual(len(cells), 9)
+                self.assertAlmostEqual(cells[4]['value'], .4)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditSetScalarCell(
+                    function='eye-weight', samples={gid(11): gid(14), gid(21): gid(24)},
+                    value=.75),)))
+            session.undo()
+            self.assertEqual(session.query(table).value['body'], before)
+            session.redo()
+            path = Path(folder) / 'expanded.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(table).value['body']['cells'][4]['value'], .75)
+
     def test_stage_upgrade_copy_preserves_original_and_history(self):
         import shutil
 
@@ -1804,7 +1835,7 @@ class Lifecycle(ObservationCases):
             import json
             from zipfile import ZipFile
             with ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 57)
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 58)
             self.assertEqual(path.read_bytes(), original)
 
     def test_slider_step_source_and_consumption(self):

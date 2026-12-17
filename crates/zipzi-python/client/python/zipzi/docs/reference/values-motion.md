@@ -123,7 +123,9 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity)
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
 - [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
+- [zipzi.values.ScalarCell](values-motion.md#zipzi-values-scalarcell)
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+- [zipzi.values.ScalarGrid](values-motion.md#zipzi-values-scalargrid)
 - [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
 - [zipzi.values.ScalarOpConstant](values-motion.md#zipzi-values-scalaropconstant)
 - [zipzi.values.ScalarOpLerp](values-motion.md#zipzi-values-scalaroplerp)
@@ -2113,6 +2115,21 @@ PhysicsResetKey contract value.
 | `id` | `str` | `""` |  |
 | `time` | `float` | Required |  |
 
+<a id="zipzi-values-scalarcell"></a>
+
+## zipzi.values.ScalarCell
+
+```python
+class ScalarCell(Value)
+```
+
+Cell coordinates are stable sample IDs in active axis order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `samples` | `tuple[str, ...]` | Required |  |
+| `value` | `float` | Required |  |
+
 <a id="zipzi-values-scalarcurve"></a>
 
 ## zipzi.values.ScalarCurve
@@ -2129,6 +2146,24 @@ ScalarCurve contract value.
 | `segments` | `tuple[ScalarSegment, ...]` | Required |  |
 
 Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
+
+<a id="zipzi-values-scalargrid"></a>
+
+## zipzi.values.ScalarGrid
+
+```python
+class ScalarGrid(Value)
+```
+
+A bounded scalar lookup. The first active Control axis varies fastest.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+| `axes` | `tuple[bindings.GridAxis, ...]` | Required |  |
+| `cells` | `tuple[ScalarCell, ...]` | Required |  |
+
+Related: [zipzi.values.GridAxis](values-bindings.md#zipzi-values-gridaxis), [zipzi.values.ScalarCell](values-motion.md#zipzi-values-scalarcell), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-scalarop"></a>
 

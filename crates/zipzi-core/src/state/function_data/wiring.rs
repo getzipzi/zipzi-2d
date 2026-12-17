@@ -88,6 +88,7 @@ impl FunctionWiring {
                             Some(
                                 FunctionDef::Composite(_)
                                     | FunctionDef::ScalarOp(_)
+                                    | FunctionDef::ScalarGrid(_)
                                     | FunctionDef::Curve(_)
                                     | FunctionDef::Timeline(_)
                             )
@@ -447,6 +448,7 @@ impl DocumentState {
                     &**d,
                     FunctionDef::Composite(_)
                         | FunctionDef::ScalarOp(_)
+                        | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_),
                             ..
@@ -681,6 +683,9 @@ impl DocumentState {
                 let path = program.output_path(root, &app.output_id)?;
                 let leaf = program.definition_at(root, &path)?;
                 let source = match program.definition(leaf) {
+                    Some(FunctionDef::ScalarGrid(grid)) => {
+                        format!(" ({leaf}, scalar grid {:?})", grid.unit)
+                    }
                     Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
                     _ => String::new(),
                 };

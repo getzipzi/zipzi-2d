@@ -31,3 +31,17 @@ eye values are 0.6, 0.8, 0.7, 0.7, 0.4 and 0.4 respectively. The two
 edited outputs keep the same caller. The [SDK tests](../../crates/zipzi-sdk/tests/function_v4.rs)
 also exercise the unmodified gain curve, a 0.5 base, the original particle
 trajectory, signature edits, dormant callers and Undo.
+
+## Scalar grid
+
+[grid-v58.zipzi](grid-v58.zipzi) adds AngleX and AngleY to the v57 smile.
+The first axis varies fastest. The four weights are 0, 0.2, 0.6 and 0.8.
+At the center the weight is 0.4. With Joy and EyeOpen both at 1 the
+resulting values are EyeOpen 0.92 and Cheek 0.4.
+
+SHA-256 is `6a325e074a8f092980fe2a6914c759f90cac5e0cd59076e43e608b89d73b8afc`.
+Use the example's `grid` operation with the v57 fixture and a fresh path
+to recreate the graph. Run `edit-narrow` on that copy, then `center` on
+a second copy. The latter inserts both center samples, changes the center
+weight to 0.75 and retains all four original corners. The eye results in
+sequence are 0.92, 0.88 and 0.775. Reopen each copy before proceeding.

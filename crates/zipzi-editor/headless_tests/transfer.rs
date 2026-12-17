@@ -487,6 +487,15 @@ fn function_upgrade_from_v56_keeps_the_original_on_cancel(cx: &mut TestAppContex
     );
 }
 
+#[gpui_kit::test]
+fn function_upgrade_from_v57_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    check_function_upgrade(
+        cx,
+        57,
+        include_bytes!("../../../fixtures/function_v4/smile-v57.zipzi"),
+    );
+}
+
 fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
     use std::fs;
     use zipzi_editor_core::Document;
@@ -505,7 +514,7 @@ fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
         assert_eq!(
             view.editor
                 .pending_project_upgrade(view.editor.active_id().unwrap()),
-            Some((version, 57))
+            Some((version, zipzi_project::codec::CURRENT_DOCUMENT_VERSION))
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     });
@@ -519,7 +528,10 @@ fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
     cx.simulate_new_path_selection(|_| Some(copy.clone()));
     settle(cx);
     assert_eq!(fs::read(&original).unwrap(), bytes);
-    assert_eq!(io.load(&copy, || true).unwrap().document_version, 57);
+    assert_eq!(
+        io.load(&copy, || true).unwrap().document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -534,5 +546,8 @@ fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
         assert!(!view.modal);
     });
     save(cx);
-    assert_eq!(io.load(&copy, || true).unwrap().document_version, 57);
+    assert_eq!(
+        io.load(&copy, || true).unwrap().document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
 }

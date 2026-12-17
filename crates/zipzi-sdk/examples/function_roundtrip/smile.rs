@@ -146,3 +146,92 @@ pub fn dynamic(c: &mut Commands) -> Result<(), Status> {
             .collect(),
     )
 }
+
+pub fn grid_id(index: u32) -> String {
+    format!("58000000-0000-4000-8000-{index:012}")
+}
+
+/// Add a two-axis weight to the existing eye application in the v57 fixture.
+pub fn grid(c: &mut Commands) -> Result<(), Status> {
+    use zipzi_core::BindingSample;
+    let mut axes = Vec::new();
+    let mut arguments = Vec::new();
+    for (n, name) in [(10, "AngleX"), (20, "AngleY")] {
+        c.create_parameter(Parameter {
+            id: grid_id(n),
+            name: name.into(),
+            runtime_id: name.into(),
+            minimum: -30.,
+            maximum: 30.,
+            ..Default::default()
+        })?;
+        axes.push(GridAxis {
+            id: grid_id(n + 1),
+            unassigned: false,
+            samples: vec![
+                BindingSample {
+                    id: grid_id(n + 2),
+                    value: -30.,
+                },
+                BindingSample {
+                    id: grid_id(n + 3),
+                    value: 30.,
+                },
+            ],
+        });
+        arguments.push(arg(&grid_id(n + 1), input(&grid_id(n))));
+    }
+    let cells = [0., 0.2, 0.6, 0.8]
+        .into_iter()
+        .enumerate()
+        .map(|(i, value)| ScalarCell {
+            samples: vec![
+                axes[0].samples[i % 2].id.clone(),
+                axes[1].samples[i / 2].id.clone(),
+            ],
+            value,
+        })
+        .collect();
+    let binding = c
+        .read_document()?
+        .function_program()
+        .unwrap()
+        .weight_binding("apply-NarrowEyes")?;
+    c.edit_function_batch(vec![
+        FunctionEdit::AddScalarGrid {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "eye-table".into(),
+            function: "eye-weight".into(),
+            grid: ScalarGrid {
+                unit: Unit::Weight,
+                axes,
+                cells,
+            },
+            arguments,
+        },
+        binding.connect(FunctionValue::Output {
+            call: "eye-table".into(),
+            output: ScalarGrid::OUTPUT.into(),
+        }),
+    ])
+}
+
+pub fn center(c: &mut Commands) -> Result<(), Status> {
+    let mut edits = vec![];
+    for n in [20, 10] {
+        edits.push(FunctionEdit::InsertScalarSample {
+            function: "eye-weight".into(),
+            axis: grid_id(n + 1),
+            sample: zipzi_core::BindingSample {
+                id: grid_id(n + 4),
+                value: 0.,
+            },
+        });
+    }
+    edits.push(FunctionEdit::SetScalarCell {
+        function: "eye-weight".into(),
+        samples: [(grid_id(11), grid_id(14)), (grid_id(21), grid_id(24))].into(),
+        value: 0.75,
+    });
+    c.edit_function_batch(edits)
+}

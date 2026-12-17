@@ -516,9 +516,9 @@ class Session:
         )
 
     def save_upgrade_copy(self, path: Path) -> Job[r.SaveReceipt]:
-        """Save a v57 project at a new absolute host path and switch to the copy.
+        """Save a current-format project at a new absolute host path and switch to the copy.
 
-        The copy enables scalar functions. The original file and undo history remain intact. An existing target is rejected.
+        The original file and undo history remain intact. An existing target is rejected.
         """
         if not path.is_absolute():
             raise ValueError("Project path must be absolute on the host")
