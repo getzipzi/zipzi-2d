@@ -39,3 +39,14 @@ shasum -a 256 fixtures/function_v5/happy-v53.zipzi
 ```
 
 提交文件的 SHA-256 为 `0c9f33b89a0a586304f0b5aa4a86afd27aa78863d9f6005eea6fb26e1d5440ce`。
+
+## 在 IK 与世界空间约束之间调用 LookAt
+
+[look-at-v53.zipzi](look-at-v53.zipzi) 从 Joy 工程增加一个部件和三步求解。Head IK 把局部角度从 0° 变为 15°。LookAt 先加 5°，再乘 0.5，得到 Eye 的 10°。Lid 取 Eye 增量的一半。最后的 Copy eye 在世界空间读取更新后的 Eye，Observer 得到 10°。把 LookAt 拖至列表首行，Eye、Lid 与 Observer 依次变为 2.5°、1.25° 和 2.5°。撤销恢复原结果。
+
+```sh
+cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v3/joy-v53.zipzi target/python/scratch/look-at-v53.zipzi look
+shasum -a 256 fixtures/function_v5/look-at-v53.zipzi
+```
+
+提交文件的 SHA-256 为 `f688178edd59d1d8d4c68c8468a4e6d76932628d42e5867ef9ad50c5a0c8966c`。[SDK 测试](../../crates/zipzi-sdk/tests/function_v4.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。

@@ -104,6 +104,13 @@ impl DocumentState {
     pub fn constraint_binding(&self, id: &str) -> Option<StageBinding> {
         match self.content.skeletal_constraints.get(id)?.source()? {
             ConstraintSource::Solver(c) => Some(c.binding.clone()),
+            ConstraintSource::Host(c) if matches!(c.kind, ConstraintKind::Function { .. }) => {
+                Some(StageBinding {
+                    owner: id.into(),
+                    instance_id: format!("rig/{id}"),
+                    phase: Stage::Skeletal,
+                })
+            }
             ConstraintSource::Host(c) if matches!(c.kind, ConstraintKind::Slider { .. }) => {
                 Some(StageBinding {
                     owner: id.into(),
@@ -118,10 +125,95 @@ impl DocumentState {
         self.content
             .skeletal_constraints
             .ordered()
-            .any(|c| matches!(c.source(), Some(ConstraintSource::Solver(_))))
+            .any(|c| !matches!(c.kind, ConstraintKind::Slider { .. }))
     }
     pub(super) fn append_solvers(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
         for record in self.content.skeletal_constraints.ordered() {
+            if let ConstraintKind::Function {
+                inputs, outputs, ..
+            } = &record.kind
+            {
+                use crate::function::{Argument, Domain, Driver, Input, TimelineTarget, Unit};
+                use crate::skeleton::{BoneChannel, Channel, SolverSource as Source};
+                let id = format!("rig/{}", record.id);
+                let mut call = Call {
+                    id: "apply".into(),
+                    function_id: record.target.clone(),
+                    ..Default::default()
+                };
+                let mut root = Composite::default();
+                let mut instance = Instance {
+                    function_id: id.clone(),
+                    drivers: Default::default(),
+                    applications: vec![],
+                };
+                for (port, arg) in inputs {
+                    let (driver, unit) = match arg {
+                        Source::Constant { unit, value } => {
+                            call.arguments.insert(
+                                port.clone(),
+                                Argument::Constant {
+                                    unit: *unit,
+                                    value: *value,
+                                },
+                            );
+                            continue;
+                        }
+                        Source::LocalRotation { bone } => {
+                            (Driver::LocalRotation { bone: bone.clone() }, Unit::Degrees)
+                        }
+                        Source::Parameter { parameter } => (
+                            Driver::SolverParameter {
+                                parameter: parameter.clone(),
+                            },
+                            Unit::Control,
+                        ),
+                    };
+                    root.inputs.push(Input {
+                        id: port.clone(),
+                        name: port.clone(),
+                        domain: Domain::Value { unit },
+                    });
+                    instance.drivers.insert(port.clone(), driver);
+                    call.arguments
+                        .insert(port.clone(), Argument::Input(port.clone()));
+                }
+                root.calls.push(call);
+                if outputs.len() != record.bones.len() {
+                    return Err(Status::error("INVALID_FUNCTION_STEP", &record.id));
+                }
+                for (o, target) in outputs.iter().zip(&record.bones) {
+                    root.outputs.push(Export {
+                        id: target.clone(),
+                        call_id: "apply".into(),
+                        output_id: o.port.clone(),
+                    });
+                    instance.applications.push(Application {
+                        id: format!("{id}/{target}"),
+                        output_id: target.clone(),
+                        target: Target::Timeline {
+                            channel: TimelineTarget::Scalar {
+                                target: target.clone(),
+                                channel: Channel::Bone(BoneChannel::Rotation),
+                            },
+                        },
+                        control: None,
+                        rotation_weight: Some(Argument::Constant {
+                            unit: Unit::Weight,
+                            value: o.weight,
+                        }),
+                    });
+                }
+                if graph
+                    .functions
+                    .insert(id.clone(), FunctionDef::Composite(root))
+                    .is_some()
+                    || graph.instances.insert(id.clone(), instance).is_some()
+                {
+                    return Err(Status::error("CONFLICTING_FUNCTION", id));
+                }
+                continue;
+            }
             let Some(ConstraintSource::Solver(c)) = record.source() else {
                 continue;
             };

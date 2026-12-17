@@ -3785,7 +3785,7 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
         let values = zipzi_core::evaluation::sample_constraint_inputs(&state, |_| Some(0.25), None)
             .unwrap()
             .unwrap();
-        assert_eq!(values[spring][&ConstraintChannel::Wind], 0.25);
+        assert_eq!(values.channels[spring][&ConstraintChannel::Wind], 0.25);
         v.editor.execute(EditorCommand::Undo).unwrap();
         assert!(
             v.editor
@@ -3831,7 +3831,7 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
             None,
         )
         .unwrap()
-        .and_then(|m| m.get(slider)?.get(&C::Time).copied())
+        .and_then(|m| m.channels.get(slider)?.get(&C::Time).copied())
     };
     for (action, count, expected) in [
         ("cancel", 0, Some(0.5)),

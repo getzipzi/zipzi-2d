@@ -59,6 +59,7 @@ fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
         include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v5/happy-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v5/turn-v53.zipzi"),
         include_bytes!("../../../../fixtures/function_v5/soften-v53.zipzi"),
@@ -336,4 +337,28 @@ fn ordinary_drafts_cannot_publish_stage_definitions_or_shadow_registered_sources
     assert_eq!(error.code, "INVALID_PROJECT");
     assert!(b.freeze().is_err());
     doc.function_snapshot().unwrap();
+}
+
+#[test]
+fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
+    let bytes = include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi");
+    let wire = project_json(bytes);
+    let root = "rig/61000000-0000-4000-8000-000000000011";
+    for change in 0..6 {
+        let mut bad = wire.clone();
+        let g = &mut bad["document"]["function_graph"];
+        let step = &mut g["instances"][root];
+        match change {
+            0 => step["drivers"]["angle"]["bone"] = json!("unknown"),
+            1 => step["applications"][1]["rotation_weight"]["value"] = json!(1.1),
+            2 => step["applications"][1]["id"] = step["applications"][0]["id"].clone(),
+            3 => step["applications"][1]["target"] = step["applications"][0]["target"].clone(),
+            4 => g["functions"][root]["calls"][0]["id"] = json!("forged"),
+            _ => g["functions"][root]["calls"][0]["arguments"]["amount"]["unit"] = json!("seconds"),
+        }
+        assert!(
+            load_native(&replace_project_json(bytes, &bad)).is_err(),
+            "{change}"
+        );
+    }
 }

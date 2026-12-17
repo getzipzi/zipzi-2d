@@ -295,7 +295,7 @@ impl Slider {
                     });
                     let current = channels
                         .get(ch)
-                        .or_else(|| s.driven?.get(target)?.get(ch))
+                        .or_else(|| s.driven?.channels.get(target)?.get(ch))
                         .unwrap_or(setup);
                     let result = if additive {
                         current + mix * value

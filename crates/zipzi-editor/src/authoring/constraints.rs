@@ -1,6 +1,7 @@
 //! Modeling constraint creation and reference picking. Picks stay local until publication.
 pub(crate) mod audition;
 pub(crate) mod fields;
+pub(crate) mod function;
 mod icons;
 pub(crate) mod management;
 pub(crate) mod path;
@@ -18,11 +19,13 @@ pub(crate) enum Solver {
     Path,
     Physics,
     Slider,
+    Function,
 }
 
 impl Solver {
     fn kind(self) -> ConstraintKind {
         match self {
+            Self::Function => unreachable!("Function steps need a library definition"),
             Self::Ik => ConstraintKind::Ik {
                 scale_y: Default::default(),
             },
@@ -91,6 +94,7 @@ pub(crate) fn constraint_menu(
         return menu;
     };
     let model = doc.skeletal_document();
+    let menu = function::choices(menu, owner.clone(), context, &model, &selection);
     let mut drivers = selection.iter().filter(|o| o.kind == ObjectKind::Bone);
     let driver = drivers
         .next()

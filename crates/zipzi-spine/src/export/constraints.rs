@@ -3,6 +3,7 @@ use crate::properties::{FromProperty, Ordered, Properties};
 use zipzi_core::skeleton::SliderSource;
 pub(super) fn kind(kind: &ConstraintKind) -> &'static str {
     match kind {
+        ConstraintKind::Function { .. } => "function",
         ConstraintKind::Ik { .. } => "ik",
         ConstraintKind::Transform { .. } => "transform",
         ConstraintKind::Path { .. } => "path",
@@ -36,6 +37,12 @@ pub(super) fn encode(
             };
         }
         match &c.kind {
+            ConstraintKind::Function { .. } => {
+                return Err(problem(
+                    id,
+                    "Ordered Function steps cannot be exported to Spine",
+                ))
+            }
             ConstraintKind::Slider {
                 source,
                 looping,
@@ -219,6 +226,12 @@ pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String
         fields.remove("type");
         fields.insert("order".into(), json!(order));
         match &constraint.kind {
+            ConstraintKind::Function { .. } => {
+                return Err(check(
+                    &constraint.id,
+                    "Ordered Function steps cannot be exported to Spine",
+                ))
+            }
             ConstraintKind::Slider { .. } => {
                 return Err(check(&constraint.id, "Slider requires Spine 4.3"))
             }

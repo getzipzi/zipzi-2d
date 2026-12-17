@@ -160,11 +160,13 @@ impl crate::Editor {
                 | K::PhysicsNode
                 | K::PoseEntry
                 | K::PoseLink
-        ) || (object.kind == K::Parameter
-            && (self.edit_target() != EditTarget::Character
-                || !model
-                    .function_program()
-                    .is_some_and(|p| p.drives_controls())))
+        ) || (matches!(object.kind, K::Bone | K::RigConstraint)
+            && matches!(self.edit_target(), EditTarget::Setup | EditTarget::Result))
+            || (object.kind == K::Parameter
+                && (self.edit_target() != EditTarget::Character
+                    || !model
+                        .function_program()
+                        .is_some_and(|p| p.drives_controls())))
         {
             return self.upstream_contributions(object);
         }

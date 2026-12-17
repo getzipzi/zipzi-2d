@@ -27,6 +27,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 - [zipzi.values.Part](values-scene.md#zipzi-values-part)
 - [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+- [zipzi.values.RotationOutput](values-scene.md#zipzi-values-rotationoutput)
 - [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
 - [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform)
 - [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference)
@@ -368,6 +369,21 @@ Persistent scene object identifier.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `str` | Required | Persistent scene object identifier. |
+
+<a id="zipzi-values-rotationoutput"></a>
+
+## zipzi.values.RotationOutput
+
+```python
+class RotationOutput(Value)
+```
+
+A local rotation offset applied to the corresponding driven bone.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `port` | `str` | Required |  |
+| `weight` | `float` | Required |  |
 
 <a id="zipzi-values-rotationpose"></a>
 

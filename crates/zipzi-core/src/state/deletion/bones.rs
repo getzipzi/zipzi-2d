@@ -101,6 +101,16 @@ impl Model<'_> {
                     ..
                 } => Some(bone),
                 crate::skeleton::ConstraintKind::Slider { .. } => None,
+                crate::skeleton::ConstraintKind::Function { inputs, .. } => {
+                    inputs.values().find_map(|s| match s {
+                        crate::skeleton::SolverSource::LocalRotation { bone }
+                            if bones.contains(bone.as_str()) =>
+                        {
+                            Some(bone)
+                        }
+                        _ => None,
+                    })
+                }
                 _ => Some(&constraint.target),
             }
             .into_iter()

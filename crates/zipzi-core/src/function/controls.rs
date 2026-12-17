@@ -118,10 +118,13 @@ impl ControlPlan {
     ) -> Result<Self, Status> {
         for (id, instance) in &graph.instances {
             for a in &instance.applications {
-                if a.rotation_weight.is_some()
-                    && (id != CHARACTER_INSTANCE || a.rotation_bone().is_none())
-                {
-                    return Err(Status::error("INVALID_ROTATION_APPLICATION", &a.id));
+                if let Some(weight) = &a.rotation_weight {
+                    let ordered = id.starts_with("rig/")
+                        && id == &instance.function_id
+                        && matches!(weight,Argument::Constant{unit:Unit::Weight,value} if (0.0..=1.).contains(value));
+                    if a.rotation_bone().is_none() || (id != CHARACTER_INSTANCE && !ordered) {
+                        return Err(Status::error("INVALID_ROTATION_APPLICATION", &a.id));
+                    }
                 }
                 if id == CHARACTER_INSTANCE && a.rotation_bone().is_some() {
                     let schedule = &schedules[&instance.function_id];

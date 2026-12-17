@@ -45,6 +45,12 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
                 position + 1
             ));
         }
+        for (name, value) in &route.solver_inputs {
+            label.push_str(&format!(
+                "  {name} = {}",
+                value.map_or_else(|| "—".into(), number)
+            ));
+        }
         if let Some(n) = route.activation {
             label.push_str(&format!("  #{}", n + 1));
             if let Some(t) = route.elapsed {
@@ -61,7 +67,10 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         }
         if let Some(value) = route.value
             && (row.after.is_none()
-                || matches!(route.source.kind, S::Expression | S::ConstraintInput))
+                || matches!(
+                    route.source.kind,
+                    S::Expression | S::ConstraintInput | S::RigConstraint
+                ))
         {
             label.push_str(&format!("  ({})", number(value)));
         }
@@ -107,7 +116,10 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         }
     }
     if let Some(weight) = row.weight
-        && weight != 1.
+        && (weight != 1.
+            || row.route.as_ref().is_some_and(|route| {
+                route.source.kind == S::RigConstraint && route.source.channel.is_some()
+            }))
     {
         label.push_str(&format!("   × {}", number(weight)));
     }
@@ -373,6 +385,7 @@ impl PropertiesPanel {
                     | K::PoseEntry
                     | K::PoseLink
             ) => {}
+            EditTarget::Result if matches!(object.kind, K::Bone | K::RigConstraint) => {}
             EditTarget::Setup | EditTarget::Character if object.kind == K::Bone => {}
             EditTarget::Motion | EditTarget::Result => {
                 let p = editor.timeline_projection()?;

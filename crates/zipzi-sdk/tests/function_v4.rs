@@ -1089,3 +1089,309 @@ fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_ar
     check(again.snapshot().document(), 10, 0.7, 0.4);
     check(again.snapshot().document(), 20, 0.4, 0.8);
 }
+
+#[path = "../examples/function_roundtrip/look.rs"]
+mod look;
+
+#[test]
+fn ordered_look_at_reads_the_current_local_and_updates_the_next_world_solver() {
+    use look::id;
+    use zipzi_core::{evaluation::EvaluatedRigPose, skeleton::*};
+    use zipzi_sdk::RigEdit::*;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, look::create).unwrap();
+    session.publish(change).unwrap();
+    let check = |doc: &DocumentState, pos: usize, head: f32, eye: f32| {
+        let mut preview = MotionPreview::new(doc);
+        let mut pose = EvaluatedRigPose::default();
+        preview.seek(0.).unwrap();
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        let mut traced = EvaluatedRigPose::default();
+        let (_, trace) = preview
+            .observe_with_trace(0., &id(4), |_, _| true, Some(&mut traced), None)
+            .unwrap();
+        assert_eq!(pose.worlds, traced.worlds);
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "got {a}, expected {b}");
+        let rig = doc.rig().unwrap();
+        for (bone, expected) in [(2, 15.), (4, eye), (5, eye / 2.), (6, eye)] {
+            let n = rig.bones.iter().position(|b| b.id == id(bone)).unwrap();
+            let [x, y] = pose.worlds[n].x_axis;
+            close(y.atan2(x).to_degrees() as f32, expected);
+        }
+        let step = &trace.rig.as_ref().unwrap().function_steps[0];
+        assert_eq!((step.position, &step.constraint), (pos, &id(11)));
+        close(step.inputs["angle"].unwrap(), head);
+        assert_eq!(step.inputs["amount"], Some(0.5));
+        let i = trace
+            .sources
+            .iter()
+            .position(|s| s.owner == id(11))
+            .unwrap();
+        let source = &trace.sources[i];
+        assert_eq!(source.inputs, [id(2)]);
+        assert!(source.path.starts_with(&["apply".into()]));
+        let row = trace.contributions.iter().find(|w| w.source == i).unwrap();
+        assert_eq!((row.weight, row.before), (Some(1.), Some(0.)));
+        close(row.value.unwrap(), eye);
+        close(row.after.unwrap(), eye);
+        preview.seek(1.).unwrap();
+        preview.seek(0.).unwrap();
+        preview.evaluate_drawables_with_pose(&mut traced).unwrap();
+        assert_eq!(pose.worlds, traced.worlds);
+    };
+    check(session.snapshot().document(), 1, 15., 10.);
+    let first = || MoveConstraint {
+        id: id(11),
+        index: 0,
+    };
+    let (_, change) = prepared(&session, |c| c.edit_rig(first())).unwrap();
+    session.publish(change).unwrap();
+    check(session.snapshot().document(), 0, 0., 2.5);
+    session.undo(session.version()).unwrap();
+    check(session.snapshot().document(), 1, 15., 10.);
+    let path = dir.path().join("look.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    check(session.snapshot().document(), 1, 15., 10.);
+    let step = session
+        .snapshot()
+        .document()
+        .skeletal_constraint(&id(11))
+        .unwrap()
+        .clone();
+    for case in 0..7 {
+        let mut constraint = step.clone();
+        let ConstraintKind::Function {
+            inputs,
+            outputs,
+            after,
+        } = &mut constraint.kind
+        else {
+            unreachable!()
+        };
+        match case {
+            0 => constraint.bones[1] = id(4),
+            1 => constraint.bones[1] = id(91),
+            2 => *after = Some(id(12)),
+            3 => outputs[1].weight = 1.1,
+            4 => {
+                inputs.insert("amount".into(), SolverSource::LocalRotation { bone: id(2) });
+            }
+            5 => {
+                inputs.insert("angle".into(), SolverSource::LocalRotation { bone: id(92) });
+            }
+            _ => outputs[1].port = "absent".into(),
+        }
+        assert!(
+            prepared(&session, |c| c.edit_rig(PutConstraint { constraint })).is_err(),
+            "bad step {case}"
+        );
+    }
+    let mut constraint = step.clone();
+    let ConstraintKind::Function { after, .. } = &mut constraint.kind else {
+        unreachable!()
+    };
+    *after = Some(id(10));
+    let (_, change) = prepared(&session, |c| c.edit_rig(PutConstraint { constraint })).unwrap();
+    session.publish(change).unwrap();
+    assert!(prepared(&session, |c| c.edit_rig(first())).is_err());
+    assert!(prepared(&session, |c| c.edit_rig(RemoveConstraint {
+        id: id(10),
+        remove_references: true
+    }))
+    .is_err());
+    check(session.snapshot().document(), 1, 15., 10.);
+    let mut constraint = step;
+    constraint.skin_required = true;
+    let (_, change) = prepared(&session, |c| c.edit_rig(PutConstraint { constraint })).unwrap();
+    session.publish(change).unwrap();
+    let mut preview = MotionPreview::new(session.snapshot().document());
+    let mut pose = EvaluatedRigPose::default();
+    let (_, trace) = preview
+        .observe_with_trace(0., &id(4), |_, _| true, Some(&mut pose), None)
+        .unwrap();
+    let trace = trace.rig.unwrap();
+    assert!(trace.function_steps.is_empty());
+    assert!(trace.disabled.contains(&id(11)));
+}
+
+#[test]
+fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_parameter() {
+    use look::id;
+    use zipzi_core::{
+        evaluation::EvaluatedRigPose, skeleton::*, state::OwnedDocument, Parameter, Part,
+    };
+    use zipzi_sdk::RigEdit::*;
+    use FunctionEdit::*;
+    let mut scene = OwnedDocument {
+        id: id(99),
+        parts: [0, 9]
+            .map(|n| Part {
+                id: id(n),
+                runtime_id: format!("part{n}"),
+                ..Default::default()
+            })
+            .into(),
+        parameters: vec![Parameter {
+            id: id(20),
+            name: "Drive".into(),
+            runtime_id: "Drive".into(),
+            maximum: 1.,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for n in 1..=5 {
+        scene.skeletal.bones.push(BoneRecord {
+            part_id: id(if n == 5 { 9 } else { 0 }).into(),
+            skin_required: n == 2,
+            display: None,
+            bone: Bone {
+                id: id(n),
+                name: format!("B{n}"),
+                parent_id: matches!(n, 2..=4).then(|| id(1)),
+                length: 1.,
+                inherit: Inherit::Normal,
+                setup: BoneLocal {
+                    scale_x: if n == 1 { -1. } else { 1. },
+                    rotation: if n == 2 { 23. } else { 0. },
+                    ..Default::default()
+                },
+            },
+        });
+    }
+    let doc = DocumentState::from_owned(scene).unwrap();
+    let mut session = AuthoringSession::new(Snapshot::new(doc, Default::default()).unwrap());
+    let owner = "Independent";
+    let arg = |port: &str, value| FunctionArgument {
+        port: port.into(),
+        value,
+    };
+    let input = |name: &str| FunctionValue::Input { input: name.into() };
+    let number = |unit, value| FunctionValue::Constant { unit, value };
+    let export = |call: &str| ExportOutput {
+        owner: owner.into(),
+        id: call.into(),
+        call: call.into(),
+        output: "value".into(),
+    };
+    let edits = vec![
+        CreateComposite {
+            id: owner.into(),
+            name: owner.into(),
+            inputs: [("angle", Unit::Degrees), ("x", Unit::Control)]
+                .map(|(key, unit)| Input {
+                    id: key.into(),
+                    name: key.into(),
+                    domain: Domain::Value { unit },
+                })
+                .into(),
+        },
+        AddScalarOp {
+            owner: owner.into(),
+            id: "eye".into(),
+            function: "direct".into(),
+            operation: ScalarOp::Identity {
+                unit: Unit::Degrees,
+            },
+            arguments: vec![arg("x", input("angle"))],
+        },
+        AddScalarOp {
+            owner: owner.into(),
+            id: "lid".into(),
+            function: "convert".into(),
+            operation: ScalarOp::Remap {
+                input: Unit::Control,
+                unit: Unit::Degrees,
+            },
+            arguments: vec![
+                arg("x", input("x")),
+                arg("from", number(Unit::Control, 0.)),
+                arg("to", number(Unit::Control, 1.)),
+                arg("start", number(Unit::Degrees, 0.)),
+                arg("end", number(Unit::Degrees, 20.)),
+            ],
+        },
+        export("eye"),
+        export("lid"),
+    ];
+    let step = RigConstraint {
+        id: id(11),
+        name: "Isolated".into(),
+        target: owner.into(),
+        bones: vec![id(3), id(4)],
+        setup: Default::default(),
+        globals: vec![],
+        skin_required: false,
+        legacy_spine_42: false,
+        kind: ConstraintKind::Function {
+            inputs: [
+                ("x".into(), SolverSource::Parameter { parameter: id(20) }),
+                ("angle".into(), SolverSource::LocalRotation { bone: id(2) }),
+            ]
+            .into(),
+            after: None,
+            outputs: ["eye", "lid"]
+                .map(|port| RotationOutput {
+                    port: port.into(),
+                    weight: 0.5,
+                })
+                .into(),
+        },
+    };
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function_batch(edits)?;
+        c.edit_rig(CreateConstraint {
+            constraint: step.clone(),
+        })
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    assert!(doc.check_flat_export(None).is_err());
+    let mut preview = MotionPreview::new(doc);
+    preview.set_base_parameter(&id(20), 0.8).unwrap();
+    let mut pose = EvaluatedRigPose::default();
+    let (_, trace) = preview
+        .observe_with_trace(0., &id(4), |_, _| true, Some(&mut pose), None)
+        .unwrap();
+    let observed = &trace.rig.as_ref().unwrap().function_steps[0];
+    assert_eq!(observed.inputs["angle"], None);
+    assert_eq!(observed.inputs["x"], Some(0.8));
+    assert_eq!(observed.outputs[0].value, None);
+    assert_eq!(observed.outputs[1].after, 8.);
+    let [x, y] = pose.worlds[3].x_axis;
+    assert!((y.atan2(x).to_degrees() - 172.).abs() < 1e-5);
+    for output in [true, false] {
+        let mut constraint = step.clone();
+        if output {
+            constraint.bones[1] = id(5);
+        } else if let ConstraintKind::Function { inputs, .. } = &mut constraint.kind {
+            inputs.insert("angle".into(), SolverSource::LocalRotation { bone: id(5) });
+        }
+        assert!(prepared(&session, |c| c.edit_rig(PutConstraint { constraint })).is_err());
+    }
+    let mut b = doc.builder();
+    let mut flags = b.editor_state().clone();
+    flags.objects.entry(id(11)).or_default().locked = true;
+    b.set_editor_state(flags).unwrap();
+    let locked = AuthoringSession::new(
+        Snapshot::new(b.freeze().unwrap().state, Default::default()).unwrap(),
+    );
+    let change = || SetArgument {
+        owner: owner.into(),
+        call: "lid".into(),
+        argument: arg("end", number(Unit::Degrees, 40.)),
+    };
+    assert!(prepared(&locked, |c| c.edit_function(change())).is_err());
+    let (_, change) = prepared(&session, |c| c.edit_function(change())).unwrap();
+    session.publish(change).unwrap();
+    let mut preview = MotionPreview::new(session.snapshot().document());
+    preview.set_base_parameter(&id(20), 0.8).unwrap();
+    let (_, trace) = preview
+        .observe_with_trace(0., &id(4), |_, _| true, Some(&mut pose), None)
+        .unwrap();
+    assert_eq!(trace.rig.unwrap().function_steps[0].outputs[1].after, 16.);
+}

@@ -216,6 +216,12 @@ fn constraint_tracks(
             Ok(())
         };
     match &c.kind {
+        ConstraintKind::Function { .. } => {
+            return Err(problem(
+                &c.id,
+                "Ordered Function steps cannot be exported to Spine",
+            ))
+        }
         ConstraintKind::Slider { .. } | ConstraintKind::Physics(_) => {
             for t in tracks {
                 let Channel::Constraint(ch) = t.channel else {

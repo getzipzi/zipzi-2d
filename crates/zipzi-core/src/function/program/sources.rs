@@ -147,6 +147,42 @@ impl Index {
             };
             let schedule = &program.schedules[root];
             for app in &instance.applications {
+                if let Some((step, bone)) = id
+                    .strip_prefix("rig/")
+                    .and_then(|key| doc.skeletal_constraint(key))
+                    .zip(app.rotation_bone())
+                {
+                    if let crate::skeleton::ConstraintKind::Function { inputs, .. } = &step.kind {
+                        let mut row = FunctionSource::new(
+                            SourceKind::RigConstraint,
+                            &step.id,
+                            &app.id,
+                            Some(bone),
+                        );
+                        row.instance = Some(id.clone());
+                        row.path = program.output_path(root, &app.output_id)?;
+                        row.output = Some(app.output_id.clone());
+                        row.definition = Some(step.target.clone());
+                        row.weight = app.rotation_weight.clone();
+                        row.channel = Some(Channel::Bone(crate::skeleton::BoneChannel::Rotation));
+                        row.inputs = program
+                            .output_inputs(root, &app.output_id)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|port| match &inputs[port] {
+                                crate::skeleton::SolverSource::Parameter { parameter } => {
+                                    Some(parameter.clone())
+                                }
+                                crate::skeleton::SolverSource::LocalRotation { bone } => {
+                                    Some(bone.clone())
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        self.push(row);
+                        continue;
+                    }
+                }
                 if let Target::Rig { binding } = &app.target {
                     let mut inputs = vec![app.id.clone(), binding.target.clone()];
                     if let Some(slot) = doc.slot(&binding.target) {

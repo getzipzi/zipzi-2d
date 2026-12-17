@@ -381,3 +381,52 @@ fn compare_replay(seed: &[u8]) {
         assert_eq!(warm.physics_snapshot(), cold.physics_snapshot());
     }
 }
+
+#[test]
+fn rotation_expression_and_ordered_pose_costs() {
+    use zipzi_core::evaluation::EvaluatedRigPose;
+    let turn = include_bytes!("../../../fixtures/function_v5/turn-v53.zipzi").as_slice();
+    let happy = include_bytes!("../../../fixtures/function_v5/happy-v53.zipzi").as_slice();
+    let look = include_bytes!("../../../fixtures/function_v5/look-at-v53.zipzi").as_slice();
+    for (name, bytes, target) in [
+        ("turn", turn, "59000000-0000-4000-8000-000000000002"),
+        ("happy", happy, "57000000-0000-4000-8000-000000000001"),
+        ("look", look, "61000000-0000-4000-8000-000000000004"),
+    ] {
+        let doc = support::load_native(bytes).unwrap();
+        let mut p = MotionPreview::new(&doc);
+        if name == "happy" {
+            for n in [10, 20] {
+                p.schedule_expression(&format!("60000000-0000-4000-8000-{n:012}"), 0.)
+                    .unwrap();
+            }
+        }
+        if name == "look" {
+            let program = doc.function_program().unwrap();
+            let args = Arguments::from([
+                ("angle".into(), 15.),
+                ("amount".into(), 0.5),
+                ("offset".into(), 5.),
+            ]);
+            for ports in [&["eye"][..], &["eye", "lid"][..]] {
+                report(&format!("LookAt {ports:?}"), || {
+                    black_box(program.sample_outputs("LookAt", &args, ports).unwrap());
+                });
+            }
+        }
+        let mut pose = EvaluatedRigPose::default();
+        report(&format!("{name} seek + pose"), || {
+            p.seek(0.5).unwrap();
+            black_box(p.evaluate_drawables_with_pose(&mut pose).unwrap());
+        });
+        let mut traced = EvaluatedRigPose::default();
+        report(&format!("{name} trace + pose"), || {
+            black_box(
+                p.observe_with_trace(0.5, target, |_, _| true, Some(&mut traced), None)
+                    .unwrap(),
+            );
+        });
+        assert_eq!(pose.worlds, traced.worlds);
+        println!("{name} cache {:?}", p.seek_cache_stats());
+    }
+}

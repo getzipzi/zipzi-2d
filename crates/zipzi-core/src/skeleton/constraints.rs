@@ -4,6 +4,7 @@ use super::*;
 use crate::Status;
 use std::collections::{BTreeMap, HashMap};
 
+mod function;
 mod slider;
 type V = [f64; 2];
 fn len(v: V) -> f64 {
@@ -64,6 +65,7 @@ impl BoneConstraintEffect {
 #[derive(Clone, Debug)]
 pub(super) struct Solver {
     slider: Option<Box<slider::Slider>>,
+    function: Option<Box<function::Step>>,
     data: RigConstraint,
     target: usize,
     bones: Vec<usize>,
@@ -86,12 +88,38 @@ impl Solver {
         ids: &HashMap<&str, usize>,
         slots: &HashMap<String, usize>,
         program: Option<&(std::sync::Arc<crate::function::FunctionProgram>, f32)>,
+        functions: Option<&std::sync::Arc<crate::function::FunctionProgram>>,
+        doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
         let index = |id: &str| {
             ids.get(id)
                 .copied()
                 .ok_or_else(|| Status::error("INVALID_CONSTRAINT", id))
         };
+        if matches!(c.kind, ConstraintKind::Function { .. }) {
+            let step = function::Step::bind(
+                c,
+                rig,
+                ids,
+                functions
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION", &c.target))?
+                    .clone(),
+                doc,
+            )?;
+            return Ok(Self {
+                function: Some(Box::new(step)),
+                slider: None,
+                target: 0,
+                data: c.clone(),
+                bones: c.bones.iter().map(|b| index(b)).collect::<Result<_, _>>()?,
+                skins: rig
+                    .skin_constraints
+                    .iter()
+                    .filter(|(_, v)| v.contains(&c.id))
+                    .map(|(k, _)| k.clone())
+                    .collect(),
+            });
+        }
         if let ConstraintKind::Slider { source, .. } = &c.kind {
             let (program, duration) =
                 program.ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &c.name))?;
@@ -136,6 +164,7 @@ impl Solver {
                 .map(|(s, _)| s.clone())
                 .collect();
             return Ok(Self {
+                function: None,
                 slider: Some(Box::new(slider)),
                 target,
                 data,
@@ -189,6 +218,7 @@ impl Solver {
             .collect();
         Ok(Self {
             data: c.clone(),
+            function: None,
             slider: None,
             target,
             bones,
@@ -207,7 +237,8 @@ impl Solver {
                 source: SliderSource::Manual,
                 ..
             }
-        ) || active[source])
+        ) || self.function.is_some()
+            || active[source])
             && (!self.data.skin_required
                 || self.skins.iter().any(|v| {
                     (pose.skin_id.is_none()
@@ -243,7 +274,9 @@ impl Solver {
         }
         let values = Values {
             setup: &self.data.setup,
-            driven: pose.constraint_inputs.and_then(|v| v.get(&self.data.id)),
+            driven: pose
+                .constraint_inputs
+                .and_then(|v| v.channels.get(&self.data.id)),
             animated: resolved
                 .or(pose.channels)
                 .and_then(|c| c.constraints.get(&self.data.id)),
@@ -251,6 +284,10 @@ impl Solver {
         let mixed = |channel| values.get(channel, 1.) != 0.;
         use ConstraintChannel as C;
         match &self.data.kind {
+            ConstraintKind::Function { .. } => {
+                effect.active = true;
+                effect.drive(TransformProperty::Rotate);
+            }
             ConstraintKind::Slider { .. } => effect.active = values.get(C::Mix, 0.) != 0.,
             ConstraintKind::Physics(_) => effect.active = mixed(C::Mix),
             ConstraintKind::Ik { .. } if self.ik_mix(rig.bone_tree(), &values).is_some() => {
@@ -301,7 +338,15 @@ impl Solver {
             }
             return;
         }
-        for &i in self.bones.iter().filter(|&&i| active[i]) {
+        for (pos, &i) in self.bones.iter().enumerate() {
+            if !active[i]
+                || self
+                    .function
+                    .as_ref()
+                    .is_some_and(|f| !f.enabled(pos, active))
+            {
+                continue;
+            }
             effects[i].active |= effect.active;
             effects[i].driven |= effect.driven;
         }
@@ -328,6 +373,10 @@ impl Solver {
         }
         if matches!(self.data.kind, ConstraintKind::Path { .. }) {
             rig.mark_path_inputs(self.target, selected, needed);
+        } else if let Some(step) = &self.function {
+            for i in step.bones() {
+                rig.mark_ancestors(i, needed);
+            }
         } else if !matches!(
             self.data.kind,
             ConstraintKind::Slider {
@@ -373,7 +422,9 @@ impl Solver {
         });
         let values = Values {
             setup: &self.data.setup,
-            driven: pose.constraint_inputs.and_then(|v| v.get(&self.data.id)),
+            driven: pose
+                .constraint_inputs
+                .and_then(|v| v.channels.get(&self.data.id)),
             animated: input,
         };
         let observe = |t: &mut RigFunctionTrace, channel, default, value, consumed, substeps| {
@@ -418,6 +469,15 @@ impl Solver {
         let mut applied = true;
         let mut slider_time = 0.;
         match &self.data.kind {
+            ConstraintKind::Function { .. } => {
+                applied = self.function.as_ref().unwrap().apply(
+                    &self.data,
+                    &self.bones,
+                    s,
+                    active,
+                    functions.as_deref_mut(),
+                )?;
+            }
             ConstraintKind::Slider {
                 source,
                 looping,
@@ -662,6 +722,7 @@ impl Solver {
                 }
             };
             let (kind, member) = match &self.data.kind {
+                ConstraintKind::Function { .. } => ("function", None),
                 ConstraintKind::Slider { .. } => {
                     add(C::Mix, 0.);
                     channels.push(EffectiveChannel {
@@ -738,6 +799,7 @@ impl Solver {
                     ));
                 }
                 t.solvers.push(SolverStep {
+                    position: t.position,
                     preceding_writes: t.writes.len(),
                     path: path_points,
                     applied: row.clone(),

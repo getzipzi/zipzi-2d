@@ -12,6 +12,7 @@ use zipzi_core::skeleton::{ConstraintKind, RigConstraint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConstraintRow {
+    Function,
     Reference(Reference),
     Skin,
     Path,
@@ -21,6 +22,9 @@ pub(super) enum ConstraintRow {
 }
 impl ConstraintRow {
     pub(super) fn rows(c: &RigConstraint) -> Vec<Self> {
+        if matches!(c.kind, ConstraintKind::Function { .. }) {
+            return vec![Self::Function, Self::Skin];
+        }
         let mut rows = (0..c.bones.len())
             .map(|i| Self::Reference(Reference::Bone(i)))
             .collect::<Vec<_>>();
@@ -54,6 +58,7 @@ impl ConstraintRow {
     }
     pub(super) fn key(self) -> String {
         match self {
+            Self::Function => "constraint-function".into(),
             Self::Reference(r) => r.key(),
             Self::Skin => "constraint-skins".into(),
             Self::Path => "constraint-active-path".into(),
@@ -89,6 +94,26 @@ impl PropertiesPanel {
             let field = FieldTarget::new(context, record);
             let owner = owner.downgrade();
             let controls = match row {
+                ConstraintRow::Function => {
+                    let key = record.id.clone();
+                    let function = record.target.clone();
+                    let button = compact::button(Button::new("constraint-function-edit"))
+                        .disabled(disabled)
+                        .label(function.clone())
+                        .on_click(move |_, w, cx| {
+                            crate::authoring::constraints::function::open(
+                                owner.clone(),
+                                context,
+                                &function,
+                                Some(&key),
+                                None,
+                                w,
+                                cx,
+                            );
+                        });
+                    compact::property_row(t!("skeletal.constraint_function"), button, cx)
+                        .into_any_element()
+                }
                 ConstraintRow::Source(channel) => {
                     use gpui_kit::component::menu::DropdownMenu;
                     use zipzi_core::function::PropertyAddress;

@@ -226,6 +226,20 @@ class ConstraintKindSlider(ConstraintKind):
     looping: bool
     additive: bool
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindFunction(ConstraintKind):
+    """A stateless library call at this position in the constraint list.
+
+    Fields:
+    inputs: Inputs keyed by the library's formal port ID.
+    outputs: In driven bone order. No two outputs may write the same bone.
+    after: Optional required predecessor. None reads the current pose anywhere in the list.
+    """
+    _variant = 'Function'
+    inputs: Mapping[str, common.SolverSource]
+    outputs: tuple[scene.RotationOutput, ...]
+    after: str | None = None
+
 class ControlKind(Value):
     """Geometry and evaluation settings for a non-drawing slot member.
     """
@@ -358,7 +372,7 @@ class RigConstraint(Value):
     Fields:
     id: Stable constraint ID used by skins and motion channels.
     name: Display name of the constraint.
-    target: Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.
+    target: Library ID for Function, motion ID for Slider, slot ID for Path, otherwise a bone ID.
     bones: Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     kind: Solver and its geometric or physical settings.
     globals: Physics channels that accept untargeted animation timelines on Spine import.
@@ -880,18 +894,18 @@ __all__ = [
     'AttachmentSequence', 'Bone', 'BoneDependencyReport', 'BoneDisplay',
     'BoneLocal', 'BoneRecord', 'BoneSegmentSpec', 'ConstraintChannel',
     'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'ControlKind', 'ControlKindPoint',
-    'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping', 'ControlShape',
-    'Inherit', 'PathRotation', 'PathSpacing', 'PhysicsConfig',
-    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
-    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot',
-    'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot',
-    'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape',
-    'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint',
-    'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint',
-    'ScaleYMode', 'SequenceFrame', 'Skin', 'SkinEntry',
-    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
-    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
-    'TransformMapping', 'TransformProperty',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'ControlKind',
+    'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping',
+    'ControlShape', 'Inherit', 'PathRotation', 'PathSpacing',
+    'PhysicsConfig', 'Placeholder', 'RigConstraint', 'RigEdit',
+    'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder',
+    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
+    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
+    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
+    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint',
+    'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame', 'Skin',
+    'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh',
+    'SkinRecord', 'Slot', 'SlotMember', 'SlotMemberMesh',
+    'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

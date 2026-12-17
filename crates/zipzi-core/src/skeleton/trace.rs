@@ -6,6 +6,7 @@ use serde::Serialize;
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct RigFunctionTrace {
     pub solvers: Vec<SolverStep>,
+    pub function_steps: Vec<FunctionStep>,
     pub candidates: Vec<ConstraintCandidate>,
     pub reads: Vec<ConstraintRead>,
     pub disabled: Vec<String>,
@@ -55,6 +56,7 @@ pub struct BoneSample {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SolverStep {
+    pub position: usize,
     /// Number of Slider applications already consumed by the ordered solve.
     pub preceding_writes: usize,
     pub applied: zipzi_contract::spatial::AppliedConstraint,
@@ -118,4 +120,25 @@ impl RigFunctionTrace {
         });
         Ok(())
     }
+}
+
+/// Snapshot at the actual ordered read, including unavailable bone inputs.
+#[derive(Clone, Debug, Serialize)]
+pub struct FunctionStep {
+    pub preceding_writes: usize,
+    pub constraint: String,
+    pub position: usize,
+    pub definition: String,
+    pub inputs: std::collections::BTreeMap<String, Option<f32>>,
+    pub outputs: Vec<RotationWrite>,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RotationWrite {
+    pub application: String,
+    pub bone: String,
+    pub port: String,
+    pub before: f32,
+    pub value: Option<f32>,
+    pub weight: f32,
+    pub after: f32,
 }

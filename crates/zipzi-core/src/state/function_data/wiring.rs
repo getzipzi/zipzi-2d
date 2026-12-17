@@ -427,6 +427,13 @@ impl DocumentState {
     }
 
     pub(in crate::state) fn prepare_functions(&mut self) -> Result<(), Status> {
+        for step in self.content.skeletal_constraints.ordered() {
+            if matches!(step.kind, crate::skeleton::ConstraintKind::Function { .. })
+                && !self.function_catalog().contains_key(&step.target)
+            {
+                return Err(Status::error("MISSING_FUNCTION", &step.target));
+            }
+        }
         if self.content.function_wiring.roots.is_empty()
             && self.content.function_wiring.catalog.is_empty()
             && !self.content.function_library.values().any(|d| {
@@ -654,6 +661,14 @@ impl DocumentState {
         }
         let mut conflicts = Vec::new();
         if motion.is_none() || motion == Some(CHARACTER_INSTANCE) {
+            for step in self.content.skeletal_constraints.ordered() {
+                if matches!(step.kind, crate::skeleton::ConstraintKind::Function { .. }) {
+                    conflicts.push(format!(
+                        "{} → {} (ordered local rotation)",
+                        step.id, step.target
+                    ));
+                }
+            }
             for id in self.blend_binding_order() {
                 if let Some(binding) = self
                     .blend_binding(id)
@@ -761,6 +776,22 @@ impl DocumentState {
             let Some(program) = a.function_program() else {
                 continue;
             };
+            for step in a.content.skeletal_constraints.ordered() {
+                let crate::skeleton::ConstraintKind::Function { outputs, .. } = &step.kind else {
+                    continue;
+                };
+                for (out, bone) in outputs.iter().zip(&step.bones) {
+                    if b.skeletal_constraint(&step.id) == Some(step)
+                        && b.function_program().is_some_and(|other| {
+                            program.same_output(other, &step.target, &out.port, None)
+                        })
+                    {
+                        continue;
+                    }
+                    model.authoring_unlocked(&step.id)?;
+                    model.authoring_unlocked(bone)?;
+                }
+            }
             for (id, root) in &a.content.function_wiring.roots {
                 let owner = &program.instances()[id].function_id;
                 for (&pos, app) in &root.applications {

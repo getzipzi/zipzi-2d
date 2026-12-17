@@ -1916,6 +1916,41 @@ class Lifecycle(ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(query)
 
+    def test_function_v5_ordered_call_reads_pose_at_the_solver_position(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime:
+            self.assertIn('function_solver_v5', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v5/look-at-v53.zipzi') as job:
+                job.wait(timeout=15)
+            key = lambda i: f'61000000-0000-4000-8000-{i:012}'
+            query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=8)
+            ik, call, _ = session.query(query).records(v.RigConstraint)
+            self.assertEqual(call.kind.inputs['angle'], v.SolverSourceLocalRotation(bone=key(2)))
+            self.assertEqual(call.kind.outputs[0], v.RotationOutput(port='eye', weight=1.))
+            self.assertEqual(call.target, 'LookAt')
+            sample = v.SampleRequest(function_target=key(4), input=v.SampleInputAnimation(
+                times=(0.,), motions=(), expressions=(), physics=False))
+
+            def check(position, angle, eye):
+                with session.samples(sample) as job:
+                    job.wait(timeout=15)
+                    with job.blob() as blob:
+                        frame, = json.loads(read_all(blob))['frames']
+                step, = frame['function_trace']['rig']['function_steps']
+                self.assertEqual(step['position'], position)
+                self.assertAlmostEqual(step['inputs']['angle'], angle, places=5)
+                self.assertAlmostEqual(step['outputs'][0]['after'], eye, places=5)
+
+            check(1, 15., 10.)
+            with session.draft('Read before IK') as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditMoveConstraint(id=call.id, index=0)))
+                self.assertEqual(draft.query(query).records(v.RigConstraint)[1], ik)
+            check(0, 0., 2.5)
+            session.undo()
+            check(1, 15., 10.)
+
     def test_function_v5_expressions_share_a_definition_and_keep_local_entries(self):
         with self.factory() as runtime:
             self.assertIn('function_expressions_v5', runtime.capabilities())

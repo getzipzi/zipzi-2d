@@ -226,6 +226,33 @@ impl FunctionProgram {
         self.callers.get(id).copied().unwrap_or_default()
     }
 
+    /// An ordered pose call cannot start an animation or another solver, even
+    /// if the caller currently uses only a different port.
+    pub fn check_solver_function(&self, definition: &str) -> Result<(), Status> {
+        // Reject stateful or non-scalar descendants even in unused exports.
+        let mut todo = vec![definition];
+        let mut seen = HashSet::new();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match self.definition(id) {
+                Some(FunctionDef::Composite(body)) => {
+                    todo.extend(body.calls.iter().map(|c| c.function_id.as_str()))
+                }
+                Some(
+                    FunctionDef::Curve(_)
+                    | FunctionDef::ScalarGrid(_)
+                    | FunctionDef::ScalarOp(_)
+                    | FunctionDef::Constant(_)
+                    | FunctionDef::Mapping(_),
+                ) => {}
+                _ => return Err(Status::error("INVALID_SOLVER_FUNCTION", id)),
+            }
+        }
+        Ok(())
+    }
+
     /// Scalar type alone does not imply that the output can run at a given site.
     pub fn scalar_outputs(&self, id: &str) -> Vec<(&str, Unit)> {
         let scalar =

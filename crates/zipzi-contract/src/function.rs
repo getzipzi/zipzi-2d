@@ -332,7 +332,7 @@ impl From<&Parameter> for ControlDomain {
 /// a single normalized scalar, distinct from a sparse vector of sample weights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[derive(zipzi_api_derive::ApiShape)]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub enum Unit {
     Seconds,
     Control,
@@ -381,6 +381,12 @@ impl Domain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Driver {
+    LocalRotation {
+        bone: String,
+    },
+    SolverParameter {
+        parameter: String,
+    },
     Cursor {
         axis: crate::document::CursorPreviewAxis,
     },

@@ -5,8 +5,11 @@ use super::{BoneConstraintEffect, BoneLocal, BonePhysicsOffset, BoneTree, BoneWo
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 
 /// Pure character outputs sampled for the current pose, separate from tracks.
-pub type ConstraintInputs =
-    HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>;
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct ConstraintInputs {
+    pub channels: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
+    pub parameters: crate::function::Arguments,
+}
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
 #[derive(Clone, Copy, Debug, Default)]
@@ -596,6 +599,21 @@ impl PreparedRig {
             }
         }
         super::animation::validate_clips(doc, Some(rig))?;
+        // The projection is validated before the library and stage roots exist.
+        // Bind ordered calls on the complete document, sharing one program.
+        let ordered =
+            |c: &super::RigConstraint| matches!(c.kind, super::ConstraintKind::Function { .. });
+        let projection = doc.rig_is_projection();
+        let functions = if !projection
+            && rig
+                .constraints
+                .iter()
+                .any(|c| ordered(c) || matches!(c.kind, super::ConstraintKind::Slider { .. }))
+        {
+            doc.ordered_program()?
+        } else {
+            None
+        };
         let mut slider_programs = HashMap::new();
         for c in &rig.constraints {
             if matches!(c.kind, super::ConstraintKind::Slider { .. })
@@ -607,13 +625,9 @@ impl PreparedRig {
                         format!("{} / {}", c.name, c.target),
                     )
                 })?;
-                let program = match doc.slider_program()? {
+                let program = match functions.clone() {
                     Some(program) => program,
-                    None => crate::state::function_data::slider_program(
-                        clip,
-                        rig,
-                        doc.slider_motion_is_projection(),
-                    )?,
+                    None => crate::state::function_data::slider_program(clip, rig, projection)?,
                 };
                 slider_programs.insert(
                     c.target.clone(),
@@ -631,6 +645,7 @@ impl PreparedRig {
         let solvers = rig
             .constraints
             .iter()
+            .filter(|c| !projection || !ordered(c))
             .map(|c| {
                 super::constraints::Solver::compile(
                     c,
@@ -639,6 +654,8 @@ impl PreparedRig {
                     &bone_indices,
                     &slot_indices,
                     slider_programs.get(&c.target),
+                    functions.as_ref(),
+                    doc,
                 )
             })
             .collect::<Result<_, _>>()?;

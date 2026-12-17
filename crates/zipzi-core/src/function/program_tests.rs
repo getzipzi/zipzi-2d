@@ -448,6 +448,10 @@ fn session_requirement_follows_sibling_output() {
     let p = compile(blink_product());
     let sample = |ids: &[&str]| p.sample_outputs("root", &Arguments::new(), ids);
     assert!(p.requires_session("root", "blink"));
+    assert_eq!(
+        p.check_solver_function("root").unwrap_err().code,
+        "INVALID_SOLVER_FUNCTION"
+    );
     assert!(!p.requires_session("root", "plain"));
     assert_eq!(sample(&["plain"]).unwrap()["plain"].scalar(), Some(0.8));
     for ids in [&["blink"][..], &["product"], &["plain", "product"]] {
@@ -869,6 +873,11 @@ fn pure_curve_does_not_sample_an_independent_pose_or_spring() {
     let program = compile(g);
     let sample = |ports: &[&str]| program.sample_outputs("mixed", &Arguments::new(), ports);
     assert!(!program.requires_session("mixed", "curve"));
+    // Even an unused solver would give this definition access to host state.
+    assert_eq!(
+        program.check_solver_function("mixed").unwrap_err().code,
+        "INVALID_SOLVER_FUNCTION"
+    );
     assert_eq!(sample(&["curve"]).unwrap()["curve"].scalar(), Some(0.5));
     for id in ["ik", "spring"] {
         assert!(program.requires_session("mixed", id));

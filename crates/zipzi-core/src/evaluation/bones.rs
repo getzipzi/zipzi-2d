@@ -7,12 +7,29 @@ use crate::{
 
 use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
 
+fn solver_parameters(doc: &impl EvaluationModel) -> impl Iterator<Item = &String> {
+    use crate::skeleton::{ConstraintKind, SolverSource};
+    doc.rig()
+        .into_iter()
+        .flat_map(|rig| &rig.constraints)
+        .filter_map(|step| match &step.kind {
+            ConstraintKind::Function { inputs, .. } => Some(inputs.values()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|source| match source {
+            SolverSource::Parameter { parameter } => Some(parameter),
+            _ => None,
+        })
+}
+
 fn drives_constraints(doc: &impl EvaluationModel) -> bool {
-    doc.character_calls().is_some_and(|state| {
-        state
-            .function_applications(crate::function::CHARACTER_INSTANCE)
-            .any(|a| crate::function::constraint_input(a).is_some())
-    })
+    solver_parameters(doc).next().is_some()
+        || doc.character_calls().is_some_and(|state| {
+            state
+                .function_applications(crate::function::CHARACTER_INSTANCE)
+                .any(|a| crate::function::constraint_input(a).is_some())
+        })
 }
 
 /// Sample only the pure sources, leaving channel precedence, activation and
@@ -42,7 +59,7 @@ pub fn sample_constraint_inputs(
         }
         _ => controls,
     };
-    resolve_constraint_inputs(doc.character_calls().unwrap(), &args, controls, None)
+    resolve_constraint_inputs(doc, &args, controls, None)
 }
 
 pub(super) fn constraint_inputs(
@@ -54,19 +71,26 @@ pub(super) fn constraint_inputs(
     if !drives_constraints(doc) {
         return Ok(None);
     }
-    let state = doc.character_calls().unwrap();
     let args = doc.parameter_order().iter().cloned().zip(values).collect();
-    resolve_constraint_inputs(state, &args, controls, trace)
+    resolve_constraint_inputs(doc, &args, controls, trace)
 }
 
 fn resolve_constraint_inputs(
-    state: &crate::state::DocumentState,
+    doc: &impl EvaluationModel,
     args: &crate::function::Arguments,
     controls: Option<&crate::function::ControlFrame>,
     mut trace: Option<&mut crate::skeleton::RigFunctionTrace>,
 ) -> Result<Option<crate::skeleton::ConstraintInputs>, Status> {
     use crate::function::{constraint_input, CHARACTER_INSTANCE};
-    let mut inputs = crate::skeleton::ConstraintInputs::new();
+    let mut inputs = crate::skeleton::ConstraintInputs::default();
+    for parameter in solver_parameters(doc) {
+        if let Some(value) = args.get(parameter) {
+            inputs.parameters.insert(parameter.clone(), *value);
+        }
+    }
+    let Some(state) = doc.character_calls() else {
+        return Ok(Some(inputs));
+    };
     for (app, sample) in
         state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, |a| {
             constraint_input(a).is_some()
@@ -96,10 +120,14 @@ fn resolve_constraint_inputs(
             {
                 return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
             }
-            inputs.entry(target.to_owned()).or_default().insert(ch, v);
+            inputs
+                .channels
+                .entry(target.to_owned())
+                .or_default()
+                .insert(ch, v);
         }
     }
-    Ok((!inputs.is_empty()).then_some(inputs))
+    Ok((!inputs.channels.is_empty() || !inputs.parameters.is_empty()).then_some(inputs))
 }
 
 /// Constrained parent matrix for model authoring at the captured parameter values.

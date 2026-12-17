@@ -29,7 +29,9 @@ fn start(e: &mut Editor, mesh: &ObjectRef) -> anyhow::Result<DocumentId> {
             entry: None,
         },
     )?;
-    e.select_expression(id, model.expression_order()[0].clone())?;
+    if let Some(expression) = model.expression_order().first() {
+        e.select_expression(id, expression.clone())?;
+    }
     e.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
     e.seek_timeline(id, 1.)?;
     e.inspect_animation_resource(id, mesh.clone())?;
@@ -170,5 +172,43 @@ fn a_delayed_preview_cannot_replace_the_current_trace() -> anyhow::Result<()> {
     assert!(!editor.present_animation(delayed.identity, delayed.snapshot));
     assert_eq!(position, editor.function_trace_position());
     assert_eq!(rows, editor.function_contributions(&mesh)?);
+    Ok(())
+}
+
+#[test]
+fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("look.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
+    )?;
+    let mut e = super::support::editor_from_document(Document::open(&path)?);
+    let eye = ObjectRef::new(ObjectKind::Bone, "61000000-0000-4000-8000-000000000004");
+    let key = "61000000-0000-4000-8000-000000000011";
+    let id = start(&mut e, &eye)?;
+    let shown = present(&mut e)?;
+    let rows = e.function_contributions(&eye)?;
+    let row = rows
+        .iter()
+        .find(|r| r.route.as_ref().is_some_and(|r| r.source.owner == key))
+        .unwrap();
+    let route = row.route.as_ref().unwrap();
+    assert_eq!(route.solver_position, Some(1));
+    assert!((row.after.unwrap() - 10.).abs() < 1e-5);
+    assert!(
+        route
+            .solver_inputs
+            .iter()
+            .any(|(label, v)| label.contains("Head") && v.is_some_and(|d| (d - 15.).abs() < 1e-5))
+    );
+    e.open_function_source(id, route)?;
+    assert_eq!(e.edit_target(), EditTarget::Setup);
+    assert_eq!(e.active_inspection().unwrap().object().unwrap().id, key);
+    e.return_to_function_source(id)?;
+    assert_eq!(e.edit_target(), EditTarget::Result);
+    assert_eq!(e.animation().unwrap().time, shown.time);
+    assert_eq!(e.active_inspection().unwrap().object(), Some(eye));
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }

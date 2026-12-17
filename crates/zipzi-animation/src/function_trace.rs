@@ -129,7 +129,7 @@ impl FunctionTrace {
                 }
             }
             item.source = i;
-            let zero = kind == K::Bone && item.weight == Some(0.);
+            let zero = matches!(kind, K::Bone | K::RigConstraint) && item.weight == Some(0.);
             self.push(item);
             if zero {
                 self.participation[i] = Participation::ZeroWeight;
@@ -208,9 +208,49 @@ impl FunctionTrace {
 
     pub(crate) fn rig_writes(&mut self, trace: zipzi_core::skeleton::RigFunctionTrace) {
         self.constraint_inputs(&trace);
+        if !trace.disabled.is_empty() {
+            let disabled = trace
+                .disabled
+                .iter()
+                .collect::<std::collections::HashSet<_>>();
+            for (i, source) in self.sources.iter().enumerate() {
+                if source.kind == K::RigConstraint && disabled.contains(&source.owner) {
+                    self.participation[i] = Participation::Disabled;
+                }
+            }
+        }
         let mut steps = trace.solvers.iter().peekable();
+        let mut functions = trace.function_steps.iter().peekable();
         for i in 0..=trace.writes.len() {
-            while let Some(step) = steps.next_if(|s| s.preceding_writes == i) {
+            loop {
+                let next = steps
+                    .peek()
+                    .filter(|s| s.preceding_writes == i)
+                    .map_or(usize::MAX, |s| s.position);
+                if let Some(step) =
+                    functions.next_if(|s| s.preceding_writes == i && s.position < next)
+                {
+                    for w in &step.outputs {
+                        if w.value.is_some() || w.weight == 0. {
+                            self.write(
+                                K::RigConstraint,
+                                &step.constraint,
+                                &w.application,
+                                Contribution {
+                                    before: Some(w.before),
+                                    value: w.value,
+                                    weight: Some(w.weight),
+                                    after: Some(w.after),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                    }
+                    continue;
+                }
+                let Some(step) = steps.next_if(|s| s.preceding_writes == i) else {
+                    break;
+                };
                 let id = &step.applied.constraint_id;
                 let weight = step
                     .applied

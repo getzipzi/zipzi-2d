@@ -867,6 +867,33 @@ class SlotColorChannel(StrEnum):
     DARK_GREEN = 'DarkGreen'
     DARK_BLUE = 'DarkBlue'
 
+class SolverSource(Value):
+    """Read the pose as it exists when this step is reached.
+    """
+    _type = 'SolverSource'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceLocalRotation(SolverSource):
+    """LocalRotation variant of SolverSource.
+    """
+    _variant = 'local_rotation'
+    bone: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceParameter(SolverSource):
+    """Parameter variant of SolverSource.
+    """
+    _variant = 'parameter'
+    parameter: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceConstant(SolverSource):
+    """Constant variant of SolverSource.
+    """
+    _variant = 'constant'
+    unit: Unit
+    value: float
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Status(Value):
     """Status contract value.
@@ -915,6 +942,7 @@ from .rig import (
     ConstraintKindIk as ConstraintKindIk,
     ConstraintKindTransform as ConstraintKindTransform,
     ConstraintKindSlider as ConstraintKindSlider,
+    ConstraintKindFunction as ConstraintKindFunction,
     PathRotation as PathRotation,
     PathSpacing as PathSpacing,
     ScaleYMode as ScaleYMode,
@@ -944,8 +972,9 @@ __all__ = [
     'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight',
     'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
     'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
-    'SlotColorChannel', 'Status', 'Unit', 'Vec2',
+    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
+    'SolverSourceConstant', 'Status', 'Unit', 'Vec2',
     'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation',
-    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
+    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

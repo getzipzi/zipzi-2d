@@ -40,7 +40,9 @@ impl<'a> Leaf<'a> {
                 ConstraintKind::Physics(_) => Self::Spring,
                 ConstraintKind::Path { .. } => Self::Path,
                 ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. } => Self::Rig,
-                ConstraintKind::Slider { .. } => unreachable!("Slider uses a motion call"),
+                ConstraintKind::Slider { .. } | ConstraintKind::Function { .. } => {
+                    unreachable!("composite step")
+                }
             },
             FunctionDef::AutoEyeBlink(_) => Self::Blink,
             FunctionDef::PhysicsRig(_) => Self::Physics,

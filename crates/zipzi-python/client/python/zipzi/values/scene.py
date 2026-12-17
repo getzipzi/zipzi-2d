@@ -246,6 +246,14 @@ class PartId(Value):
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class RotationOutput(Value):
+    """A local rotation offset applied to the corresponding driven bone.
+    """
+    _type = 'RotationOutput'
+    port: str
+    weight: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
     """Rotation origin, angle, scale and reflections in its parent space.
 
@@ -583,24 +591,25 @@ __all__ = [
     'DeformerOriginalAction', 'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate',
     'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot',
     'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'ModelSetup',
-    'ObjectEditorState', 'Part', 'PartId', 'RotationPose',
-    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
-    'SceneReferenceUnresolved', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
-    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
-    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
-    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpGridPreviewMetrics',
-    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
-    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
-    'BoneRecord', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
-    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
-    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
-    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot',
-    'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot',
-    'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape',
-    'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint',
-    'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'ObjectEditorState', 'Part', 'PartId', 'RotationOutput',
+    'RotationPose', 'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified',
+    'SceneReferenceResolved', 'SceneReferenceUnresolved', 'SpaceParentId', 'SpaceParentIdTransform',
+    'SpaceParentIdBone', 'Transform', 'TransformData', 'TransformDataWarp',
+    'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings', 'WarpBezier',
+    'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode',
+    'WarpGridPreviewMetrics', 'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
+    'WeightedVertex', 'AttachmentSequence', 'Bone', 'BoneDisplay',
+    'BoneLocal', 'BoneRecord', 'ControlKind', 'ControlKindPoint',
+    'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping', 'ControlShape',
+    'Inherit', 'Placeholder', 'RigConstraint', 'RigEdit',
+    'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder',
+    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
+    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
+    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
+    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint',
+    'RigEditRemoveConstraint', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
+    'TransformProperty',
 ]

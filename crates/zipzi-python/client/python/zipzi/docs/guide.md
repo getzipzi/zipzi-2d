@@ -365,6 +365,37 @@ has one Seconds port named `time` and one Control output named `value`.
 Its clock is an explicit argument. Turning off interactive breathing has no
 effect on this operation.
 
+### Run a library function after IK
+
+Check for `function_solver_v5`. In the LookAt fixture, read the current
+local Head rotation at the call's position in the rig's constraint order.
+The library owns the math. Each step owns its input sources, output bones
+and weights. Every bone in a step must belong to the same Part.
+
+```python
+from dataclasses import replace
+
+query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=8)
+ik, step, copy_eye = session.query(query).records(v.RigConstraint)
+assert step.target == "LookAt"
+assert step.kind.inputs["angle"] == v.SolverSourceLocalRotation(bone=ik.bones[0])
+
+# Pin the call to a position after Head IK. The predecessor need not be adjacent.
+pinned = replace(step, kind=replace(step.kind, after=ik.id))
+with session.draft("Require Head IK") as draft:
+    draft.apply(v.CommandRig(edit=v.RigEditPutConstraint(constraint=pinned)))
+```
+
+Set `after=None` to allow reordering via `RigEditMoveConstraint`. Use
+`RigEditCreateConstraint` to insert a new step. The target is a catalog
+definition ID. Pair each bone in `bones` with a `RotationOutput` in the
+same position. Each active write adds output degrees times a weight in
+[0, 1] to the incoming local angle. To read the actual inputs at that
+position, sample with `function_target` set to the eye bone ID and inspect
+`function_trace.rig.function_steps`. A missing input from an inactive
+bone skips only the outputs that depend on it. The host performs no
+motion playback or event dispatch inside the call.
+
 ### Connect a property
 
 Check for `function_properties_v5` in the runtime capabilities. Resolve the

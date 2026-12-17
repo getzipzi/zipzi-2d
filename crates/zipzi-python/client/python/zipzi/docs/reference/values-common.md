@@ -97,6 +97,10 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SliderSourceManual](values-common.md#zipzi-values-slidersourcemanual)
 - [zipzi.values.SliderSourceBone](values-common.md#zipzi-values-slidersourcebone)
 - [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+- [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+- [zipzi.values.SolverSourceLocalRotation](values-common.md#zipzi-values-solversourcelocalrotation)
+- [zipzi.values.SolverSourceParameter](values-common.md#zipzi-values-solversourceparameter)
+- [zipzi.values.SolverSourceConstant](values-common.md#zipzi-values-solversourceconstant)
 - [zipzi.values.Status](values-common.md#zipzi-values-status)
 - [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
@@ -1687,6 +1691,67 @@ Color or dark-tint channel written on a Slot.
 | `DARK_GREEN` | `'DarkGreen'` |  |
 | `DARK_BLUE` | `'DarkBlue'` |  |
 
+<a id="zipzi-values-solversource"></a>
+
+## zipzi.values.SolverSource
+
+```python
+class SolverSource(Value)
+```
+
+Read the pose as it exists when this step is reached.
+
+Variants: [SolverSourceLocalRotation](values-common.md#zipzi-values-solversourcelocalrotation), [SolverSourceParameter](values-common.md#zipzi-values-solversourceparameter), [SolverSourceConstant](values-common.md#zipzi-values-solversourceconstant)
+
+<a id="zipzi-values-solversourcelocalrotation"></a>
+
+## zipzi.values.SolverSourceLocalRotation
+
+```python
+class SolverSourceLocalRotation(SolverSource)
+```
+
+LocalRotation variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+
+<a id="zipzi-values-solversourceparameter"></a>
+
+## zipzi.values.SolverSourceParameter
+
+```python
+class SolverSourceParameter(SolverSource)
+```
+
+Parameter variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+
+<a id="zipzi-values-solversourceconstant"></a>
+
+## zipzi.values.SolverSourceConstant
+
+```python
+class SolverSourceConstant(SolverSource)
+```
+
+Constant variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `Unit` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
 <a id="zipzi-values-status"></a>
 
 ## zipzi.values.Status
@@ -1758,6 +1823,7 @@ Publication identity. Restoring old content must still advance revision.
 These names are also available from this module.
 
 - <a id="zipzi-values-constraintkind"></a>[ConstraintKind](values-rig.md#zipzi-values-constraintkind)
+- <a id="zipzi-values-constraintkindfunction"></a>[ConstraintKindFunction](values-rig.md#zipzi-values-constraintkindfunction)
 - <a id="zipzi-values-constraintkindik"></a>[ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik)
 - <a id="zipzi-values-constraintkindpath"></a>[ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath)
 - <a id="zipzi-values-constraintkindphysics"></a>[ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics)

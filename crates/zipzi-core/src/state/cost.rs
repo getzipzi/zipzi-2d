@@ -1132,6 +1132,9 @@ impl Retained for crate::function::Driver {
     fn retained(&self, cost: &mut Footprint) {
         match self {
             Self::Cursor { .. } | Self::KeyedValue => {}
+            Self::LocalRotation { bone } | Self::SolverParameter { parameter: bone } => {
+                bone.retained(cost)
+            }
             Self::MotionEffect { group } => group.retained(cost),
             Self::PoseControl { part, parameter } => {
                 part.retained(cost);

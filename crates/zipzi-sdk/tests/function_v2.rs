@@ -1567,8 +1567,8 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
         let inputs = zipzi_core::evaluation::sample_constraint_inputs(doc, |_| Some(x), None)
             .unwrap()
             .unwrap();
-        assert_eq!(inputs[&id(997)][&ConstraintChannel::Mix], x);
-        assert_eq!(inputs[&id(998)][&ConstraintChannel::Wind], 2. * x);
+        assert_eq!(inputs.channels[&id(997)][&ConstraintChannel::Mix], x);
+        assert_eq!(inputs.channels[&id(998)][&ConstraintChannel::Wind], 2. * x);
         let pose = RigPoseInput {
             constraint_inputs: Some(&inputs),
             ..Default::default()

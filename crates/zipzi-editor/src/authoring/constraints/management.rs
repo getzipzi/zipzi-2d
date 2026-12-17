@@ -289,13 +289,15 @@ pub(crate) fn tree_links(
             let (role, target) = if object.kind == ObjectKind::Bone && c.bones.contains(&object.id)
             {
                 ("skeletal.driven_by", false)
+            } else if matches!(&c.kind,ConstraintKind::Function{inputs,..} if inputs.values().any(|s| matches!(s,SolverSource::LocalRotation{bone} if bone==&object.id))){
+                ("skeletal.source_for",true)
             } else if c.target == object.id {
                 (
                     match solver {
                         Solver::Transform => "skeletal.source_for",
                         Solver::Ik => "skeletal.ik_target_for",
                         Solver::Path => "skeletal.path_target_for",
-                        Solver::Physics | Solver::Slider => return None,
+                        Solver::Physics | Solver::Slider | Solver::Function=> return None,
                     },
                     true,
                 )

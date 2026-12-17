@@ -1,10 +1,10 @@
 # Function v5 · 函数封装与属性驱动
 
-2026-12-17 · 架构提案与实施计划 · 基线 `codex/function` 的 `cf472bf9d` · 沿用未发布分支的原生工程 v53
+2026-12-17 · 架构设计、实施计划与交付记录 · 基线 `codex/function` 的 `cf472bf9d` · 沿用未发布分支的原生工程 v53
 
 **作者可以只选中笑容里控制眼睛开合的插值计算，把它提取成一个函数，再把同一段插值用在别的比例上。** 提取前后，原角色每一帧的结果都应一致。选中受影响的属性，能看到本帧谁写了它、写了多少、其他来源为什么没有生效。
 
-继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。编号表示交付顺序。已落地的行为和验收入口见各阶段下的实施记录，其余部分仍是设计目标。
+继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。编号表示交付顺序。5.0 至 5.6 的实际行为和验收入口见各阶段的实施记录。[样例目录](../../fixtures/function_v5/README.md)包含四个可重开的工程。
 
 [交付路线](#交付路线) · [基线与反例](#基线与反例) · [模型与所有权](#模型与所有权) · [查询与追踪](#查询与追踪) · [端口与求值](#端口与求值) · [提取与重接](#提取与重接) · [属性与应用](#属性与应用) · [表情与骨架](#表情与骨架) · [工程与接口](#工程与接口) · [分阶段实施](#分阶段实施) · [回归与发布](#回归与发布)
 
@@ -541,11 +541,15 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 E 通过。非法移动、跨骨架输出、重复写入、未来值和含状态子调用均在发布前被拒绝。重开后步骤顺序、目标和世界姿势一致，追踪与无追踪回放一致。
 
+**5.6 实施记录**　[约束列表](../../crates/zipzi-editor/src/authoring/constraints/function.rs)按库定义提供可输出角度的函数。选择插入位置、局部角度来源、参数或常量，并为每个输出选择骨骼和权重。默认读取当前位置，也可指定必须在前的步骤。属性面板能重新绑定。把 LookAt 拖到 IK 前可预览，释放后只产生一条历史，取消不会写入。查看结果时，来源行显示当时的输入、求解序号、权重和角度，跳到约束后可返回原播放位置。
+
+[编译和求解](../../crates/zipzi-core/src/skeleton/constraints/function.rs)以骨骼所属 Part 为边界。每步先读取全部输入，筛掉不活动的依赖，再计算所有可用输出，检查合成结果后一次写入并更新世界矩阵。应用权重为 0 到 1 的常量。允许同一步读取并写入同一根骨骼，重复写同一通道会被拒绝。库调用只接受纯标量子图。原生 v53 用一个阶段绑定保存调用，普通函数库保留一份定义。Spine 和扁平导出拒绝丢失此步骤。参见 [LookAt 工程](../../fixtures/function_v5/look-at-v53.zipzi)、[Python 用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#run-a-library-function-after-ik)、[SDK 验收](../../crates/zipzi-sdk/tests/function_v4.rs)和[编辑器测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)。
+
 ## 回归与发布
 
 ### 交付证据
 
-复用 [v4 三份工程](../../fixtures/function_v4/README.md)、[双束表情与物理](../../fixtures/function_v3/README.md)和 [Blink](../../fixtures/function_v2/README.md)。新增样例计划放在 `fixtures/function_v5/`，由 SDK 命令从固定输入生成，随各阶段提交生成步骤、预期输出、文件校验值和对应测试。保留基线样例原件。
+复用 [v4 三份工程](../../fixtures/function_v4/README.md)、[双束表情与物理](../../fixtures/function_v3/README.md)和 [Blink](../../fixtures/function_v2/README.md)。新增样例放在 `fixtures/function_v5/`，由 SDK 命令从固定输入生成，随各阶段提交生成步骤、预期输出、文件校验值和对应测试。保留基线样例原件。
 
 | 证据 | 每次检查什么 | 阻止交付的情况 |
 | --- | --- | --- |
@@ -560,7 +564,7 @@ Happy（本次激活经过的秒数 t）
 
 ### 聚焦测试入口
 
-从仓库根运行。以下是基线已有的测试入口，按改动选择。新用例要加入相应目标，检查输出中确实运行到了新用例。新增独立集成目标时同时登记测试入口。这里的命令不表示 v5 已通过验收。
+从仓库根运行。以下为按改动选择的测试入口，检查输出中确实运行到了相应的用例。
 
 ```sh
 # 5.0–5.2  查询、执行要求、提取、属性驱动基线
@@ -580,6 +584,10 @@ cargo test --locked -p zipzi-animation --test expression_preview
 cargo test --locked -p zipzi-project --test function_native -- stages:: slider::
 cargo test --locked -p zipzi-core --test skeletal_rig ik_calls_bind_the_chain_once
 cargo test --locked -p zipzi-spine --test slider
+
+cargo test --locked -p zipzi-sdk --test authoring ordered_look_at
+./tools/test-editor.sh ui constraint_workflow::
+./tools/test-editor.sh fast function_v3::
 
 # 触及文件边界时，补充历史工程与 Function 工程往返
 cargo test --locked -p zipzi-project --test native_compatibility
@@ -605,6 +613,27 @@ cargo test --locked --release -p zipzi-project --test function_costs -- --nocapt
 - 新增连续输入复用同一编辑的现有预览。按[界面性能参考](../references/ui-performance.md)在 [headless_tests::ui_performance](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 从真实控件进入。分别验证按下、至少两次移动、松开、取消和 Undo。每次移动同时核对候选、已呈现结果和相关控件，不重建无关投影，不通知整个编辑器。拖动提交只有一条历史，取消没有历史。
 - 用 [function_costs](../../crates/zipzi-project/tests/function_costs.rs) 固定 Joy、Smile、1 / 10 / 100 次共享调用。记录编译成本、稳态分配、耗时中位数与 P95、追踪额外成本和缓存占用。保持已有零分配路径，补充仅请求一个输出、两个目标共享、双表情和有序骨架步骤。对比同机同构建的相同工作量，不把 CPU 微基准当作窗口帧率。
 - 涉及帧调度、渲染机制，或结构计数不能解释的交互退化时，在真实窗口做 Release 前后对照。需要 Metal 的验收留在 macOS，Windows 仍验证 UI 逻辑和文件往返。
+
+### 2026-12-17 的验收记录
+
+- 原生工程通过 48 个 Function 往返与破损输入测试、26 个兼容性测试，以及 v1、v3、v4 的 39 个回归测试。四份 v5 工程与旧工程共用两轮保存重开检查。
+- 通过 144 个核心单元测试、29 个骨架集成测试、8 个 Spine Slider 测试、37 个表情和动作预览测试、34 个 SDK Function 测试。LookAt 在 IK 后输出 10°、5°，置于 IK 前输出 2.5°、1.25°。开启追踪得到相同的世界矩阵。
+- 无窗口界面测试通过 45 个 Function 用例和 27 个约束工作流用例。编辑器核心另测来源往返及播放位置恢复。生成接口检查、Python Local 和 Connected 均通过。
+- 默认跳过独立录制样例、手动骨骼编辑计时及依赖本地 char000202 资源的用例。未做真实窗口帧率或跨平台 GPU 验收。
+
+[Release 成本测试](../../crates/zipzi-project/tests/function_costs.rs)在本机单测试线程下采样 120 次。表中时间单位为微秒，括号为 P95。分配统计来自独立调用，包含返回值。普通推进与追踪分开计量。以下为本次快照，不能据此推算窗口帧率。
+
+| 工作量 | 中位数（P95） | 每次分配次数 | 备注 |
+| --- | ---: | ---: | --- |
+| Joy 稳态推进 | 0.541（0.584） | 0 | 等价直接输入为 0.250（0.292），3 个检查点估算 42,462 字节 |
+| Smile 稳态推进 | 0.750（0.792） | 0 | 等价直接输入为 0.291（0.334），3 个检查点估算 49,518 字节 |
+| 1、10、100 个共享 Lerp | 0.083（0.125）、0.708（0.709）、6.750（6.792） | 均为 0 | 编译用时 12.375、18.084、107.209，保留 360、1,400、12,200 字节 |
+| LookAt 单独试算，仅 Eye | 1.583（1.584） | 54 | 同时取 Eye 和 Lid 用时 2.167（2.209），分配 76 次 |
+| Turn 定位并计算姿势 | 46.583（47.750） | 670 | 开启追踪为 120.084（125.083） |
+| Happy 双表情定位并计算姿势 | 172.625（179.042） | 5,422 | 开启追踪为 255.000（262.000） |
+| LookAt 定位并计算姿势 | 34.834（35.541） | 539 | 开启追踪为 116.125（120.042） |
+
+三份新增宿主样例均在 0.5 秒取样，未建立检查点。完整姿势和详细采样仍会分配内存。结果追踪按需执行，常规播放不创建步骤读写记录。
 
 ### 合入与回退
 

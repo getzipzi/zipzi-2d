@@ -5576,6 +5576,53 @@
           "form": "record",
           "name": "Slider",
           "rust_name": "Slider"
+        },
+        {
+          "doc": "A stateless library call at this position in the constraint list.",
+          "fields": [
+            {
+              "doc": "Inputs keyed by the library's formal port ID.",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "ref",
+                  "name": "SolverSource"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "In driven bone order. No two outputs may write the same bone.",
+              "name": "outputs",
+              "rust_name": "outputs",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "RotationOutput"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Optional required predecessor. None reads the current pose anywhere in the list.",
+              "name": "after",
+              "rust_name": "after",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Function",
+          "rust_name": "Function"
         }
       ]
     },
@@ -27564,7 +27611,7 @@
           "skip": false
         },
         {
-          "doc": "Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.",
+          "doc": "Library ID for Function, motion ID for Slider, slot ID for Path, otherwise a bone ID.",
           "name": "target",
           "rust_name": "target",
           "shape": {
@@ -28440,6 +28487,33 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::RotationKeyform",
+      "transparent": false,
+      "tuple": false
+    },
+    "RotationOutput": {
+      "doc": "A local rotation offset applied to the corresponding driven bone.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "port",
+          "rust_name": "port",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "weight",
+          "rust_name": "weight",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::constraints::RotationOutput",
       "transparent": false,
       "tuple": false
     },
@@ -33168,6 +33242,73 @@
           "form": "record",
           "name": "Control",
           "rust_name": "Control"
+        }
+      ]
+    },
+    "SolverSource": {
+      "content": null,
+      "doc": "Read the pose as it exists when this step is reached.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::SolverSource",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "local_rotation",
+          "rust_name": "LocalRotation"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter",
+          "rust_name": "Parameter"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "constant",
+          "rust_name": "Constant"
         }
       ]
     },

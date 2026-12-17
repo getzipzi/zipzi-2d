@@ -29,6 +29,7 @@ impl Model<'_> {
                     || self.content.meshes.contains_key(id)
                     || self.content.transforms.contains_key(id)
                     || self.bone_part(id).is_some()
+                    || self.content.rig.is_some_and(|r|r.constraints.iter().any(|c|c.id==*id))
                     || self.content.slots.contains_key(id)
                     || self.content.parts.contains_key(id)
                     || self.content.offscreens.contains_key(id)

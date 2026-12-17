@@ -8,7 +8,8 @@ use zipzi_core::{
         PoseEntry, PoseGroup, PoseLink, ReferenceEntry,
     },
     function::{
-        Composite, Driver, FunctionDef, Instance, ScalarMapping, Stage, StageBinding, Target,
+        Argument, Composite, Driver, FunctionDef, Instance, ScalarMapping, Stage, StageBinding,
+        Target, Unit,
     },
     skeleton::{BoneRecord, ConstraintKind, RigConstraint, SkinRecord, SkinSettings, Slot},
 };
@@ -78,6 +79,12 @@ pub(super) struct Rig {
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 enum Constraint {
     Slider(RigConstraint),
+    Function {
+        binding: StageBinding,
+        name: String,
+        skin_required: bool,
+        after: Option<String>,
+    },
     Solver {
         binding: StageBinding,
         name: String,
@@ -299,6 +306,14 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
             let binding = state
                 .constraint_binding(&c.id)
                 .ok_or_else(|| invalid(&c.id))?;
+            if let ConstraintKind::Function { after, .. } = c.kind {
+                return Ok(Constraint::Function {
+                    binding,
+                    name: c.name,
+                    skin_required: c.skin_required,
+                    after,
+                });
+            }
             Ok(Constraint::Solver {
                 binding,
                 name: c.name,
@@ -382,7 +397,7 @@ impl Reader<'_> {
         for call in &c.calls {
             let leaf = &call.function_id;
             // Shared library composites remain owned by the document.
-            if b.phase == Stage::Expression
+            if matches!(b.phase, Stage::Expression | Stage::Skeletal)
                 && matches!(
                     self.graph.functions.get(leaf),
                     Some(FunctionDef::Composite(_))
@@ -601,6 +616,74 @@ impl Reader<'_> {
         match c {
             Constraint::Slider(c) if matches!(c.kind, ConstraintKind::Slider { .. }) => Ok(c),
             Constraint::Slider(c) => Err(invalid(&c.id)),
+            Constraint::Function {
+                binding,
+                name,
+                skin_required,
+                after,
+            } => {
+                use zipzi_core::skeleton::{RotationOutput, SolverSource};
+                let (root, inst, _) = self.take(&binding, Stage::Skeletal)?;
+                let [call] = root.calls.as_slice() else {
+                    return Err(invalid(&binding.owner));
+                };
+                let mut inputs = BTreeMap::new();
+                for (port, arg) in &call.arguments {
+                    let source = match arg {
+                        Argument::Constant { unit, value } => SolverSource::Constant {
+                            unit: *unit,
+                            value: *value,
+                        },
+                        Argument::Input(p) => match inst.drivers.get(p) {
+                            Some(Driver::LocalRotation { bone }) => {
+                                SolverSource::LocalRotation { bone: bone.clone() }
+                            }
+                            Some(Driver::SolverParameter { parameter }) => {
+                                SolverSource::Parameter {
+                                    parameter: parameter.clone(),
+                                }
+                            }
+                            _ => return Err(invalid(port)),
+                        },
+                        _ => return Err(invalid(port)),
+                    };
+                    inputs.insert(port.clone(), source);
+                }
+                let mut outputs = vec![];
+                let mut bones = vec![];
+                let ports: BTreeMap<_, _> =
+                    root.outputs.iter().map(|e| (&e.id, &e.output_id)).collect();
+                for app in &inst.applications {
+                    let Some(Argument::Constant {
+                        unit: Unit::Weight,
+                        value,
+                    }) = app.rotation_weight
+                    else {
+                        return Err(invalid(&app.id));
+                    };
+                    let port = ports.get(&app.output_id).ok_or_else(|| invalid(&app.id))?;
+                    bones.push(app.rotation_bone().ok_or_else(|| invalid(&app.id))?.into());
+                    outputs.push(RotationOutput {
+                        port: port.to_string(),
+                        weight: value,
+                    });
+                }
+                Ok(RigConstraint {
+                    id: binding.owner,
+                    name,
+                    skin_required,
+                    target: call.function_id.clone(),
+                    kind: ConstraintKind::Function {
+                        inputs,
+                        outputs,
+                        after,
+                    },
+                    bones,
+                    setup: Default::default(),
+                    globals: vec![],
+                    legacy_spine_42: false,
+                })
+            }
             Constraint::Solver {
                 binding,
                 name,
@@ -610,14 +693,18 @@ impl Reader<'_> {
                 let ([call], [app]) = (&root.calls[..], &inst.applications[..]) else {
                     return Err(invalid(&binding.owner));
                 };
-                let FunctionDef::RigSolver(config) = &stages.functions[&call.function_id] else {
+                let Some(FunctionDef::RigSolver(config)) = stages.functions.get(&call.function_id)
+                else {
                     return Err(invalid(&call.id));
                 };
                 let Target::Rig { binding: use_site } = &app.target else {
                     return Err(invalid(&app.id));
                 };
                 require(
-                    !matches!(config.solver, ConstraintKind::Slider { .. }),
+                    !matches!(
+                        config.solver,
+                        ConstraintKind::Slider { .. } | ConstraintKind::Function { .. }
+                    ),
                     &binding.owner,
                 )?;
                 Ok(RigConstraint {

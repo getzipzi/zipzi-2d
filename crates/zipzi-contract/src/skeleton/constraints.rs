@@ -192,6 +192,46 @@ pub enum SliderSource {
         max: Option<f64>,
     },
 }
+/// Read the pose as it exists when this step is reached.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SolverSource {
+    LocalRotation {
+        bone: String,
+    },
+    Parameter {
+        parameter: String,
+    },
+    Constant {
+        unit: crate::function::Unit,
+        value: f32,
+    },
+}
+
+/// A local rotation offset applied to the corresponding driven bone.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct RotationOutput {
+    pub port: String,
+    pub weight: f32,
+}
+
 /// Solver and settings used by a skeletal constraint.
 #[derive(
     Clone,
@@ -248,6 +288,15 @@ pub enum ConstraintKind {
         /// Add the difference from setup to the incoming bone pose.
         additive: bool,
     },
+    /// A stateless library call at this position in the constraint list.
+    Function {
+        /// Inputs keyed by the library's formal port ID.
+        inputs: BTreeMap<String, SolverSource>,
+        /// In driven bone order. No two outputs may write the same bone.
+        outputs: Vec<RotationOutput>,
+        /// Optional required predecessor. None reads the current pose anywhere in the list.
+        after: Option<String>,
+    },
 }
 /// An ordered set of bones driven by one skeletal solver.
 #[derive(
@@ -264,7 +313,7 @@ pub struct RigConstraint {
     pub id: String,
     /// Display name of the constraint.
     pub name: String,
-    /// Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.
+    /// Library ID for Function, motion ID for Slider, slot ID for Path, otherwise a bone ID.
     pub target: String,
     /// Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     pub bones: Vec<String>,
@@ -293,6 +342,7 @@ impl RigConstraint {
             }
         };
         match &self.kind {
+            ConstraintKind::Function { .. } => {}
             ConstraintKind::Slider { source, .. } => {
                 if matches!(source, SliderSource::Manual) {
                     add(C::Time, 0.);

@@ -2090,7 +2090,7 @@ fn constraint_property_connects_constant_without_parameter_and_disconnects(
             );
             let value = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
                 .unwrap()
-                .and_then(|m| m.get(&id)?.get(&ConstraintChannel::Time).copied());
+                .and_then(|m| m.channels.get(&id)?.get(&ConstraintChannel::Time).copied());
             assert_eq!(value, expected, "{:?}", v.feedback.error);
         });
     }
@@ -2100,6 +2100,115 @@ fn constraint_property_connects_constant_without_parameter_and_disconnects(
         let values = zipzi_core::evaluation::sample_constraint_inputs(&doc, |_| None, None)
             .unwrap()
             .unwrap();
-        assert_eq!(values[&id][&ConstraintChannel::Time], 0.4);
+        assert_eq!(values.channels[&id][&ConstraintChannel::Time], 0.4);
     });
+}
+
+#[gpui_kit::test]
+fn ordered_function_insertion_commits_one_undo_and_reorder_previews_the_call(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ordered.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let ids = doc.skeletal_document().skeletal_constraint_order().to_vec();
+    let model = doc.skeletal_document();
+    let bone = |n| {
+        model
+            .bone_order()
+            .iter()
+            .position(|b| b == &format!("61000000-0000-4000-8000-{n:012}"))
+            .unwrap()
+            + 1
+    };
+    let (head, eye, lid) = (bone(2), bone(4), bone(5));
+    let h = setup_with_document(cx, doc, dir);
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        let pos = |w: &gpui_kit::Window, i: usize| {
+            w.find(format!("Constraints-{}", ids[i])).bounds().center()
+        };
+        let start = pos(w, 1);
+        press(w, start, cx);
+        slide(w, start + point(px(6.), px(0.)), false, cx);
+        slide(w, pos(w, 0), false, cx);
+        w.render_frame(cx);
+        let preview = h.view.read(cx).authoring.constraint_order.as_ref().unwrap();
+        assert_eq!(preview.plan.solve_order()[0], ids[1]);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (0, 0)
+        );
+        release(w, pos(w, 0), cx);
+    });
+    h.view.update(cx, |v, cx| {
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .skeletal_constraint_order()[0],
+            ids[1]
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        v.redraw(cx);
+    });
+    cx.run_until_parked();
+    for cancel in [true, false] {
+        menu(&h, 4, cx);
+        cx.run_until_parked();
+        if !cancel {
+            for (key, n) in [
+                ("ordered-position", 1),
+                ("ordered-input-angle", head),
+                ("ordered-bone-0", eye),
+                ("ordered-bone-1", lid),
+            ] {
+                h.in_window(cx, |w, cx| {
+                    w.render_frame(cx);
+                    w.click(key, cx);
+                });
+                cx.run_until_parked();
+                h.in_window(cx, |w, cx| {
+                    w.render_frame(cx);
+                    w.click(format!("{key}-choice-{n}"), cx);
+                });
+                cx.run_until_parked();
+            }
+        }
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(
+                if cancel {
+                    "ordered-cancel"
+                } else {
+                    "ordered-apply"
+                },
+                cx,
+            );
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.update(cx,|v,_|{
+            let doc=v.editor.document().unwrap();
+            let model=doc.skeletal_document();
+            assert_eq!(doc.history_lengths().0,usize::from(!cancel),"{:?}",v.feedback.error);
+            if !cancel{
+                let step=model.skeletal_constraint(&model.skeletal_constraint_order()[1]).unwrap();
+                assert_ne!(step.id,ids[1]);
+                assert_eq!(step.bones,model.skeletal_constraint(&ids[1]).unwrap().bones);
+                let zipzi_core::skeleton::ConstraintKind::Function{inputs,..}=&step.kind else{panic!()};
+                assert!(matches!(&inputs["angle"],zipzi_core::skeleton::SolverSource::LocalRotation{bone} if bone==&model.bone_order()[head-1]));
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(v.editor.document().unwrap().skeletal_document().skeletal_constraint_order(),ids);
+            }
+        });
+    }
 }

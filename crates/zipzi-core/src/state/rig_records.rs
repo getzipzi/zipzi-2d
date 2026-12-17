@@ -131,6 +131,14 @@ impl DocumentBuilder {
             }
             this.authoring_unlocked(&constraint.target)?;
             match &constraint.kind {
+                ConstraintKind::Function { inputs, .. } => {
+                    for source in inputs.values() {
+                        if let crate::skeleton::SolverSource::LocalRotation { bone } = source {
+                            this.bone(bone).ok_or_else(invalid)?;
+                            this.authoring_unlocked(bone)?;
+                        }
+                    }
+                }
                 ConstraintKind::Slider { source, .. } => {
                     this.motion(&constraint.target).ok_or_else(invalid)?;
                     if let crate::skeleton::SliderSource::Bone { bone, .. } = source {

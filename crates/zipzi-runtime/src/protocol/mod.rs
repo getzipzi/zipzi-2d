@@ -196,6 +196,7 @@ impl Protocol {
             "function_properties_v5",
             "function_rotation_v5",
             "function_expressions_v5",
+            "function_solver_v5",
             "isolated_drafts",
             "sessions",
             "jobs",

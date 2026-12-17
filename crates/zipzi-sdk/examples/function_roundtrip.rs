@@ -1,5 +1,7 @@
 //! Edit a project, save to a new path, then reopen and compare graph and host data.
-//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|turn|happy|soften|grid|center|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
+//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|turn|look|happy|soften|grid|center|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
+#[path = "function_roundtrip/look.rs"]
+mod look;
 #[path = "function_roundtrip/smile.rs"]
 mod smile;
 #[path = "function_roundtrip/stages.rs"]
@@ -77,10 +79,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })?;
             session.publish(draft.prepare("Extract eye ratio")?)?;
         }
-        Some(mode @ ("smile" | "happy" | "turn" | "grid" | "center" | "dynamic")) => {
+        Some(mode @ ("smile" | "happy" | "look" | "turn" | "grid" | "center" | "dynamic")) => {
             let mut draft = session.begin_draft();
             let edit = match mode {
                 "turn" => smile::turn,
+                "look" => look::create,
                 "happy" => smile::happy,
                 "grid" => smile::grid,
                 "center" => smile::center,

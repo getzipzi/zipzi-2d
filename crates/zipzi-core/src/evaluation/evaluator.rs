@@ -638,7 +638,10 @@ fn evaluate_into(
                 constraint_effects,
                 sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
                 constraint_values: {
-                    let mut values = pose.constraint_inputs.cloned().unwrap_or_default();
+                    let mut values = pose
+                        .constraint_inputs
+                        .map(|d| d.channels.clone())
+                        .unwrap_or_default();
                     if let Some(c) = appearance {
                         for (id, channels) in &c.constraints {
                             values.entry(id.clone()).or_default().extend(channels);

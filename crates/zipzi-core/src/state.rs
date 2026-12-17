@@ -603,31 +603,45 @@ impl DocumentBuilder {
         if !matches!(mode, FreezeMode::Preview) {
             writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
         }
-        // Slider solvers hold immutable programs. Even a scoped timeline edit
+        // Sliders and function steps hold immutable programs. Even a scoped timeline edit
         // can change a target directly or through another composite.
-        let slider_changed = self
-            .content
-            .skeletal_constraints
-            .shared_map()
-            .values()
-            .any(|c| {
-                matches!(c.kind, crate::skeleton::ConstraintKind::Slider { .. })
-                    && (writes.root_changed(RootDomain::Functions)
-                        || writes.records.iter().any(|w| {
-                            w.domain == RecordDomain::SkeletalConstraint
-                                || (w.domain == RecordDomain::Motion
-                                    && (w.id == c.target
-                                        || self
-                                            .content
-                                            .function_wiring
-                                            .roots
-                                            .contains_key(&c.target)))
-                        }))
-            });
-        if slider_changed {
+        let ordered_program_changed =
+            self.content
+                .skeletal_constraints
+                .shared_map()
+                .values()
+                .any(|c| {
+                    if matches!(c.kind, crate::skeleton::ConstraintKind::Function { .. }) {
+                        return writes.root_changed(RootDomain::Functions)
+                            || writes.orders.contains(&RecordDomain::SkeletalConstraint)
+                            || writes.records.iter().any(|w| {
+                                matches!(
+                                    w.domain,
+                                    RecordDomain::Bone
+                                        | RecordDomain::SkeletalConstraint
+                                        | RecordDomain::Parameter
+                                        | RecordDomain::Motion
+                                        | RecordDomain::Skin
+                                )
+                            });
+                    }
+                    matches!(c.kind, crate::skeleton::ConstraintKind::Slider { .. })
+                        && (writes.root_changed(RootDomain::Functions)
+                            || writes.records.iter().any(|w| {
+                                w.domain == RecordDomain::SkeletalConstraint
+                                    || (w.domain == RecordDomain::Motion
+                                        && (w.id == c.target
+                                            || self
+                                                .content
+                                                .function_wiring
+                                                .roots
+                                                .contains_key(&c.target)))
+                            }))
+                });
+        if ordered_program_changed {
             self.validation = CandidateValidation::Validated(EvaluationReuse::Rebuild);
         }
-        let frame_changed = slider_changed || self.frame_inputs_changed(&writes);
+        let frame_changed = ordered_program_changed || self.frame_inputs_changed(&writes);
         writes.animation_inputs_changed = frame_changed || self.animation_inputs_changed(&writes);
         if writes.is_empty() {
             return Ok(FrozenDocument {
@@ -719,7 +733,7 @@ impl DocumentBuilder {
         }
         state.check_stage_names()?;
         state.check_expression_calls(&self.base, matches!(mode, FreezeMode::Load))?;
-        if slider_changed {
+        if ordered_program_changed {
             state.prepared_rig().map_err(Clone::clone)?;
         }
         Ok(FrozenDocument { state, writes })

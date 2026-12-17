@@ -212,6 +212,7 @@ pub fn visible(c: &RigConstraint) -> Vec<PropertySpec> {
     let mut out = vec![SKELETAL_CONSTRAINT_NAME];
     out.extend(c.setup_channels().into_iter().map(|(c, _)| channel_spec(c)));
     match &c.kind {
+        ConstraintKind::Function { .. } => {}
         ConstraintKind::Slider { source, .. } => {
             out.extend([SLIDER_LOOP, ADDITIVE]);
             if matches!(source, SliderSource::Bone { .. }) {
@@ -281,6 +282,7 @@ pub fn values(record: &RigConstraint) -> Result<PropertyValues> {
         values.insert(channel_spec(channel).key, value);
     }
     match &record.kind {
+        ConstraintKind::Function { .. } => {}
         ConstraintKind::Slider {
             source,
             looping,
@@ -405,6 +407,7 @@ fn parse_choice<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
 fn patch_solver(kind: &mut ConstraintKind, key: PropertyKey, value: &V) -> Result<()> {
     let unavailable = || anyhow::anyhow!("Constraint field changed: {}", key.name());
     match kind {
+        ConstraintKind::Function { .. } => return Err(unavailable()),
         ConstraintKind::Slider {
             source,
             looping,

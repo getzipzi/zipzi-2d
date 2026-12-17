@@ -77,12 +77,12 @@ pub trait EvaluationModel {
     fn slider_motion(&self, _id: &str) -> Option<&crate::document::MotionClip> {
         None
     }
-    fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+    fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
         Ok(None)
     }
     /// A validation view contains only direct tracks. Its missing nested
     /// outputs can only be checked after the function graph is assembled.
-    fn slider_motion_is_projection(&self) -> bool {
+    fn rig_is_projection(&self) -> bool {
         false
     }
     fn has_character_bone_calls(&self) -> bool {
@@ -317,7 +317,7 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
-    fn slider_motion_is_projection(&self) -> bool {
+    fn rig_is_projection(&self) -> bool {
         true
     }
     fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
@@ -430,7 +430,7 @@ impl EvaluationModel for crate::state::DocumentState {
     fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
         self.motion(id)
     }
-    fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+    fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
         if self.function_program().is_some() {
             self.function_snapshot().map(Some)
         } else {
@@ -598,11 +598,11 @@ macro_rules! forward_evaluation_model {
         fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
             self.as_ref().slider_motion(id)
         }
-        fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
-            self.as_ref().slider_program()
+        fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+            self.as_ref().ordered_program()
         }
-        fn slider_motion_is_projection(&self) -> bool {
-            self.as_ref().slider_motion_is_projection()
+        fn rig_is_projection(&self) -> bool {
+            self.as_ref().rig_is_projection()
         }
         fn character_calls(&self) -> Option<&crate::state::DocumentState> {
             self.as_ref().character_calls()

@@ -124,7 +124,16 @@ impl Skeleton {
         }
         for constraint in &self.constraints {
             let source = Constraint(&constraint.id);
-            if !constraint.target.is_empty() {
+            if let ConstraintKind::Function { inputs, after, .. } = &constraint.kind {
+                for arg in inputs.values() {
+                    if let super::SolverSource::LocalRotation { bone } = arg {
+                        visit(source, Bone(bone), "driver");
+                    }
+                }
+                if let Some(id) = after {
+                    visit(source, Constraint(id), "after");
+                }
+            } else if !constraint.target.is_empty() {
                 let target = if let ConstraintKind::Slider { source: input, .. } = &constraint.kind
                 {
                     if let super::SliderSource::Bone { bone, .. } = input {

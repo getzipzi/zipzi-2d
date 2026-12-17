@@ -15,6 +15,7 @@ pub struct SourceRoute {
     pub participation: Option<zipzi_animation::Participation>,
     pub overridden_by: Option<String>,
     pub solver_position: Option<usize>,
+    pub solver_inputs: Vec<(String, Option<f32>)>,
     pub activation: Option<usize>,
     pub elapsed: Option<f32>,
     pub substep: Option<u32>,
@@ -82,6 +83,8 @@ fn label(model: &DocumentState, id: &str) -> String {
     model
         .parameter(id)
         .map(|p| p.name.clone())
+        .or_else(|| model.bone(id).map(|b| b.name.clone()))
+        .or_else(|| model.skeletal_constraint(id).map(|c| c.name.clone()))
         .or_else(|| model.mesh(id).map(|p| p.name.clone()))
         .or_else(|| model.part(id).map(|p| p.name.clone()))
         .or_else(|| model.motion_source(id).map(|m| m.name.clone()))
@@ -214,6 +217,7 @@ impl Editor {
                             participation: None,
                             overridden_by: None,
                             solver_position: None,
+                            solver_inputs: vec![],
                             activation: None,
                             elapsed: None,
                             substep: None,
@@ -239,6 +243,14 @@ impl Editor {
                         .unwrap_or_else(|| source.record.clone()),
                     _ => label(model, &source.owner),
                 };
+                let step = presented
+                    .as_ref()
+                    .and_then(|p| p.trace.rig.as_ref())
+                    .and_then(|t| {
+                        t.function_steps.iter().find(|step| {
+                            step.constraint == source.owner && source.kind == S::RigConstraint
+                        })
+                    });
                 let route = SourceRoute {
                     input: input.clone(),
                     document: doc,
@@ -248,7 +260,32 @@ impl Editor {
                     request: presented.as_ref().map(|p| p.request),
                     participation: presented.as_ref().map(|p| p.trace.participation[i]),
                     overridden_by: decisions[i].and_then(|(_, w)| w).map(|id| label(model, id)),
-                    solver_position: decisions[i].and_then(|(read, _)| read.map(|r| r.position)),
+                    solver_position: step
+                        .map(|s| s.position)
+                        .or_else(|| decisions[i].and_then(|(read, _)| read.map(|r| r.position))),
+                    solver_inputs: step
+                        .into_iter()
+                        .flat_map(|s| &s.inputs)
+                        .map(|(key, value)| {
+                            use zipzi_core::skeleton::{ConstraintKind, SolverSource};
+                            let name =
+                                match model.skeletal_constraint(&source.owner).map(|c| &c.kind) {
+                                    Some(ConstraintKind::Function { inputs, .. }) => {
+                                        match inputs.get(key) {
+                                            Some(SolverSource::LocalRotation { bone }) => {
+                                                format!("{} ↻", label(model, bone))
+                                            }
+                                            Some(SolverSource::Parameter { parameter }) => {
+                                                label(model, parameter)
+                                            }
+                                            _ => key.clone(),
+                                        }
+                                    }
+                                    _ => key.clone(),
+                                };
+                            (name, *value)
+                        })
+                        .collect(),
                     activation: item.and_then(|c| c.activation),
                     elapsed: item.and_then(|c| c.elapsed),
                     substep: item.and_then(|c| c.substep),
