@@ -96,14 +96,15 @@ impl Document {
             ObjectKind::Mesh => {
                 if !model
                     .mesh(&source.id)
-                    .is_some_and(|mesh| mesh.skinning.is_none())
+                    .is_some_and(|mesh| mesh.skinning.is_none() && !mesh.has_frame_positions())
                 {
                     return false;
                 }
                 !rig.members().any(|member| {
                     member.mesh_id() == Some(source.id.as_str())
-                        && (model.mesh(&source.id).is_some_and(|m|m.has_frame_positions())
-                            || zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(&*model, member))
+                        && zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                            &*model, member,
+                        )
                 })
             }
             ObjectKind::Deformer => model.transform(&source.id).is_some_and(|t| {

@@ -903,6 +903,12 @@ fn ordinary_mesh_sequence_without_rig_survives_edit_preview_and_two_saves() -> R
             registration_id: id(11),
             destination: MotionContainer::Root,
         })?;
+        c.edit_motion(MotionEdit::Create {
+            id: id(12),
+            name: "Empty".into(),
+            registration_id: id(13),
+            destination: MotionContainer::Root,
+        })?;
         c.edit_motion_curves(
             &motion,
             vec![
@@ -915,6 +921,24 @@ fn ordinary_mesh_sequence_without_rig_survives_edit_preview_and_two_saves() -> R
     let original = session.snapshot().clone();
     let doc = original.document();
     assert!(doc.rig().is_none());
+    assert!(zipzi_core::cubism::model_blockers(doc)
+        .iter()
+        .any(|issue| issue.object == mesh && issue.code == "MESH_SEQUENCE_NOT_REPRESENTABLE"));
+    // Pasting the Mesh alone shares the images. A selected image is cloned
+    // and only that frame is redirected to the new asset.
+    for selected in [vec![mesh.clone()], vec![mesh.clone(), id(5)]] {
+        let clipboard = doc.capture_objects(&selected)?;
+        let mut b = doc.builder();
+        let outcome =
+            b.paste_objects(&clipboard, &Default::default(), &Default::default(), "Copy")?;
+        let copy = b.freeze()?.state;
+        let duplicate = copy.mesh_sequence(&outcome.copied_ids[&mesh]).unwrap();
+        let mut expected = doc.mesh_sequence(&mesh).unwrap().clone();
+        if selected.len() > 1 {
+            expected.frames[1].asset = outcome.copied_ids[&id(5)].clone();
+        }
+        assert_eq!(duplicate, &expected);
+    }
     let mut preview = zipzi_animation::MotionEditingPreview::for_clip(doc, &motion, None)?;
     for (t, n) in [(0., 0), (0.5, 1), (0.25, 0)] {
         preview.sample_elapsed(&motion, t).unwrap();
@@ -941,6 +965,14 @@ fn ordinary_mesh_sequence_without_rig_survives_edit_preview_and_two_saves() -> R
         assert_eq!(
             doc.mesh_sequence(&mesh),
             original.document().mesh_sequence(&mesh)
+        );
+        // Before the empty clip writes anything the Character selects frame 0,
+        // even though the Mesh setup is frame 1.
+        let deform =
+            zipzi_animation::MeshDeformPose::sample(doc, doc.motion(&id(12)).unwrap(), &mesh, 0.)?;
+        assert_eq!(
+            deform.get(full.vertex_ids[0], None).unwrap().base,
+            full.base_positions[0]
         );
         for (x, asset) in [(0., 4), (0.5, 5), (0.25, 4)] {
             eval.evaluate(doc, &[(PHASE.into(), x)].into(), &mut frame)

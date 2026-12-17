@@ -57,6 +57,23 @@ impl Model<'_> {
             if removed.contains_key(&object(DeletionKind::Motion, id)) {
                 continue;
             }
+            if let Some(target) = self
+                .get_motion(id)
+                .and_then(|m| m.skeletal.as_ref())
+                .and_then(|motion| {
+                    motion
+                        .channels
+                        .sequences
+                        .keys()
+                        .find(|mesh| removed_meshes.contains(mesh.as_str()))
+                })
+            {
+                report.structural_blockers.push(DeletionStructuralBlocker {
+                    object_id: id.clone(),
+                    code: "MESH_ATTACHMENT_IN_USE".into(),
+                    reason: format!("Action {id} animates the sequence of Mesh {target}"),
+                });
+            }
             if let Some(mesh) = self
                 .get_motion(id)
                 .and_then(|m| m.skeletal.as_ref())
@@ -137,7 +154,6 @@ impl Model<'_> {
             if let Some(target) = channels
                 .deforms
                 .keys()
-                .chain(channels.sequences.keys())
                 .chain(channels.source_deforms.keys())
                 .find(|target| {
                     attachments.contains(target.as_str())

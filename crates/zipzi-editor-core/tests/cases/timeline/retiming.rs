@@ -896,8 +896,6 @@ fn bone_reparent_finds_motions_that_only_reset_physics_or_change_draw_order() ->
 
 #[test]
 fn sequence_authoring_import_write_copy_and_delete_keep_frame_payloads() -> anyhow::Result<()> {
-    use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
-    use zipzi_core::skeleton::SequenceMode;
     let base =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat/dating");
     let (doc, _) = Document::import_spine(&base.join("sequence.json"))?;
@@ -914,7 +912,26 @@ fn sequence_authoring_import_write_copy_and_delete_keep_frame_payloads() -> anyh
         .find(|entry| model.motion(&entry.selection.clip_id).unwrap().name == "seq")
         .unwrap()
         .selection;
-    let clip = selection.clip_id.clone();
+    exercise_sequence_authoring(doc, mesh, Some(selection))
+}
+
+#[test]
+fn sequence_authoring_from_rectangle_without_a_rig() -> anyhow::Result<()> {
+    let (doc, _assets) = crate::support::rectangle_document(false)?;
+    assert!(doc.skeletal_document().rig().is_none());
+    let mesh = doc.layers()[0].id.clone();
+    exercise_sequence_authoring(doc, mesh, None)
+}
+
+fn exercise_sequence_authoring(
+    doc: Document,
+    mesh: String,
+    selection: Option<MotionSelection>,
+) -> anyhow::Result<()> {
+    use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
+    use zipzi_core::skeleton::SequenceMode;
+    let base =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat/dating");
     let revision = doc.model_generation();
     let mut editor = Editor::from_document(doc);
     let document = editor.active_id().unwrap();
@@ -959,7 +976,13 @@ fn sequence_authoring_import_write_copy_and_delete_keep_frame_payloads() -> anyh
     );
     editor.execute(EditorCommand::Redo)?;
     editor.set_workspace(LayoutTemplate::Animation)?;
-    editor.select_motion(document, selection)?;
+    let clip = if let Some(selection) = selection {
+        let id = selection.clip_id.clone();
+        editor.select_motion(document, selection)?;
+        id
+    } else {
+        editor.create_timeline_motion(document)?
+    };
     let command = |index, selected_key| TimelineCommand::WriteSequence {
         mesh: mesh.clone(),
         selected_key,

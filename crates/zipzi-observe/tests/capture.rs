@@ -495,3 +495,118 @@ fn static_project_preview_has_pixels_preserves_pose_and_observes_cancellation() 
         "CANCELLED"
     );
 }
+
+#[test]
+fn independent_sequence_clip_and_playback_present_the_same_pixels_when_seeking() {
+    use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        skeleton::{SequenceKey, SequenceMode},
+    };
+    const BLUE: &str = "00000000-0000-4000-8000-000000000005";
+    const CLIP: &str = "00000000-0000-4000-8000-000000000006";
+    let mut s = fixture(&texture_path());
+    let store = ResourceStore::default();
+    edit(&mut s, "Three frames", |c| {
+        c.create_empty_asset(BLUE.into(), "Blue".into())?;
+        c.replace_image(
+            BLUE,
+            store.prepare_rgba(1, 1, std::sync::Arc::from([0, 0, 255, 255]))?,
+        )?;
+        const CLEAR: &str = "00000000-0000-4000-8000-000000000008";
+        c.create_empty_asset(CLEAR.into(), "Clear".into())?;
+        c.replace_image(
+            CLEAR,
+            store.prepare_rgba(1, 1, std::sync::Arc::from([0, 0, 0, 0]))?,
+        )?;
+        // The left half also consumes this sprite as a mask. A stale mask
+        // would leave blue pixels behind on the transparent frame.
+        let mut masked = rectangle_mesh(
+            "00000000-0000-4000-8000-000000000009",
+            "Masked",
+            BLUE,
+            Vec2::new(40., 40.),
+            Vec2::new(50., 60.),
+        )
+        .unwrap();
+        masked.masks.push(MESH.into());
+        c.create_mesh(masked)?;
+        c.edit_mesh_sequence(
+            MESH,
+            MeshSequenceEdit {
+                frames: [ASSET, BLUE, CLEAR]
+                    .into_iter()
+                    .map(|asset| MeshSequenceFrame::Image {
+                        asset: asset.into(),
+                        uvs: None,
+                        positions: None,
+                    })
+                    .collect(),
+                setup: Some(0),
+                redirects: vec![],
+            },
+        )?;
+        c.edit_motion(MotionEdit::Create {
+            id: CLIP.into(),
+            name: "Blink".into(),
+            registration_id: "00000000-0000-4000-8000-000000000007".into(),
+            destination: MotionContainer::Root,
+        })?;
+        let keys = [(0., 0), (0.5, 1), (0.75, 2), (1., 0)]
+            .into_iter()
+            .map(
+                |(time, index)| zipzi_sdk::MotionCurveEdit::WriteSequenceKey {
+                    mesh: MESH.into(),
+                    track_id: None,
+                    key: SequenceKey {
+                        id: String::new(),
+                        time,
+                        index,
+                        mode: SequenceMode::Hold,
+                        delay: 0.,
+                    },
+                },
+            )
+            .collect();
+        c.edit_motion_curves(CLIP, keys)
+    });
+    let source = s.read_snapshot();
+    let mut clip =
+        zipzi_animation::MotionEditingPreview::for_clip(source.snapshot.document(), CLIP, None)
+            .unwrap();
+    let mut playback = motion_preview(&s);
+    playback.set_motion_fades_enabled(false);
+    playback.schedule_motion(CLIP, 0.).unwrap();
+    let mut observer = Observer::new(ObserverConfig {
+        width: 64,
+        height: 64,
+    })
+    .unwrap();
+    let setup = observer.render(&capture(&source), view()).unwrap();
+    for time in [0.25, 0.5, 0.5, 0.75, 0.25, 0.5] {
+        // Canonical replay activates queued motions on the first 60 Hz step.
+        // Compare exact clip-local time, including the boundary on the second key.
+        playback.seek(time + 1. / 60.).unwrap();
+        let local = playback.snapshot().motion_positions[0].local_time;
+        assert!((local - time).abs() < 1e-6);
+        let posed = resolve(
+            ObservationInput::capture_clip(&source, &mut clip, CLIP, time, false, false).unwrap(),
+        );
+        let playing =
+            resolve(ObservationInput::capture_motion_from_snapshot(&source, &playback).unwrap());
+        let a = observer.render(&posed, view()).unwrap();
+        let b = observer.render(&playing, view()).unwrap();
+        assert!(a.rgba == b.rgba, "clip and playback diverged at {time}");
+        assert_eq!(a.rgba == setup.rgba, time < 0.5);
+        if time >= 0.75 {
+            assert!(a.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
+        } else if time >= 0.5 {
+            assert!(a
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| *p == [0, 0, 255, 255]));
+        }
+    }
+}

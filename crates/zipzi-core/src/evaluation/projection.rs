@@ -10,24 +10,42 @@ pub(crate) fn build_scene_projection(doc: &impl super::EvaluationModel) -> Scene
     let mut blocked: HashMap<String, Vec<String>> = HashMap::new();
     for id in doc.mesh_order() {
         let mesh = doc.get_mesh(id).unwrap();
-        let reason = match &mesh.texture_asset_id {
-            crate::SceneReference::Unspecified => Some(SceneDisabledReason::UnspecifiedReference),
-            crate::SceneReference::Unresolved { runtime_id } => {
-                Some(SceneDisabledReason::UnresolvedReference {
-                    runtime_id: runtime_id.clone(),
-                })
-            }
-            crate::SceneReference::Resolved { .. }
-                if mesh.vertex_ids.is_empty() || mesh.triangles.is_empty() =>
-            {
+        let reason = if let Some(sequence) = &mesh.sequence {
+            if mesh.vertex_ids.is_empty() || mesh.triangles.is_empty() {
                 Some(SceneDisabledReason::EmptyGeometry)
+            } else {
+                sequence
+                    .frames
+                    .iter()
+                    .find(|f| !doc.has_image_content(&f.asset))
+                    .map(|f| SceneDisabledReason::MissingImageContent {
+                        asset_id: f.asset.clone(),
+                    })
             }
-            crate::SceneReference::Resolved { object_id } if !doc.has_image_content(object_id) => {
-                Some(SceneDisabledReason::MissingImageContent {
-                    asset_id: object_id.clone(),
-                })
+        } else {
+            match &mesh.texture_asset_id {
+                crate::SceneReference::Unspecified => {
+                    Some(SceneDisabledReason::UnspecifiedReference)
+                }
+                crate::SceneReference::Unresolved { runtime_id } => {
+                    Some(SceneDisabledReason::UnresolvedReference {
+                        runtime_id: runtime_id.clone(),
+                    })
+                }
+                crate::SceneReference::Resolved { .. }
+                    if mesh.vertex_ids.is_empty() || mesh.triangles.is_empty() =>
+                {
+                    Some(SceneDisabledReason::EmptyGeometry)
+                }
+                crate::SceneReference::Resolved { object_id }
+                    if !doc.has_image_content(object_id) =>
+                {
+                    Some(SceneDisabledReason::MissingImageContent {
+                        asset_id: object_id.clone(),
+                    })
+                }
+                _ => None,
             }
-            _ => None,
         };
         if let Some(reason) = reason {
             blocked.insert(id.clone(), vec![id.clone()]);

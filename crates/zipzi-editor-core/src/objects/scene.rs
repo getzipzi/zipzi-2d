@@ -25,6 +25,7 @@ impl ObjectIndex {
         if old.part_id != new.part_id
             || old.parent_id != new.parent_id
             || old.texture_asset_id != new.texture_asset_id
+            || old.sequence != new.sequence
             || old.vertex_ids.is_empty() != new.vertex_ids.is_empty()
             || old.triangles.is_empty() != new.triangles.is_empty()
             || !same_skinning_bones(old, new)

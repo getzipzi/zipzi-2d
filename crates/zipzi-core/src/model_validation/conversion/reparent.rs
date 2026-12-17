@@ -481,6 +481,15 @@ impl Model<'_> {
             {
                 return Err(Status::error("SKINNING_REQUIRES_MODEL_SPACE", id));
             }
+            if self
+                .get_mesh(id)
+                .is_some_and(|mesh| mesh.has_frame_positions())
+            {
+                return Err(Status::error(
+                    "ATTACHMENT_OWNS_GEOMETRY",
+                    format!("{id}: sequence positions require the original geometry space"),
+                ));
+            }
         }
         if let Some(rig) = self.content.rig {
             for a in rig.members() {
@@ -490,11 +499,7 @@ impl Model<'_> {
                 else {
                     continue;
                 };
-                if self
-                    .get_mesh(mesh_id)
-                    .is_some_and(|m| m.has_frame_positions())
-                    || crate::evaluation::EvaluationModel::member_has_animated_positions(self, a)
-                {
+                if crate::evaluation::EvaluationModel::member_has_animated_positions(self, a) {
                     return Err(Status::error(
                         "ATTACHMENT_OWNS_GEOMETRY",
                         format!(

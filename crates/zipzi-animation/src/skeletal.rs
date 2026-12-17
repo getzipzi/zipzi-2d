@@ -48,7 +48,32 @@ pub fn sample_rigid_mesh_channels(
         return Ok(None);
     }
     let mut channels = RigPoseChannels::default();
-    if let Some(frame) = sequence.and_then(|track| {
+    // A rigid frame may change the local vertex basis through Character, a
+    // nested call or a slider. Resolve those through the same pose as the
+    // viewport. Direct tracks need only the packed samples below.
+    let drives_frame = |owner: &str| {
+        doc.function_applications(owner).any(|app| {
+            matches!(&app.target, Target::Timeline {
+                channel: TimelineTarget::Sequence { attachment }
+            } if attachment == id)
+        })
+    };
+    let composed = doc.mesh(mesh).is_some_and(|m| m.has_frame_positions())
+        && (drives_frame(zipzi_core::function::CHARACTER_INSTANCE)
+            || drives_frame(&motion.id)
+            || doc.rig().is_some_and(|r| {
+                r.constraints.iter().any(|c| {
+                    matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Slider { .. })
+                        && drives_frame(&zipzi_core::function::slider_instance(&c.id))
+                })
+            }));
+    if composed {
+        let mut preview = crate::MotionEditingPreview::new(doc);
+        let error = |e: crate::AnimationError| Status::error("MOTION_SAMPLE_FAILED", e.to_string());
+        preview.sample_clip(Some(motion), time).map_err(error)?;
+        let (_, pose) = preview.evaluate_drawables_with_pose().map_err(error)?;
+        channels.sequences = pose.sequences;
+    } else if let Some(frame) = sequence.and_then(|track| {
         sequence_frame(
             doc.mesh_sequence(id).map_or(1, |s| s.frames.len()),
             &track.keys,

@@ -18,6 +18,15 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
             detail,
         })
     };
+    for id in doc.mesh_order() {
+        if doc.mesh_sequence(id).is_some() {
+            add(
+                id.as_str(),
+                "MESH_SEQUENCE_NOT_REPRESENTABLE",
+                format!("Image sequence on mesh {id}"),
+            );
+        }
+    }
     for id in doc.bone_driven_geometry() {
         add(
             id,

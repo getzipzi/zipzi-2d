@@ -1845,3 +1845,46 @@ fn mesh_sequence_dialog_stages_reorders_and_cancels_before_single_undo(cx: &mut 
         assert_eq!(state(cx).0, before.0);
     });
 }
+
+#[gpui_kit::test]
+fn mesh_sequence_starts_on_an_ordinary_mesh_and_undo_removes_only_the_table(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
+    let (mut doc, assets) = document_fixture::sample_document_with_two_layers().unwrap();
+    let model = doc.skeletal_document();
+    let mesh = model.mesh_order()[0].clone();
+    assert!(model.rig().is_none());
+    doc.select_object(ObjectRef::new(ObjectKind::Mesh, &mesh))
+        .unwrap();
+    let h = super::super::setup_with_document(cx, doc, assets);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        let before = h.document(cx).history_lengths();
+        for id in [
+            "mesh-sequence",
+            "add-frame",
+            "choose-image",
+            "add-frame",
+            "choose-image",
+            "set-setup",
+        ] {
+            w.click(id, cx);
+            w.render_frame(cx);
+        }
+        assert_eq!(h.document(cx).history_lengths(), before);
+        w.click("apply-sequence", cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
+        let model = doc.skeletal_document();
+        let table = model.mesh_sequence(&mesh).unwrap();
+        assert_eq!((table.frames.len(), table.setup), (2, 1));
+        assert!(model.rig().is_none());
+        assert_eq!(doc.history_lengths().0, before.0 + 1);
+        h.view.update(cx, |view, _| {
+            view.editor.execute(EditorCommand::Undo).unwrap()
+        });
+        let model = h.document(cx).skeletal_document();
+        assert!(model.mesh(&mesh).unwrap().sequence.is_none());
+    });
+}

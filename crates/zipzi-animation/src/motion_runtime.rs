@@ -2,6 +2,7 @@
 use crate::eye_blink::AutoEyeBlink;
 use crate::motion_tracks::apply_motion_tracks;
 use crate::parameter_values::{copy_values, set_value};
+use crate::replay::elapsed;
 use crate::{
     sample_motion_curve, AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition,
     MotionSnapshot,
@@ -260,7 +261,8 @@ impl MotionRuntime {
                 .expect("scheduled motion");
             if clip.looping() && playing.preview_event_count != 0 {
                 let cycle = f64::from(clip.duration() + 1.0 / clip.fps());
-                event_bound += ((f64::from(time - playing.start_time) / cycle).ceil() + 1.0)
+                event_bound += ((f64::from(elapsed(playing.start_time, time)) / cycle).ceil()
+                    + 1.0)
                     * playing.preview_event_count as f64;
             }
         }
@@ -334,7 +336,7 @@ impl MotionRuntime {
         for (index, playing) in self.playing.iter_mut().enumerate() {
             let clip = document.motion(&playing.id).expect("scheduled motion");
             let (fade_in, fade_out) = playing.fades;
-            let elapsed = (time - playing.start_time).max(0.0);
+            let elapsed = elapsed(playing.start_time, time).max(0.0);
             let cycle = clip.duration + 1.0 / clip.fps;
             let offset = if clip.looping && elapsed > cycle {
                 let remainder = elapsed % cycle;
@@ -449,7 +451,7 @@ impl MotionRuntime {
                 }
             }
             playing.previous_offset = offset;
-            if clip.looping && time - playing.start_time >= cycle {
+            if clip.looping && elapsed >= cycle {
                 playing.loop_index = playing.loop_index.saturating_add(completed);
                 playing.start_time = time - offset;
                 playing.previous_offset = offset;
@@ -461,9 +463,9 @@ impl MotionRuntime {
         }
         self.playing.retain(|item| {
             item.end_time.is_none_or(|end| end >= time)
-                && document
-                    .motion(&item.id)
-                    .is_some_and(|clip| clip.looping || time - item.start_time < clip.duration)
+                && document.motion(&item.id).is_some_and(|clip| {
+                    clip.looping || elapsed(item.start_time, time) < clip.duration
+                })
         });
         copy_values(&mut self.motion_parameters, &snapshot.parameters);
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
