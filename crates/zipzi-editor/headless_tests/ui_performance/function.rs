@@ -3757,3 +3757,186 @@ fn auto_drive_period_amplitude_target_and_undo(cx: &mut TestAppContext) {
         assert_eq!(model.breath_mapping().sample(|_| 0.5), 0.5);
     });
 }
+
+#[gpui_kit::test]
+fn flow_wiring_drags_selects_disconnects_and_extracts(cx: &mut TestAppContext) {
+    flow_wiring(false, cx);
+}
+
+#[gpui_kit::test]
+fn flow_wiring_drags_in_animation_layout(cx: &mut TestAppContext) {
+    flow_wiring(true, cx);
+}
+
+fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
+    use zipzi_core::function::{FunctionDef, FunctionValue, Unit};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    let current = |doc: &Document| {
+        doc.skeletal_document()
+            .function_program()
+            .unwrap()
+            .argument_binding("SmileResponse", "cheek", "a")
+            .unwrap()
+            .current
+    };
+    let smile = FunctionValue::Input {
+        input: "smile".into(),
+    };
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        if animation_layout {
+            h.view.update(cx, |v, cx| v.redraw(cx));
+            w.render_frame(cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
+            w.render_frame(cx);
+        }
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        w.click("function-open", cx);
+        w.render_frame(cx);
+        w.click("open-definition-SmileResponse", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(
+            h.view
+                .read(cx)
+                .editor
+                .function_projection()
+                .unwrap()
+                .view
+                .connections
+        );
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let dest = w.find("flow-port-cheek-a").bounds().center();
+        let weight = w.find("flow-input-strength").bounds().center();
+        let start = w.find("flow-input-smile").bounds().center();
+        for (source, valid, cancel) in [
+            (start, true, true),
+            (weight, false, false),
+            (start, true, false),
+        ] {
+            w.render_frame(cx);
+            press(w, source, cx);
+            w.render_frame(cx);
+            slide(w, source + point(px(5.), px(1.)), false, cx);
+            w.render_frame(cx);
+            assert!(cx.has_active_drag(), "{source:?} {valid} {cancel}");
+            slide(w, dest, false, cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            release(w, dest, cx);
+            w.render_frame(cx);
+            assert_eq!(w.try_find("output-preview").is_some(), valid);
+            if cancel {
+                w.click("output-cancel", cx);
+                w.render_frame(cx);
+                assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            }
+        }
+        w.click("output-apply", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(current(h.document(cx)), smile);
+        w.click("flow-fixed-cheek-a", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("0.25", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            current(h.document(cx)),
+            FunctionValue::Constant {
+                unit: Unit::Control,
+                value: 0.25
+            }
+        );
+        w.click("flow-source-menu-cheek-a", cx);
+        w.render_frame(cx);
+        w.press("down", cx);
+        w.press("enter", cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(current(h.document(cx)), smile);
+        h.view.update(cx, |v, cx| {
+            for _ in 0..3 {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+            }
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("flow-extract-narrow", cx);
+        w.render_frame(cx);
+        w.click("output-cancel", cx);
+        w.render_frame(cx);
+        w.click("flow-extract", cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        let Some(FunctionDef::Composite(body)) = model.function_definition("SmileResponse") else {
+            panic!()
+        };
+        assert_eq!(body.calls.len(), 1);
+        let call = &body.calls[0];
+        w.click(format!("flow-enter-{}", call.id), cx);
+        w.render_frame(cx);
+        let view = h.view.read(cx).editor.definition_view().unwrap();
+        assert_eq!(view.definition, call.function_id);
+        assert_eq!(view.path, [call.id.clone()]);
+        w.click("function-source-return", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.definition_view().unwrap().definition,
+            "SmileResponse"
+        );
+        w.click("function-add-definition", cx);
+        w.render_frame(cx);
+        w.click(format!("add-definition-{}", call.function_id), cx);
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        let Some(FunctionDef::Composite(reused)) = model.function_definition("SmileResponse")
+        else {
+            panic!()
+        };
+        assert_eq!(reused.calls.len(), 2);
+        assert_eq!(reused.calls[0].function_id, reused.calls[1].function_id);
+        assert_ne!(reused.calls[0].arguments, reused.calls[1].arguments);
+    });
+}

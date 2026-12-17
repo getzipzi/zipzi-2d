@@ -210,7 +210,11 @@ impl FunctionEditor {
         let animation = view.editor.animation()?;
         let binding = view.editor.timeline_binding(self.id)?;
         ((view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
-            || view.editor.edit_target() == zipzi_editor_core::EditTarget::Character)
+            || matches!(
+                view.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Character
+                    | zipzi_editor_core::EditTarget::Definition
+            ))
             && !view.modal
             && !view.editor.is_busy()
             && !view.editor.exiting())

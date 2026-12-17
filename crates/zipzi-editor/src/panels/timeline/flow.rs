@@ -1,5 +1,5 @@
 //! Connections are projected from real call ports and active applications.
-//! An edge never writes a graph. Explicit source jumps use the editor's return stack.
+//! Local edits use a checked draft. Explicit source jumps use the editor's return stack.
 use super::*;
 use std::collections::{BTreeSet, HashSet};
 use zipzi_core::{
@@ -452,6 +452,8 @@ impl FunctionEditor {
         .on_click(cx.listener(|this, _, window, cx| {
             if this.allowed(window, cx) && !this.has_pointer_capture() {
                 this.finish_number(cx);
+                this.call_form = None;
+                this.output_form = None;
                 this.change_view(|v| v.connections = !v.connections, cx);
             }
         }))
@@ -492,6 +494,19 @@ impl FunctionEditor {
                 o,
                 true,
             ));
+        }
+        if let FunctionChannels::Definition(v) = channels
+            && let Some((view, at)) = v.axis_view()
+        {
+            let model = document.skeletal_document();
+            let address = calls::Address {
+                document: doc,
+                target: token,
+                revision: model.content_id(),
+                view,
+                at,
+            };
+            root = root.children(self.flow_wiring(&model, address, cx));
         }
         let paths = project(e, channels, time);
         if paths.is_empty() {

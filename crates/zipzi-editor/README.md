@@ -129,6 +129,14 @@ in the animation library still changes the activation schedule.
   With EyeOpen at 0.50 and a linked result of 0.30, keying at 0.50 writes the
   shape at 0.50. Keying an existing cell selects it. Adding a coordinate to a
   multidimensional grid shows the resulting size before expansion.
+  A linked parameter can take its application weight from another parameter,
+  a local Weight output or a two-axis table. On a blend shape binding, choose
+  Minimum or Multiply to combine the ordered constraint coefficients.
+  Constraint inputs support manual Slider time, Slider and IK mix, and
+  skeletal physics wind and mix. An animation track takes precedence.
+  Add breath targets here and edit their shared period, amplitude, center
+  and phase. Eye blink members also expose the four timing settings.
+  Both presets run in interactive preview.
 - **Reusable functions.** Open a parameter function, use Add input to append a named axis,
   then choose an output unit and operation from Add operation. Every caller
   gets an explicit initial argument. In the inspector, each operand accepts
@@ -144,7 +152,14 @@ in the animation library still changes the activation schedule.
   value preserves later keys. There is no need to seek the motion to frame zero.
 - **Connections.** Switch to Connections to follow a local path. A node selects
   its associated object. An arrow enters an available source. Use Back to
-  restore the previous view. Look under More for Connections on very narrow panels. Expand branches to see more outputs. In Relations,
+  restore the previous view. In a reusable definition, drag an input or output
+  to the circle beside an operand, or open its source menu and use the arrow
+  keys and Enter. Review the replacement before applying it. The pencil
+  disconnects the driver and asks for a fixed value. Extract a branch with
+  its dependencies or all pure calls. Review the proposed inputs, outputs
+  and direct callers, apply, then use Insert function to reuse the definition.
+  Look under More for Connections on very narrow panels.
+  Expand branches to see more outputs. In Relations,
   pin a selection and search direct references and indirect influences while
   continuing to edit curves.
 - **Result inspection.** Select a mesh in result preview and use Trace frame.

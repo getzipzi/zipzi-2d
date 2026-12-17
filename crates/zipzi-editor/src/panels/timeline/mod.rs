@@ -12,6 +12,7 @@ mod duration;
 mod effects;
 mod expressions;
 mod flow;
+mod flow_edit;
 mod function_curve;
 mod input;
 mod item_column;

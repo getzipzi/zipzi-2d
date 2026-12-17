@@ -426,9 +426,7 @@ impl Render for FunctionEditor {
         self.axis = active.axis;
         let time = active.cursor;
         if self.view.connections {
-            self.call_form = None;
             self.link_form = None;
-            self.output_form = None;
             self.track_picker = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
@@ -449,6 +447,8 @@ impl Render for FunctionEditor {
                                 .icon(IconName::ChevronLeft)
                                 .label(label)
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.call_form = None;
+                                    this.output_form = None;
                                     this.change_view(|v| v.connections = false, cx)
                                 })),
                         )
@@ -461,6 +461,8 @@ impl Render for FunctionEditor {
                         ),
                 )
                 .children(self.source_bar(None, cx))
+                .children(self.call_form.clone())
+                .children(outputs)
                 .child(self.connections(&active.channels, time, cx))
                 .into_any_element();
         }
