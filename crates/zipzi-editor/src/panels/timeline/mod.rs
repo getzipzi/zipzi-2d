@@ -28,6 +28,7 @@ mod scalar;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
+mod auto_drive;
 mod channels;
 mod constraint_inputs;
 mod delta_links;

@@ -213,6 +213,7 @@ impl FunctionEditor {
             );
         }
         let Some(program) = model.function_program() else {
+            self.auto_drive_row(channels, &model, &address);
             return Some(());
         };
         let graph = program.graph();
@@ -437,6 +438,7 @@ impl FunctionEditor {
             channels.properties(&call.id, &template.name, label, header);
             add_mapping_rows(channels, cx);
         }
+        self.auto_drive_row(channels, &model, &address);
         Some(())
     }
 }

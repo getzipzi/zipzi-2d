@@ -3700,3 +3700,60 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
         assert_eq!(read(v.editor.document().unwrap()), Some(0.5));
     });
 }
+
+#[gpui_kit::test]
+fn auto_drive_period_amplitude_target_and_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slider.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let axis = doc.skeletal_document().parameter_order()[0].clone();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+    });
+    for (key, n) in [
+        ("auto-target", None),
+        ("auto-period", Some("2")),
+        ("auto-amplitude", Some("0.125")),
+    ] {
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("auto-breath", cx);
+            w.render_frame(cx);
+            w.click(key, cx);
+            w.render_frame(cx);
+            if let Some(text) = n {
+                w.click("function-name", cx);
+                w.press("cmd-a", cx);
+                w.input(text, cx);
+                w.render_frame(cx);
+                w.click("function-submit", cx);
+                w.render_frame(cx);
+            }
+        });
+    }
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (3, 0));
+        let model = doc.skeletal_document();
+        assert_eq!(model.breath_preview_parameters(), &[axis]);
+        assert_eq!(model.breath_mapping().sample(|_| 0.5), 0.375);
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert_eq!(model.breath_mapping().sample(|_| 0.5), 0.5);
+    });
+}
