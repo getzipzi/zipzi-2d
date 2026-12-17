@@ -1,5 +1,5 @@
 use super::*;
-use crate::{NewParameter, PropertyValue};
+use crate::{ParameterDraft, PropertyValue};
 use std::sync::atomic::Ordering;
 use zipzi_core::BindingAxisEditing;
 use zipzi_core::document::PhysicsAssetEditing;
@@ -903,7 +903,7 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
     let mut doc = Document::new_blank()?;
     let parameter = ObjectRef::new(
         ObjectKind::Parameter,
-        doc.create_parameter(NewParameter::default())?,
+        doc.create_parameter(ParameterDraft::default())?,
     );
     let part = ObjectRef::new(ObjectKind::Part, uuid::Uuid::new_v4().to_string());
     doc.session.edit("Part fixture", None, |edit| {

@@ -1,7 +1,9 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::component::WindowExt;
 use gpui_kit::{TestAppContext, test::TestWindowExt};
-use zipzi_editor_core::{CommandId, Document, EditorCommand, NewParameter, ObjectKind, ObjectRef};
+use zipzi_editor_core::{
+    CommandId, Document, EditorCommand, ObjectKind, ObjectRef, ParameterDraft,
+};
 
 fn command(h: &super::Harness, id: CommandId, cx: &mut TestAppContext) {
     h.update_view(cx, |view, window, cx| view.run_command(id, window, cx));
@@ -17,7 +19,7 @@ fn submit(h: &super::Harness, field: &str, value: &str, cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn property_auto_commit_preserves_navigation_between_parameter_and_group(cx: &mut TestAppContext) {
     let mut doc = Document::new_blank().unwrap();
-    let parameter = doc.create_parameter(NewParameter::default()).unwrap();
+    let parameter = doc.create_parameter(ParameterDraft::default()).unwrap();
     let group = doc
         .create_parameter_group(
             zipzi_editor_core::ParameterGroupDraft {
@@ -73,7 +75,7 @@ fn edit_command_uses_properties_and_delete_requires_review_before_one_step_undo(
     cx: &mut TestAppContext,
 ) {
     let mut doc = Document::new_blank().unwrap();
-    let id = doc.create_parameter(NewParameter::default()).unwrap();
+    let id = doc.create_parameter(ParameterDraft::default()).unwrap();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     command(&h, CommandId::EditParameter, cx);
     submit(&h, "property-input-name", "Edited", cx);
@@ -150,7 +152,7 @@ fn group_properties_validate_identity_and_delete_keeps_contents(cx: &mut TestApp
     h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor
-                .execute(EditorCommand::CreateParameter(NewParameter {
+                .execute(EditorCommand::CreateParameter(ParameterDraft {
                     group_id: Some(group.clone()),
                     ..Default::default()
                 }))
@@ -216,7 +218,7 @@ fn referenced_parameter_delete_opens_review_without_mutating_document(cx: &mut T
 #[gpui_kit::test]
 fn parameter_type_and_group_are_edited_in_the_common_properties_panel(cx: &mut TestAppContext) {
     let (mut doc, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
-    let id = doc.create_parameter(NewParameter::default()).unwrap();
+    let id = doc.create_parameter(ParameterDraft::default()).unwrap();
     let h = setup_with_document(cx, doc, assets);
     cx.simulate_window_resize(
         h.window,

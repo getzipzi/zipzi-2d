@@ -229,7 +229,7 @@ pub(super) fn check_animation_expansion(
     if preview.is_some_and(|p| p.canonical_motion_output_bytes() > max_bytes) {
         return Err(error(
             "RESOURCE_LIMIT",
-            "Scheduled motion event and coverage expansion exceeds the task budget",
+            "Scheduled motion event and diagnostic expansion exceeds the task budget",
         ));
     }
     Ok(())

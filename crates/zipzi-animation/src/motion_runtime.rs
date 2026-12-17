@@ -78,15 +78,17 @@ impl MotionRuntime {
                 1
             };
             let events = clip.preview_events().fold(0usize, |n, event| {
-                n.saturating_add(256)
+                n.saturating_add(512)
                     .saturating_add(clip.id.expansion_bytes())
                     .saturating_add(event.id.expansion_bytes())
                     .saturating_add(event.value.expansion_bytes())
             });
             // Unresolved/virtual track diagnostics repeat once per playing clip
             // too; their imported runtime labels may be much larger than UUIDs.
-            let coverage = clip.tracks.iter().fold(0usize, |n, track| {
-                n.saturating_add(512)
+            // Reserve the issue record, code and scope, including empty category
+            // or reference strings. Target expansion covers any source labels.
+            let diagnostics = clip.tracks.iter().fold(0usize, |n, track| {
+                n.saturating_add(1536)
                     .saturating_add(clip.id.expansion_bytes())
                     .saturating_add(track.id.expansion_bytes())
                     .saturating_add(track.target.expansion_bytes())
@@ -94,7 +96,7 @@ impl MotionRuntime {
             total.saturating_add(
                 events
                     .saturating_mul(crossings)
-                    .saturating_add(coverage.saturating_mul(3))
+                    .saturating_add(diagnostics)
                     .saturating_add(1024)
                     .saturating_mul(count),
             )
@@ -298,7 +300,6 @@ impl MotionRuntime {
         }
         copy_values(&mut snapshot.parameters, &self.motion_parameters);
         snapshot.fired_events.clear();
-        snapshot.coverage.clear();
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();

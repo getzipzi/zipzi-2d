@@ -413,7 +413,7 @@ impl Editor {
             }
             Quit => true,
             Previous | Next => self.document_count() > 1,
-            ResetLayout | ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
+            ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
             ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs | SaveUpgradeCopy => target && !self.is_busy(),
@@ -945,7 +945,6 @@ impl Editor {
             | Physics
             | Pose
             | Resources
-            | ResetLayout
             | ApplyLive2dLayout
             | ApplySpineLayout
             | ResetShortcuts

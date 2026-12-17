@@ -115,7 +115,7 @@ specs![
         false,
         []
     ),
-    #[serde(rename = "panel.function-editor", alias = "panel.animation-timeline")]
+    #[serde(rename = "panel.function-editor")]
     (FunctionEditor, "timeline.editor", Window, false, []),
     #[serde(rename = "timeline.select-all")]
     (TimelineSelectAll, "menu.select_all", Timeline, false, ["secondary-a"]),
@@ -205,7 +205,7 @@ specs![
     (ImportModel3, "menu.import_model3", Window, false, []),
     #[serde(rename = "workspace.settings")]
     (Settings, "settings.title", Window, false, []),
-    #[serde(rename = "file.import-spine", alias = "ImportSpine")]
+    #[serde(rename = "file.import-spine")]
     (ImportSpine, "menu.import_spine", Window, false, []),
     #[serde(rename = "file.import-psd")]
     (ImportPsd, "menu.import_psd", Window, false, []),
@@ -217,7 +217,7 @@ specs![
     (ExportAnimation, "menu.export_animation", Document, false, []),
     #[serde(rename = "file.preflight-spine")]
     (PreflightSpine, "menu.preflight_spine", Document, false, []),
-    #[serde(rename = "file.export-spine", alias = "ExportSpine")]
+    #[serde(rename = "file.export-spine")]
     (ExportSpine, "menu.export_spine", Document, false, []),
     #[serde(rename = "file.export-cubism")]
     (ExportCubism, "menu.export_cubism", Document, false, []),
@@ -661,7 +661,7 @@ specs![
         false,
         ["escape"]
     ),
-    #[serde(rename = "panel.parts-tree", alias = "panel.layers")]
+    #[serde(rename = "panel.parts-tree")]
     (PartsTree, "editor.part_tree", Window, false, []),
     #[serde(rename = "panel.bone-tree")]
     (BoneTree, "editor.bone_tree", Window, false, []),
@@ -685,8 +685,9 @@ specs![
     (Constraints, "skeletal.constraints", Window, false, []),
     #[serde(rename = "panel.glue")]
     (Glue, "editor.glue", Window, false, []),
-    #[serde(rename = "panel.motions")]
+    #[serde(rename = "panel.assets")]
     (Assets, "editor.assets", Window, false, []),
+    #[serde(rename = "panel.motions")]
     (Motions, "editor.motions", Window, false, []),
     #[serde(rename = "panel.expressions")]
     (Expressions, "editor.expressions", Window, false, []),
@@ -696,8 +697,6 @@ specs![
     (Pose, "editor.pose", Window, false, []),
     #[serde(rename = "panel.resources")]
     (Resources, "editor.resources", Window, false, []),
-    #[serde(rename = "layout.reset")]
-    (ResetLayout, "menu.reset_layout", Window, false, []),
     #[serde(rename = "layout.apply-live2d")]
     (
         ApplyLive2dLayout,
@@ -782,16 +781,6 @@ impl CommandId {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn function_editor_accepts_legacy_shortcuts() {
-        let id: CommandId = serde_json::from_str(r#""panel.animation-timeline""#).unwrap();
-        assert_eq!(id, CommandId::FunctionEditor);
-        assert_eq!(
-            serde_json::to_string(&id).unwrap(),
-            r#""panel.function-editor""#
-        );
-    }
 
     #[test]
     fn specs_follow_command_discriminants() {

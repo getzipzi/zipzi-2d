@@ -5,7 +5,10 @@ use std::time::Instant;
 
 use zipzi_core::evaluation::{Drawable, DrawableFrame, OffscreenFrame, RenderCommand};
 use zipzi_core::types::Vec2;
-use zipzi_render::{build_plan, Affine2, TextureInfo, ViewportConfig};
+use zipzi_render::{
+    mask_jobs::{MaskJobs, MaskSharing},
+    Affine2, ColorPlan, ScenePlan, TextureInfo, ViewportConfig,
+};
 
 const WARMUP_ITERATIONS: usize = 100;
 const SAMPLE_ITERATIONS: usize = 2_000;
@@ -116,27 +119,31 @@ fn measure(workload: &Workload) -> (f64, f64, f64, f64) {
         mask_scale: 0.5,
     };
 
-    for _ in 0..WARMUP_ITERATIONS {
-        let plan = build_plan(
-            black_box(&workload.frame),
-            black_box(&workload.textures),
+    let plan = || {
+        let frame = black_box(&workload.frame);
+        let mut scene = ScenePlan::default();
+        scene.update(frame, black_box(&workload.textures)).unwrap();
+        let color = ColorPlan::new(&scene, frame, viewport, (1920, 1080), false, false).unwrap();
+        let masks = MaskJobs::fit(
+            &scene,
+            frame,
             viewport,
+            8192,
+            color.layout.bytes_with_output(),
+            MaskSharing::ResolvedLayout,
         )
-        .expect("benchmark workload must be valid");
-        black_box(plan);
+        .unwrap();
+        black_box((scene, color, masks));
+    };
+    for _ in 0..WARMUP_ITERATIONS {
+        plan();
     }
 
     let mut samples = Vec::with_capacity(SAMPLE_ITERATIONS);
     let total_start = Instant::now();
     for _ in 0..SAMPLE_ITERATIONS {
         let start = Instant::now();
-        let plan = build_plan(
-            black_box(&workload.frame),
-            black_box(&workload.textures),
-            viewport,
-        )
-        .expect("benchmark workload must be valid");
-        black_box(plan);
+        plan();
         samples.push(start.elapsed().as_secs_f64() * 1_000_000.0);
     }
     let total_us = total_start.elapsed().as_secs_f64() * 1_000_000.0;
@@ -158,7 +165,7 @@ fn main() {
     ];
 
     println!("=== Zipzi render planning benchmark ===");
-    println!("build_profile=release warmup={WARMUP_ITERATIONS} samples={SAMPLE_ITERATIONS}");
+    println!("warmup={WARMUP_ITERATIONS} samples={SAMPLE_ITERATIONS}");
     println!("workload,mean_us,p50_us,p95_us,p99_us");
     let mut results = Vec::new();
     for workload in &workloads {
@@ -173,7 +180,7 @@ fn main() {
         ));
     }
     println!(
-        "BENCHMARK_RESULT {{\"schema_version\":1,\"benchmark\":\"zipzi-render-plan\",\"results\":[{}]}}",
+        "BENCHMARK_RESULT {{\"schema_version\":1,\"benchmark\":\"zipzi-scene-color-mask-plan\",\"results\":[{}]}}",
         results.join(",")
     );
 }

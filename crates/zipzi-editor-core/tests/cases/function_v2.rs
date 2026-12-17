@@ -436,7 +436,7 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
 fn an_unlinked_repeat_axis_keeps_its_authored_upper_endpoint() -> anyhow::Result<()> {
     let (mut doc, _dir) = open_fixture("blink-v53")?;
     let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
-    let axis = doc.create_parameter(NewParameter {
+    let axis = doc.create_parameter(ParameterDraft {
         repeat: true,
         minimum: 0.,
         maximum: 1.,

@@ -524,6 +524,50 @@ mod tests {
     }
 
     #[test]
+    fn fractional_translation_preserves_the_screen_pixel_grid() {
+        let transform = Affine2 {
+            a: Vec2::new(0.25, 0.0),
+            b: Vec2::new(0.0, 0.25),
+            origin: Vec2::new(20.25, 30.75),
+        };
+        let (size, root) = surface_layout(
+            Vec2::new(5200.0, 7000.0),
+            transform,
+            Vec2::new(2048.0, 2048.0),
+        )
+        .unwrap();
+        assert_eq!(
+            size,
+            Size2 {
+                width: 1301,
+                height: 1751
+            }
+        );
+        assert_eq!(root.origin, Vec2::new(0.25, 0.75));
+    }
+
+    #[test]
+    fn zoom_crops_to_target() {
+        let (size, _) = surface_layout(
+            Vec2::new(5200.0, 7000.0),
+            Affine2 {
+                a: Vec2::new(100.0, 0.0),
+                b: Vec2::new(0.0, 100.0),
+                origin: Vec2::new(0.0, 0.0),
+            },
+            Vec2::new(1024.0, 768.0),
+        )
+        .unwrap();
+        assert_eq!(
+            size,
+            Size2 {
+                width: 1024,
+                height: 768
+            }
+        );
+    }
+
+    #[test]
     fn surface_layout_bounds_matches_surface_layout_for_canvas() {
         let canvas = Vec2::new(1920.0, 1080.0);
         let transform = Affine2 {

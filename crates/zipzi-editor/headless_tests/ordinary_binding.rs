@@ -4,7 +4,7 @@ use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
 use zipzi_editor_core::{ObjectKind as K, ObjectRef as R, OrdinaryBindingAction as A, PanelKind};
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (mut d, assets) = document_fixture::sample_document().unwrap();
-    d.create_parameter(zipzi_editor_core::NewParameter {
+    d.create_parameter(zipzi_editor_core::ParameterDraft {
         name: "Drive".into(),
         runtime_id: "Drive".into(),
         minimum: 0.,
@@ -258,7 +258,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
     let b = d.ordinary_binding(&mesh).unwrap().reference;
     for name in ["Extra2", "Extra3"] {
         let parameter = d
-            .create_parameter(zipzi_editor_core::NewParameter {
+            .create_parameter(zipzi_editor_core::ParameterDraft {
                 name: name.into(),
                 runtime_id: name.into(),
                 minimum: 0.,

@@ -36,8 +36,8 @@ pub use sorting::{OrganizationDestination, ParameterDestination, ReorderPosition
 #[path = "parameter.rs"]
 mod parameter;
 pub use parameter::{
-    NewParameter, ParameterCreateError, ParameterDraft, ParameterGroupOption, ParameterGroupValue,
-    ParameterManagementError, ParameterValidationError,
+    ParameterDraft, ParameterGroupOption, ParameterGroupValue, ParameterManagementError,
+    ParameterValidationError,
 };
 
 #[path = "parameter_group.rs"]

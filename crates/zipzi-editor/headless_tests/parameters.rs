@@ -234,11 +234,11 @@ fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestApp
 #[gpui_kit::test]
 fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext) {
     use gpui_kit::component::{WindowExt, input::AnyInputState};
-    use zipzi_editor_core::NewParameter;
+    use zipzi_editor_core::ParameterDraft;
 
     let (mut document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
     let precise = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             runtime_id: "PreciseDefault".into(),
             default_value: 0.375,
             ..Default::default()
@@ -320,10 +320,10 @@ fn parameter_reset_defaults_is_blocked_by_modal(cx: &mut TestAppContext) {
 fn indirect_selection_document(
     bind_child: bool,
 ) -> (zipzi_editor_core::Document, tempfile::TempDir, String) {
-    use zipzi_editor_core::{NewParameter, ObjectKind, ObjectRef, ParameterKeyformAction};
+    use zipzi_editor_core::{ObjectKind, ObjectRef, ParameterDraft, ParameterKeyformAction};
     let (mut document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
     let parameter = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Ancestor driver".into(),
             runtime_id: "AncestorDriver".into(),
             minimum: -1.,
@@ -364,10 +364,10 @@ fn indirect_selection_document(
 
 #[gpui_kit::test]
 fn parameter_indirect_button_selects_the_nearest_bound_ancestor(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{NewParameter, ObjectKind, ObjectRef};
+    use zipzi_editor_core::{ObjectKind, ObjectRef, ParameterDraft};
     let (mut document, assets, parameter) = indirect_selection_document(true);
     let partner = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Linked driver".into(),
             runtime_id: "LinkedDriver".into(),
             ..Default::default()
@@ -814,7 +814,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
 
     let (mut document, assets) = document_fixture::sample_document_with_parameters(0).unwrap();
     let id = document
-        .create_parameter(zipzi_editor_core::NewParameter {
+        .create_parameter(zipzi_editor_core::ParameterDraft {
             runtime_id: "PreviewConstraint".into(),
             decimal_places: 2,
             minimum: 0.,
@@ -1764,25 +1764,25 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
 
 #[gpui_kit::test]
 fn parameter_toolbar_links_and_unlinks_adjacent_next_row_and_persists(cx: &mut TestAppContext) {
-    use zipzi_editor_core::NewParameter;
+    use zipzi_editor_core::ParameterDraft;
 
     let (mut document, assets) = document_fixture::sample_document_with_parameters(0).unwrap();
     let p0 = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Angle X".into(),
             runtime_id: "ParamAngleX".into(),
             ..Default::default()
         })
         .unwrap();
     let p1 = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Angle Y".into(),
             runtime_id: "ParamAngleY".into(),
             ..Default::default()
         })
         .unwrap();
     let p2 = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Angle Z".into(),
             runtime_id: "ParamAngleZ".into(),
             ..Default::default()
@@ -1867,11 +1867,11 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
     use gpui_kit::{
         InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, px,
     };
-    use zipzi_editor_core::NewParameter;
+    use zipzi_editor_core::ParameterDraft;
 
     let (mut document, assets) = document_fixture::sample_document_with_parameters(0).unwrap();
     let p0 = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Angle X".into(),
             runtime_id: "ParamAngleX".into(),
             minimum: -30.,
@@ -1881,7 +1881,7 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
         })
         .unwrap();
     let p1 = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Angle Y".into(),
             runtime_id: "ParamAngleY".into(),
             minimum: -20.,

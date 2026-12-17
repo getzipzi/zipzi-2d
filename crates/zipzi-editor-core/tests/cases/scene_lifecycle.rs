@@ -517,9 +517,9 @@ fn part_copy_and_tree_deletion_share_ordered_mask_relations() -> anyhow::Result<
 #[test]
 fn tree_deletion_scope_is_projection_independent_and_preview_context_expires() -> anyhow::Result<()>
 {
-    use zipzi_editor_core::{NewParameter, PaletteProjection as P, SceneObjectType as T};
+    use zipzi_editor_core::{PaletteProjection as P, ParameterDraft, SceneObjectType as T};
     let mut d = Document::new_blank()?;
-    d.create_parameter(NewParameter {
+    d.create_parameter(ParameterDraft {
         name: "Driver".into(),
         runtime_id: "Driver".into(),
         minimum: 0.,
@@ -597,7 +597,7 @@ fn tree_deletion_background_planning_can_overlap_runtime_reads() -> anyhow::Resu
 fn tree_deletion_completion_releases_jobs_after_source_view_is_dropped() -> anyhow::Result<()> {
     for cancel in [false, true] {
         let mut document = Document::new_blank()?;
-        let id = document.create_parameter(zipzi_editor_core::NewParameter::default())?;
+        let id = document.create_parameter(zipzi_editor_core::ParameterDraft::default())?;
         let object = ObjectRef::new(ObjectKind::Parameter, id);
         let host = document.runtime_host();
         let task = document.start_tree_deletion(document.deletion_intent(&[object])?)?;
@@ -622,7 +622,7 @@ fn tree_deletion_completion_releases_jobs_after_source_view_is_dropped() -> anyh
 fn tree_deletion_parameter_uses_document_default_and_is_independent_of_preview_revision()
 -> anyhow::Result<()> {
     let mut d = Document::new_blank()?;
-    let parameter = d.create_parameter(zipzi_editor_core::NewParameter::default())?;
+    let parameter = d.create_parameter(zipzi_editor_core::ParameterDraft::default())?;
     let target = ObjectRef::new(ObjectKind::Parameter, &parameter);
     d.set_preview_parameter(&parameter, 0.8)?;
     let plan = d.plan_tree_deletion(

@@ -93,8 +93,6 @@ pub struct AnimationIssue {
     pub object_id: String,
     pub reference: String,
     pub category: String,
-    /// Legacy playback coverage, when this issue has a text representation.
-    pub legacy_coverage: Option<String>,
 }
 #[derive(
     Clone,
@@ -143,6 +141,9 @@ pub enum AnimationIssueCode {
     UnresolvedPose,
     SoundUnsupported,
     PhysicsStepLimit,
+    /// Character control evaluation failed. Category holds the status code
+    /// and reference holds its message.
+    ControlEvaluation,
 }
 
 /// Combined values after Motion, Expression, Physics and Pose evaluation.
@@ -178,9 +179,7 @@ pub struct MotionSnapshot {
     pub active_expressions: Vec<String>,
     /// Events crossed by the last update, not accumulated across all seek steps.
     pub fired_events: Vec<MotionEventFired>,
-    /// Model EyeBlink/LipSync mappings and unsupported Model IDs are reported.
-    pub coverage: Vec<String>,
-    /// Structured coverage with stable object identities.
+    /// Playback diagnostics with stable object identities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<AnimationIssue>,
     /// SDK sampling coordinates, including the duration + 1 / FPS loop tail.

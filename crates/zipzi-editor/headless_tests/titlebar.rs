@@ -411,7 +411,7 @@ fn closing_modified_inactive_project_preserves_the_active_project(cx: &mut TestA
         harness.view.update(cx, |view, cx| {
             view.editor
                 .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                    zipzi_editor_core::NewParameter {
+                    zipzi_editor_core::ParameterDraft {
                         name: "Test".into(),
                         runtime_id: "ParamTest".into(),
                         minimum: -1.,

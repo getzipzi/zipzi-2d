@@ -102,9 +102,8 @@ are `single`, `double` and `triple`. Fill choices are `graded_poisson`,
 Use `zipzi.describe("Runtime.generate_mesh")` for the signature and host
 capability. [Executable layer recipe](recipes.py)
 
-When upgrading an earlier client, change Python calls from
-`runtime.generate_editor_mesh(...)` to `runtime.generate_mesh(...)`. Existing
-settings dictionaries and hosts advertising `editor_mesh_generate` use the same wire operation.
+Mesh generation uses the `editor_mesh_generate_job` capability. The host runs
+the job in the background while `runtime.generate_mesh()` waits for its result.
 
 ## Find an API without starting a host
 

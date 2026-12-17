@@ -12,7 +12,7 @@ fn apply(d: &mut Document, a: A) -> anyhow::Result<OrdinaryBindingPlan> {
 fn fixture(
     (mut d, assets): (Document, tempfile::TempDir),
 ) -> anyhow::Result<(Document, tempfile::TempDir)> {
-    d.create_parameter(zipzi_editor_core::NewParameter {
+    d.create_parameter(zipzi_editor_core::ParameterDraft {
         name: "Drive".into(),
         runtime_id: "Drive".into(),
         minimum: 0.,
@@ -343,7 +343,7 @@ fn part_nearby_samples_require_an_unambiguous_stored_form() -> anyhow::Result<()
     use zipzi_editor_core::PropertyScope;
 
     let (mut d, assets) = support::sample_document_with_scene_objects()?;
-    let parameter = d.create_parameter(zipzi_editor_core::NewParameter {
+    let parameter = d.create_parameter(zipzi_editor_core::ParameterDraft {
         minimum: 0.,
         maximum: 1.,
         decimal_places: 7,
@@ -491,7 +491,7 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     let b = d.ordinary_binding(&mesh).unwrap().reference;
     let base = d.selected_vertex_positions();
     for name in ["Drive2", "Drive3"] {
-        let parameter = d.create_parameter(zipzi_editor_core::NewParameter {
+        let parameter = d.create_parameter(zipzi_editor_core::ParameterDraft {
             name: name.into(),
             runtime_id: name.into(),
             minimum: 0.,

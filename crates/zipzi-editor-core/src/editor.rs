@@ -20,7 +20,7 @@ pub enum EditorCommand {
         asset: zipzi_core::document::PhysicsAsset,
         expected_revision: u64,
     },
-    CreateParameter(crate::NewParameter),
+    CreateParameter(crate::ParameterDraft),
     CreateParameterChecked {
         draft: crate::ParameterDraft,
         expected_version: u64,

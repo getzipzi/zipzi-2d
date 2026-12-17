@@ -1035,16 +1035,17 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
         .unwrap()
     };
     let store = cx.update(|cx| cx.global::<crate::settings::Settings>().store.clone());
+    let mut retired_files = Vec::new();
     for pass in 0..3 {
-        let reopen = pass != 0;
+        // The second window sees only retired files. Customize both defaults
+        // again, then verify that the third window restores the current files.
+        let restore = pass == 2;
         if pass == 1 {
-            // Use the actual saved dock trees as the two pre-migration files.
             for layout in ["modeling", "animation"] {
-                std::fs::rename(
-                    store.root().join(format!("layout-function-{layout}.json")),
-                    store.root().join(format!("layout-{layout}.json")),
-                )
-                .unwrap();
+                let saved = store.root().join(format!("layout-function-{layout}.json"));
+                let retired = store.root().join(format!("layout-{layout}.json"));
+                retired_files.push((retired.clone(), std::fs::read(&saved).unwrap()));
+                std::fs::rename(saved, retired).unwrap();
             }
         }
         let (window, view) = cx.update(open);
@@ -1070,15 +1071,15 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
                     "{id}"
                 );
             }
-            if reopen {
-                assert!(
-                    view.read(cx)
-                        .dock
-                        .as_ref()
-                        .unwrap()
-                        .contains(PanelKind::FunctionEditor, cx)
-                );
-            } else {
+            assert_eq!(
+                view.read(cx)
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .contains(PanelKind::FunctionEditor, cx),
+                restore
+            );
+            if !restore {
                 view.update(cx, |v, cx| v.show_panel(PanelKind::FunctionEditor, w, cx));
                 w.render_frame(cx);
                 w.simulate_next_frame(cx);
@@ -1090,16 +1091,16 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
             w.render_frame(cx);
             assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
             assert_eq!(view.read(cx).editor.workspace(), LayoutTemplate::Animation);
-            if reopen {
-                assert!(
-                    view.read(cx)
-                        .dock
-                        .as_ref()
-                        .unwrap()
-                        .contains(PanelKind::Constraints, cx)
-                );
-            } else {
-                view.update(cx, |v, cx| v.show_panel(PanelKind::Constraints, w, cx));
+            assert_eq!(
+                view.read(cx)
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .contains(PanelKind::AnimationPose, cx),
+                restore
+            );
+            if !restore {
+                view.update(cx, |v, cx| v.show_panel(PanelKind::AnimationPose, w, cx));
                 w.render_frame(cx);
                 w.simulate_next_frame(cx);
             }
@@ -1120,16 +1121,8 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
         })
         .unwrap();
         cx.run_until_parked();
-        if reopen {
-            for layout in ["modeling", "animation"] {
-                assert!(store.root().join(format!("layout-{layout}.json")).exists());
-                assert!(
-                    store
-                        .root()
-                        .join(format!("layout-function-{layout}.json"))
-                        .exists()
-                );
-            }
+        for (file, original) in &retired_files {
+            assert_eq!(&std::fs::read(file).unwrap(), original);
         }
     }
 }
@@ -1282,21 +1275,25 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
 }
 
 #[gpui_kit::test]
-fn legacy_reset_asks_before_leaving_modeling_and_window_menu_has_no_resets(
+fn restore_default_asks_before_leaving_modeling_and_window_menu_has_no_resets(
     cx: &mut TestAppContext,
 ) {
     let harness = setup(cx);
     harness.in_window(cx, |window, cx| {
         let menus = cx.get_menus().unwrap();
         let menu = menus.iter().find(|m| m.name == crate::t!("menu.window").as_ref()).unwrap();
-        for command in [CommandId::ResetLayout, CommandId::ApplyLive2dLayout, CommandId::ApplySpineLayout] {
-            let label = crate::t!(command.spec().label);
+        for label in [
+            crate::t!("dock.restore_layout"),
+            crate::t!("menu.apply_live2d_layout"),
+            crate::t!("menu.apply_spine_layout"),
+        ] {
             assert!(!menu.items.iter().any(|item| matches!(item, gpui_kit::OwnedMenuItem::Action { name, .. } if name == label.as_ref())));
         }
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::ModelingWorkspace, window, cx);
-            view.run_command(CommandId::ResetLayout, window, cx);
         });
+        window.render_frame(cx);
+        crate::workspace::choose_layout(window, "layout-restore", cx);
     });
     cx.run_until_parked();
     harness.in_window(cx, |window, cx| {

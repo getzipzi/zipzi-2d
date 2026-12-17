@@ -375,7 +375,7 @@ fn dissolving_an_animated_bone_reports_the_remaining_motion(
         "animations":{"wave":{"bones":{"middle":{"rotate":[{"time":0,"value":0},{"time":1,"value":20}]}}}}
     });
     draft.batch(draft.source(), |c| {
-        c.import_spine_fk(
+        c.import_spine(
             super::id(2).into(),
             &source.to_string(),
             "",

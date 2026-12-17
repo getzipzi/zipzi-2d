@@ -9,6 +9,11 @@ fades, expressions, physics or events, and resolves Pose immediately.
 `motion_positions` and `canonical_motion_seek_time` expose playback coordinates
 for timeline seeking.
 
+Use `diagnostics::animation_issues` for static inspection and
+`MotionSnapshot::diagnostics` or `PhysicsPreview::diagnostics()` during playback.
+Each issue identifies its owner and object. Match those identities and the
+issue code to distinguish tracks that share an unresolved target.
+
 Curve-authoring primitives compile a contiguous Auto Smooth group with zero
 endpoint slopes and time-weighted monotone interior slopes, map the Contract's
 fixed easing controls, and quantize segment-local sample times for Frame Step.

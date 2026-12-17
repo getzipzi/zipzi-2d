@@ -60,10 +60,14 @@ client registration. There is no `Edit`/field-address compatibility layer.
 
 **Function sessions (development builds)**
 
-Function sessions require a matching client and host with `function_v1` support.
+Use a client and host built from the same Function revision.
 The PyPI client `0.9.0a1` lacks `FunctionCommandCreateTimeEntry`. Use the
 [matching wheels](client/python/zipzi/docs/getting-started.md) from a build
 that includes these commands.
+
+Animation samples expose structured issues in `animation.get("diagnostics", [])`.
+Use `AnimationIssue.from_wire` to inspect each code, owner and object ID.
+For mesh generation, Connected hosts must advertise `editor_mesh_generate_job`.
 
 A Draft carries its full `DraftSource`. Ordinary accepted command failures end it;
 `Draft.preview` independently prepares a gesture update and preserves the last

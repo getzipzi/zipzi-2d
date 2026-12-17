@@ -157,7 +157,7 @@ pub(crate) fn apply_motion_tracks(
     };
     for track in &clip.tracks {
         if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
-            crate::diagnostics::emit(issue, &mut snapshot.coverage, &mut snapshot.diagnostics);
+            snapshot.diagnostics.push(issue);
         }
         match &track.target {
             MotionTrackTarget::Parameter { parameter_id } => {

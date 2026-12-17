@@ -6,7 +6,8 @@ use zipzi_core::{
     document::{CdiParameterEntry, CdiParameterGroup, DisplayInfo, DisplayInfoOrigin},
 };
 use zipzi_editor_core::{
-    Document, EditorCommand, NewParameter, ObjectKind, ObjectRef, ParameterCreateError as Error,
+    Document, EditorCommand, ObjectKind, ObjectRef, ParameterDraft,
+    ParameterValidationError as Error,
 };
 
 fn uuid() -> String {
@@ -17,7 +18,7 @@ fn uuid() -> String {
 fn new_parameter_is_one_history_entry_with_stable_identity_and_exact_persistence()
 -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    let id = document.create_parameter(NewParameter {
+    let id = document.create_parameter(ParameterDraft {
         name: "  新参数  ".into(),
         runtime_id: "  ParamExact  ".into(),
         default_value: 0.375,
@@ -93,7 +94,7 @@ fn creation_preserves_target_active_binding_and_other_preview_values() -> anyhow
     document.open_binding(binding.clone())?;
     document.set_preview_parameter(&old, 0.7)?;
     let selection = document.context().selections.clone();
-    let id = document.create_parameter(NewParameter::default())?;
+    let id = document.create_parameter(ParameterDraft::default())?;
     assert_eq!(document.context().selections, selection);
     assert_eq!(document.context().active_binding, Some(binding));
     assert_eq!(
@@ -108,62 +109,62 @@ fn creation_preserves_target_active_binding_and_other_preview_values() -> anyhow
 #[test]
 fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    document.create_parameter(NewParameter::default())?;
+    document.create_parameter(ParameterDraft::default())?;
     document.undo()?;
     let history = document.history_lengths();
     let index = document.object_index();
     let invalid = [
         (
-            NewParameter {
+            ParameterDraft {
                 name: "  ".into(),
                 ..Default::default()
             },
             Error::NameRequired,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 runtime_id: " ".into(),
                 ..Default::default()
             },
             Error::IdRequired,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: f32::NAN,
                 ..Default::default()
             },
             Error::MinimumInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 maximum: f32::INFINITY,
                 ..Default::default()
             },
             Error::MaximumInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 default_value: f32::NEG_INFINITY,
                 ..Default::default()
             },
             Error::DefaultInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: 1.,
                 ..Default::default()
             },
             Error::RangeInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: 2.,
                 ..Default::default()
             },
             Error::RangeInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: -f32::MAX,
                 maximum: f32::MAX,
                 ..Default::default()
@@ -171,21 +172,21 @@ fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::R
             Error::RangeOverflow,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 default_value: 2.,
                 ..Default::default()
             },
             Error::DefaultOutOfRange,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 decimal_places: 10,
                 ..Default::default()
             },
             Error::PrecisionInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 group_id: Some(uuid()),
                 ..Default::default()
             },
@@ -206,14 +207,14 @@ fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::R
         assert!(Arc::ptr_eq(&index, &document.object_index()));
     }
     document.redo()?;
-    let duplicate = NewParameter::default();
+    let duplicate = ParameterDraft::default();
     assert_eq!(
         document.validate_new_parameter(&duplicate),
         Err(Error::DuplicateId)
     );
     assert_eq!(document.suggested_parameter_id(), "ParamNew2");
     for value in [-1., 1.] {
-        document.create_parameter(NewParameter {
+        document.create_parameter(ParameterDraft {
             runtime_id: document.suggested_parameter_id(),
             default_value: value,
             ..Default::default()
@@ -275,7 +276,7 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
     let mut document = Document::open(&receipt.path)?;
     assert_eq!(document.suggested_parameter_id(), "ParamNew3");
     assert_eq!(
-        document.validate_new_parameter(&NewParameter {
+        document.validate_new_parameter(&ParameterDraft {
             runtime_id: "ParamNew2".into(),
             ..Default::default()
         }),
@@ -288,7 +289,7 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
     );
     assert_eq!(document.parameters()[0].group_id.as_ref(), Some(&parent));
     let history = document.history_lengths();
-    let id = document.create_parameter(NewParameter {
+    let id = document.create_parameter(ParameterDraft {
         runtime_id: "ParamNew3".into(),
         group_id: Some(child.clone()),
         ..Default::default()
@@ -341,7 +342,7 @@ fn creation_command_rejects_stale_document_and_busy_target() -> anyhow::Result<(
         editor
             .execute_for(
                 first,
-                EditorCommand::CreateParameter(NewParameter::default())
+                EditorCommand::CreateParameter(ParameterDraft::default())
             )
             .is_err()
     );
@@ -353,7 +354,7 @@ fn creation_command_rejects_stale_document_and_busy_target() -> anyhow::Result<(
         editor
             .execute_for(
                 first,
-                EditorCommand::CreateParameter(NewParameter::default())
+                EditorCommand::CreateParameter(ParameterDraft::default())
             )
             .is_err()
     );

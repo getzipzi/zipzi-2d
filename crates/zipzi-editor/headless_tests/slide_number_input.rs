@@ -464,7 +464,7 @@ fn different_parameter_ranges_cover_min_to_max_over_the_same_distance(cx: &mut T
         .enumerate()
         .map(|(index, &(min, max))| {
             document
-                .create_parameter(zipzi_editor_core::NewParameter {
+                .create_parameter(zipzi_editor_core::ParameterDraft {
                     name: format!("Range {index}"),
                     runtime_id: format!("Range{index}"),
                     minimum: min,

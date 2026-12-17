@@ -200,12 +200,12 @@ class Runtime:
         override their entries in settings. Use the PSD layer recipe in docs/guide.md
         to preview the result in its authored coordinates and publish a remesh.
         If a reply is lost, recover_call() resumes the operation and returns its geometry.
-        Requires the editor_mesh_generate host capability.
+        Requires the editor_mesh_generate_job host capability.
         """
         info = self._backend.connection_info
-        if info is not None and "editor_mesh_generate" not in info.get("capabilities", ()):
+        if info is not None and "editor_mesh_generate_job" not in info.get("capabilities", ()):
             raise SdkFailure(
-                "UNSUPPORTED_OPERATION", "This host does not advertise editor_mesh_generate"
+                "UNSUPPORTED_OPERATION", "This host does not advertise editor_mesh_generate_job"
             )
         if (
             not 0 < width <= 16384
@@ -239,11 +239,7 @@ class Runtime:
         )
         if preset is not None:
             value["preset"] = preset
-        if info is None or "editor_mesh_generate_job" in info.get("capabilities", ()):
-            return _run_steps(self._mesh_job_steps(value))
-        return self._call(
-            v.OperationEditorMeshGenerate(input=value), v.MeshGeometry.from_wire
-        )
+        return _run_steps(self._mesh_job_steps(value))
 
     def _mesh_job_steps(
         self, value: dict[str, Any]

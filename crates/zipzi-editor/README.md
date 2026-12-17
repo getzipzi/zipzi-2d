@@ -171,7 +171,7 @@ in the animation library still changes the activation schedule.
 [FunctionEditor](src/panels/timeline/view.rs) renders the active
 [FunctionProjection](../zipzi-editor-core/src/timeline/editor.rs).
 Each input keeps its own zoom, scroll position, search and key selection.
-The dock uses `FunctionEditor` and accepts `AnimationTimeline` in saved layouts.
+The dock uses `FunctionEditor` in saved layouts.
 Use [curve_track](src/panels/timeline/function_curve.rs) for local scalar
 curves and call arguments. Only show a nested curve against the current ruler
 when each call forwards that input directly.
@@ -201,10 +201,15 @@ only the default arrangement.
 
 The first launch uses the saved Animation layout regardless of the previous
 mode preference. Later launches restore the selection in `layouts.json`.
-The two built-ins retain `layout-function-animation.json` and
-`layout-function-modeling.json`. When either file is absent, the editor imports
-its corresponding `layout-animation.json` or `layout-modeling.json` without
-modifying the original. Named copies use `layout-<uuid>.json`.
+The built-ins use `layout-function-animation.json` and
+`layout-function-modeling.json`. Missing built-in layouts start with their
+preset. Named copies use `layout-<uuid>.json`.
+
+Shortcut overrides in `keybindings.json` use the command names in the
+[command catalog](../zipzi-editor-core/src/commands/catalog.rs). Use
+`panel.assets` for Assets, `panel.motions` for Motions and
+`panel.function-editor` for the Function Editor. An unknown command rejects
+the overrides file and loads the last valid bindings or the defaults.
 
 ```sh
 uv run --locked python tools/dev.py editor run

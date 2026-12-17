@@ -387,14 +387,14 @@ fn cursor_preview_switches_physics_groups_without_replaying_elapsed_time() -> an
 #[test]
 fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    let eye = document.create_parameter(NewParameter {
+    let eye = document.create_parameter(ParameterDraft {
         name: "Eye".into(),
         runtime_id: "CustomEye".into(),
         minimum: 0.,
         default_value: 1.,
         ..Default::default()
     })?;
-    let breath = document.create_parameter(NewParameter {
+    let breath = document.create_parameter(ParameterDraft {
         name: "Breath".into(),
         runtime_id: "ParamBreath".into(),
         minimum: 0.,
@@ -478,7 +478,7 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
 #[test]
 fn cursor_preview_drag_overrides_blink_until_release_and_replays() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    let eye = document.create_parameter(NewParameter {
+    let eye = document.create_parameter(ParameterDraft {
         runtime_id: "Eye".into(),
         minimum: 0.,
         default_value: 0.75,
@@ -546,11 +546,11 @@ fn cursor_preview_drag_overrides_blink_until_release_and_replays() -> anyhow::Re
 #[test]
 fn cursor_preview_breath_mapping_updates_live_and_empty_disables() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    let standard = document.create_parameter(NewParameter {
+    let standard = document.create_parameter(ParameterDraft {
         runtime_id: "ParamBreath".into(),
         ..Default::default()
     })?;
-    let custom = document.create_parameter(NewParameter {
+    let custom = document.create_parameter(ParameterDraft {
         runtime_id: "CustomBreath".into(),
         maximum: 0.45,
         default_value: 0.125,

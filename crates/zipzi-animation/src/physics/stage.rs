@@ -52,11 +52,10 @@ impl PhysicsStage {
         if !reapply || dt > 0. {
             self.steps += 1;
         }
-        self.runtime.evaluate_with_diagnostics(
+        self.runtime.evaluate(
             document,
             &mut snapshot.parameters,
             dt,
-            &mut snapshot.coverage,
             &mut snapshot.diagnostics,
             trace.as_deref_mut(),
         );

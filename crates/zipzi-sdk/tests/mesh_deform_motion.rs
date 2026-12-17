@@ -1345,7 +1345,7 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         }}
     });
     edit(&mut session, |commands| {
-        commands.import_spine_fk(
+        commands.import_spine(
             id(2).into(),
             &source.to_string(),
             "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
@@ -1703,7 +1703,7 @@ fn remesh_merges_same_bone_influences_across_repeated_edits_and_exports_clean_sp
         }}
     });
     edit(&mut session, |commands| {
-        commands.import_spine_fk(
+        commands.import_spine(
             id(2).into(),
             &source.to_string(),
             "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",

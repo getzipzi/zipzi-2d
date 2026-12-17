@@ -193,11 +193,11 @@ fn model_effects_mix_keyed_and_unkeyed_parameters_in_cubism_order() {
     // fades toward 0.5, then fades from that result toward 0.25.
     assert!((frame.parameters[&id(2)] - 0.65).abs() < 1e-6);
     assert!((frame.parameters[&id(3)] - 0.3125).abs() < 1e-6);
-    assert!(frame.coverage.is_empty());
+    assert!(frame.diagnostics.is_empty());
 
     let mut editing = MotionEditingPreview::new(&document);
     let frame = editing.sample(Some(&id(9)), 0.5).unwrap();
     assert!((frame.parameters[&id(2)] - 0.65).abs() < 1e-6);
     assert_eq!(frame.parameters[&id(3)], 0.25);
-    assert!(frame.coverage.is_empty());
+    assert!(frame.diagnostics.is_empty());
 }

@@ -83,7 +83,7 @@ fn prepare_parameter_bound(
     drop(model);
     let runtime_id = "ParamBenchBonePose".to_owned();
     view.editor.execute(EditorCommand::CreateParameter(
-        zipzi_editor_core::NewParameter {
+        zipzi_editor_core::ParameterDraft {
             name: "Bench Bone Pose".into(),
             runtime_id: runtime_id.clone(),
             minimum: -1.0,

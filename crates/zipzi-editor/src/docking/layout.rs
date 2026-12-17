@@ -5,36 +5,10 @@ use super::*;
 pub struct LayoutConfig {
     #[serde(rename = "workspace")]
     pub id: LayoutId,
-    #[serde(deserialize_with = "read_dock")]
     pub layout: DockAreaState,
     /// User-adjusted Timeline item width in unscaled logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline_item_width: Option<f32>,
-}
-
-// Normalize old factory names before validation and dock restoration.
-fn read_dock<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<DockAreaState, D::Error> {
-    fn migrate(node: &mut PanelState) {
-        if node.panel_name == "AnimationTimeline" {
-            node.panel_name = "FunctionEditor".into();
-        }
-        node.children.iter_mut().for_each(migrate);
-    }
-    let mut layout = DockAreaState::deserialize(reader)?;
-    migrate(&mut layout.center);
-    for dock in [
-        &mut layout.left_dock,
-        &mut layout.right_dock,
-        &mut layout.bottom_dock,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let mut panel = dock.panel().clone();
-        migrate(&mut panel);
-        *dock = DockState::new(panel, dock.placement(), dock.size(), dock.open());
-    }
-    Ok(layout)
 }
 
 impl LayoutConfig {
@@ -47,13 +21,6 @@ impl LayoutConfig {
     }
 }
 
-pub(super) fn legacy_file(workspace: LayoutTemplate) -> &'static str {
-    match workspace {
-        LayoutTemplate::Modeling => "layout-modeling.json",
-        LayoutTemplate::Animation => "layout-animation.json",
-    }
-}
-
 pub(super) fn config_file(id: LayoutId) -> String {
     match id {
         LayoutId::BuiltIn(LayoutTemplate::Modeling) => "layout-function-modeling.json".into(),
@@ -62,39 +29,9 @@ pub(super) fn config_file(id: LayoutId) -> String {
     }
 }
 
-// The legacy files are never opened for writing.
-fn read_config(
-    store: &zipzi_editor_core::ConfigStore,
-    id: LayoutId,
-) -> anyhow::Result<Option<LayoutConfig>> {
-    let file = config_file(id);
-    let validate = |config: &LayoutConfig| {
-        anyhow::ensure!(config.id == id, "Layout identity does not match");
-        validate_config(&config.layout, id.template())
-    };
-    if let Some(saved) = store.read::<LayoutConfig>(&file)? {
-        validate(&saved)?;
-        return Ok(Some(saved));
-    }
-    let LayoutId::BuiltIn(template) = id else {
-        anyhow::bail!("Missing saved layout");
-    };
-    let Some(original) = store.read::<LayoutConfig>(legacy_file(template))? else {
-        return Ok(None);
-    };
-    validate(&original)?;
-    store.write(&file, &original)?;
-    let copy = store
-        .read::<LayoutConfig>(&file)?
-        .ok_or_else(|| anyhow::anyhow!("Missing migrated layout"))?;
-    validate(&copy)?;
-    Ok(Some(copy))
-}
-
 pub(super) fn layout_version(workspace: LayoutTemplate) -> usize {
     match workspace {
         LayoutTemplate::Modeling => 5,
-        // Compatible with previously saved Animation dock trees.
         LayoutTemplate::Animation => 11,
     }
 }
@@ -308,9 +245,15 @@ impl DockWorkspace {
         let saved = if let Some(layout) = self.layouts.get(&self.layout_id) {
             Some(layout.clone())
         } else {
-            read_config(&cx.global::<settings::Settings>().store, self.layout_id)?
+            cx.global::<settings::Settings>()
+                .store
+                .read::<LayoutConfig>(&config_file(self.layout_id))?
         };
         let Some(saved) = saved else {
+            anyhow::ensure!(
+                matches!(self.layout_id, LayoutId::BuiltIn(_)),
+                "Missing saved layout"
+            );
             self.reset(self.preset, window, cx);
             return Ok(());
         };
@@ -454,77 +397,39 @@ pub(super) fn validate_config(
 }
 
 #[cfg(test)]
-mod function_editor_tests {
+mod tests {
     use super::{
-        LayoutConfig, LayoutId, LayoutPreset, LayoutTemplate, config_file, legacy_file, read_config,
+        LayoutConfig, LayoutId, LayoutPreset, LayoutTemplate, config_file, validate_config,
     };
     use gpui_kit::px;
 
     #[test]
-    fn legacy_panel_name_restores_the_same_layout() -> anyhow::Result<()> {
-        let id = LayoutId::BuiltIn(LayoutTemplate::Animation);
-        let config =
-            LayoutConfig::from_preset(LayoutPreset::Spine, id, gpui_kit::size(px(1440.), px(900.)));
-        let current = serde_json::to_string(&config)?;
-        let old = current.replace("FunctionEditor", "AnimationTimeline");
-        assert_ne!(old, current);
-        let restored: LayoutConfig = serde_json::from_str(&old)?;
-        assert_eq!(restored.layout, config.layout);
-        Ok(())
-    }
-
-    #[test]
-    fn function_editor_migrates_layouts_independently_and_keeps_originals() -> anyhow::Result<()> {
+    fn layouts_roundtrip_independently_with_their_own_panel_settings() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let store = zipzi_editor_core::ConfigStore::new(dir.path());
         let size = gpui_kit::size(px(1440.), px(900.));
-        for (workspace, preset) in [
-            (LayoutTemplate::Animation, LayoutPreset::Spine),
-            (LayoutTemplate::Modeling, LayoutPreset::Live2d),
+        let (writer, _) = super::super::LayoutWriter::new(store.clone());
+        for (template, preset, width) in [
+            (LayoutTemplate::Animation, LayoutPreset::Spine, 217.),
+            (LayoutTemplate::Modeling, LayoutPreset::Live2d, 191.),
         ] {
-            let id = LayoutId::BuiltIn(workspace);
-            let mut old = LayoutConfig::from_preset(preset, id, size);
-            old.timeline_item_width = Some(217.);
-            old.layout.center.children.swap(0, 1);
-            store.write(legacy_file(workspace), &old)?;
-            let before = std::fs::read(dir.path().join(legacy_file(workspace)))?;
-            let mut migrated = read_config(&store, id)?.unwrap();
-            assert_eq!(
-                serde_json::to_value(&old)?,
-                serde_json::to_value(&migrated)?
-            );
-            migrated.timeline_item_width = Some(191.);
-            let (writer, _) = super::super::LayoutWriter::new(store.clone());
-            writer.save(migrated)?;
-            drop(writer);
-            assert_eq!(
-                std::fs::read(dir.path().join(legacy_file(workspace)))?,
-                before
-            );
-            assert_eq!(
-                read_config(&store, id)?.unwrap().timeline_item_width,
-                Some(191.)
-            );
-            assert_eq!(
-                store
-                    .read::<LayoutConfig>(legacy_file(workspace))?
-                    .unwrap()
-                    .timeline_item_width,
-                Some(217.)
-            );
+            let id = LayoutId::BuiltIn(template);
+            let mut config = LayoutConfig::from_preset(preset, id, size);
+            config.timeline_item_width = Some(width);
+            config.layout.center.children.swap(0, 1);
+            writer.save(config)?;
         }
-        std::fs::write(
-            dir.path()
-                .join(config_file(LayoutId::BuiltIn(LayoutTemplate::Modeling))),
-            "{",
-        )?;
-        assert!(read_config(&store, LayoutId::BuiltIn(LayoutTemplate::Modeling)).is_err());
-        assert_eq!(
-            read_config(&store, LayoutId::BuiltIn(LayoutTemplate::Animation))?
-                .unwrap()
-                .timeline_item_width,
-            Some(191.)
-        );
+        drop(writer);
+        for (template, width) in [
+            (LayoutTemplate::Animation, 217.),
+            (LayoutTemplate::Modeling, 191.),
+        ] {
+            let id = LayoutId::BuiltIn(template);
+            let saved = store.read::<LayoutConfig>(&config_file(id))?.unwrap();
+            assert_eq!(saved.id, id);
+            validate_config(&saved.layout, template)?;
+            assert_eq!(saved.timeline_item_width, Some(width));
+        }
         Ok(())
     }
 }

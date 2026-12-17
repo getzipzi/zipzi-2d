@@ -11,7 +11,7 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | --- | --- | --- |
 | Local and Connected hosts | `zipzi.local()`, `zipzi.connect()` | Local loads the optional native adapter. Connected attaches to a private endpoint and can start an Editor host. |
 | Session lifecycle | `runtime.sessions.create/list/attach`, `session.info/detach/close` | Attached clients share a resident document and history. Detach retains the Session. Closing checks unsaved work and active owners. |
-| Desktop and generation services | `session.editor_context()`, `session.show_window()`, `runtime.generate_mesh()` | Editor context is versioned. Both Local and Connected support detached mesh generation for a subsequent Draft (`editor_mesh_generate`). |
+| Desktop and generation services | `session.editor_context()`, `session.show_window()`, `runtime.generate_mesh()` | Editor context is versioned. Both Local and Connected support detached mesh generation for a subsequent Draft (`editor_mesh_generate_job`). |
 | Authoring | `session.draft()`, `draft.apply/apply_async/preview/publish/cancel` | Generated commands cover meshes, bindings, scene and organization, resources, references, deletion, and animation. A rejected gesture preview retains its last valid candidate. An accepted failing batch ends the Draft. |
 | Queries and history | `session.query()`, `draft.query()`, `session.undo/redo` | Object reads use stable IDs. Collection offsets belong to an exact source. Each changed publication contributes one history step. |
 | Events | `session.subscribe()`, `session.events(cursor)` | Each reader keeps its own Version cursor and resubscribes after an event gap. |

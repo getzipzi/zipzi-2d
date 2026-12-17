@@ -245,13 +245,6 @@ class Value:
                 if shadowed:
                     raise ValueError("Extension shadows declared field " + min(shadowed))
                 data.update(value)
-            # Older v4 hosts reject unknown options even when the value is null.
-            elif (
-                value is None
-                and self._type in ("SampleRequest", "ObservationView")
-                and f["name"] in ("bones", "skin_weights", "diagnostics", "function_target")
-            ):
-                continue
             else:
                 data[f["name"]] = value
         if variant is None:

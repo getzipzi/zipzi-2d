@@ -1,11 +1,11 @@
-//! Parameter creation intent and validation, independent of UI input text.
+//! Shared parameter drafts and validation for creation and editing.
 use crate::{Document, ObjectKind, ObjectRef};
 use anyhow::{Result, ensure};
 use std::collections::HashSet;
 use zipzi_core::{Parameter, ParameterKind, document::CdiParameterEntry};
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct NewParameter {
+pub struct ParameterDraft {
     pub name: String,
     pub runtime_id: String,
     pub minimum: f32,
@@ -17,7 +17,7 @@ pub struct NewParameter {
     pub group_id: Option<String>,
 }
 
-impl Default for NewParameter {
+impl Default for ParameterDraft {
     fn default() -> Self {
         Self {
             name: "New Parameter".into(),
@@ -34,7 +34,7 @@ impl Default for NewParameter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParameterCreateError {
+pub enum ParameterValidationError {
     NameRequired,
     IdRequired,
     DuplicateId,
@@ -48,7 +48,7 @@ pub enum ParameterCreateError {
     MissingGroup,
 }
 
-impl std::fmt::Display for ParameterCreateError {
+impl std::fmt::Display for ParameterValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NameRequired => "Enter a parameter name",
@@ -65,7 +65,7 @@ impl std::fmt::Display for ParameterCreateError {
         })
     }
 }
-impl std::error::Error for ParameterCreateError {}
+impl std::error::Error for ParameterValidationError {}
 
 #[derive(Clone, Debug)]
 pub struct ParameterGroupOption {
@@ -165,16 +165,19 @@ impl Document {
             .collect()
     }
 
-    pub fn validate_new_parameter(&self, draft: &NewParameter) -> Result<(), ParameterCreateError> {
+    pub fn validate_new_parameter(
+        &self,
+        draft: &ParameterDraft,
+    ) -> Result<(), ParameterValidationError> {
         self.validate_parameter_fields(draft, None)
     }
 
     pub fn validate_parameter_fields(
         &self,
-        draft: &NewParameter,
+        draft: &ParameterDraft,
         except: Option<&str>,
-    ) -> Result<(), ParameterCreateError> {
-        use ParameterCreateError as E;
+    ) -> Result<(), ParameterValidationError> {
+        use ParameterValidationError as E;
         let range = zipzi_core::document::validate_parameter_range(
             draft.minimum,
             draft.maximum,
@@ -218,7 +221,7 @@ impl Document {
         error.map_or(Ok(()), Err)
     }
 
-    pub fn create_parameter(&mut self, draft: NewParameter) -> anyhow::Result<String> {
+    pub fn create_parameter(&mut self, draft: ParameterDraft) -> anyhow::Result<String> {
         self.validate_new_parameter(&draft)?;
         self.finish_edit()?;
         let id = uuid::Uuid::new_v4().to_string();
@@ -235,11 +238,7 @@ impl Document {
     }
 }
 
-/// Shared typed draft for create and edit; the legacy name remains source compatible.
-pub type ParameterDraft = NewParameter;
-pub type ParameterValidationError = ParameterCreateError;
-
-impl NewParameter {
+impl ParameterDraft {
     pub(crate) fn parameter(&self, id: &str) -> Parameter {
         Parameter {
             id: id.into(),
@@ -276,7 +275,7 @@ impl Document {
                 _ => None,
             })
             .flatten();
-        Ok(NewParameter {
+        Ok(ParameterDraft {
             name: p.name.clone(),
             runtime_id: p.runtime_id.clone(),
             minimum: p.minimum,

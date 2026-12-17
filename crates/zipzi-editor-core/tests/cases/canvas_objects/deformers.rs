@@ -1046,7 +1046,7 @@ fn warp_numeric_selection_spans_objects_and_whole_mode_requires_leaving_points()
 #[test]
 fn warp_numeric_destination_expires_when_preview_parameters_change() -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(false)?;
-    editor.execute(EditorCommand::CreateParameter(NewParameter::default()))?;
+    editor.execute(EditorCommand::CreateParameter(ParameterDraft::default()))?;
     let parameter = editor.document().unwrap().parameters()[0].id.clone();
     editor.execute(EditorCommand::SelectObject(object.clone()))?;
     let target = editor.warp_transform_target(&object).unwrap();

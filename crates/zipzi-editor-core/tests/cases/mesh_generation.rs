@@ -2072,7 +2072,7 @@ fn manual_mesh_other_intents_exit_without_blocking_selection_or_properties() -> 
         EditorCommand::SelectObjects(vec![mesh(), ObjectRef::new(ObjectKind::Part, id(903))]),
         EditorCommand::SelectCanvasObjects(vec![]),
         EditorCommand::Navigate(ObjectRef::new(ObjectKind::Part, id(903))),
-        EditorCommand::CreateParameter(NewParameter::default()),
+        EditorCommand::CreateParameter(ParameterDraft::default()),
         EditorCommand::SetObjectProperty {
             object: mesh(),
             field: "name".into(),

@@ -74,9 +74,11 @@ pub enum AnimationDiagnostic {
         file: String,
     },
     PhysicsStepLimit,
-    RuntimeCoverage {
-        detail: String,
+    UnconfiguredMotion {
+        motion: String,
+        track_id: String,
     },
+    RuntimeIssue(AnimationIssue),
 }
 
 pub struct AnimationParameter {
@@ -92,43 +94,22 @@ pub struct AnimationCatalog {
     pub physics: bool,
     pub pose: bool,
     pub diagnostics: Vec<AnimationDiagnostic>,
-    // Match SDK coverage to the same typed resource issue, so feedback is localized
-    // and deduplicated. Unknown future SDK messages remain visible as details.
+    // Compare source identities before converting to display names.
     static_issues: BTreeSet<AnimationIssue>,
-    legacy: BTreeSet<String>,
 }
 impl AnimationCatalog {
     pub fn diagnostics_for(&self, snapshot: Option<&MotionSnapshot>) -> Vec<AnimationDiagnostic> {
         let mut result = self.diagnostics.clone();
         if let Some(snapshot) = snapshot {
-            let mut extra = BTreeSet::new();
-            let mut covered = self.legacy.clone();
-            for issue in &snapshot.diagnostics {
-                if let Some(message) = &issue.legacy_coverage {
-                    covered.insert(message.clone());
-                }
-                if self.static_issues.contains(issue) {
-                    continue;
-                }
-                extra.insert(match issue.code {
+            let extra: BTreeSet<_> = snapshot
+                .diagnostics
+                .iter()
+                .filter(|issue| !self.static_issues.contains(*issue))
+                .map(|issue| match issue.code {
                     Code::PhysicsStepLimit => AnimationDiagnostic::PhysicsStepLimit,
-                    _ => AnimationDiagnostic::RuntimeCoverage {
-                        detail: issue
-                            .legacy_coverage
-                            .clone()
-                            .unwrap_or_else(|| format!("{:?} {}", issue.code, issue.object_id)),
-                    },
-                });
-            }
-            for detail in snapshot.coverage.iter().filter(|d| !covered.contains(*d)) {
-                extra.insert(if detail == "Physics: step limit reached" {
-                    AnimationDiagnostic::PhysicsStepLimit
-                } else {
-                    AnimationDiagnostic::RuntimeCoverage {
-                        detail: detail.clone(),
-                    }
-                });
-            }
+                    _ => AnimationDiagnostic::RuntimeIssue(issue.clone()),
+                })
+                .collect();
             result.extend(extra);
         }
         result
@@ -137,10 +118,6 @@ impl AnimationCatalog {
         let static_issues: BTreeSet<_> = zipzi_animation::diagnostics::animation_issues(model)
             .expect("validated animation resources")
             .into_iter()
-            .collect();
-        let legacy = static_issues
-            .iter()
-            .filter_map(|i| i.legacy_coverage.clone())
             .collect();
         let registrations: HashMap<_, _> = model
             .motion_groups()
@@ -169,8 +146,9 @@ impl AnimationCatalog {
                     Code::MissingAttachment => AnimationDiagnostic::MissingAttachment {
                         path: i.reference.clone(),
                     },
-                    Code::UnconfiguredMotion => AnimationDiagnostic::RuntimeCoverage {
-                        detail: i.legacy_coverage.clone().unwrap(),
+                    Code::UnconfiguredMotion => AnimationDiagnostic::UnconfiguredMotion {
+                        motion: motion(),
+                        track_id: i.object_id.clone(),
                     },
                     Code::UnresolvedMotion => AnimationDiagnostic::UnresolvedMotion {
                         motion: motion(),
@@ -223,6 +201,7 @@ impl AnimationCatalog {
                         file: i.reference.clone(),
                     },
                     Code::PhysicsStepLimit => AnimationDiagnostic::PhysicsStepLimit,
+                    Code::ControlEvaluation => AnimationDiagnostic::RuntimeIssue(i.clone()),
                 }
             })
             .collect();
@@ -244,7 +223,6 @@ impl AnimationCatalog {
             pose: model.pose().is_some(),
             diagnostics,
             static_issues,
-            legacy,
         }
     }
 }

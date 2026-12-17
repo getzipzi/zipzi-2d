@@ -1,4 +1,4 @@
-//! Typed coverage shared by static inspection and the animation evaluator.
+//! Typed diagnostics shared by static inspection and the animation evaluator.
 pub use zipzi_contract::animation::{
     AnimationIssue, AnimationIssueCode as Code, AnimationIssueScope as Scope,
 };
@@ -13,9 +13,10 @@ use zipzi_core::{
 
 fn issue(code: Code, owner: &str, object: &str, reference: &str) -> AnimationIssue {
     let scope = match code {
-        Code::UnsupportedChannel | Code::SoundUnsupported | Code::PhysicsStepLimit => {
-            Scope::Playback
-        }
+        Code::UnsupportedChannel
+        | Code::SoundUnsupported
+        | Code::PhysicsStepLimit
+        | Code::ControlEvaluation => Scope::Playback,
         _ => Scope::Document,
     };
     AnimationIssue {
@@ -25,7 +26,6 @@ fn issue(code: Code, owner: &str, object: &str, reference: &str) -> AnimationIss
         object_id: object.into(),
         reference: reference.into(),
         category: String::new(),
-        legacy_coverage: None,
     }
 }
 pub(crate) fn motion_issue(
@@ -33,25 +33,16 @@ pub(crate) fn motion_issue(
     c: &MotionClip,
     t: &MotionTrack,
 ) -> Option<AnimationIssue> {
-    let (code, value, category, legacy) = match &t.target {
+    let (code, value) = match &t.target {
         MotionTrackTarget::Unresolved {
             category,
             runtime_id,
-        } => (
-            Code::UnresolvedMotion,
-            runtime_id.as_str(),
-            category.as_str(),
-            format!(
-                "{}: virtual {category} {runtime_id} has no drawable target",
-                c.id
-            ),
-        ),
-        MotionTrackTarget::Unspecified => (
-            Code::UnconfiguredMotion,
-            "",
-            "",
-            format!("motion {} track {} needs configuration", c.id, t.id),
-        ),
+        } => {
+            let mut i = issue(Code::UnresolvedMotion, &c.id, &t.id, runtime_id);
+            i.category = category.clone();
+            return Some(i);
+        }
+        MotionTrackTarget::Unspecified => (Code::UnconfiguredMotion, ""),
         MotionTrackTarget::Model { runtime_id } => {
             let code = if !supported_model_motion_channel(runtime_id) {
                 Code::UnsupportedChannel
@@ -65,67 +56,42 @@ pub(crate) fn motion_issue(
             } else {
                 return None;
             };
-            (
-                code,
-                runtime_id.as_str(),
-                "",
-                format!(
-                    "{}: Model {runtime_id} mapping requires model3 Groups",
-                    c.id
-                ),
-            )
+            (code, runtime_id.as_str())
         }
-        MotionTrackTarget::PartOpacity { part_id } if d.pose().is_none() => (
-            Code::PartOpacityWithoutPose,
-            part_id.as_str(),
-            "",
-            format!("{}: PartOpacity {part_id} has no Pose asset", c.id),
-        ),
+        MotionTrackTarget::PartOpacity { part_id } if d.pose().is_none() => {
+            (Code::PartOpacityWithoutPose, part_id.as_str())
+        }
         _ => return None,
     };
-    let mut i = issue(code, &c.id, &t.id, value);
-    i.category = category.into();
-    i.legacy_coverage = Some(legacy);
-    Some(i)
+    Some(issue(code, &c.id, &t.id, value))
+}
+pub(crate) fn control_error(owner: &str, error: Status) -> AnimationIssue {
+    let mut i = issue(Code::ControlEvaluation, owner, owner, &error.message);
+    i.category = error.code;
+    i
 }
 pub(crate) fn physics_issue(
     owner: &str,
     id: &str,
     reason: &PhysicsDisabledReason,
 ) -> AnimationIssue {
-    let mut i = match reason {
+    match reason {
         PhysicsDisabledReason::UnresolvedParameter { runtime_id } => {
             issue(Code::UnresolvedPhysics, owner, id, runtime_id)
         }
         _ => issue(Code::UnconfiguredPhysics, owner, id, ""),
-    };
-    i.legacy_coverage = Some(format!("Physics: {reason:?} channel {id}"));
-    i
+    }
 }
 pub(crate) fn step_limit(owner: &str) -> AnimationIssue {
-    let mut i = issue(Code::PhysicsStepLimit, owner, owner, "");
-    i.legacy_coverage = Some("Physics: step limit reached".into());
-    i
+    issue(Code::PhysicsStepLimit, owner, owner, "")
 }
 pub(crate) fn pose_issue(owner: &str, id: &str, reason: &PoseDisabledReason) -> AnimationIssue {
-    let mut i = match reason {
+    match reason {
         PoseDisabledReason::Unresolved { runtime_id } => {
             issue(Code::UnresolvedPose, owner, id, runtime_id)
         }
         _ => issue(Code::UnconfiguredPose, owner, id, ""),
-    };
-    i.legacy_coverage = Some(format!("pose item {id} is unavailable"));
-    i
-}
-pub(crate) fn emit(
-    i: AnimationIssue,
-    legacy: &mut Vec<String>,
-    diagnostics: &mut Vec<AnimationIssue>,
-) {
-    if let Some(detail) = &i.legacy_coverage {
-        legacy.push(detail.clone());
     }
-    diagnostics.push(i);
 }
 pub fn animation_issues(d: &DocumentState) -> Result<Vec<AnimationIssue>, Status> {
     let mut result = Vec::new();

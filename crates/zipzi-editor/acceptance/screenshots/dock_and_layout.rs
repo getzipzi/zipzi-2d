@@ -205,7 +205,7 @@ pub(crate) fn titlebar_screenshots(directory: &std::path::Path) -> anyhow::Resul
                 view.editor.activate(first).unwrap();
                 view.editor
                     .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                        zipzi_editor_core::NewParameter {
+                        zipzi_editor_core::ParameterDraft {
                             name: "Test".into(),
                             runtime_id: "ParamTest".into(),
                             minimum: -1.,
@@ -273,7 +273,7 @@ pub(crate) fn compact_screenshots(directory: &std::path::Path) -> anyhow::Result
     let mut harness = Harness::new()?;
     let (mut document, assets) = fixture::sample_document()?;
     for index in 0..3 {
-        document.create_parameter(zipzi_editor_core::NewParameter {
+        document.create_parameter(zipzi_editor_core::ParameterDraft {
             name: format!("Parameter {index}"),
             runtime_id: format!("Param{index}"),
             minimum: -1.,

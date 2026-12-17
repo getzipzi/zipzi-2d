@@ -267,7 +267,7 @@ fn loop_v2_matches_official_framework_frames() {
 }
 
 #[test]
-fn event_cursor_and_virtual_target_coverage_are_explicit() {
+fn event_cursor_and_virtual_target_diagnostics_are_explicit() {
     let imported = import_motion3(&document(), MOTION, "Typed", TYPED_MOTION3).unwrap();
     let mut preview = MotionPreview::new(&imported.candidate);
     preview.schedule_motion(MOTION, 0.0).unwrap();
@@ -286,7 +286,7 @@ fn event_cursor_and_virtual_target_coverage_are_explicit() {
     preview
         .schedule_motion("00000000-0000-4000-8000-000000000d04", 0.0)
         .unwrap();
-    assert!(!preview.advance(0.5).unwrap().coverage.is_empty());
+    assert!(!preview.advance(0.5).unwrap().diagnostics.is_empty());
 }
 
 #[test]
@@ -353,12 +353,12 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
             } else {
                 preview.seek(time).unwrap()
             };
-            assert_eq!(frame.coverage.len(), 1);
+            assert_eq!(frame.diagnostics.len(), 1);
             assert!(
                 frame
                     .fired_events
                     .expansion_bytes()
-                    .saturating_add(frame.coverage.expansion_bytes())
+                    .saturating_add(frame.diagnostics.expansion_bytes())
                     .saturating_add(frame.motion_positions.expansion_bytes())
                     <= bound
             );

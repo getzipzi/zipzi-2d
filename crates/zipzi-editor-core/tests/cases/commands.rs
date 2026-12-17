@@ -416,18 +416,20 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
     Ok(())
 }
 #[test]
-fn spine_command_wire_names_accept_existing_shortcut_configuration() {
+fn shortcuts_use_the_canonical_command_names() {
     use zipzi_editor_core::CommandId;
-    for (command, current, legacy) in [
-        (CommandId::ImportSpine, "file.import-spine", "ImportSpine"),
-        (CommandId::ExportSpine, "file.export-spine", "ExportSpine"),
+    for (command, name) in [
+        (CommandId::ImportSpine, "file.import-spine"),
+        (CommandId::ExportSpine, "file.export-spine"),
+        (CommandId::FunctionEditor, "panel.function-editor"),
+        (CommandId::PartsTree, "panel.parts-tree"),
+        (CommandId::Assets, "panel.assets"),
+        (CommandId::Motions, "panel.motions"),
     ] {
-        assert_eq!(serde_json::to_value(command).unwrap(), current);
-        for name in [current, legacy] {
-            assert_eq!(
-                serde_json::from_value::<CommandId>(serde_json::json!(name)).unwrap(),
-                command
-            );
-        }
+        assert_eq!(serde_json::to_value(command).unwrap(), name);
+        assert_eq!(
+            serde_json::from_value::<CommandId>(serde_json::json!(name)).unwrap(),
+            command
+        );
     }
 }

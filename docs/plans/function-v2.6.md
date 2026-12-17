@@ -23,8 +23,8 @@ uv run --locked python tools/dev.py editor run
 - 打开 [blink-v53.zipzi](../../fixtures/function_v2/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
 - 在 Happy 中打开“曲线”，拖动菱形键，或用采样值旁的插值按钮选择 Bézier，直接拖动圆形手柄。横向时间按 Happy 的帧率换算，纵向采样值按 Blink 的帧率换算。按住 Shift 在同一行的空白处拖动可框选多个键，支持移动、复制、粘贴和删除。粘贴使用当前精确位置，范围越界或键重叠时整次拒绝。
 - 打开 [face-v53.zipzi](../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v53.zipzi](../../fixtures/function_v2_5/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
-- 首次打开每套布局时，若缺少新配置，就从相应的 `layout-modeling.json` 或 `layout-animation.json` 导入分栏、面板状态和通道列宽。编辑器校验布局后分别保存到 `layout-function-modeling.json` 和 `layout-function-animation.json`，保留原文件。单份配置损坏时，仅该布局恢复当前模板的默认值。
-- 当前版本已移除旧编辑入口和启动开关。原布局文件可供旧版编辑器读取。工程数据沿用 v53，标签、试摆位置和编辑目标只在文档会话内有效。
+- 两套内置布局分别使用 `layout-function-modeling.json` 和 `layout-function-animation.json`，缺失时使用所选模板的默认布局。
+- 工程数据沿用 v53，标签、试摆位置和编辑目标只在文档会话内有效。
 
 已接入动作、参数轴、无注册函数、结果预览和固定姿势刷权重。实参菜单提供常量、当前函数输入和单位相容的其他调用输出。接线检查和提交使用同一份草稿。无注册函数可以独立调整输入和源键，独立预览使用模板声明的骨骼输出，从角色调用进入时保留父级输入和角色应用顺序。
 
@@ -32,7 +32,7 @@ uv run --locked python tools/dev.py editor run
 
 ### 迁移进度
 
-- Modeling 和 Animation 共用视口实现、Function Editor 和写入规则。旧配置中的 `ModelingViewport`、`AnimationViewport` 和 `AnimationTimeline` 仍可识别。停靠位置和镜头按布局保留，画面和编辑目标跟随文档。
+- Modeling 和 Animation 共用视口实现、Function Editor 和写入规则。停靠位置和镜头按布局保留，画面和编辑目标跟随文档。
 - 已覆盖动作调用与共享源、参数轴和网格、无注册定义、跨文档切换与后台存盘、面板关闭、撤销、视口动作编辑与固定姿势刷权重。原生截图验收使用 Blink 和 Joy，命令见 [Editor 验证入口](../../crates/zipzi-editor/README.md#function-editor)。
 - [连续操作验收](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)覆盖 Idle 第 30 帧收起面板、换布局、误落笔、显式进入 Setup、取消与重画，核对权重、两段动作的源键、保存重开与撤销。
 
@@ -234,13 +234,13 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 保留 Modeling、Animation 两个布局入口，也保留现有 Live2D、Spine 布局模板的差异。允许两个布局打开同一组面板。保留同一面板实例的宽度、显隐与停靠偏好。重复放置的视口共用文档目标，各自保留视图状态。
 
-首次迁移分别读取[两份旧布局](../../crates/zipzi-editor/src/docking/layout.rs) `layout-modeling.json` 和 `layout-animation.json`。旧的两种 Viewport 映射到统一视口，`AnimationTimeline` 映射到 Function Editor。保留分栏、标签顺序、面板尺寸、隐藏状态和通道列宽。新配置另存并校验，保留旧配置供回退。某一布局损坏时仅回退该布局的默认值，不能重置另一份布局或授权 Setup 写入。
+[布局配置](../../crates/zipzi-editor/src/docking/layout.rs)分别记录分栏、标签顺序、面板尺寸、隐藏状态和通道列宽。某一布局损坏时仅回退该布局的默认值，不能重置另一份布局或授权 Setup 写入。
 
 本轮沿用[当前 v53 工程格式](../../crates/zipzi-project/src/codec/mod.rs#L7)。停靠信息属于本地设置，活动标签、调用来源、编辑位置和预览状态属于文档会话。不向 `.zipzi` 新增 UI 状态或复制可写曲线。保存工程副本后，用现有读取器重开，核对定义、调用关系、源键身份、混合顺序、资源与求值结果。
 
 ## 分阶段迁移
 
-下表记录各阶段的迁移顺序和当时的回退条件。阶段 5 收尾后只保留布局文件的兼容读取。
+下表记录各阶段的迁移顺序和当时的回退条件。当前只读取现行布局文件和面板名称。
 
 | 阶段 | 可以直接试用的成果 | 切换条件与退路 |
 | --- | --- | --- |

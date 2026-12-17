@@ -62,7 +62,6 @@ impl MotionEditingPreview {
                 active_motions: vec![],
                 active_expressions: vec![],
                 fired_events: vec![],
-                coverage: vec![],
                 diagnostics: vec![],
                 motion_positions: vec![],
             },
@@ -318,7 +317,6 @@ impl MotionEditingPreview {
         snapshot.active_motions.clear();
         snapshot.active_expressions.clear();
         snapshot.fired_events.clear();
-        snapshot.coverage.clear();
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         if let Some(clip) = clip {
@@ -379,7 +377,6 @@ impl MotionEditingPreview {
             &snapshot.parameters,
             &snapshot.part_opacity_channels,
             f32::MAX,
-            &mut snapshot.coverage,
             &mut snapshot.diagnostics,
             None,
         );

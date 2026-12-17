@@ -66,7 +66,7 @@ fn restart_update_refuses_unsaved_projects_without_closing_them(cx: &mut TestApp
     harness.view.update(cx, |view, _| {
         view.editor
             .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                zipzi_editor_core::NewParameter {
+                zipzi_editor_core::ParameterDraft {
                     name: "Unsaved".into(),
                     ..Default::default()
                 },
@@ -243,7 +243,7 @@ fn restart_update_refuses_unsaved_sessions_without_a_window(cx: &mut TestAppCont
     harness.view.update(cx, |view, _| {
         view.editor
             .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                zipzi_editor_core::NewParameter {
+                zipzi_editor_core::ParameterDraft {
                     name: "Hidden unsaved".into(),
                     ..Default::default()
                 },

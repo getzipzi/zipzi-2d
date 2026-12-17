@@ -586,13 +586,9 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
     let frame = evaluate(&mut e, &mut AnimationEvaluator::default())?;
     assert_eq!(frame.snapshot.model_opacity, 0.4);
     assert_eq!(frame.snapshot.part_opacity_channels[&id(7)], 0.6);
-    assert!(
-        frame
-            .snapshot
-            .coverage
-            .iter()
-            .any(|message| message.contains("has no Pose"))
-    );
+    assert!(frame.snapshot.diagnostics.iter().any(|issue| issue.code
+        == zipzi_animation::diagnostics::Code::PartOpacityWithoutPose
+        && issue.reference == id(7)));
     Ok(())
 }
 

@@ -488,7 +488,7 @@ fn modify(harness: &Harness, cx: &mut TestAppContext) {
             .unwrap();
         view.editor
             .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                zipzi_editor_core::NewParameter {
+                zipzi_editor_core::ParameterDraft {
                     name: "Unsaved".into(),
                     ..Default::default()
                 },

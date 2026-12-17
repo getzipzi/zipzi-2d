@@ -238,7 +238,7 @@ pub(crate) fn timeline_screenshots(directory: &std::path::Path) -> anyhow::Resul
 
 fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     use zipzi_editor_core::{
-        NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode,
+        ParameterDraft, TimelineChannelId, TimelineCommand, TimelineDisplayMode,
     };
     let (mut document, assets) = fixture::animation_document()?;
     let parameter = document.parameters()[0].id.clone();
@@ -246,7 +246,7 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     draft.minimum = -30.;
     draft.maximum = 30.;
     document.update_parameter(&parameter, draft, document.parameter_model_revision())?;
-    let second = document.create_parameter(NewParameter {
+    let second = document.create_parameter(ParameterDraft {
         name: "Wide range".into(),
         runtime_id: "ParamWide".into(),
         minimum: 0.,

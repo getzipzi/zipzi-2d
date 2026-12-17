@@ -55,6 +55,10 @@ cargo test --locked -p zipzi-render --lib texture::
 cargo test --locked -p zipzi-render --test scene_contract
 ```
 
+Run `cargo bench --locked -p zipzi-render --bench render_benchmark` to measure
+cold scene updates, color planning and mask budgeting together. The benchmark
+reports these timings under `zipzi-scene-color-mask-plan`.
+
 The GPU parity suites share fixtures and pixel tolerances through the
 `test-support` dev feature. Both exercise the mesh blend matrix, nested groups
 and a 40-mask workload. The macOS suite also checks mask redraws and snapshot

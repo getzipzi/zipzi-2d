@@ -1,6 +1,6 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
-use zipzi_editor_core::{EditorCommand, NewParameter, ObjectKind, ObjectRef};
+use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, ParameterDraft};
 
 fn id(index: u128) -> String {
     uuid::Uuid::from_u128(index).to_string()
@@ -38,7 +38,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
     ] {
         parameters.push(
             document
-                .create_parameter(NewParameter {
+                .create_parameter(ParameterDraft {
                     name: name.into(),
                     runtime_id: name.into(),
                     group_id,
@@ -345,7 +345,7 @@ fn creating_inside_a_collapsed_nested_group_reveals_the_parameter(cx: &mut TestA
         harness.view.update(cx, |view, cx| {
             let result = view
                 .editor
-                .execute(EditorCommand::CreateParameter(NewParameter {
+                .execute(EditorCommand::CreateParameter(ParameterDraft {
                     name: "New eye".into(),
                     group_id: Some(id(102)),
                     ..Default::default()

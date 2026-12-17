@@ -162,7 +162,7 @@ Explicit edge_mode and fill_algorithm
 override their entries in settings. Use the PSD layer recipe in docs/guide.md
 to preview the result in its authored coordinates and publish a remesh.
 If a reply is lost, recover_call() resumes the operation and returns its geometry.
-Requires the editor_mesh_generate host capability.
+Requires the editor_mesh_generate_job host capability.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 

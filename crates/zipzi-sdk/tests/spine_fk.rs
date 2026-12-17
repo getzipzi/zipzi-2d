@@ -41,7 +41,7 @@ fn sampled_slot_keys_preserve_clamped_bezier_playback_and_can_be_retimed() {
     let mut draft = session.begin_draft();
     draft
         .batch(draft.source(), |edit| {
-            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            edit.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             Ok(())
         })
         .unwrap();
@@ -144,7 +144,7 @@ fn scale_time_preserves_imported_ties_and_rejects_new_collisions() {
     let mut import = s.begin_draft();
     import
         .batch(import.source(), |edit| {
-            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            edit.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             Ok(())
         })
         .unwrap();
@@ -198,7 +198,7 @@ fn deleting_the_last_bone_key_preserves_named_bindings_and_other_track_ids() {
     let mut draft = session.begin_draft();
     let (allocated, last_track) = draft
         .batch(draft.source(), |edit| {
-            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            edit.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             let document = edit.read_document()?;
             let allocated = document.skeletal_motion_by_name("with_draw_order").unwrap();
             let last_track = document.skeletal_motion_by_name("last_track").unwrap();
@@ -275,7 +275,7 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
     let mut draft = session.begin_draft();
     draft
         .batch(draft.source(), |edit| {
-            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            edit.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             Ok(())
         })
         .unwrap();
@@ -494,7 +494,7 @@ fn bone_bezier_authoring_checks_rounded_samples_before_converting_a_batch() {
     let mut draft = sdk.begin_draft();
     draft
         .batch(draft.source(), |edit| {
-            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            edit.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             Ok(())
         })
         .unwrap();
@@ -563,7 +563,7 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     let mut import = sdk.begin_draft();
     import
         .batch(import.source(), |edit| {
-            edit.import_spine_fk(
+            edit.import_spine(
                 id(2).into(),
                 include_str!("../../../fixtures/animation_cpu/bone_bezier_authoring.json"),
                 "",
@@ -820,7 +820,7 @@ fn samples_setup_offsets_key_boundaries_events_and_rollback() {
     let mut draft = s.begin_draft();
     let clips = draft
         .batch(draft.source(), |c| {
-            c.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())
+            c.import_spine(id(2).into(), &source.to_string(), "", &HashMap::new())
         })
         .unwrap();
     s.publish(draft.prepare("import FK").unwrap()).unwrap();
@@ -879,7 +879,7 @@ fn samples_setup_offsets_key_boundaries_events_and_rollback() {
     bad["animations"]["walk"]["unrecognized"] = json!([]);
     let err = failed
         .batch(failed.source(), |c| {
-            c.import_spine_fk(id(2).into(), &bad.to_string(), "", &HashMap::new())
+            c.import_spine(id(2).into(), &bad.to_string(), "", &HashMap::new())
         })
         .unwrap_err();
     assert_eq!(err.code, "UNSUPPORTED_SPINE_FEATURE");
@@ -1059,7 +1059,7 @@ fn fengfan_attack_left_matches_converted_reference() {
     let clips = draft
         .batch(draft.source(), |c| {
             c.replace_image(&id(4), image)?;
-            c.import_spine_fk(id(2).into(), &json, &atlas, &pages)
+            c.import_spine(id(2).into(), &json, &atlas, &pages)
         })
         .unwrap();
     s.publish(draft.prepare("import fengfan").unwrap()).unwrap();
@@ -1182,7 +1182,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     let clips = draft
         .batch(draft.source(), |c| {
             c.replace_image(&id(4), image)?;
-            c.import_spine_fk(
+            c.import_spine(
                 id(2).into(),
                 &source.to_string(),
                 atlas,
@@ -1723,7 +1723,7 @@ fn native_motion_queue_blends_before_solving_and_rewinds() {
     draft
         .batch(draft.source(), |c| {
             c.replace_image(&id(4), img)?;
-            c.import_spine_fk(
+            c.import_spine(
                 id(2).into(),
                 &source.to_string(),
                 "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",

@@ -5,7 +5,7 @@ pub(crate) use stage::PhysicsStage;
 pub use stage::{CallState, StateAddress};
 
 use crate::parameter_values::set_value;
-use crate::AnimationError;
+use crate::{diagnostics::AnimationIssue, AnimationError};
 use solver::write_output;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_core::state::{DocumentState, PhysicsProjection};
@@ -83,7 +83,7 @@ pub struct PhysicsPreview {
     document: DocumentState,
     state: PhysicsRuntime,
     parameters: BTreeMap<String, f32>,
-    diagnostics: Vec<String>,
+    diagnostics: Vec<AnimationIssue>,
 }
 
 impl PhysicsPreview {
@@ -110,8 +110,8 @@ impl PhysicsPreview {
     pub fn parameters(&self) -> &BTreeMap<String, f32> {
         &self.parameters
     }
-    /// Borrow coverage messages from the last advance; reset clears them.
-    pub fn diagnostics(&self) -> &[String] {
+    /// Borrow issues from the last advance; reset clears them.
+    pub fn diagnostics(&self) -> &[AnimationIssue] {
         &self.diagnostics
     }
     /// Return the immutable content captured by this preview.
@@ -147,6 +147,7 @@ impl PhysicsPreview {
             &mut self.parameters,
             dt,
             &mut self.diagnostics,
+            None,
         );
         Ok(&self.parameters)
     }
@@ -347,24 +348,7 @@ impl PhysicsRuntime {
         document: &DocumentState,
         parameters: &mut BTreeMap<String, f32>,
         dt: f32,
-        diagnostics: &mut Vec<String>,
-    ) {
-        self.evaluate_with_diagnostics(
-            document,
-            parameters,
-            dt,
-            diagnostics,
-            &mut Vec::new(),
-            None,
-        );
-    }
-    pub(crate) fn evaluate_with_diagnostics(
-        &mut self,
-        document: &DocumentState,
-        parameters: &mut BTreeMap<String, f32>,
-        dt: f32,
-        diagnostics: &mut Vec<String>,
-        issues: &mut Vec<crate::diagnostics::AnimationIssue>,
+        diagnostics: &mut Vec<AnimationIssue>,
         mut trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(projection) = &self.projection else {
@@ -373,11 +357,11 @@ impl PhysicsRuntime {
         let asset = &projection.executable;
         let owner = &document.physics().as_ref().expect("prepared physics").id;
         for disabled in &projection.disabled {
-            crate::diagnostics::emit(
-                crate::diagnostics::physics_issue(owner, &disabled.id, &disabled.reason),
-                diagnostics,
-                issues,
-            );
+            diagnostics.push(crate::diagnostics::physics_issue(
+                owner,
+                &disabled.id,
+                &disabled.reason,
+            ));
         }
         for rig in &mut self.rigs {
             rig.last_substeps = 0;
@@ -429,7 +413,7 @@ impl PhysicsRuntime {
             self.remaining -= step;
         }
         if count >= 100_000 {
-            crate::diagnostics::emit(crate::diagnostics::step_limit(owner), diagnostics, issues);
+            diagnostics.push(crate::diagnostics::step_limit(owner));
         }
         self.apply_outputs(document, parameters, self.remaining / step, false, trace);
     }
@@ -729,7 +713,7 @@ mod tests {
             .enumerate()
             {
                 let mut values = BTreeMap::from([(X.into(), input), (Y.into(), 0.0)]);
-                physics.evaluate(&doc, &mut values, dt, &mut Vec::new());
+                physics.evaluate(&doc, &mut values, dt, &mut Vec::new(), None);
                 assert!(
                     (values[Y] - expected[index]).abs() < 0.0001,
                     "fps={:?} frame={index} actual={} expected={}",

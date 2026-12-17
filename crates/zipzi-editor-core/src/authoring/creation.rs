@@ -21,7 +21,7 @@ impl Document {
         );
         let (owner, before) = self.parameter_creation_location(kind, selection)?;
         let intent = if kind == ObjectKind::Parameter {
-            let draft = NewParameter {
+            let draft = ParameterDraft {
                 name,
                 runtime_id: self.suggested_parameter_id(),
                 group_id: owner.clone(),

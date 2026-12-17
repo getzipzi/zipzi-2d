@@ -189,7 +189,6 @@ impl Protocol {
             "batch_mesh_binding",
             "fk_pose_keys",
             "editor_sdk_authoring",
-            "editor_mesh_generate",
             "editor_mesh_generate_job",
             "sourced_queries",
             "isolated_drafts",
@@ -647,7 +646,6 @@ impl Protocol {
                 }
                 Value::Null
             }
-            EditorMeshGenerate { input } => json!(mesh_generation::generate(input)?),
             EditorMeshGenerateJob { input } => json!(rt.request_mesh_generation(client, input)?),
             OpenProjects { paths } => {
                 self.project_queue

@@ -501,9 +501,6 @@ pub enum Operation {
     RequestStatus {
         request_id: u64,
     },
-    EditorMeshGenerate {
-        input: serde_json::Value,
-    },
     /// Start detached mesh generation owned by this client, even without an open session.
     EditorMeshGenerateJob {
         input: serde_json::Value,

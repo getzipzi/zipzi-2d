@@ -15,7 +15,6 @@ impl LayoutTemplate {
 }
 
 /// A window owns the layout. Editing targets and history belong to documents.
-/// Keep the built-in string representation compatible with existing dock files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum LayoutId {

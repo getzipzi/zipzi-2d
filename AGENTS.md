@@ -1,9 +1,14 @@
 # Working in this repository
 
-Internal interfaces may be refactored. Native `.zipzi` compatibility starts at
-document v22, except for v25–v37 projects containing legacy skeletal attachment
-records. When changing the format, test opening supported versions, saving
-in the current format, and reopening the result.
+Keep backward compatibility at file import and export boundaries, including
+opening and saving native projects. Update internal interfaces and their callers
+together. Avoid aliases, fallback implementations and migrations for superseded
+APIs or settings. Use one document format for an unreleased feature branch.
+
+Native `.zipzi` compatibility starts at document v22, except for v25–v37
+projects containing legacy skeletal attachment records. When changing the
+format, test opening supported versions, saving in the current format, and
+reopening the result.
 
 Use this file as the development entrypoint. Reading the root README is not
 required; it is the product introduction. Consult the affected crate's README

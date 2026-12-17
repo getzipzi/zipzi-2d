@@ -356,7 +356,7 @@ fn locked_member_rejects_the_entire_captured_selection(cx: &mut TestAppContext) 
 fn cancelling_noop_picker_preserves_an_existing_redo_branch(cx: &mut TestAppContext) {
     let (mut document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     document
-        .create_parameter(zipzi_editor_core::NewParameter::default())
+        .create_parameter(zipzi_editor_core::ParameterDraft::default())
         .unwrap();
     document.undo().unwrap();
     assert_eq!(document.history_lengths(), (0, 1));

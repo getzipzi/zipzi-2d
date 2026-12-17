@@ -396,8 +396,8 @@ impl Work {
                 Task::MeshGenerate { input, max_bytes } => {
                     let geometry = input.run(|| !cancel.is_cancelled())?;
                     cancel.check()?;
-                    // The legacy operation serializes through Value, expanding each f32
-                    // into its exact f64 representation before encoding the wire bytes.
+                    // Match object queries by expanding f32 coordinates to exact f64
+                    // values before JSON encoding. Python compares the two directly.
                     let bytes = serde_json::to_vec(&serde_json::json!(geometry))
                         .map_err(|e| error("MESH_GENERATION_FAILED", &e.to_string()))?;
                     if bytes.capacity() > max_bytes {

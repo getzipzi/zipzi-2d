@@ -1,7 +1,7 @@
 use super::support;
 use zipzi_core::ParameterKind;
 use zipzi_editor_core::{
-    Document, EditorCommand, NewParameter, ObjectKind, ObjectRef, ParameterGroupDraft,
+    Document, EditorCommand, ObjectKind, ObjectRef, ParameterDraft, ParameterGroupDraft,
 };
 fn group(name: &str, parent: Option<String>) -> ParameterGroupDraft {
     ParameterGroupDraft {
@@ -89,7 +89,7 @@ fn dependency_failures_preserve_model_history_and_preview() -> anyhow::Result<()
 #[test]
 fn deletion_cleans_owned_display_entry_and_restores_uuid_on_undo() -> anyhow::Result<()> {
     let mut doc = Document::new_blank()?;
-    let p = doc.create_parameter(NewParameter::default())?;
+    let p = doc.create_parameter(ParameterDraft::default())?;
     doc.set_preview_parameter(&p, 0.8)?;
     assert!(doc.parameter_delete_references(&p)?.is_empty());
     doc.delete_parameter(&p, doc.parameter_model_revision())?;
@@ -111,7 +111,7 @@ fn groups_reject_cycles_and_dissolve_only_one_level() -> anyhow::Result<()> {
         group("Pupil", Some(id(102))),
         doc.parameter_model_revision(),
     )?;
-    let p = doc.create_parameter(NewParameter {
+    let p = doc.create_parameter(ParameterDraft {
         group_id: Some(pupil.clone()),
         ..Default::default()
     })?;
@@ -156,7 +156,7 @@ fn groups_reject_cycles_and_dissolve_only_one_level() -> anyhow::Result<()> {
 fn preview_is_clamped_on_edit_and_redo_and_quick_edit_uses_shared_validation() -> anyhow::Result<()>
 {
     let mut doc = Document::new_blank()?;
-    let p = doc.create_parameter(NewParameter::default())?;
+    let p = doc.create_parameter(ParameterDraft::default())?;
     doc.set_preview_parameter(&p, 0.8)?;
     let mut draft = doc.parameter_draft(&p)?;
     draft.maximum = 0.5;
@@ -180,7 +180,7 @@ fn preview_is_clamped_on_edit_and_redo_and_quick_edit_uses_shared_validation() -
 #[test]
 fn all_management_commands_reject_stale_document() -> anyhow::Result<()> {
     let mut doc = Document::new_blank()?;
-    let p = doc.create_parameter(NewParameter::default())?;
+    let p = doc.create_parameter(ParameterDraft::default())?;
     let g = doc.create_parameter_group(group("Face", None), doc.parameter_model_revision())?;
     let draft = doc.parameter_draft(&p)?;
     let version = doc.parameter_model_revision();

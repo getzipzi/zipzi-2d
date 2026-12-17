@@ -166,7 +166,6 @@ A single authoring or playback issue, identified independently of display names.
 | `object_id` | `str` | Required |  |
 | `reference` | `str` | Required |  |
 | `category` | `str` | Required |  |
-| `legacy_coverage` | `str \| None` | `null` (`None`) | Legacy playback coverage, when this issue has a text representation. |
 
 Related: [zipzi.values.AnimationIssueCode](values-motion.md#zipzi-values-animationissuecode), [zipzi.values.AnimationIssueScope](values-motion.md#zipzi-values-animationissuescope)
 
@@ -196,6 +195,7 @@ AnimationIssueCode choices.
 | `UNRESOLVED_POSE` | `'unresolved_pose'` |  |
 | `SOUND_UNSUPPORTED` | `'sound_unsupported'` |  |
 | `PHYSICS_STEP_LIMIT` | `'physics_step_limit'` |  |
+| `CONTROL_EVALUATION` | `'control_evaluation'` | Character control evaluation failed. Category holds the status code<br>and reference holds its message. |
 
 <a id="zipzi-values-animationissuescope"></a>
 

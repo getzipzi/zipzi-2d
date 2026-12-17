@@ -80,7 +80,6 @@ impl PoseRuntime {
         real: &BTreeMap<String, f32>,
         virtual_controls: &BTreeMap<String, f32>,
         dt: f32,
-        coverage: &mut Vec<String>,
         diagnostics: &mut Vec<crate::diagnostics::AnimationIssue>,
         mut trace: Option<&mut crate::FunctionTrace>,
     ) {
@@ -92,13 +91,13 @@ impl PoseRuntime {
             return;
         };
         for disabled in &projection.disabled {
-            crate::diagnostics::emit(
-                crate::diagnostics::pose_issue(&pose.id, &disabled.id, &disabled.reason),
-                coverage,
-                diagnostics,
-            );
+            diagnostics.push(crate::diagnostics::pose_issue(
+                &pose.id,
+                &disabled.id,
+                &disabled.reason,
+            ));
         }
-        for (group_index, group) in projection.groups.iter().enumerate() {
+        for group in &projection.groups {
             if group.entries.is_empty() {
                 continue;
             }
@@ -106,9 +105,6 @@ impl PoseRuntime {
             let mut new_opacity = 1.0;
             for (index, entry) in group.entries.iter().enumerate() {
                 let PosePartRef::Resolved { part_id } = &entry.part else {
-                    coverage.push(format!(
-                        "pose group {group_index} entry {index} has unresolved Part"
-                    ));
                     continue;
                 };
                 if control(document, real, virtual_controls, part_id) > 0.001 {

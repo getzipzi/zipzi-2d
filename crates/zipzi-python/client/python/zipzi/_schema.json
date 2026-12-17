@@ -132,19 +132,6 @@
             "kind": "string"
           },
           "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Legacy playback coverage, when this issue has a text representation.",
-          "name": "legacy_coverage",
-          "rust_name": "legacy_coverage",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "optional"
-          },
-          "skip": false
         }
       ],
       "kind": "serde_record",
@@ -241,6 +228,13 @@
           "form": "unit",
           "name": "physics_step_limit",
           "rust_name": "PhysicsStepLimit"
+        },
+        {
+          "doc": "Character control evaluation failed. Category holds the status code\nand reference holds its message.",
+          "fields": [],
+          "form": "unit",
+          "name": "control_evaluation",
+          "rust_name": "ControlEvaluation"
         }
       ]
     },
@@ -19333,22 +19327,6 @@
           "form": "record",
           "name": "request_status",
           "rust_name": "RequestStatus"
-        },
-        {
-          "fields": [
-            {
-              "doc": "",
-              "name": "input",
-              "rust_name": "input",
-              "shape": {
-                "kind": "json"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "editor_mesh_generate",
-          "rust_name": "EditorMeshGenerate"
         },
         {
           "doc": "Start detached mesh generation owned by this client, even without an open session.",

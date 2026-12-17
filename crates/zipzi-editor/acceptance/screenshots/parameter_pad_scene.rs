@@ -6,7 +6,7 @@ use crate::{
     theme::{self, ColorTheme},
 };
 use gpui_kit::{BorrowAppContext as _, test::TestWindowExt};
-use zipzi_editor_core::{Editor, NewParameter, ObjectKind, ObjectRef, ParameterKeyformAction};
+use zipzi_editor_core::{Editor, ObjectKind, ObjectRef, ParameterDraft, ParameterKeyformAction};
 
 pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let mut harness = Harness::new()?;
@@ -17,7 +17,7 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     ))?;
     let mut parameters = Vec::new();
     for axis in ["X", "Y", "Z"] {
-        let id = document.create_parameter(NewParameter {
+        let id = document.create_parameter(ParameterDraft {
             name: format!("Angle_{axis}"),
             runtime_id: format!("ParamAngle{axis}"),
             minimum: -30.,

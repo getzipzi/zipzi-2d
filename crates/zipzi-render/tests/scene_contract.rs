@@ -306,6 +306,31 @@ fn color_layout_counts_live_nested_targets_and_reuses_equal_crops() {
 }
 
 #[test]
+fn mask_planning_rejects_excess_color_storage_before_allocation() {
+    use zipzi_render::{
+        mask_jobs::{MaskJobs, MaskSharing},
+        Affine2, ViewportConfig, OFFSCREEN_BUDGET_BYTES,
+    };
+    let frame = frame();
+    let mut scene = ScenePlan::default();
+    scene.update(&frame, &textures()).unwrap();
+    let view = ViewportConfig {
+        transform: Affine2::IDENTITY,
+        target_extent: Vec2::new(4096., 4096.),
+        mask_scale: 1.,
+    };
+    let result = MaskJobs::fit(
+        &scene,
+        &frame,
+        view,
+        8192,
+        OFFSCREEN_BUDGET_BYTES as u64 + 1,
+        MaskSharing::ResolvedLayout,
+    );
+    assert_eq!(result.err().unwrap().code, "OFFSCREEN_BUDGET_EXCEEDED");
+}
+
+#[test]
 fn unavailable_geometry_slots_need_no_texture_and_never_fall_back_to_color_draws() {
     let mut pending = mesh("pending");
     pending.texture_asset_id.clear();

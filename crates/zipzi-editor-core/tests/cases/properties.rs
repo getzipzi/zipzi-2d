@@ -26,12 +26,12 @@ fn patch(
 #[test]
 fn animation_motion_effect_properties_publish_groups_and_support_undo() -> anyhow::Result<()> {
     let mut doc = Document::new_blank()?;
-    let eye = doc.create_parameter(NewParameter {
+    let eye = doc.create_parameter(ParameterDraft {
         name: "Eye".into(),
         runtime_id: "ParamEye".into(),
         ..Default::default()
     })?;
-    let mouth = doc.create_parameter(NewParameter {
+    let mouth = doc.create_parameter(ParameterDraft {
         name: "Mouth".into(),
         runtime_id: "ParamMouth".into(),
         ..Default::default()
@@ -1004,7 +1004,7 @@ fn parameter_group_identity_properties_use_group_validation_and_history() -> any
 #[test]
 fn parameter_choice_properties_validate_and_undo_membership_and_kind() -> anyhow::Result<()> {
     let mut doc = Document::new_blank()?;
-    let parameter = doc.create_parameter(NewParameter::default())?;
+    let parameter = doc.create_parameter(ParameterDraft::default())?;
     let group = doc.create_parameter_group(
         ParameterGroupDraft {
             name: "Face".into(),

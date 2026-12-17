@@ -4,7 +4,7 @@ use gpui_kit::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
-use zipzi_editor_core::{NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
+use zipzi_editor_core::{ParameterDraft, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
 
 #[gpui_kit::test]
 fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_curves(
@@ -19,7 +19,7 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
         .update_parameter(&parameter, draft, document.parameter_model_revision())
         .unwrap();
     let second = document
-        .create_parameter(NewParameter {
+        .create_parameter(ParameterDraft {
             name: "Wide range".into(),
             runtime_id: "ParamWide".into(),
             minimum: 0.,

@@ -14,9 +14,6 @@ from . import rig as rig
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AnimationIssue(Value):
     """A single authoring or playback issue, identified independently of display names.
-
-    Fields:
-    legacy_coverage: Legacy playback coverage, when this issue has a text representation.
     """
     _type = 'AnimationIssue'
     code: AnimationIssueCode
@@ -25,7 +22,6 @@ class AnimationIssue(Value):
     object_id: str
     reference: str
     category: str
-    legacy_coverage: str | None = None
 
 class AnimationIssueCode(StrEnum):
     """AnimationIssueCode choices.
@@ -44,6 +40,7 @@ class AnimationIssueCode(StrEnum):
     UNRESOLVED_POSE = 'unresolved_pose'
     SOUND_UNSUPPORTED = 'sound_unsupported'
     PHYSICS_STEP_LIMIT = 'physics_step_limit'
+    CONTROL_EVALUATION = 'control_evaluation'
 
 class AnimationIssueScope(StrEnum):
     """AnimationIssueScope choices.

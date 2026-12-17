@@ -328,7 +328,7 @@ fn open_creation_menu_cannot_execute_after_document_version_changes(cx: &mut Tes
     cx.run_until_parked();
     h.update_view(cx, |view, _, cx| {
         let result = view.editor.execute(EditorCommand::CreateParameter(
-            zipzi_editor_core::NewParameter::default(),
+            zipzi_editor_core::ParameterDraft::default(),
         ));
         view.complete_edit(result, cx);
     });

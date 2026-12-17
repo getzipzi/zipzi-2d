@@ -374,14 +374,6 @@ impl EditorView {
                     }
                     cx.notify();
                 }
-                CommandId::ResetLayout => {
-                    use crate::docking::library::{LayoutAction, show_layout_dialog};
-                    let owner = cx.entity().downgrade();
-                    let source = self.editor.layout_id();
-                    window.defer(cx, move |window, cx| {
-                        show_layout_dialog(owner, source, LayoutAction::Restore, window, cx)
-                    });
-                }
                 CommandId::ApplyLive2dLayout => {
                     self.apply_layout_preset(crate::docking::LayoutPreset::Live2d, window, cx)
                 }

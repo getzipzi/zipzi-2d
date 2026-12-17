@@ -6,12 +6,12 @@ use crate::{
     theme::{self, ColorTheme},
 };
 use gpui_kit::{BorrowAppContext as _, test::TestWindowExt};
-use zipzi_editor_core::{Editor, NewParameter};
+use zipzi_editor_core::{Editor, ParameterDraft};
 
 pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let mut harness = Harness::new()?;
     let (mut document, assets) = fixture::sample_document()?;
-    let parameter = document.create_parameter(NewParameter {
+    let parameter = document.create_parameter(ParameterDraft {
         name: "Angle".into(),
         runtime_id: "Angle".into(),
         minimum: -1.,

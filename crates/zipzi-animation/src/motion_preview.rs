@@ -232,7 +232,6 @@ impl MotionPreview {
                 active_motions: Vec::new(),
                 active_expressions: Vec::new(),
                 fired_events: Vec::new(),
-                coverage: Vec::new(),
                 diagnostics: Vec::new(),
                 motion_positions: Vec::new(),
             },
@@ -356,7 +355,7 @@ impl MotionPreview {
     }
 
     /// Conservative scheduled Motion output/adapter expansion for one canonical seek or
-    /// advance-to frame, including events, coverage strings, repeated activations and short looping clips.
+    /// advance-to frame, including events, diagnostics, repeated activations and short looping clips.
     /// Hosts must also reserve live/transactional state and each returned frame;
     /// this excludes other snapshot fields, geometry and the bounded seek cache.
     pub fn canonical_motion_output_bytes(&self) -> usize {
@@ -367,7 +366,6 @@ impl MotionPreview {
                 self.snapshot
                     .fired_events
                     .expansion_bytes()
-                    .saturating_add(self.snapshot.coverage.expansion_bytes())
                     .saturating_add(self.snapshot.diagnostics.expansion_bytes())
                     .saturating_add(self.snapshot.motion_positions.expansion_bytes()),
             )
@@ -388,7 +386,7 @@ impl MotionPreview {
     /// Time is finite, nonnegative absolute seconds and cannot precede current time.
     /// Equal-time calls retain order; activation starts on the first update at or after time.
     /// Returns `InvalidTime`, `PastActivation` or `MissingMotion` on invalid input.
-    /// Unresolved imported tracks are skipped and reported in snapshot coverage.
+    /// Unresolved imported tracks are skipped and reported in snapshot diagnostics.
     /// Success clears seek checkpoints/statistics; failure changes nothing.
     pub fn schedule_motion(&mut self, id: &str, time: f32) -> Result<(), AnimationError> {
         self.motion
@@ -413,7 +411,7 @@ impl MotionPreview {
     /// Returns [`AnimationError::MissingMotionEntry`] for an unknown group/index,
     /// [`AnimationError::InvalidTime`] for nonfinite or negative time,
     /// or [`AnimationError::PastActivation`] for time before the current preview.
-    /// Unresolved MOC targets remain in the clip and are reported as coverage
+    /// Unresolved MOC targets remain in the clip and are reported as
     /// diagnostics when sampled, since Cubism permits virtual parameters.
     /// Failure leaves playback, schedules and the cache unchanged.
     pub fn schedule_motion_entry(
@@ -516,7 +514,6 @@ impl MotionPreview {
                 .map(|position| position.motion_id.capacity())
                 .sum::<usize>()
             + strings_bytes(&self.snapshot.active_expressions)
-            + strings_bytes(&self.snapshot.coverage)
             + vec_bytes(&self.snapshot.diagnostics)
             + self
                 .snapshot
@@ -527,7 +524,6 @@ impl MotionPreview {
                         + issue.object_id.capacity()
                         + issue.reference.capacity()
                         + issue.category.capacity()
-                        + issue.legacy_coverage.as_ref().map_or(0, String::capacity)
                 })
                 .sum::<usize>()
             + vec_bytes(&self.snapshot.fired_events)
@@ -741,7 +737,6 @@ impl MotionPreview {
             active_motions: Vec::new(),
             active_expressions: Vec::new(),
             fired_events: Vec::new(),
-            coverage: Vec::new(),
             diagnostics: Vec::new(),
             motion_positions: Vec::new(),
         };
@@ -929,7 +924,6 @@ impl MotionPreview {
             &self.snapshot.parameters,
             &self.snapshot.part_opacity_channels,
             dt,
-            &mut self.snapshot.coverage,
             &mut self.snapshot.diagnostics,
             trace.as_deref_mut(),
         );
@@ -939,8 +933,6 @@ impl MotionPreview {
         );
         self.canonical_step = None;
         self.snapshot.time = time;
-        self.snapshot.coverage.sort();
-        self.snapshot.coverage.dedup();
         self.snapshot.diagnostics.sort();
         self.snapshot.diagnostics.dedup();
         if let Some(t) = trace {
@@ -1017,7 +1009,9 @@ impl MotionPreview {
                 Err(error) => {
                     // Reset is infallible. Leave the solver unseeded and report
                     // the error on this snapshot instead of using raw inputs.
-                    self.snapshot.coverage.push(error.to_string());
+                    self.snapshot
+                        .diagnostics
+                        .push(crate::diagnostics::control_error(self.document.id(), error));
                     return;
                 }
             }

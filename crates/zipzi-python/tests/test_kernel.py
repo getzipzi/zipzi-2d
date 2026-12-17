@@ -99,11 +99,11 @@ def documented_example(name, arguments):
 
 
 class Values(unittest.TestCase):
-    def test_adaptive_generation_with_an_older_host(self):
+    def test_adaptive_generation_requires_host_capability(self):
         from unittest.mock import Mock
         from zipzi._kernel import Runtime
 
-        backend = Mock(connection_info={"capabilities": []})
+        backend = Mock(connection_info={"capabilities": ["editor_mesh_generate"]})
         runtime = Runtime(backend)
         with self.assertRaises(zipzi.SdkFailure) as error:
             runtime.generate_mesh(1, 1, alpha=b'x')
@@ -260,13 +260,14 @@ class Values(unittest.TestCase):
         command = v.CommandRename(target=v.ObjectAddress(kind=v.ObjectKind.PARAMETER, id=identity), name='Angle')
         self.assertIn(identity, repr(command))
 
-    def test_disabled_diagnostics_are_omitted_for_older_v4_hosts(self):
+    def test_optional_observation_fields_roundtrip(self):
         pose = v.SampleInputParameters(values=({},))
         request = v.SampleRequest(input=pose)
         view = v.ObservationView(width=16, height=16, roi=(0, 0, 1, 1))
-        self.assertEqual(set(request.to_wire()), {"input", "queries", "quality"})
-        self.assertEqual(set(view.to_wire()), {"width", "height", "roi", "padding_model",
-                                               "texture_policy", "topology", "quality"})
+        for value, fields in [(request, ("function_target", "skin_weights", "bones")),
+                              (view, ("diagnostics", "skin_weights", "bones"))]:
+            for field in fields:
+                self.assertIsNone(value.to_wire()[field])
         self.assertEqual(v.SampleRequest.from_wire(request.to_wire()), request)
         self.assertEqual(v.ObservationView.from_wire(view.to_wire()), view)
         self.assertIn("bones", replace(request, bones=v.BoneSelection()).to_wire())
@@ -692,7 +693,7 @@ class Lifecycle(ObservationCases):
             edges = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
             session = runtime.sessions.create()
             before = session.info()
-            self.assertIn('editor_mesh_generate', runtime.capabilities())
+            self.assertNotIn('editor_mesh_generate', runtime.capabilities())
             for edge_mode in ('single', 'double', 'triple'):
                 self.assertTrue(runtime.generate_mesh(64, 64, alpha=alpha,
                     settings=settings, edge_mode=edge_mode).triangles)
@@ -2276,8 +2277,9 @@ class Lifecycle(ObservationCases):
             report = recipes.sample_animation(session, (0.,), motions=((clip_id, 0.),))
             frame = report['frames'][0]['animation']
             self.assertEqual({row['object_id']: v.AnimationIssue.from_wire(row) for row in frame['diagnostics']}, static)
-            self.assertEqual(len(frame['coverage']), 1)
-            self.assertTrue(all(issue.owner_id == clip_id and issue.legacy_coverage == frame['coverage'][0]
+            self.assertNotIn("coverage", frame)
+            self.assertTrue(all(issue.owner_id == clip_id and issue.reference == "missing"
+                                and issue.code == v.AnimationIssueCode.UNRESOLVED_MOTION
                                 for issue in static.values()))
 
     def test_expression_source_scene_roundtrips_through_existing_payload(self):

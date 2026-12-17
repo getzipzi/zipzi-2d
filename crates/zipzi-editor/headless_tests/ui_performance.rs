@@ -1722,7 +1722,7 @@ fn property_choices_and_rows_survive_redraws_and_refresh_after_history(cx: &mut 
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px, size};
     use zipzi_editor_core::{
-        Document, EditorCommand, NewParameter, ObjectKind, ObjectRef, ParameterGroupDraft,
+        Document, EditorCommand, ObjectKind, ObjectRef, ParameterDraft, ParameterGroupDraft,
     };
 
     let mut doc = Document::new_blank().unwrap();
@@ -1736,7 +1736,7 @@ fn property_choices_and_rows_survive_redraws_and_refresh_after_history(cx: &mut 
             doc.parameter_model_revision(),
         )
         .unwrap();
-    let parameter = doc.create_parameter(NewParameter::default()).unwrap();
+    let parameter = doc.create_parameter(ParameterDraft::default()).unwrap();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     cx.simulate_window_resize(h.window, size(px(1100.), px(1400.)));
     let panel = h

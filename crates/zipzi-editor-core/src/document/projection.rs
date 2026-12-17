@@ -15,7 +15,7 @@ mod tests {
     #[test]
     fn parameter_visuals_keep_shared_base_across_preview_and_selection() -> Result<()> {
         let mut doc = Document::new_blank()?;
-        let id = doc.create_parameter(crate::NewParameter {
+        let id = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "Drive".into(),
             ..Default::default()
         })?;
@@ -29,7 +29,7 @@ mod tests {
             &doc.parameter_visuals_for_targets(&targets)
         ));
         assert!(Arc::ptr_eq(&base, &doc.parameter_visuals()));
-        doc.create_parameter(crate::NewParameter {
+        doc.create_parameter(crate::ParameterDraft {
             runtime_id: "Second".into(),
             ..Default::default()
         })?;
@@ -41,11 +41,11 @@ mod tests {
     #[test]
     fn parameter_links_refresh_reference_rows_and_keep_unrelated_index_slots() -> Result<()> {
         let mut doc = Document::new_blank()?;
-        let a = doc.create_parameter(crate::NewParameter {
+        let a = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "ParamX".into(),
             ..Default::default()
         })?;
-        let b = doc.create_parameter(crate::NewParameter {
+        let b = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "ParamY".into(),
             ..Default::default()
         })?;
