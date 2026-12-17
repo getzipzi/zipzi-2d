@@ -20,6 +20,7 @@ if native := os.environ.get('ZIPZI_KERNEL_NATIVE'):
 
 sys.path.append(str(Path(__file__).resolve().parent))
 from observation_cases import ObservationCases
+from animation_cases import AnimationCases
 
 import zipzi
 from zipzi import values as v
@@ -304,7 +305,7 @@ class Values(unittest.TestCase):
         with self.assertRaises(TypeError): v.Version(session=str(uuid4()),generation=True,revision=0)
 
 
-class Lifecycle(ObservationCases):
+class Lifecycle(AnimationCases, ObservationCases):
     factory = staticmethod(zipzi.local)
 
     def test_spine_preflight_reads_published_and_draft_without_writing(self):

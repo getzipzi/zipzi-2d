@@ -307,6 +307,18 @@ Read the current publication identity; expected= guards later edits.
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
 
+<a id="zipzi-session-model"></a>
+
+### zipzi.Session.model
+
+```python
+@property
+def model(self) -> Model:
+    ...
+```
+
+Capture a read-only animation model for discovery, editing and sampling.
+
 <a id="zipzi-session-source"></a>
 
 ### zipzi.Session.source
@@ -723,6 +735,18 @@ def state(self) -> Literal['ready', 'working', 'ended']:
 ```
 
 Local lifecycle: ready, working during apply_async, or ended after publication/failure.
+
+<a id="zipzi-draft-model"></a>
+
+### zipzi.Draft.model
+
+```python
+@property
+def model(self) -> Model:
+    ...
+```
+
+Capture a read-only animation model for discovery, editing and sampling.
 
 <a id="zipzi-draft-source"></a>
 

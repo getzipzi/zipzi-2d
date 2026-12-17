@@ -348,6 +348,15 @@ class Session:
         return v.Version.from_wire(self.info()["version"])
 
     @property
+    def model(self) -> Model:
+        """Capture a read-only animation model for discovery, editing and sampling."""
+        return _run_steps(self._model_steps())
+
+    def _model_steps(self) -> Generator[Callable[[], Any], Any, Model]:
+        info = yield self.info
+        return Model(self, v.QuerySourcePublished(value=v.Version.from_wire(info["version"])))
+
+    @property
     def source(self) -> v.QuerySource:
         """Read the published query source; reuse it for dependent reads."""
         return v.QuerySourcePublished(value=self.version)
@@ -803,6 +812,12 @@ class Draft:
         return self._state
 
     @property
+    def model(self) -> Model:
+        """Capture a read-only animation model for discovery, editing and sampling."""
+        self._ready()
+        return Model(self.session, v.QuerySourceDraft(value=self.source))
+
+    @property
     def source(self) -> v.DraftSource:
         """Exact candidate identity; successful commands advance its sequence."""
         return self._source
@@ -1253,3 +1268,6 @@ class Blob:
     ) -> None:
         if not isinstance(error, OutcomeUnknown):
             self.close()
+
+
+from .animation import Model

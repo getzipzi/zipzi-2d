@@ -29,7 +29,7 @@
     {
       "path": "client/python/zipzi/docs/reference/runtime.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "9a8b17403218024e94f7e17dd8da17767b25bbdb4ff04182b1bd7f2531b974ea"
+      "sha256": "d053b7acec87d5950cfc8ea808cbb27dc8ff2a9d9cfe8290497104f88ff46b95"
     },
     {
       "path": "client/python/zipzi/docs/reference/value-codec.md",

@@ -17,6 +17,37 @@ New users: start with [installation and first run](getting-started.md), then
 | Identify a bone in an observation PNG and redraw its chain | [Pick a bone by pixel](#pick-a-bone-from-a-png-and-preview-its-chain) |
 | Inspect the deformation driving a visible result | [Bone and weight diagnostics](#inspect-a-posed-mesh-and-its-driving-bones) |
 
+## Inventory an unfamiliar project
+
+Local or Connected, read-only. Start with an open Session. This reads summaries
+before key data, with one source across pages. A model with zero parameters
+can still move through bones and slot attachments.
+
+<!-- example: inventory -->
+```python
+from zipzi import values as v
+
+model = session.model
+summary = model.describe()
+print(summary.counts, summary.capabilities)
+for bone in model.bones.tree():
+    print(bone.name, bone.id, bone.parent_id)
+for motion in summary.motions:
+    print(motion.name, motion.id, motion.fps, motion.track_count)
+    for track in motion.tracks:
+        print(track.kind, track.target_id, track.channel, track.curve_target)
+        if track.kind == v.MotionTrackKind.ATTACHMENT:
+            slot = model.slots.by_id(track.target_id)
+            print(slot.name, slot.options(), tuple(slot.placeholders))
+    if "function_inspection_v5" in summary.capabilities:
+        print([(call.path, call.definition) for call in motion.calls])
+```
+
+Zero direct tracks can mean nested calls. Check their applications before
+choosing a source. For ambiguous names use `model.bones.match("*")`, then
+`model.bones.by_id(id)`. After STALE_SOURCE restart from a fresh model.
+List `model.meshes` first and request `mesh.record()` only for geometry.
+
 ## Generate and preview a PSD layer mesh
 
 Import the PSD with `session.import_project(path, v.ImportFormat.PSD)` and wait

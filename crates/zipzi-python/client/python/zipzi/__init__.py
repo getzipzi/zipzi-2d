@@ -76,6 +76,7 @@ def connect(
 
 
 from . import inspection as inspection
+from . import animation as animation
 
 
 __all__ = [
@@ -91,6 +92,7 @@ __all__ = [
     "values",
     "results",
     "inspection",
+    "animation",
     "ApiDescription",
     "describe",
     "Command",
