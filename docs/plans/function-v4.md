@@ -470,3 +470,7 @@ BlendShapeBinding.constraint_mix 投影到 WeightLinks.mix。默认 Minimum，Mu
 ### 4.4 · 1 约束输入与工程 v60
 
 SetConstraintInput 将角色局部调用的输出接到约束 ID 和通道，传空解除。开放手动 Slider.Time（Seconds）、Slider / IK / 骨骼物理 Mix（Weight）和骨骼物理 Wind（Control）。角色应用在预览和弹簧推进时提供基础值。求解器按原顺序读取前置 Slider 的写入、动画值、函数值、Setup。Slider 子采样和物理解算仍使用原宿主。v60 样例用 0.5 秒采到 X = 15，Time 轨道改成 0.75 秒后 X = 17.5。单骨 IK 在 0、0.5、1 时转动 0°、45°、90°。Wind 的两次独立固定步长推进和重复绘制一致。SDK 2 项、骨架 29 项、动画 8 项和工程 353 项通过。骨架和工程共忽略 8 项。
+
+### 4.4 · 2 约束输入检查器
+
+角色参数的检查器可为已开放的通道新建参数曲线、选同单位输出、在当前坐标写键或恢复初始值。改线前列出原来源和会覆盖该输入的动作轨道。Slider 样例的 UI 验收通过取消、断开、新建、写键和撤销，单独修改曲线不会改动 Setup。

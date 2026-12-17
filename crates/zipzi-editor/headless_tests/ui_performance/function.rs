@@ -3615,3 +3615,88 @@ fn delta_mix_controls_one_binding_of_a_shared_table(cx: &mut TestAppContext) {
         assert_eq!(restored.blend_binding(second), model.blend_binding(second));
     });
 }
+
+#[gpui_kit::test]
+fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::ConstraintChannel as C;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slider.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let state = doc.skeletal_document();
+    let axis = &state.parameter_order()[0];
+    let slider = &state.skeletal_constraint_order()[0];
+    doc.set_preview_parameter(axis, 0.5).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+    });
+    let read = |doc: &Document| {
+        zipzi_core::evaluation::sample_constraint_inputs(
+            &doc.skeletal_document(),
+            |_| Some(0.5),
+            None,
+        )
+        .unwrap()
+        .and_then(|m| m.get(slider)?.get(&C::Time).copied())
+    };
+    for (action, count, expected) in [
+        ("cancel", 0, Some(0.5)),
+        ("restore", 1, None),
+        ("map", 2, Some(0.5)),
+        ("key", 3, Some(0.25)),
+    ] {
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(format!("constraint-source-{slider}-Time"), cx);
+            w.render_frame(cx);
+            let name = if action == "cancel" {
+                "restore"
+            } else {
+                action
+            };
+            w.click(format!("constraint-{name}-{slider}-Time"), cx);
+            w.render_frame(cx);
+            if action == "key" {
+                w.click("function-value", cx);
+                w.press("cmd-a", cx);
+                w.input("0.25", cx);
+                w.render_frame(cx);
+                w.click("function-submit", cx);
+            } else {
+                w.find("output-preview");
+                w.click(
+                    if action == "cancel" {
+                        "output-cancel"
+                    } else {
+                        "output-apply"
+                    },
+                    cx,
+                );
+            }
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.read_with(cx, |v, _| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (count, 0));
+            assert_eq!(read(doc), expected);
+        });
+    }
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(read(v.editor.document().unwrap()), Some(0.5));
+    });
+}
