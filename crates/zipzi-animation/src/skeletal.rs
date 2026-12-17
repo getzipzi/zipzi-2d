@@ -535,12 +535,25 @@ impl SkeletalClip {
                 apply_scalar(&a.id, *channel, target, self.call_targets[&a.id], v);
             }
         }
+        use zipzi_core::skeleton::DiscreteWrite;
+        let mut record = |make: &dyn Fn() -> DiscreteWrite| {
+            if let Some((t, slot, weight)) = &mut observation {
+                t.discrete_write(
+                    zipzi_core::function::SourceKind::Motion,
+                    &self.motion_id,
+                    make(),
+                    t.pose_activations.get(*slot).copied(),
+                    *weight,
+                );
+            }
+        };
         let mut slots: Vec<_> = data
             .attachments
             .iter()
             .filter(|t| self.filter.as_ref().is_none_or(|f| f.includes_track(&t.id)))
             .filter_map(|t| {
                 let key = t.key_at(time)?;
+                record(&|| DiscreteWrite::attachment(&t.id, &t.slot, time, key));
                 Some(SlotSelection {
                     slot_id: &t.slot,
                     placeholder_id: key.placeholder_id.as_deref(),
@@ -565,6 +578,7 @@ impl SkeletalClip {
                 &track.keys,
                 time,
             ) {
+                record(&|| DiscreteWrite::sequence(&track.id, id, time, &track.keys, index));
                 channels.sequences.insert(id.clone(), index);
             }
         }
@@ -598,6 +612,7 @@ impl SkeletalClip {
             match (channel, body) {
                 (T::Attachment { slot }, Timeline::Attachment(keys)) => {
                     if let Some(i) = at(keys, t, |k| k.time) {
+                        record(&|| DiscreteWrite::attachment(&a.id, slot, t, &keys[i]));
                         slots.retain(|v| v.slot_id != slot);
                         slots.push(SlotSelection {
                             slot_id: slot,
@@ -615,6 +630,7 @@ impl SkeletalClip {
                     if let Some(index) =
                         sequence_frame(self.sequence_lengths.get(id).copied().unwrap_or(1), keys, t)
                     {
+                        record(&|| DiscreteWrite::sequence(&a.id, id, t, keys, index));
                         channels.sequences.insert(id.clone(), index);
                     }
                 }

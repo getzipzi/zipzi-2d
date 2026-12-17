@@ -40,6 +40,20 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
                 crate::panels::timeline::constraint_channel_name(ch)
             ));
         }
+        if let Some(write) = &route.discrete {
+            use zipzi_core::skeleton::DiscreteValue;
+            let value = match &write.value {
+                DiscreteValue::Sequence { frame } => format!("#{frame}"),
+                DiscreteValue::Attachment { placeholder_id } => {
+                    placeholder_id.clone().unwrap_or_else(|| "∅".into())
+                }
+            };
+            label.push_str(&format!(
+                "  {} s → ◆ {} s → {value}",
+                number(write.seconds),
+                number(write.key_time)
+            ));
+        }
         if let Some(position) = route.solver_position {
             label.push_str(&format!(
                 " · {} {}",

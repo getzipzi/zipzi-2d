@@ -20,6 +20,7 @@ pub struct SourceRoute {
     pub elapsed: Option<f32>,
     pub substep: Option<u32>,
     pub value: Option<f32>,
+    pub discrete: Option<zipzi_core::skeleton::DiscreteWrite>,
     pub input: Option<String>,
     content: ContentId,
     document: DocumentId,
@@ -160,8 +161,8 @@ impl Editor {
         };
         let mut by_source = vec![vec![]; sources.len()];
         if let Some(shown) = &presented {
-            for contribution in &shown.trace.contributions {
-                by_source[contribution.source].push(contribution);
+            for (idx, contribution) in shown.trace.contributions.iter().enumerate() {
+                by_source[contribution.source].push((idx, contribution));
             }
         }
         let mut decisions = vec![None; sources.len()];
@@ -221,12 +222,17 @@ impl Editor {
                             activation: None,
                             elapsed: None,
                             substep: None,
+                            discrete: None,
                             value: None,
                         }),
                     });
                 }
             }
-            let mut add = |item: Option<&zipzi_animation::Contribution>, axis: usize| {
+            let mut add = |entry: Option<(usize, &zipzi_animation::Contribution)>, axis: usize| {
+                let item = entry.map(|(_, c)| c);
+                let discrete = entry
+                    .and_then(|(idx, _)| presented.as_ref()?.trace.discrete.get(&idx))
+                    .cloned();
                 let first = source.inputs.get(axis);
                 let input = match source.kind {
                     S::Control
@@ -296,6 +302,7 @@ impl Editor {
                     activation: item.and_then(|c| c.activation),
                     elapsed: item.and_then(|c| c.elapsed),
                     substep: item.and_then(|c| c.substep),
+                    discrete,
                     value: item.and_then(|c| c.value),
                 };
                 rows.push(FunctionContribution {
@@ -324,8 +331,8 @@ impl Editor {
                     add(None, j);
                 }
             } else {
-                for item in &by_source[i] {
-                    add(Some(item), item.input.unwrap_or(0));
+                for &(idx, item) in &by_source[i] {
+                    add(Some((idx, item)), item.input.unwrap_or(0));
                 }
             }
         }

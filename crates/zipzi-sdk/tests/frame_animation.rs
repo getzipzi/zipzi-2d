@@ -764,3 +764,92 @@ fn blink_holds_are_sparse_and_motion_only_overrides_after_its_first_key() -> Res
     assert_eq!(sample(0.5, Default::default()), 1);
     Ok(())
 }
+
+#[test]
+fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Result<(), Status> {
+    let (mut session, seq, mesh) = session();
+    let slot = session
+        .snapshot()
+        .document()
+        .slot_member(&mesh)
+        .unwrap()
+        .0
+        .id
+        .clone();
+    session.edit("add switch", |c| {
+        c.edit_motion_curve(
+            &seq,
+            MotionCurveEdit::WriteSlotAttachment {
+                slot: slot.clone(),
+                placeholder_id: None,
+                time: 0.5,
+                key_id: None,
+                track_id: None,
+            },
+        )
+    })?;
+    let model = map_discrete(session.snapshot().document(), &[&seq])?;
+    let app = model
+        .function_applications(CHARACTER_INSTANCE)
+        .find(|a| {
+            matches!(
+                a.target,
+                Target::Timeline {
+                    channel: TimelineTarget::Attachment { .. }
+                }
+            )
+        })
+        .unwrap()
+        .id
+        .clone();
+    let mut s = AuthoringSession::new(Snapshot::new(
+        model,
+        session.snapshot().resources().clone(),
+    )?);
+    let observe = |s: &AuthoringSession, clear: bool| {
+        let doc = s.snapshot().document();
+        let mut preview = zipzi_animation::MotionPreview::new(doc);
+        preview.set_base_parameter(PHASE, 0.5).unwrap();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let (traced, trace) = preview
+            .observe_with_trace(0., &mesh, |_, _| true, Some(&mut pose), None)
+            .unwrap();
+        let untraced = preview.evaluate_drawables().unwrap();
+        assert_eq!(traced.slot_members, untraced.slot_members);
+        let i = doc
+            .rig()
+            .unwrap()
+            .slots
+            .iter()
+            .position(|a| a.id == slot)
+            .unwrap();
+        assert_eq!(pose.slot_placeholders[i].is_none(), clear);
+        assert_eq!(pose.sequences[&mesh], 1);
+        assert_eq!(pose.slot_members[i].is_none(), clear);
+        assert!(trace
+            .discrete
+            .values()
+            .any(|d| matches!(d.value, DiscreteValue::Sequence { frame: 1 }) && d.key_time == 0.5));
+        let trace = preview.seek_with_trace(0., &slot, |_, _| true).unwrap();
+        assert_eq!(
+            trace.discrete.values().any(|d| matches!(
+                d.value,
+                DiscreteValue::Attachment {
+                    placeholder_id: None
+                }
+            )),
+            clear
+        );
+        assert!(doc
+            .function_calls(CHARACTER_INSTANCE)
+            .any(|call| call.id == "blink0"));
+    };
+    observe(&s, true);
+    s.edit("disconnect slot", |c| {
+        c.edit_function(FunctionEdit::RemoveDiscrete { id: app })
+    })?;
+    observe(&s, false);
+    s.undo(s.version())?;
+    observe(&s, true);
+    Ok(())
+}

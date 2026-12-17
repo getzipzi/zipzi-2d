@@ -1457,6 +1457,19 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(motion().skeletal.channels.sequences[mesh], track)
             session.undo()
             self.assertEqual(motion(), source)
+            model = session.model
+            clip = model.motions.by_id(source.id)
+            frame, = clip.at(0.5 * source.fps).sample()
+            state = frame.sequences[mesh]
+            self.assertEqual(state.frame, 1)
+            self.assertFalse(state.setup)
+            self.assertTrue(state.image_asset_id)
+            trace, = clip.at(0.5 * source.fps).explain(model.meshes.by_id(mesh))
+            self.assertEqual(trace.result, state)
+            self.assertEqual(next(c.discrete['key'] for c in trace.contributions if c.discrete), before.keys[1].id)
+            muted, = clip.at(0.5 * source.fps).exclude(clip.tracks.by_id(before.id)).sample()
+            self.assertTrue(muted.sequences[mesh].setup)
+            self.assertEqual(muted.sequences[mesh].frame, 0)
 
     def test_skeletal_constraint_authoring_and_key_identity(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'

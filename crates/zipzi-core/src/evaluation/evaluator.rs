@@ -67,6 +67,8 @@ pub struct EvaluatedRigPose {
     pub constraint_trace: Option<Vec<zipzi_contract::spatial::AppliedConstraint>>,
     pub active: Vec<bool>,
     pub slot_members: Vec<Option<usize>>,
+    /// Effective choice before skin resolution, including explicit clear and unmapped choices.
+    pub slot_placeholders: Vec<Option<String>>,
 }
 
 /// Wall-clock stages of one successful core frame evaluation. Durations are
@@ -491,6 +493,18 @@ fn evaluate_into(
         character_inputs: driven.as_ref().or(pose.character_inputs),
         ..pose
     };
+    if let Some(t) = &mut functions {
+        for write in &mut t.discrete {
+            write.overridden = match write.value {
+                crate::skeleton::DiscreteValue::Sequence { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.sequences.contains_key(&write.target)),
+                crate::skeleton::DiscreteValue::Attachment { .. } => {
+                    pose.slots.iter().any(|s| s.slot_id == write.target)
+                }
+            };
+        }
+    }
     let mut trace = match &capture {
         Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),
         _ => None,
@@ -667,10 +681,25 @@ fn evaluate_into(
                 function_trace: functions,
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
+                slot_placeholders: {
+                    // The selection plan numbers placeholders in slot order.
+                    let mut offset = 0;
+                    doc.rig()
+                        .into_iter()
+                        .flat_map(|r| &r.slots)
+                        .zip(&rig_workspace.placeholders)
+                        .map(|(slot, key)| {
+                            let id = key.map(|k| slot.placeholders[k - offset].id.clone());
+                            offset += slot.placeholders.len();
+                            id
+                        })
+                        .collect()
+                },
             }
         } else {
             EvaluatedRigPose {
                 paths,
+                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
                 function_trace: functions,
                 constraint_trace: trace,
                 ..Default::default()

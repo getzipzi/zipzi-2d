@@ -122,6 +122,11 @@ fn resolve_character_inputs(
                     Some(FunctionDef::Timeline(Timeline::Attachment(keys))),
                 ) => {
                     if let Some(i) = keys.partition_point(|k| k.time <= seconds).checked_sub(1) {
+                        if let Some(t) = trace.as_deref_mut() {
+                            t.discrete.push(crate::skeleton::DiscreteWrite::attachment(
+                                &app.id, slot, seconds, &keys[i],
+                            ));
+                        }
                         inputs
                             .slots
                             .insert(slot.clone(), keys[i].placeholder_id.clone());
@@ -135,6 +140,11 @@ fn resolve_character_inputs(
                     if let Some(frame) =
                         crate::curve::sequence_frame(table.frames.len(), keys, seconds)
                     {
+                        if let Some(t) = trace.as_deref_mut() {
+                            t.discrete.push(crate::skeleton::DiscreteWrite::sequence(
+                                &app.id, source, seconds, keys, frame,
+                            ));
+                        }
                         inputs.sequences.insert(source.to_owned(), frame);
                     }
                 }

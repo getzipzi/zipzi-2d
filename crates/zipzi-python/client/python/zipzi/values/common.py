@@ -534,6 +534,13 @@ class FunctionEditApplyRotation(FunctionEdit):
     weight: FunctionValue
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveDiscrete(FunctionEdit):
+    """Disconnect one Character sequence or slot application. Keep its motion call.
+    """
+    _variant = 'remove_discrete'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditRemoveRotation(FunctionEdit):
     """Remove one character rotation offset and its unshared export.
     """
@@ -1023,19 +1030,20 @@ __all__ = [
     'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
     'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
     'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditApplyRotation', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression',
-    'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation', 'PropertyAddressApplicationWeight',
-    'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
-    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
-    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
-    'SolverSourceConstant', 'Status', 'Unit', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'FunctionEditApplyRotation', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl',
+    'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes',
+    'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics',
+    'FunctionEditBindExpression', 'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput',
+    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
+    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation',
+    'PropertyAddressApplicationWeight', 'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
+    'SliderSourceBone', 'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation',
+    'SolverSourceParameter', 'SolverSourceConstant', 'Status', 'Unit',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
+    'ConstraintKindFunction', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

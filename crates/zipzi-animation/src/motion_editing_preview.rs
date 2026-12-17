@@ -450,7 +450,7 @@ impl MotionEditingPreview {
     }
 
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_geometry(None, false, None, None, None)
+        self.evaluate_geometry(None, false, None, None)
     }
 
     pub fn evaluate_drawables_with_pose(
@@ -460,7 +460,7 @@ impl MotionEditingPreview {
             paths: Some(Vec::new()),
             ..Default::default()
         };
-        let frame = self.evaluate_geometry(Some(&mut pose), false, None, None, None)?;
+        let frame = self.evaluate_geometry(Some(&mut pose), false, None, None)?;
         Ok((frame, pose))
     }
 
@@ -470,7 +470,7 @@ impl MotionEditingPreview {
         capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
         trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
-        self.evaluate_geometry(capture, true, trace, None, None)
+        self.evaluate_geometry(capture, true, trace, None)
     }
 
     /// Capture switches and contributions from the same solve as the geometry.
@@ -481,11 +481,13 @@ impl MotionEditingPreview {
         target: Option<&str>,
         capture: Option<&mut zipzi_core::evaluation::EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
-        slots: &mut BTreeMap<String, Option<String>>,
     ) -> Result<(DrawableFrame, Option<crate::FunctionTrace>), AnimationError> {
         use zipzi_core::skeleton::{BoneChannel, Channel};
         if let Some(target) = target {
-            let channel = if self.document.parameter(target).is_some() {
+            let channel = if self.document.parameter(target).is_some()
+                || self.document.slot(target).is_some()
+                || self.document.mesh_sequence(target).is_some()
+            {
                 None
             } else if self
                 .document
@@ -495,7 +497,7 @@ impl MotionEditingPreview {
                 Some(Channel::Bone(BoneChannel::Rotation))
             } else {
                 return Err(AnimationError::Evaluation(format!(
-                    "Expected bone or parameter: {target}"
+                    "Expected bone, parameter, slot or sequence mesh: {target}"
                 )));
             };
             let mut sources = self
@@ -524,13 +526,8 @@ impl MotionEditingPreview {
         if trace.is_some() {
             capture.get_or_insert(&mut tmp).function_trace = Some(Default::default());
         }
-        let frame = self.evaluate_geometry(
-            capture.as_deref_mut(),
-            true,
-            vertex_trace,
-            trace.as_mut(),
-            Some(slots),
-        )?;
+        let frame =
+            self.evaluate_geometry(capture.as_deref_mut(), true, vertex_trace, trace.as_mut())?;
         if let Some(t) = &mut trace {
             if let Some(rig) = capture.and_then(|c| c.function_trace.take()) {
                 t.rig_writes(rig);
@@ -572,7 +569,6 @@ impl MotionEditingPreview {
         include_hidden: bool,
         trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
         mut writes: Option<&mut crate::FunctionTrace>,
-        slots: Option<&mut BTreeMap<String, Option<String>>>,
     ) -> Result<DrawableFrame, AnimationError> {
         let mut workspace = self
             .geometry
@@ -620,14 +616,6 @@ impl MotionEditingPreview {
             } else {
                 crate::skeletal::SkeletalSample::from_base(base)
             });
-        }
-        if let (Some(slots), Some(sample)) = (slots, &sampled) {
-            slots.extend(
-                sample
-                    .slots
-                    .iter()
-                    .map(|s| (s.slot_id.to_owned(), s.placeholder_id.map(str::to_owned))),
-            );
         }
         let mut pose = sampled.as_ref().map(|p| p.pose(None)).unwrap_or_default();
         if let Some(locals) = &self.template_locals {

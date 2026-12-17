@@ -50,6 +50,7 @@ from ._pose import (
     Pose,
     Read,
     SlotPose,
+    SequencePose,
     Stamp,
     Trace,
 )
@@ -96,6 +97,7 @@ __all__ = [
     "Slot",
     "SlotOptions",
     "SlotPose",
+    "SequencePose",
     "Stamp",
     "Trace",
     "Track",

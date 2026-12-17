@@ -957,8 +957,9 @@ fn apply(
             };
             apps.insert(at, app);
         }
-        RemoveControl { id } => remove_character(graph, writes, id, false)?,
-        RemoveRotation { id } => remove_character(graph, writes, id, true)?,
+        RemoveControl { id } => remove_character(graph, writes, id, CharacterTarget::Control)?,
+        RemoveRotation { id } => remove_character(graph, writes, id, CharacterTarget::Rotation)?,
+        RemoveDiscrete { id } => remove_character(graph, writes, id, CharacterTarget::Discrete)?,
         RotationKey {
             owner,
             bone,
@@ -1091,19 +1092,38 @@ fn character_links(
     Ok((&mut actor.applications, &mut root.outputs))
 }
 
+enum CharacterTarget {
+    Control,
+    Rotation,
+    Discrete,
+}
+
 fn remove_character(
     graph: &mut FunctionGraph,
     writes: &mut BatchWrites,
     id: String,
-    rotation: bool,
+    target: CharacterTarget,
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
-    let index = if rotation {
-        apps.iter()
+    let index = match target {
+        CharacterTarget::Control => control_index(apps, &id)?,
+        CharacterTarget::Rotation => apps
+            .iter()
             .position(|a| a.id == id && a.rotation_bone().is_some())
-            .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", &id))?
-    } else {
-        control_index(apps, &id)?
+            .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", &id))?,
+        CharacterTarget::Discrete => apps
+            .iter()
+            .position(|a| {
+                a.id == id
+                    && matches!(
+                        a.target,
+                        Target::Timeline {
+                            channel: TimelineTarget::Sequence { .. }
+                                | TimelineTarget::Attachment { .. }
+                        }
+                    )
+            })
+            .ok_or_else(|| Status::error("MISSING_DISCRETE_APPLICATION", &id))?,
     };
 
     let app = apps.remove(index);

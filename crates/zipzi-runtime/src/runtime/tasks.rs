@@ -159,25 +159,54 @@ struct SampledSlot<'a> {
     mesh_id: Option<&'a str>,
 }
 
+#[derive(serde::Serialize)]
+struct SampledSequence<'a> {
+    source: &'a str,
+    frame: usize,
+    image_asset_id: &'a str,
+    setup: bool,
+}
+
+fn sampled_sequences<'a>(
+    document: &'a DocumentState,
+    pose: &zipzi_core::evaluation::EvaluatedRigPose,
+) -> std::collections::BTreeMap<&'a str, SampledSequence<'a>> {
+    document
+        .mesh_order()
+        .iter()
+        .filter_map(|mesh| {
+            let table = document.mesh_sequence(mesh)?;
+            let (source, _) = document.sequence_source(mesh).ok()?;
+            let index = pose.sequences.get(source).copied();
+            let frame = index.unwrap_or(table.setup).min(table.frames.len() - 1);
+            Some((
+                mesh.as_str(),
+                SampledSequence {
+                    source,
+                    frame,
+                    image_asset_id: &table.frames[frame].asset,
+                    setup: index.is_none(),
+                },
+            ))
+        })
+        .collect()
+}
+
 fn sampled_slots<'a>(
     document: &'a DocumentState,
-    overrides: &'a std::collections::BTreeMap<String, Option<String>>,
-    members: &[Option<usize>],
+    pose: &'a zipzi_core::evaluation::EvaluatedRigPose,
 ) -> Vec<SampledSlot<'a>> {
-    let Some(rig) = document.rig() else {
-        return Vec::new();
-    };
-    rig.slots
-        .iter()
-        .zip(members)
-        .map(|(slot, index)| {
-            let member = index.map(|i| &slot.members[i]);
+    document
+        .rig()
+        .into_iter()
+        .flat_map(|r| &r.slots)
+        .zip(&pose.slot_members)
+        .zip(&pose.slot_placeholders)
+        .map(|((slot, index), placeholder)| {
+            let member = index.and_then(|i| slot.members.get(i));
             SampledSlot {
                 slot_id: &slot.id,
-                placeholder_id: overrides
-                    .get(slot.id.as_str())
-                    .map(|id| id.as_deref())
-                    .unwrap_or(slot.setup_placeholder_id.as_deref()),
+                placeholder_id: placeholder.as_deref(),
                 member_id: member.map(|m| m.target_id()),
                 mesh_id: member.and_then(|m| m.mesh_id()),
             }
@@ -321,9 +350,17 @@ impl Runtime {
                                 | zipzi_sdk::SpatialQuery::BoneBounds { .. }
                         )
                     });
-                let mut rig_pose = needs_pose.then(|| zipzi_core::evaluation::EvaluatedRigPose {
-                    constraint_trace: trace.then(Vec::new),
-                    ..Default::default()
+                let model = snapshot.snapshot.document();
+                let capture_choices = model.rig().is_some()
+                    || model
+                        .mesh_order()
+                        .iter()
+                        .any(|id| model.mesh_sequence(id).is_some());
+                let mut rig_pose = (needs_pose || capture_choices).then(|| {
+                    zipzi_core::evaluation::EvaluatedRigPose {
+                        constraint_trace: trace.then(Vec::new),
+                        ..Default::default()
+                    }
                 });
                 let mut vertex_trace = request
                     .skin_weights
@@ -339,7 +376,6 @@ impl Runtime {
                     })
                     .transpose()?;
                 let mut function_trace = None;
-                let mut switches = std::collections::BTreeMap::new();
                 let frame = if let Some(preview) = &mut animation {
                     if let (Some(object), SampleInput::Animation { times, .. }) =
                         (&request.function_target, &request.input)
@@ -386,7 +422,6 @@ impl Runtime {
                             request.function_target.as_deref(),
                             rig_pose.as_mut(),
                             vertex_trace.as_mut(),
-                            &mut switches,
                         )
                         .map_err(animation_error)?;
                     function_trace = writes;
@@ -471,13 +506,13 @@ impl Runtime {
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
                 output.json(&pose)?;
-                if sampled.is_some() {
+                if let Some(capture) = &rig_pose {
                     output.raw(b",\"slots\":")?;
-                    output.json(&sampled_slots(
-                        snapshot.snapshot.document(),
-                        &switches,
-                        &frame.slot_members,
-                    ))?;
+                    output.json(&sampled_slots(model, capture))?;
+                    output.raw(b",\"sequences\":")?;
+                    output.json(&sampled_sequences(model, capture))?;
+                } else if sampled.is_some() {
+                    output.raw(b",\"slots\":[],\"sequences\":{}")?;
                 }
                 output.raw(b"}")?;
                 index += 1;

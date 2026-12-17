@@ -20,6 +20,7 @@ from ._model import (
     Bone,
     Parameter,
     Slot,
+    Mesh,
     Ref,
     Steps,
     seconds,
@@ -67,6 +68,14 @@ class SlotPose:
 
 
 @dataclass(frozen=True)
+class SequencePose:
+    source: str
+    frame: int
+    image_asset_id: str
+    setup: bool
+
+
+@dataclass(frozen=True)
 class Drawable:
     positions: tuple[tuple[float, float], ...]
     opacity: float
@@ -82,6 +91,7 @@ class Frame:
     bones: Mapping[str, BonePose]
     parameters: Mapping[str, float]
     slots: Mapping[str, SlotPose]
+    sequences: Mapping[str, SequencePose]
     drawables: Mapping[str, Drawable]
     _collected: frozenset[str]
 
@@ -168,6 +178,7 @@ class Contribution:
     weight: float | None
     after: float | None
     reason: str | None
+    discrete: WireMap | None
 
 
 @dataclass(frozen=True)
@@ -175,9 +186,9 @@ class Trace:
     """Ordered writes and participation from this exact solve, including the final world pose."""
 
     stamp: Stamp
-    target: Bone | Parameter
+    target: Bone | Parameter | Slot | Mesh
     contributions: tuple[Contribution, ...]
-    result: BonePose | float
+    result: BonePose | float | SlotPose | SequencePose
     record: WireMap
 
 
@@ -190,7 +201,7 @@ def _bone(b: WireMap) -> BonePose:
     )
 
 
-def _trace(stamp: Stamp, target: Bone | Parameter, row: WireMap) -> Trace:
+def _trace(stamp: Stamp, target: Bone | Parameter | Slot | Mesh, row: WireMap) -> Trace:
     raw = row["function_trace"]
     animation = row["animation"]
     params = animation["parameters"]
@@ -220,6 +231,9 @@ def _trace(stamp: Stamp, target: Bone | Parameter, row: WireMap) -> Trace:
             if kind == "motion" and c
             else None
         )
+        discrete = raw.get("discrete", {}).get(str(len(records))) if c else None
+        if discrete:
+            local_time = discrete["seconds"]
         item = Contribution(
             s["instance"] or s["owner"],
             tuple(s["path"]),
@@ -233,6 +247,7 @@ def _trace(stamp: Stamp, target: Bone | Parameter, row: WireMap) -> Trace:
             c.get("weight"),
             c.get("after"),
             None if state == "applied" else state,
+            _freeze(discrete) if discrete else None,
         )
         records.append(item)
 
@@ -242,9 +257,16 @@ def _trace(stamp: Stamp, target: Bone | Parameter, row: WireMap) -> Trace:
     for i in range(len(raw["sources"])):
         if i not in observed:
             append(i, {})
-    result = (
-        _bone(row["bones"][0]) if isinstance(target, Bone) else float(params[target.id])
-    )
+    result: BonePose | float | SlotPose | SequencePose
+    if isinstance(target, Bone):
+        result = _bone(row["bones"][0])
+    elif isinstance(target, Slot):
+        slot = next(s for s in row["slots"] if s["slot_id"] == target.id)
+        result = SlotPose(slot["placeholder_id"], slot["member_id"], slot["mesh_id"])
+    elif isinstance(target, Mesh):
+        result = SequencePose(**row["sequences"][target.id])
+    else:
+        result = float(params[target.id])
     return Trace(stamp, target, tuple(records), result, _freeze(raw))
 
 
@@ -280,7 +302,7 @@ class Pose:
                 if not (
                     isinstance(item.channel, v.ChannelBone)
                     or isinstance(item.curve_target, v.MotionTrackTargetParameter)
-                    or item.kind == v.MotionTrackKind.ATTACHMENT
+                    or item.kind in (v.MotionTrackKind.ATTACHMENT, v.MotionTrackKind.SEQUENCE)
                 ):
                     raise ValueError(f"Unsupported track {item.id}")
                 selected.append(v.ClipSelectionItemTrack(track=item.id))
@@ -299,10 +321,10 @@ class Pose:
         )
 
     @steps
-    def explain(self, target: Parameter | Bone) -> Steps[tuple[Trace, ...]]:
-        """Trace a parameter or local rotation with the solved world pose. Requires clip_trace_v1."""
-        if not isinstance(target, (Parameter, Bone)):
-            raise TypeError("Trace a Bone or Parameter")
+    def explain(self, target: Parameter | Bone | Slot | Mesh) -> Steps[tuple[Trace, ...]]:
+        """Trace a parameter, rotation, slot choice or sequence alongside the solved pose."""
+        if not isinstance(target, (Parameter, Bone, Slot, Mesh)):
+            raise TypeError("Trace a Bone, Parameter, Slot or sequence Mesh")
         if target._model != self._motion._model:
             raise ValueError("Resolve target from the same Model")
         bones = (target.id,) if isinstance(target, Bone) else ()
@@ -458,6 +480,7 @@ class Pose:
                 ("bones", bs),
                 ("parameters", ps),
                 ("slots", ss),
+                ("sequences", True),
                 ("drawables", drawables),
             )
             if x is None or x
@@ -488,6 +511,9 @@ class Pose:
                         for s in row["slots"]
                         if ss is None or s["slot_id"] in ss
                     }
+                ),
+                MappingProxyType(
+                    {id: SequencePose(**data) for id, data in row["sequences"].items()}
                 ),
                 MappingProxyType(
                     {

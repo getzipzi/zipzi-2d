@@ -11179,6 +11179,23 @@
           "rust_name": "ApplyRotation"
         },
         {
+          "doc": "Disconnect one Character sequence or slot application. Keep its motion call.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_discrete",
+          "rust_name": "RemoveDiscrete"
+        },
+        {
           "doc": "Remove one character rotation offset and its unshared export.",
           "fields": [
             {

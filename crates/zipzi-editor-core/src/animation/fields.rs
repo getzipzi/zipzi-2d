@@ -143,6 +143,17 @@ impl Editor {
         let frame = self.viewport_presentation(self.primary_viewport_id()?)?;
         let geometry = &frame.animation_geometry.as_ref()?.0;
         let model = &geometry.model;
+        if let Some((slot, _)) = model.slot_member(mesh) {
+            let i = model.rig()?.slots.iter().position(|s| s.id == slot.id)?;
+            if slot
+                .members
+                .get(geometry.slot_members.get(i).copied()??)?
+                .target_id()
+                != mesh
+            {
+                return None;
+            }
+        }
         let table = model.mesh_sequence(mesh)?;
         let (source, _) = model.sequence_source(mesh).ok()?;
         Some(
@@ -274,6 +285,20 @@ impl Editor {
     }
 
     pub fn motion_slot_placeholder(&self, slot_id: &str) -> Option<Option<String>> {
+        if let Some((geometry, _)) = self
+            .primary_viewport_id()
+            .and_then(|id| self.viewport_presentation(id))
+            .and_then(|frame| frame.animation_geometry.as_ref())
+            && let Some(i) = geometry
+                .model
+                .rig()?
+                .slots
+                .iter()
+                .position(|slot| slot.id == slot_id)
+            && let Some(value) = geometry.slot_placeholders.get(i)
+        {
+            return Some(value.clone());
+        }
         let model = self.document()?.skeletal_document();
         let slot = model.slot(slot_id)?;
         let Some((clip, time)) = self.active_slot_motion_sample(&model) else {

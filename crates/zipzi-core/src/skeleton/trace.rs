@@ -5,6 +5,10 @@ use serde::Serialize;
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct RigFunctionTrace {
+    #[serde(skip)]
+    pub discrete: Vec<DiscreteWrite>,
+    #[serde(skip)]
+    pub slider_frames: std::collections::BTreeMap<usize, DiscreteWrite>,
     pub solvers: Vec<SolverStep>,
     pub function_steps: Vec<FunctionStep>,
     pub candidates: Vec<ConstraintCandidate>,
@@ -18,6 +22,58 @@ pub struct RigFunctionTrace {
     pub(super) path_points: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
+}
+
+/// Discrete identity stays typed. A missing placeholder explicitly clears the slot.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DiscreteValue {
+    Attachment { placeholder_id: Option<String> },
+    Sequence { frame: usize },
+}
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiscreteWrite {
+    pub application: String,
+    pub target: String,
+    pub seconds: f32,
+    pub key: String,
+    pub key_time: f32,
+    pub value: DiscreteValue,
+    pub overridden: bool,
+}
+
+impl DiscreteWrite {
+    pub fn attachment(app: &str, slot: &str, seconds: f32, key: &super::AttachmentKey) -> Self {
+        Self {
+            application: app.into(),
+            target: slot.into(),
+            seconds,
+            key: key.id.clone(),
+            key_time: key.time,
+            value: DiscreteValue::Attachment {
+                placeholder_id: key.placeholder_id.clone(),
+            },
+            overridden: false,
+        }
+    }
+    pub fn sequence(
+        app: &str,
+        mesh: &str,
+        seconds: f32,
+        keys: &[super::SequenceKey],
+        frame: usize,
+    ) -> Self {
+        let key = &keys[keys.partition_point(|k| k.time <= seconds) - 1];
+        Self {
+            application: app.into(),
+            target: mesh.into(),
+            seconds,
+            key: key.id.clone(),
+            key_time: key.time,
+            value: DiscreteValue::Sequence { frame },
+            overridden: false,
+        }
+    }
 }
 
 /// Evaluation precedes constraint activation. A missing value is an inactive

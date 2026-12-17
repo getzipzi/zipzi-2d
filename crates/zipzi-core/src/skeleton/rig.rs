@@ -714,7 +714,7 @@ impl PreparedRig {
         slots: &[SlotSelection<'_>],
     ) -> Result<Vec<Option<usize>>, Status> {
         let mut result = Vec::with_capacity(self.layout.slots.len());
-        self.select(skin_id, &[], None, slots, &mut result)?;
+        self.select(skin_id, &[], None, slots, &mut result, None)?;
         Ok(result)
     }
 
@@ -727,6 +727,7 @@ impl PreparedRig {
             pose.character_inputs,
             pose.slots,
             &mut out,
+            None,
         )?;
         Ok(out)
     }
@@ -738,6 +739,7 @@ impl PreparedRig {
         driven: Option<&CharacterInputs>,
         slots: &[SlotSelection<'_>],
         selected: &mut Vec<Option<usize>>,
+        choices: Option<&mut Vec<Option<usize>>>,
     ) -> Result<(), Status> {
         let mut skins = Vec::new();
         let setup = if skin_id.is_none() && layers.is_empty() {
@@ -785,6 +787,9 @@ impl PreparedRig {
                         .ok_or_else(|| Status::error("INVALID_RIG_PLACEHOLDER", id))
                 })
                 .transpose()?;
+        }
+        if let Some(choices) = choices {
+            choices.clone_from(selected);
         }
         for (i, key) in selected.iter_mut().enumerate() {
             let bone = self.layout.slots[i].bone;
@@ -1519,6 +1524,7 @@ impl PreparedRig {
             input.character_inputs,
             input.slots,
             &mut scratch.selected,
+            Some(&mut scratch.placeholders),
         )?;
         frame.slot_members.clone_from(&scratch.selected);
         for (slot_index, slot) in self.layout.slots.iter().enumerate() {
@@ -1574,4 +1580,5 @@ pub(crate) struct RigWorkspace {
     locals: Vec<BoneLocal>,
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,
+    pub(crate) placeholders: Vec<Option<usize>>,
 }

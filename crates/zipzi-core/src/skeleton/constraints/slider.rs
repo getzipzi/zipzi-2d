@@ -347,6 +347,14 @@ impl Slider {
                     if let Some(index) = crate::curve::sequence_frame(*n, keys, seconds) {
                         let before = out.sequences.insert(id.clone(), index);
                         observe(before.map(|v| v as f32), index as f32, index as f32)?;
+                        if let Some(t) = functions.as_deref_mut() {
+                            t.slider_frames.insert(
+                                t.writes.len() - 1,
+                                crate::skeleton::DiscreteWrite::sequence(
+                                    app, id, seconds, keys, index,
+                                ),
+                            );
+                        }
                     }
                 }
                 _ => return Err(Status::error("INVALID_SLIDER_OUTPUT", id)),

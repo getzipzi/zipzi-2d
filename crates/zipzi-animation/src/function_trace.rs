@@ -76,6 +76,9 @@ pub struct FunctionTrace {
     pub clip_reads: Vec<Vec<ClipRead>>,
     pub participation: Vec<Participation>,
     pub contributions: Vec<Contribution>,
+    /// Indexed by contribution position. A numeric value cannot represent clear vs no write.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub discrete: std::collections::BTreeMap<usize, zipzi_core::skeleton::DiscreteWrite>,
     #[serde(skip)]
     addresses: HashMap<String, Vec<usize>>,
     #[serde(skip)]
@@ -126,6 +129,7 @@ impl FunctionTrace {
             clip_reads: Vec::new(),
             participation,
             contributions: Vec::new(),
+            discrete: Default::default(),
         }
     }
 
@@ -219,18 +223,65 @@ impl FunctionTrace {
         self.sources.iter().any(|s| {
             matches!(
                 s.kind,
-                K::Slider | K::RigConstraint | K::ConstraintInput | K::Bone
-            ) || matches!(
-                s.channel,
-                Some(
-                    zipzi_core::skeleton::Channel::Constraint(_)
-                        | zipzi_core::skeleton::Channel::Bone(_)
+                K::Slider
+                    | K::RigConstraint
+                    | K::ConstraintInput
+                    | K::Bone
+                    | K::Attachment
+                    | K::Sequence
+            ) || (s.kind == K::Motion && s.channel.is_none())
+                || matches!(
+                    s.channel,
+                    Some(
+                        zipzi_core::skeleton::Channel::Constraint(_)
+                            | zipzi_core::skeleton::Channel::Bone(_)
+                    )
                 )
-            )
         })
     }
 
-    pub(crate) fn rig_writes(&mut self, trace: zipzi_core::skeleton::RigFunctionTrace) {
+    pub(crate) fn discrete_write(
+        &mut self,
+        kind: K,
+        owner: &str,
+        write: zipzi_core::skeleton::DiscreteWrite,
+        activation: Option<usize>,
+        weight: f32,
+    ) {
+        let index = self.contributions.len();
+        self.write(
+            kind,
+            owner,
+            &write.application,
+            Contribution {
+                activation,
+                weight: Some(weight),
+                elapsed: Some(write.seconds),
+                ..Default::default()
+            },
+        );
+        if let Some(c) = self.contributions.get(index) {
+            if write.overridden || weight < 0.5 {
+                self.participation[c.source] = Participation::Overridden;
+            }
+            self.discrete.insert(index, write);
+        }
+    }
+
+    pub(crate) fn rig_writes(&mut self, mut trace: zipzi_core::skeleton::RigFunctionTrace) {
+        for write in std::mem::take(&mut trace.discrete) {
+            let kind = match write.value {
+                zipzi_core::skeleton::DiscreteValue::Sequence { .. } => K::Sequence,
+                zipzi_core::skeleton::DiscreteValue::Attachment { .. } => K::Attachment,
+            };
+            self.discrete_write(
+                kind,
+                zipzi_core::function::CHARACTER_INSTANCE,
+                write,
+                None,
+                1.,
+            );
+        }
         self.constraint_inputs(&trace);
         if !trace.disabled.is_empty() {
             let disabled = trace
@@ -298,6 +349,30 @@ impl FunctionTrace {
                 break;
             };
             let step = &trace.sliders[write.step];
+            if let Some(sample) = trace.slider_frames.remove(&i) {
+                for (&index, prior) in &mut self.discrete {
+                    if prior.target == sample.target {
+                        prior.overridden = true;
+                        self.participation[self.contributions[index].source] =
+                            Participation::Overridden;
+                    }
+                }
+                let index = self.contributions.len();
+                self.write(
+                    K::Slider,
+                    &step.instance,
+                    &write.application,
+                    Contribution {
+                        weight: Some(step.mix),
+                        elapsed: Some(sample.seconds),
+                        ..Default::default()
+                    },
+                );
+                if index < self.contributions.len() {
+                    self.discrete.insert(index, sample);
+                }
+                continue;
+            }
             self.write(
                 K::Slider,
                 &step.instance,
@@ -326,7 +401,10 @@ impl FunctionTrace {
         for (i, c) in self.contributions.iter().enumerate() {
             let s = &self.sources[c.source];
             let mut reads = vec![];
-            if matches!(s.kind, K::Control | K::Bone | K::RigConstraint | K::Shape) {
+            if matches!(
+                s.kind,
+                K::Control | K::Bone | K::RigConstraint | K::Shape | K::Sequence | K::Attachment
+            ) {
                 for (index, id) in s.inputs.iter().enumerate() {
                     if c.input.is_some_and(|n| n != index) {
                         continue;

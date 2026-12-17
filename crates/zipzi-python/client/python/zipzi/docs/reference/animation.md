@@ -47,6 +47,7 @@ Start with [inventory](../guide.md), [functions](../functions.md) or [diagnostic
 - [zipzi.animation.Slot](animation.md#zipzi-animation-slot)
 - [zipzi.animation.SlotOptions](animation.md#zipzi-animation-slotoptions)
 - [zipzi.animation.SlotPose](animation.md#zipzi-animation-slotpose)
+- [zipzi.animation.SequencePose](animation.md#zipzi-animation-sequencepose)
 - [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
 - [zipzi.animation.Trace](animation.md#zipzi-animation-trace)
 - [zipzi.animation.Track](animation.md#zipzi-animation-track)
@@ -309,6 +310,7 @@ class Contribution
 | `weight` | `float \| None` |
 | `after` | `float \| None` |
 | `reason` | `str \| None` |
+| `discrete` | `WireMap \| None` |
 
 Related: [zipzi.animation.Read](animation.md#zipzi-animation-read)
 
@@ -553,9 +555,10 @@ Compare collected fields by stable ID with an absolute tolerance. [Workflow](../
 | `bones` | `Mapping[str, BonePose]` |
 | `parameters` | `Mapping[str, float]` |
 | `slots` | `Mapping[str, SlotPose]` |
+| `sequences` | `Mapping[str, SequencePose]` |
 | `drawables` | `Mapping[str, Drawable]` |
 
-Related: [zipzi.animation.BonePose](animation.md#zipzi-animation-bonepose), [zipzi.animation.Drawable](animation.md#zipzi-animation-drawable), [zipzi.animation.SlotPose](animation.md#zipzi-animation-slotpose), [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
+Related: [zipzi.animation.BonePose](animation.md#zipzi-animation-bonepose), [zipzi.animation.Drawable](animation.md#zipzi-animation-drawable), [zipzi.animation.SequencePose](animation.md#zipzi-animation-sequencepose), [zipzi.animation.SlotPose](animation.md#zipzi-animation-slotpose), [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
 
 <a id="zipzi-animation-frame-compare"></a>
 
@@ -1319,13 +1322,13 @@ Related: [zipzi.animation.Occurrence](animation.md#zipzi-animation-occurrence), 
 ### zipzi.animation.Pose.explain
 
 ```python
-def explain(self, target: Parameter | Bone) -> tuple[Trace, ...]:
+def explain(self, target: Parameter | Bone | Slot | Mesh) -> tuple[Trace, ...]:
     ...
 ```
 
-Trace a parameter or local rotation with the solved world pose. Requires clip_trace_v1.
+Trace a parameter, rotation, slot choice or sequence alongside the solved pose.
 
-Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.Trace](animation.md#zipzi-animation-trace)
+Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.Slot](animation.md#zipzi-animation-slot), [zipzi.animation.Trace](animation.md#zipzi-animation-trace)
 
 <a id="zipzi-animation-pose-observe"></a>
 
@@ -1512,6 +1515,21 @@ class SlotPose
 | `member_id` | `str \| None` |
 | `mesh_id` | `str \| None` |
 
+<a id="zipzi-animation-sequencepose"></a>
+
+## zipzi.animation.SequencePose
+
+```python
+class SequencePose
+```
+
+| Field | Type |
+| --- | --- |
+| `source` | `str` |
+| `frame` | `int` |
+| `image_asset_id` | `str` |
+| `setup` | `bool` |
+
 <a id="zipzi-animation-stamp"></a>
 
 ## zipzi.animation.Stamp
@@ -1543,12 +1561,12 @@ Ordered writes and participation from this exact solve, including the final worl
 | Field | Type |
 | --- | --- |
 | `stamp` | `Stamp` |
-| `target` | `Bone \| Parameter` |
+| `target` | `Bone \| Parameter \| Slot \| Mesh` |
 | `contributions` | `tuple[Contribution, ...]` |
-| `result` | `BonePose \| float` |
+| `result` | `BonePose \| float \| SlotPose \| SequencePose` |
 | `record` | `WireMap` |
 
-Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.BonePose](animation.md#zipzi-animation-bonepose), [zipzi.animation.Contribution](animation.md#zipzi-animation-contribution), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
+Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.BonePose](animation.md#zipzi-animation-bonepose), [zipzi.animation.Contribution](animation.md#zipzi-animation-contribution), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.SequencePose](animation.md#zipzi-animation-sequencepose), [zipzi.animation.Slot](animation.md#zipzi-animation-slot), [zipzi.animation.SlotPose](animation.md#zipzi-animation-slotpose), [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
 
 <a id="zipzi-animation-track"></a>
 

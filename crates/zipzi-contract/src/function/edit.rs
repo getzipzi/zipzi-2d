@@ -295,6 +295,10 @@ pub enum FunctionEdit {
         bone: String,
         weight: FunctionValue,
     },
+    /// Disconnect one Character sequence or slot application. Keep its motion call.
+    RemoveDiscrete {
+        id: String,
+    },
     /// Remove one character rotation offset and its unshared export.
     RemoveRotation {
         id: String,
