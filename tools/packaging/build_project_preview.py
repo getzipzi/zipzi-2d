@@ -81,7 +81,7 @@ def build_windows(output, library):
                     '/DEF:' + str(ROOT / 'native/project-preview/windows/Preview.def'),
                     'ole32.lib', 'windowscodecs.lib', 'gdi32.lib', 'user32.lib', 'uuid.lib',
                     'msimg32.lib', 'advapi32.lib', 'bcrypt.lib', 'ntdll.lib', 'userenv.lib',
-                    'ws2_32.lib', 'dbghelp.lib']
+                    'ws2_32.lib', 'dbghelp.lib', 'Synchronization.lib']
     windows_compile(command, output)
 
 
