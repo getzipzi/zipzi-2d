@@ -6,6 +6,7 @@ checks run on CPU. The final section saves the project and writes the outputs
 the host supports.
 
 For `shot.parameter()`, see [easing with sparse keys](functions.md#ease-a-parameter-track).
+For an image flipbook, start with [mesh sequences](frame-animation.md).
 
 ## Find a blink
 
@@ -18,8 +19,14 @@ sample its extremes and check the visible change. For attachment tracks inspect
 <!-- example: discover-switches -->
 ```python
 from zipzi import values as v
+from zipzi.docs import recipes
 
 model = session.model
+sequences = recipes.inspect_sequences(model)
+for motion, track, mesh in sequences:
+    print(motion.name, track.id, mesh.name, mesh.id, mesh.sequence_frame_count)
+    for key in track.keys:
+        print(key.frame, key.sequence.mode, key.sequence.index, key.sequence.delay)
 switches = []
 for motion in model.motions:
     for track in motion.tracks.filter(kind=v.MotionTrackKind.ATTACHMENT):
@@ -33,7 +40,9 @@ for motion in model.motions:
                 print(key.id, key.frame, key.placeholder_id, frame.slots[slot.id])
 ```
 
-If there are no switches, check [functions and parameter tracks](functions.md).
+If `sequences` contains the blink, [inspect its images and keys](frame-animation.md#inspect-and-edit-an-existing-sequence).
+One playback key can generate many image changes. Sample between keys too.
+If both lists are empty, check [functions and parameter tracks](functions.md).
 When none exist, verify available artwork or controls before creating a blink.
 With multiple switches choose by the printed slot and track IDs. The next
 fragment uses the single switch track created in [Functions](functions.md).
@@ -54,9 +63,12 @@ with session.draft("Check independent blink", expected=model.version) as draft:
 ```
 
 For repeated checks, [recipes.py](recipes.py) provides
-`inspect_switches(model)` for all switch positions and
+`inspect_switches(model)` for slot switches, `inspect_sequences(model)` for
+direct mesh image tracks and
 `compare_motion(before, after, tuple(range(91)))` for a publication and a
-live candidate. Capture the earlier frames before publishing if their source
+live candidate. This includes sequence states when available. Use matched PNG
+previews to detect UV changes or new pixels under the same asset ID.
+Capture the earlier frames before publishing if their source
 will expire.
 
 Choose a shorter source interval to start mid-blink. The held selection at
@@ -78,6 +90,9 @@ mappings use `QueryCollection` and decode `BoneRecord.bone`, `Slot` and
 writes a switch. [Functions](functions.md#native-wiring) shows the native
 equivalents of a shared angle and weight. The triangle below shows motion
 creation, sampling and delivery.
+
+For image sequences use `MotionTrackKind.SEQUENCE`, `v.SequenceKey` and
+`ObjectKind.MESH` instead. Read the ordered table from `mesh.sequence`.
 
 ## Start with a keyed bone
 

@@ -1294,6 +1294,8 @@ class QueryMeshSummaries(Query)
 Page mesh metadata in document order without serializing geometry or skinning.
 Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
 and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+Hosts with mesh_sequences_v1 include sequence_frame_count (zero for static meshes)
+and timeline_source (linked source mesh ID, null for an independent timeline).
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

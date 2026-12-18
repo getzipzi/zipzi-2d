@@ -402,6 +402,12 @@ class MotionCurveEditWriteBoneKey(MotionCurveEdit):
 class MotionCurveEditWriteSequenceKey(MotionCurveEdit):
     """Write a playback key on a mesh sequence. Existing track and key IDs
     at this time are preserved. Empty key IDs are allocated on creation.
+    Requires mesh_sequences_v1. A linked mesh writes to its shared timeline.
+
+    Fields:
+    mesh: Mesh ID. Both the selected mesh and its timeline source need a frame table.
+    track_id: Optional stable track ID used only when creating a track.
+    key: Playback mode, offset and timing in clip-local seconds.
     """
     _variant = 'write_sequence_key'
     mesh: str
@@ -1448,7 +1454,14 @@ class ScalarTrack(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceKey(Value):
-    """SequenceKey contract value.
+    """One mesh playback key. Before the first key the track contributes no frame.
+
+    Fields:
+    id: Stable key ID. Leave empty when inserting through WriteSequenceKey.
+    time: Absolute clip-local seconds. Divide an author frame by the motion FPS.
+    mode: Playback within this key's interval, independent of motion looping.
+    index: Zero-based frame for Hold. Other modes start this many steps into playback.
+    delay: Seconds per image. Use 0 for Hold and a positive interval such as 1/12 for playback.
     """
     _type = 'SequenceKey'
     id: str = field(default_factory=lambda: _default(SequenceKey, 'id'))
@@ -1458,7 +1471,9 @@ class SequenceKey(Value):
     delay: float
 
 class SequenceMode(StrEnum):
-    """SequenceMode choices.
+    """Image playback between sequence keys. Hold selects a frame. Once stops
+    at the end, Loop wraps and Pingpong bounces without repeating endpoints.
+    Reverse variants start at the last image before applying the step offset.
     """
     HOLD = 'hold'
     ONCE = 'once'

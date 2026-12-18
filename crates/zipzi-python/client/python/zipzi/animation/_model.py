@@ -215,6 +215,18 @@ class Slot(Named):
 class Mesh(Named):
     summary: WireMap
 
+    @property
+    def sequence_frame_count(self) -> int | None:
+        """Image count without loading geometry. Zero means static, None means unknown on this host."""
+        return self.summary.get("sequence_frame_count")
+
+    @property
+    def sequence_source_id(self) -> str:
+        """Playback address for this mesh, shared by linked members even across skins."""
+        if self.sequence_frame_count is None:
+            raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
+        return self.summary.get("timeline_source") or self.id
+
     @steps
     def record(self) -> Steps[v.Mesh]:
         """Fetch geometry for this mesh only."""
@@ -248,6 +260,14 @@ class Application(Ref):
     def target(self) -> WireMap:
         return self.record["target"]
 
+    @property
+    def sequence_mesh_id(self) -> str | None:
+        """Timeline source mesh ID for a sequence output, otherwise None."""
+        channel = self.target.get("channel")
+        if isinstance(channel, Mapping) and "sequence" in channel:
+            return cast(WireMap, channel)["sequence"]["attachment"]
+        return None
+
     def _supported(self) -> bool:
         channel = self.target.get("channel", {})
         weight = self.record.get(
@@ -261,6 +281,14 @@ class Application(Ref):
 
 
 class Presets(Items[Application]):
+    def for_sequence(self, mesh: Mesh) -> Application:
+        """Select the unique playback output for a mesh or its linked timeline source."""
+        source = mesh.sequence_source_id
+        return self._one(
+            f"sequence={source}",
+            (a for a in self if a._model == mesh._model and a.sequence_mesh_id == source),
+        )
+
     def for_parameter(self, parameter: Parameter) -> Application:
         return self._one(
             f"parameter={parameter.id}",
@@ -361,15 +389,30 @@ class Clock:
 
 @dataclass(frozen=True)
 class Key(Timed):
+    """A direct key. Use sequence for image tracks, placeholder_id for slots and value for curves."""
+
     track: Track
-    record: Any
+    record: v.MotionKey | v.AttachmentKey | v.SequenceKey | v.DrawOrderKey | v.PhysicsResetKey | v.DeformKey
+
+    @property
+    def sequence(self) -> v.SequenceKey:
+        """Read mode, index and delay in seconds. Raises ValueError on other tracks."""
+        if not isinstance(self.record, v.SequenceKey):
+            raise ValueError("Choose a sequence key")
+        return self.record
 
     @property
     def value(self) -> float:
+        """Scalar or curve value. Use key.sequence for a sequence track."""
+        if not isinstance(self.record, v.MotionKey):
+            raise ValueError("Choose a scalar or curve key")
         return self.record.value
 
     @property
     def placeholder_id(self) -> str | None:
+        """Slot placeholder or explicit hide. Use key.sequence for a sequence track."""
+        if not isinstance(self.record, v.AttachmentKey):
+            raise ValueError("Choose an attachment key")
         return self.record.placeholder_id
 
 

@@ -36,9 +36,12 @@ from ._edit import (
     MotionBuilder,
     MotionCall,
     ParameterRef,
+    SequenceStep,
     Signal,
     TrackRef,
     axis,
+    hold,
+    loop,
 )
 from ._pose import (
     BonePose,
@@ -98,10 +101,13 @@ __all__ = [
     "SlotOptions",
     "SlotPose",
     "SequencePose",
+    "SequenceStep",
     "Stamp",
     "Trace",
     "Track",
     "TrackRef",
     "Tracks",
     "axis",
+    "hold",
+    "loop",
 ]

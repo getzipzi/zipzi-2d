@@ -137,6 +137,10 @@ fractional frame before publishing. [Edit and verify a bone curve](animation.md#
 
 ## Read and edit Slot animation
 
+Attachment keys choose placeholders. A mesh can also change images while
+the placeholder stays fixed. Check [mesh sequences](frame-animation.md)
+and the selected skin before assuming a blink is missing.
+
 Discover clips with `QueryMotionSummaries` and tracks with `QueryMotionTracks`.
 These return metadata even for motions whose complete `MotionClip` exceeds a
 control response. A summary includes edit duration, fps, the loop period in

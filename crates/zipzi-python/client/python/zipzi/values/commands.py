@@ -120,7 +120,8 @@ class CommandCreateMeshUnder(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPutMesh(Command):
-    """PutMesh variant of Command.
+    """Replace mesh properties while preserving its frame table. Use EditMeshSequence
+    to change the table or setup frame.
     """
     _variant = 'put_mesh'
     value: meshes.Mesh
@@ -128,6 +129,7 @@ class CommandPutMesh(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandEditMeshSequence(Command):
     """Edit the mesh image sequence and remap authored Hold keys atomically.
+    Requires mesh_sequences_v1. Applies to independent meshes and slot members.
     """
     _variant = 'edit_mesh_sequence'
     mesh: str

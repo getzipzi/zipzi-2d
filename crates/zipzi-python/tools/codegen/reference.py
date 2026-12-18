@@ -155,7 +155,7 @@ def render(generated, definitions, package, sources=None):
     add_page(
         "animation.md", "Animation authoring",
         [("zipzi.animation." + n, public_node(n)) for n in exports(trees["animation/__init__.py"])],
-        "Start with [inventory](../guide.md), [functions](../functions.md) or [diagnostics](../diagnostics.md). "
+        "Start with [inventory](../guide.md), [mesh sequences](../frame-animation.md), [functions](../functions.md) or [diagnostics](../diagnostics.md). "
         "Use Session.model or Draft.model to obtain references. v denotes zipzi.values.",
     )
     value = declarations(trees["_value_codec.py"])["Value"]
@@ -432,7 +432,7 @@ def render(generated, definitions, package, sources=None):
         "",
         "Read installed files with `importlib.resources.files('zipzi').joinpath('docs/reference/index.md').read_text(encoding='utf-8')`. For focused interactive help, use `zipzi.describe('Session.query').format()`.",
         "",
-        " · ".join(dict.fromkeys(DOMAIN_GUIDES.values())),
+        " · ".join(dict.fromkeys(DOMAIN_GUIDES.values())) + " · [Mesh sequences](../frame-animation.md)",
         "",
         "## Pages",
         "",

@@ -69,6 +69,13 @@ class SlotPose:
 
 @dataclass(frozen=True)
 class SequencePose:
+    """Resolved state for one mesh, including unselected slot members.
+
+    source is the playback mesh ID. frame is the zero-based index in this
+    member's own table. image_asset_id identifies that image. setup is true
+    when no playback write supplied an index. Check slots and drawables for visibility.
+    """
+
     source: str
     frame: int
     image_asset_id: str
@@ -83,7 +90,11 @@ class Drawable:
 
 @dataclass(frozen=True)
 class Frame:
-    """Immutable solved pose. Compare explicit fields across sources and selections."""
+    """Immutable solved pose. sequences maps mesh IDs to resolved frames.
+
+    Compare sequences for frame and image changes. Older hosts can omit this
+    field, in which case the mapping is empty and comparison is unavailable.
+    """
 
     stamp: Stamp
     local_time: float
@@ -277,6 +288,7 @@ class Pose:
     _motion: Motion
     _frames: tuple[float, ...]
     _selection: v.ClipSelection | None = None
+    _sequence_filter: bool = False
 
     def only(self, *items: Track | Occurrence) -> Pose:
         """Keep just the listed direct tracks or call paths. Empty means editing baseline."""
@@ -317,7 +329,12 @@ class Pose:
         ) != len(items) or any(b[: len(a)] == a for a, b in zip(paths, paths[1:])):
             raise ValueError("Select each track or call subtree only once")
         return replace(
-            self, _selection=v.ClipSelection(mode=mode, items=tuple(selected))
+            self,
+            _selection=v.ClipSelection(mode=mode, items=tuple(selected)),
+            _sequence_filter=any(
+                isinstance(x, Track) and x.kind == v.MotionTrackKind.SEQUENCE
+                for x in items
+            ),
         )
 
     @steps
@@ -330,7 +347,8 @@ class Pose:
         bones = (target.id,) if isinstance(target, Bone) else ()
         return (
             yield from self._collect(
-                bones, None, lambda stamp, row: _trace(stamp, target, row), target.id
+                bones, None, lambda stamp, row: _trace(stamp, target, row), target.id,
+                sequence_trace=isinstance(target, Mesh),
             )
         )
 
@@ -408,6 +426,8 @@ class Pose:
         view: v.ObservationView | None,
         convert: Callable[[Stamp, Any], T],
         target: str | None = None,
+        *,
+        sequence_trace: bool = False,
     ) -> Steps[tuple[T, ...]]:
         model = self._motion._model
         required = [
@@ -419,6 +439,8 @@ class Pose:
             )
             if arg is not None
         ]
+        if sequence_trace or self._sequence_filter:
+            required.append("mesh_sequences_v1")
         if required:
             caps = yield model._session.runtime.capabilities
             for cap in required:

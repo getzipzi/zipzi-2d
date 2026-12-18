@@ -9,7 +9,7 @@ from .._value_codec import Value, default as _default
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AttachmentSequence(Value):
-    """Ordered image frames available to a mesh slot member.
+    """Ordered images on an independent mesh or a mesh in a slot.
 
     Fields:
     setup: Zero-based frame index selected in the setup pose.
@@ -711,7 +711,7 @@ class ScaleYMode(StrEnum):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceFrame(Value):
-    """Image and vertex data for one frame of a slot member’s image sequence.
+    """Image and vertex data for one frame of a mesh sequence.
 
     Fields:
     asset: ID of the image asset for this frame.

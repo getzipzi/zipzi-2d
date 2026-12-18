@@ -7,6 +7,8 @@ Local or Connected, CPU. These examples use the client with `zipzi.animation`
 `function_rotation_v5` and `function_inspection_v5`. The rig uses an unmapped
 eye slot so you can see the distinction between a selection and a mesh.
 [Add artwork and skins](rig.md) for a visible blink.
+For a blink that swaps images on a single mesh, follow
+[Drive a blink with a parameter](frame-animation.md#drive-a-blink-with-a-parameter).
 
 ## One control and a head
 

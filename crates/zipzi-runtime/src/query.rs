@@ -142,6 +142,8 @@ impl Record for SlotMember {
 #[derive(Serialize)]
 struct MeshSummary<'a> {
     id: &'a str,
+    sequence_frame_count: usize,
+    timeline_source: Option<&'a str>,
     name: &'a str,
     part_id: &'a str,
     texture_asset_id: &'a zipzi_contract::scene_reference::SceneReference,
@@ -150,8 +152,8 @@ struct MeshSummary<'a> {
     base_bounds: Option<[f32; 4]>,
 }
 
-impl<'a> From<&'a Mesh> for MeshSummary<'a> {
-    fn from(mesh: &'a Mesh) -> Self {
+impl<'a> MeshSummary<'a> {
+    fn new(mesh: &'a Mesh, timeline_source: Option<&'a str>) -> Self {
         let base_bounds = mesh.base_positions.split_first().map(|(first, rest)| {
             rest.iter()
                 .fold([first.x, first.y, first.x, first.y], |bounds, p| {
@@ -165,6 +167,8 @@ impl<'a> From<&'a Mesh> for MeshSummary<'a> {
         });
         Self {
             id: &mesh.id,
+            sequence_frame_count: mesh.sequence.as_ref().map_or(0, |s| s.frames.len()),
+            timeline_source,
             name: &mesh.name,
             part_id: &mesh.part_id,
             texture_asset_id: &mesh.texture_asset_id,
@@ -458,18 +462,26 @@ pub(crate) fn read(
     let s = snapshot.snapshot.document();
     let mut remaining = max_bytes;
     let value = match query {
-        Query::MeshSummaries { offset, limit } => record_page(
-            s.mesh_order()
-                .get(offset..)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|id| s.mesh(id))
-                .map(MeshSummary::from),
-            ObjectKind::Mesh,
-            offset,
-            limit,
-            &mut remaining,
-        )?,
+        Query::MeshSummaries { offset, limit } => {
+            let links = s
+                .rig()
+                .into_iter()
+                .flat_map(|rig| rig.members())
+                .filter_map(|m| Some((m.target_id(), m.timeline_source()?)))
+                .collect::<std::collections::HashMap<_, _>>();
+            record_page(
+                s.mesh_order()
+                    .get(offset..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|id| s.mesh(id))
+                    .map(|mesh| MeshSummary::new(mesh, links.get(mesh.id.as_str()).copied())),
+                ObjectKind::Mesh,
+                offset,
+                limit,
+                &mut remaining,
+            )?
+        }
         Query::CollectionCapabilities { target } => {
             bounded(&s.collection_capabilities(&target)?, &mut remaining)?
         }

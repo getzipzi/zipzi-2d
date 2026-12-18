@@ -8,7 +8,12 @@ Use `AuthoringSession::edit` for a synchronous batch. For previews or background
 
 [Authoring API, ownership and project I/O](AUTHORING.md) · [Runtime host](../zipzi-runtime/README.md) · [Adaptive mesh generation](src/adaptive_mesh/README.md)
 
+The [frame animation example](examples/frame_animation.rs) builds a two-image
+loop in memory and checks the resolved texture at four sample times. See
+[mesh sequences](AUTHORING.md#mesh-sequences) for editing and playback rules.
+
 ```sh
+cargo run --locked -p zipzi-sdk --example frame_animation
 cargo run --locked -p zipzi-sdk --example native_authoring -- INPUT.zipzi NEW_OUTPUT.zipzi
 ./tools/test-sdk.sh fast
 cargo test --locked -p zipzi-sdk --doc

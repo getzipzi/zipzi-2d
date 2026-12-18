@@ -314,6 +314,44 @@ class Values(unittest.TestCase):
 
 
 class Lifecycle(AnimationCases, ObservationCases):
+    def test_documented_frame_animation(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from zipzi.docs.recipes import compare_motion
+
+        with self.factory() as runtime, redirect_stdout(StringIO()):
+            scope = {'__name__': 'installed_examples'}
+            for name in ('create-sequence', 'inspect-sequence', 'reorder-sequence',
+                         'drive-sequence', 'run-sequence'):
+                exec(installed_example('frame-animation.md', name), scope)
+            scope['run'](runtime)
+            session = runtime.sessions.create()
+            mesh, _ = scope['create_sequence'](session)
+            scope['session'] = session
+            exec(installed_example('animation.md', 'discover-switches'), scope)
+            self.assertEqual(scope['switches'], [])
+            self.assertEqual({(motion.name, source.id) for motion, _, source in scope['sequences']},
+                             {('Flash', mesh), ('Blink', mesh)})
+            # Replacing only the image keeps the frame index and all vertices unchanged.
+            model = session.model
+            target = model.meshes.by_id(mesh)
+            red, blue = target.record().sequence.frames
+            edit = model.edit()
+            edit.sequence(target, images=[
+                v.MeshSequenceFrameExisting(index=0, replacement=blue),
+                v.MeshSequenceFrameExisting(index=1),
+            ])
+            with session.draft() as draft:
+                edit.apply(draft)
+                diff = compare_motion(model.motions["Flash"], draft.model.motions["Flash"], (0,))
+                self.assertEqual(diff.path, ("sequences", mesh, "image_asset_id"))
+                self.assertEqual((diff.left, diff.right), (red.asset, blue.asset))
+                draft.cancel()
+        for path in ('animation.Edit.sequence', 'animation.MotionBuilder.sequence',
+                     'animation.Key.sequence', 'animation.SequencePose', 'values.SequenceKey'):
+            self.assertIn('frame-animation.md', zipzi.describe(path).format())
+        self.assertIn('Seconds per image', zipzi.describe('values.SequenceKey').documentation)
+
     def test_documented_animation_authoring(self):
         from contextlib import redirect_stdout
         from io import StringIO

@@ -78,6 +78,9 @@ pub use zipzi_contract::document::{
 };
 pub use zipzi_core::state::ReferenceOutcome;
 
-pub use zipzi_contract::authoring::{GeometrySpace, MeshCreateSpec};
+pub use zipzi_contract::authoring::{
+    GeometrySpace, MeshCreateSpec, MeshSequenceEdit, MeshSequenceFrame, MeshSequenceRedirect,
+};
+pub use zipzi_contract::skeleton::{SequenceFrame, SequenceKey, SequenceMode};
 
 pub use zipzi_contract::kernel_commands::{Command, CommandOutcome, ImageInput, ObjectAddress};

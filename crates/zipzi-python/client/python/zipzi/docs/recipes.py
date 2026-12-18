@@ -3,6 +3,7 @@
 Open an existing document with open_or_attach. Build textured geometry with
 create_scene or adapt a PSD layer with psd_layer_remesh (docs/guide.md).
 For rig setup, skin switching and binding, see docs/rig.md and docs/skinning.md.
+For image animation use inspect_sequences and docs/frame-animation.md.
 
 For a bone animation, edit_bone_bezier changes one outgoing key interval in a
 Draft. sample_clip_frames reads the solved pose on the authored frame grid.
@@ -390,7 +391,7 @@ def create_scene(session: zipzi.Session) -> tuple[str, str, str]:
 
 
 def inspect_switches(model: zipzi.animation.Model) -> tuple[tuple[str, str, str, float, zipzi.animation.SlotPose], ...]:
-    """List motion, track, slot, author frame and resolved state for each direct switch."""
+    """List direct slot switches. Check inspect_sequences separately for image changes."""
     rows: list[tuple[str, str, str, float, zipzi.animation.SlotPose]] = []
     slots = model.slots
     for motion in model.describe().motions:
@@ -405,13 +406,37 @@ def inspect_switches(model: zipzi.animation.Model) -> tuple[tuple[str, str, str,
     return tuple(rows)
 
 
+def inspect_sequences(
+    model: zipzi.animation.Model,
+) -> tuple[tuple[zipzi.animation.Motion, zipzi.animation.Track, zipzi.animation.Mesh], ...]:
+    """Find direct image tracks and their source meshes without fetching geometry.
+
+    Inspect motion.calls and model.applications separately for reused outputs.
+    """
+    meshes = model.meshes
+    rows: list[tuple[zipzi.animation.Motion, zipzi.animation.Track, zipzi.animation.Mesh]] = []
+    for motion in model.motions:
+        for track in motion.tracks.filter(kind=v.MotionTrackKind.SEQUENCE):
+            if track.target_id is None:
+                raise ValueError(f"Missing mesh for sequence track {track.id}")
+            rows.append((motion, track, meshes.by_id(track.target_id)))
+    return tuple(rows)
+
+
 def compare_motion(before: zipzi.animation.Motion, after: zipzi.animation.Motion,
                    frames: tuple[float, ...]) -> zipzi.animation.Difference | None:
-    """Compare visible poses at paired positions on two still-readable sources."""
+    """Compare pose data including sequence states on hosts that return them.
+
+    Includes unselected sequence members. Compare rendered pixels separately
+    for UV edits or changes to image content under the same asset ID.
+    """
     left = before.at(frames).sample(bones=None, drawables=True)
     right = after.at(frames).sample(bones=None, drawables=True)
     for a, b in zip(left, right, strict=True):
-        if difference := a.compare(b, fields=("bones", "slots", "drawables")):
+        fields = ["bones", "slots", "drawables"]
+        if a.sequences or b.sequences:
+            fields.append("sequences")
+        if difference := a.compare(b, fields=fields):
             return difference
     return None
 
@@ -578,6 +603,15 @@ def _sample(session: zipzi.Session, request: v.SampleRequest, source: v.QuerySou
         return result
 
     return _run_steps(steps())
+
+
+def sample_parameters(
+    session: zipzi.Session, values: tuple[Mapping[str, float], ...], *,
+    source: v.QuerySource | None = None,
+) -> Mapping[str, Any]:
+    """Solve Character inputs by parameter ID without starting a motion player."""
+    request = v.SampleRequest(input=v.SampleInputParameters(values=values))
+    return _sample(session, request, source)
 
 
 def sample_clip_frames(

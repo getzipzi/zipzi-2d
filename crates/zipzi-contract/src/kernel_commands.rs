@@ -338,10 +338,14 @@ pub enum MotionCurveEdit {
     },
     /// Write a playback key on a mesh sequence. Existing track and key IDs
     /// at this time are preserved. Empty key IDs are allocated on creation.
+    /// Requires mesh_sequences_v1. A linked mesh writes to its shared timeline.
     WriteSequenceKey {
+        /// Mesh ID. Both the selected mesh and its timeline source need a frame table.
         mesh: String,
+        /// Optional stable track ID used only when creating a track.
         #[serde(default)]
         track_id: Option<String>,
+        /// Playback mode, offset and timing in clip-local seconds.
         key: crate::skeleton::SequenceKey,
     },
     /// Select a Slot placeholder at clip-local seconds. None writes a hide key.
@@ -552,10 +556,13 @@ pub enum Command {
         #[serde(default)]
         skin: Option<String>,
     },
+    /// Replace mesh properties while preserving its frame table. Use EditMeshSequence
+    /// to change the table or setup frame.
     PutMesh {
         value: Mesh,
     },
     /// Edit the mesh image sequence and remap authored Hold keys atomically.
+    /// Requires mesh_sequences_v1. Applies to independent meshes and slot members.
     EditMeshSequence {
         mesh: String,
         edit: MeshSequenceEdit,

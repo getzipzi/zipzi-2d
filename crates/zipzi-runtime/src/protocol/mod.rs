@@ -213,6 +213,7 @@ impl Protocol {
             "clip_samples",
             "motion_track_queries",
             "slot_attachment_keys",
+            "mesh_sequences_v1",
             "project_export",
             "spine_export_preflight_v1",
         ];

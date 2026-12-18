@@ -78,6 +78,32 @@ after every publication and fetch a fresh `draft.model` after any native
 commands. Compare original motion records separately from bones, slots and
 visible drawables. Parameter metadata can grow while pixels stay identical.
 
+## Sequence problems
+
+Start with [a two-image trial](frame-animation.md#inspect-and-edit-an-existing-sequence).
+Read `frame.sequences[mesh.id]` for the final index and image asset. A mesh
+can have a sequence state while hidden. Check `frame.slots[slot.id].mesh_id`
+for a slot member and request `sample(drawables=True)` for visible geometry.
+For linked members check `state.source` and the member's own frame count.
+
+Use `pose.explain(mesh)` with `clip_trace_v1`. Inspect `c.reason` and, for
+executed writes, `c.discrete["key"]`, `c.discrete["seconds"]` and
+`c.discrete["overridden"]`. Before its first key a track supplies no index.
+Character can override setup, Motion can override Character and a matching
+Slider can override Motion. Muting a track leaves other layers active.
+Use `recipes.sample_parameters` to isolate Character from the player.
+
+| Symptom or error | Check |
+| --- | --- |
+| UNSUPPORTED_OPERATION | Check `mesh_sequences_v1` for image tracks, `clip_selection_v1` for filtering and `clip_trace_v1` for tracing. Older full samples may omit sequences. |
+| MESH_SEQUENCE_REQUIRES_EDIT | Keep the table unchanged in PutMesh. Use `edit.sequence` or CommandEditMeshSequence. |
+| MISSING_MESH_SEQUENCE | Verify the target and its shared timeline source both have tables before writing keys. |
+| INVALID_SEQUENCE_KEY | Check the Hold index against the source count and use positive seconds per image for playback. |
+| SEQUENCE_SETUP_IN_USE or SEQUENCE_FRAME_IN_USE | Retain the old frame or redirect its old index to a valid new index. |
+| SEQUENCE_IN_USE or SEQUENCE_SOURCE_IN_USE | Remove readers or detach linked tables before clearing the source. |
+| SHARED_SEQUENCE_CONFLICT | Inspect all targets of the shared key before reordering frames. Separate conflicting readers first. |
+| OBJECT_LOCKED | Check the mesh, slot, track and affected keys before retrying in a new Draft. |
+
 ## The host rejected a request
 
 - **RESOURCE_LIMIT**. Use mesh summaries, request individual geometry only

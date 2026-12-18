@@ -486,6 +486,8 @@ class MeshSequenceEdit(Value)
 Replace a mesh's ordered frames in one edit. Previous indices always refer
 to the original table, even when the same image occurs more than once.
 
+Redirect removed frame references explicitly. [Workflow](../frame-animation.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `frames` | `tuple[MeshSequenceFrame, ...]` | Required | Empty removes the sequence once all readers have been disconnected. |

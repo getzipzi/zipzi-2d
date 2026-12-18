@@ -801,7 +801,7 @@
       ]
     },
     "AttachmentSequence": {
-      "doc": "Ordered image frames available to a mesh slot member.",
+      "doc": "Ordered images on an independent mesh or a mesh in a slot.",
       "fields": [
         {
           "doc": "Zero-based frame index selected in the setup pose.",
@@ -3694,6 +3694,7 @@
           "rust_name": "CreateMeshUnder"
         },
         {
+          "doc": "Replace mesh properties while preserving its frame table. Use EditMeshSequence\nto change the table or setup frame.",
           "fields": [
             {
               "doc": "",
@@ -3711,7 +3712,7 @@
           "rust_name": "PutMesh"
         },
         {
-          "doc": "Edit the mesh image sequence and remap authored Hold keys atomically.",
+          "doc": "Edit the mesh image sequence and remap authored Hold keys atomically.\nRequires mesh_sequences_v1. Applies to independent meshes and slot members.",
           "fields": [
             {
               "doc": "",
@@ -15020,10 +15021,10 @@
           "rust_name": "WriteBoneKey"
         },
         {
-          "doc": "Write a playback key on a mesh sequence. Existing track and key IDs\nat this time are preserved. Empty key IDs are allocated on creation.",
+          "doc": "Write a playback key on a mesh sequence. Existing track and key IDs\nat this time are preserved. Empty key IDs are allocated on creation.\nRequires mesh_sequences_v1. A linked mesh writes to its shared timeline.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Mesh ID. Both the selected mesh and its timeline source need a frame table.",
               "name": "mesh",
               "rust_name": "mesh",
               "shape": {
@@ -15033,7 +15034,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Optional stable track ID used only when creating a track.",
               "name": "track_id",
               "rust_name": "track_id",
               "shape": {
@@ -15045,7 +15046,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Playback mode, offset and timing in clip-local seconds.",
               "name": "key",
               "rust_name": "key",
               "shape": {
@@ -25027,7 +25028,7 @@
           "rust_name": "Summary"
         },
         {
-          "doc": "Page mesh metadata in document order without serializing geometry or skinning.\nEach value contains id, name, part_id, texture_asset_id, draw_order, enabled,\nand optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.",
+          "doc": "Page mesh metadata in document order without serializing geometry or skinning.\nEach value contains id, name, part_id, texture_asset_id, draw_order, enabled,\nand optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.\nHosts with mesh_sequences_v1 include sequence_frame_count (zero for static meshes)\nand timeline_source (linked source mesh ID, null for an independent timeline).",
           "fields": [
             {
               "doc": "",
@@ -32588,7 +32589,7 @@
       ]
     },
     "SequenceFrame": {
-      "doc": "Image and vertex data for one frame of a slot member’s image sequence.",
+      "doc": "Image and vertex data for one frame of a mesh sequence.",
       "fields": [
         {
           "doc": "ID of the image asset for this frame.",
@@ -32636,10 +32637,11 @@
       "tuple": false
     },
     "SequenceKey": {
+      "doc": "One mesh playback key. Before the first key the track contributes no frame.",
       "fields": [
         {
           "default": "",
-          "doc": "",
+          "doc": "Stable key ID. Leave empty when inserting through WriteSequenceKey.",
           "name": "id",
           "rust_name": "id",
           "shape": {
@@ -32648,7 +32650,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Absolute clip-local seconds. Divide an author frame by the motion FPS.",
           "name": "time",
           "rust_name": "time",
           "shape": {
@@ -32657,7 +32659,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Playback within this key's interval, independent of motion looping.",
           "name": "mode",
           "rust_name": "mode",
           "shape": {
@@ -32667,7 +32669,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Zero-based frame for Hold. Other modes start this many steps into playback.",
           "name": "index",
           "rust_name": "index",
           "shape": {
@@ -32676,7 +32678,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Seconds per image. Use 0 for Hold and a positive interval such as 1/12 for playback.",
           "name": "delay",
           "rust_name": "delay",
           "shape": {
@@ -32692,47 +32694,55 @@
     },
     "SequenceMode": {
       "content": null,
+      "doc": "Image playback between sequence keys. Hold selects a frame. Once stops\nat the end, Loop wraps and Pingpong bounces without repeating endpoints.\nReverse variants start at the last image before applying the step offset.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::animation::SequenceMode",
       "tag": null,
       "variants": [
         {
+          "doc": "Display the indexed frame until the next key.",
           "fields": [],
           "form": "unit",
           "name": "hold",
           "rust_name": "Hold"
         },
         {
+          "doc": "Advance to the last frame and stay there.",
           "fields": [],
           "form": "unit",
           "name": "once",
           "rust_name": "Once"
         },
         {
+          "doc": "Advance and wrap to the first frame.",
           "fields": [],
           "form": "unit",
           "name": "loop",
           "rust_name": "Loop"
         },
         {
+          "doc": "Alternate directions without repeating either endpoint.",
           "fields": [],
           "form": "unit",
           "name": "pingpong",
           "rust_name": "Pingpong"
         },
         {
+          "doc": "Count back from the last frame and stop at the first.",
           "fields": [],
           "form": "unit",
           "name": "onceReverse",
           "rust_name": "OnceReverse"
         },
         {
+          "doc": "Count back from the last frame and wrap.",
           "fields": [],
           "form": "unit",
           "name": "loopReverse",
           "rust_name": "LoopReverse"
         },
         {
+          "doc": "Bounce starting at the last frame.",
           "fields": [],
           "form": "unit",
           "name": "pingpongReverse",

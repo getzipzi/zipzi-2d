@@ -274,7 +274,8 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandPutMesh(Command)
 ```
 
-PutMesh variant of Command.
+Replace mesh properties while preserving its frame table. Use EditMeshSequence
+to change the table or setup frame.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -291,6 +292,9 @@ class CommandEditMeshSequence(Command)
 ```
 
 Edit the mesh image sequence and remap authored Hold keys atomically.
+Requires mesh_sequences_v1. Applies to independent meshes and slot members.
+
+Use mesh_sequences_v1 for frame table edits. [Workflow](../frame-animation.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

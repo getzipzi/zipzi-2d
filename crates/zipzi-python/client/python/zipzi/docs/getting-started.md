@@ -16,6 +16,9 @@ separate host: it does not attach to documents already open in the Editor.
 Editor-specific services require a Connected Editor; inspect
 `runtime.capabilities()` before using optional services.
 
+For [image sequences on a mesh](frame-animation.md), check for
+`mesh_sequences_v1`. The example builds its own two images and runs on CPU.
+
 ## Inspect an existing project
 
 Local, read-only. Run this script with the absolute path to a project copy.

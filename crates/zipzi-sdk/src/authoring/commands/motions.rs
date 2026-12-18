@@ -1,6 +1,8 @@
 use super::*;
 use zipzi_core::document::MotionClip;
 impl Commands<'_> {
+    /// Install or reorder a mesh's image table before writing sequence keys.
+    /// Use retained frames and redirects to preserve setup and Hold references.
     pub fn edit_mesh_sequence(
         &mut self,
         mesh: &str,

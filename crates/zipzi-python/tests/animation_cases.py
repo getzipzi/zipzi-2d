@@ -556,6 +556,113 @@ class AnimationCases:
             with self.assertRaisesRegex(ValueError, "collected"):
                 legacy.compare(current, fields=["sequences"])
 
+    def test_sequence_builder_modes_and_guards(self):
+        from zipzi import animation as a
+        from zipzi.docs import recipes
+
+        with self.factory() as runtime:
+            self.assertIn("mesh_sequences_v1", runtime.capabilities())
+            s = runtime.sessions.create()
+            _, mesh_id, red = recipes.create_scene(s)
+            model = s.model
+            mesh = model.meshes.by_id(mesh_id)
+            self.assertEqual(mesh.sequence_frame_count, 0)
+            edit = model.edit()
+            with self.assertRaises(TypeError):
+                edit.sequence(mesh, images=red)
+            with self.assertRaises(ValueError):
+                edit.sequence(mesh, images=[red], setup=1)
+            edit.sequence(mesh, images=[red] * 3)
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                edit.sequence(mesh, images=[])
+            for fps in (0, -1, float("nan"), float("inf")):
+                with self.assertRaises(ValueError):
+                    a.loop(fps=fps)
+            with self.assertRaises(ValueError):
+                a.hold(-1)
+            mode = v.SequenceMode
+            expected = {
+                mode.HOLD: [0, 0, 0, 0, 0],
+                mode.ONCE: [0, 1, 2, 2, 2],
+                mode.LOOP: [0, 1, 2, 0, 1],
+                mode.PINGPONG: [0, 1, 2, 1, 0],
+                mode.ONCE_REVERSE: [2, 1, 0, 0, 0],
+                mode.LOOP_REVERSE: [2, 1, 0, 2, 1],
+                mode.PINGPONG_REVERSE: [2, 1, 0, 1, 2],
+            }
+            for kind in mode:
+                shot = edit.motion(kind.value, fps=30, end_frame=30)
+                step = a.hold(0) if kind == mode.HOLD else a.SequenceStep(mode=kind, fps=12)
+                with self.assertRaises(ValueError):
+                    shot.sequence(mesh, {31: step})
+                shot.sequence(mesh, {0: step})
+                with self.assertRaisesRegex(ValueError, "Duplicate"):
+                    shot.sequence(mesh, {1: step})
+            with s.draft() as d:
+                edit.apply(d)
+            model = s.model
+            self.assertEqual(model.meshes.by_id(mesh_id).sequence_frame_count, 3)
+            invalid = model.edit()
+            invalid.motion("Out of bounds", fps=30, end_frame=1).sequence(
+                model.meshes.by_id(mesh_id), {0: a.hold(3)}
+            )
+            with self.assertRaisesRegex(zipzi.SdkFailure, "INVALID_SEQUENCE_KEY"), s.draft() as d:
+                invalid.apply(d)
+            self.assertEqual(s.model.version, model.version)
+            for kind, frames in expected.items():
+                samples = model.motions[kind.value].at([0, 2.5, 5, 7.5, 10]).sample()
+                self.assertEqual([f.sequences[mesh_id].frame for f in samples], frames)
+            (track,) = model.motions["loop"].tracks
+            key = track.keys.at_frame(0)
+            with self.assertRaises(ValueError):
+                _ = key.value
+            with self.assertRaises(ValueError):
+                _ = key.placeholder_id
+            edit = model.edit()
+            with self.assertRaises(ValueError):
+                edit.set_sequence_key(key, index=1, step=a.hold(1))
+            edit.set_sequence_key(key, step=a.hold(2))
+            with self.assertRaisesRegex(ValueError, "repeated"):
+                edit.set_sequence_key(key, index=1)
+            with s.draft() as d:
+                edit.apply(d)
+                trial = d.model.motions["loop"]
+                updated = trial.tracks.by_id(track.id).keys.by_id(key.id).sequence
+                self.assertEqual((updated.mode, updated.index, updated.delay), (mode.HOLD, 2, 0))
+                d.cancel()
+            edit = model.edit()
+            edit.sequence(model.meshes.by_id(mesh_id),
+                          images=[v.MeshSequenceFrameExisting(index=1)], redirects={0: 0})
+            with s.draft() as d:
+                edit.apply(d)
+                self.assertEqual(d.model.meshes.by_id(mesh_id).sequence_frame_count, 1)
+                d.cancel()
+
+    def test_sequence_support_is_distinct_from_clip_capabilities(self):
+        from zipzi import animation as a
+
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = linked_sequence(s, animated=True)
+            mesh = model.meshes["copy"]
+            motion = model.motions["seq"]
+            (track,) = motion.tracks
+            pose = motion.at(0)
+            edit = model.edit()
+            edit.motion("Trial", fps=30, end_frame=10).sequence(mesh, {0: a.hold(0)})
+            caps = set(runtime.capabilities()) - {"mesh_sequences_v1"}
+            with patch.object(runtime, "capabilities", return_value=tuple(caps)):
+                with self.assertRaisesRegex(zipzi.SdkFailure, "mesh_sequences_v1"):
+                    pose.explain(mesh)
+                with self.assertRaisesRegex(zipzi.SdkFailure, "mesh_sequences_v1"):
+                    pose.only(track).sample()
+                with s.draft() as d:
+                    with self.assertRaisesRegex(zipzi.SdkFailure, "mesh_sequences_v1"):
+                        edit.apply(d)
+                    self.assertEqual(d.source.sequence, 0)
+                    d.cancel()
+                self.assertEqual(len(pose.sample()), 1)
+
     def test_linked_sequence_with_static_source(self):
         with self.factory() as runtime:
             s = runtime.sessions.create()
@@ -607,12 +714,33 @@ class AnimationCases:
             self.assertIsNone(s.model.meshes.by_id(mesh.id).record().sequence)
 
     def test_linked_sequence_traces_source_key(self):
+        from zipzi import animation as a
+
         with self.factory() as runtime:
             s = runtime.sessions.create()
             model = linked_sequence(s, animated=True)
             mesh = model.meshes["copy"]
             clip = model.motions["seq"]
             (track,) = clip.tracks
+            self.assertEqual(mesh.sequence_source_id, track.target_id)
+            self.assertEqual(mesh.sequence_frame_count, 1)
+            preset = clip.presets.for_sequence(mesh)
+            self.assertEqual(preset.sequence_mesh_id, track.target_id)
+            edit = model.edit()
+            parent = edit.motion("Parent", fps=30, end_frame=30)
+            parent.call(clip, at="blink", frames={0: 0, 30: clip.fps}).apply_presets(preset)
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                parent.sequence(mesh, {0: a.hold(0)})
+            with s.draft() as d:
+                edit.apply(d)
+                (result,) = d.model.motions["Parent"].at(15).sample()
+                self.assertEqual(result.sequences[track.target_id].frame, 1)
+                self.assertEqual(result.sequences[mesh.id].frame, 0)
+                candidate = d.model
+                shared = candidate.motions["seq"].tracks.by_id(track.id).keys.at_frame(0)
+                with self.assertRaisesRegex(ValueError, "other readers"):
+                    candidate.edit().set_sequence_key(shared, index=0)
+                d.cancel()
             rows = s.query(
                 v.QueryFunctionSources(object=mesh.id), source=model.source
             ).value

@@ -731,6 +731,9 @@ impl SkeletalEvent {
     }
 }
 
+/// Image playback between sequence keys. Hold selects a frame. Once stops
+/// at the end, Loop wraps and Pingpong bounces without repeating endpoints.
+/// Reverse variants start at the last image before applying the step offset.
 #[derive(
     Clone,
     Copy,
@@ -744,16 +747,24 @@ impl SkeletalEvent {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum SequenceMode {
+    /// Display the indexed frame until the next key.
     #[default]
     Hold,
+    /// Advance to the last frame and stay there.
     Once,
+    /// Advance and wrap to the first frame.
     Loop,
+    /// Alternate directions without repeating either endpoint.
     Pingpong,
+    /// Count back from the last frame and stop at the first.
     OnceReverse,
+    /// Count back from the last frame and wrap.
     LoopReverse,
+    /// Bounce starting at the last frame.
     PingpongReverse,
 }
 
+/// One mesh playback key. Before the first key the track contributes no frame.
 #[derive(
     Clone,
     Debug,
@@ -764,15 +775,20 @@ pub enum SequenceMode {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SequenceKey {
+    /// Stable key ID. Leave empty when inserting through WriteSequenceKey.
     #[serde(default)]
     pub id: String,
+    /// Absolute clip-local seconds. Divide an author frame by the motion FPS.
     pub time: f32,
+    /// Playback within this key's interval, independent of motion looping.
     pub mode: SequenceMode,
+    /// Zero-based frame for Hold. Other modes start this many steps into playback.
     pub index: usize,
+    /// Seconds per image. Use 0 for Hold and a positive interval such as 1/12 for playback.
     pub delay: f32,
 }
 
-/// Image and vertex data for one frame of a slot member’s image sequence.
+/// Image and vertex data for one frame of a mesh sequence.
 #[derive(
     Clone,
     Debug,
@@ -790,7 +806,7 @@ pub struct SequenceFrame {
     /// Optional replacement positions in mesh vertex order.
     pub positions: Option<Vec<Vec2>>,
 }
-/// Ordered image frames available to a mesh slot member.
+/// Ordered images on an independent mesh or a mesh in a slot.
 #[derive(
     Clone,
     Debug,

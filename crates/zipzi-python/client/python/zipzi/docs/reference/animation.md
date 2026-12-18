@@ -4,7 +4,7 @@
 
 [API index](index.md) · [Usage guide](../guide.md)
 
-Start with [inventory](../guide.md), [functions](../functions.md) or [diagnostics](../diagnostics.md). Use Session.model or Draft.model to obtain references. v denotes zipzi.values.
+Start with [inventory](../guide.md), [mesh sequences](../frame-animation.md), [functions](../functions.md) or [diagnostics](../diagnostics.md). Use Session.model or Draft.model to obtain references. v denotes zipzi.values.
 
 - [zipzi.animation.Application](animation.md#zipzi-animation-application)
 - [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref)
@@ -48,12 +48,15 @@ Start with [inventory](../guide.md), [functions](../functions.md) or [diagnostic
 - [zipzi.animation.SlotOptions](animation.md#zipzi-animation-slotoptions)
 - [zipzi.animation.SlotPose](animation.md#zipzi-animation-slotpose)
 - [zipzi.animation.SequencePose](animation.md#zipzi-animation-sequencepose)
+- [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep)
 - [zipzi.animation.Stamp](animation.md#zipzi-animation-stamp)
 - [zipzi.animation.Trace](animation.md#zipzi-animation-trace)
 - [zipzi.animation.Track](animation.md#zipzi-animation-track)
 - [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref)
 - [zipzi.animation.Tracks](animation.md#zipzi-animation-tracks)
 - [zipzi.animation.axis](animation.md#zipzi-animation-axis)
+- [zipzi.animation.hold](animation.md#zipzi-animation-hold)
+- [zipzi.animation.loop](animation.md#zipzi-animation-loop)
 
 <a id="zipzi-animation-application"></a>
 
@@ -78,6 +81,18 @@ class Application
 def target(self) -> WireMap:
     ...
 ```
+
+<a id="zipzi-animation-application-sequence_mesh_id"></a>
+
+### zipzi.animation.Application.sequence_mesh_id
+
+```python
+@property
+def sequence_mesh_id(self) -> str | None:
+    ...
+```
+
+Timeline source mesh ID for a sequence output, otherwise None.
 
 <a id="zipzi-animation-applicationref"></a>
 
@@ -420,6 +435,25 @@ Allocate stable IDs. Return references indexed by explicit runtime ID.
 
 Related: [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.values.ParameterCreateSpec](values-parameters.md#zipzi-values-parametercreatespec)
 
+<a id="zipzi-animation-edit-sequence"></a>
+
+### zipzi.animation.Edit.sequence
+
+```python
+def sequence(self, mesh: Mesh, *, images: Sequence[str | v.MeshSequenceFrame], setup: int | None=None, redirects: Mapping[int, int] | None=None) -> None:
+    ...
+```
+
+Set the ordered image asset IDs for a mesh before any key writes.
+
+Use MeshSequenceFrameExisting to retain previous frame identities.
+redirects maps removed indices to new indices for setup and Hold keys.
+An empty list removes an unused table. Stage one table per mesh per Edit.
+
+Use existing indices to preserve Hold references. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe)
+
 <a id="zipzi-animation-edit-define"></a>
 
 ### zipzi.animation.Edit.define
@@ -468,6 +502,39 @@ Apply Control for ADD/OVERWRITE or Ratio for MULTIPLY.
 
 Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.animation.Signal](animation.md#zipzi-animation-signal), [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend)
 
+<a id="zipzi-animation-edit-drive_sequence"></a>
+
+### zipzi.animation.Edit.drive_sequence
+
+```python
+def drive_sequence(self, motion: Motion, mesh: Mesh, *, at: str, parameter: Parameter | ParameterRef, frames: Mapping[float, float]) -> ApplicationRef:
+    ...
+```
+
+Map parameter coordinates to author frames of one existing sequence.
+
+Creates a Character call named at and routes only the chosen preset.
+No player is required. Motion and Slider writes may override it.
+
+Choose one preset by mesh and map parameter values to author frames. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Motion](animation.md#zipzi-animation-motion), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref)
+
+<a id="zipzi-animation-edit-disconnect_sequence"></a>
+
+### zipzi.animation.Edit.disconnect_sequence
+
+```python
+def disconnect_sequence(self, application: Application) -> None:
+    ...
+```
+
+Remove one Character sequence application, retaining its call and motion.
+
+Find the application by ID on the current model. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.Application](animation.md#zipzi-animation-application)
+
 <a id="zipzi-animation-edit-set_weight"></a>
 
 ### zipzi.animation.Edit.set_weight
@@ -495,6 +562,22 @@ Move one existing bone or parameter key. Opt in to splitting a shared parameter 
 Check curve sharing before moving an existing key. [Workflow](../diagnostics.md)
 
 Related: [zipzi.animation.Key](animation.md#zipzi-animation-key)
+
+<a id="zipzi-animation-edit-set_sequence_key"></a>
+
+### zipzi.animation.Edit.set_sequence_key
+
+```python
+def set_sequence_key(self, key: Key, *, index: int | None=None, step: SequenceStep | None=None) -> None:
+    ...
+```
+
+Update one unshared key in place. Supply index to preserve timing and mode,
+or step to replace playback settings. Indices refer to the staged frame table.
+
+Update an existing unshared playback key. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.Key](animation.md#zipzi-animation-key), [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep)
 
 <a id="zipzi-animation-edit-set_attachment"></a>
 
@@ -543,7 +626,10 @@ Related: [zipzi.Draft](runtime.md#zipzi-draft)
 class Frame
 ```
 
-Immutable solved pose. Compare explicit fields across sources and selections.
+Immutable solved pose. sequences maps mesh IDs to resolved frames.
+
+Compare sequences for frame and image changes. Older hosts can omit this
+field, in which case the mapping is empty and comparison is unavailable.
 
 Compare collected fields by stable ID with an absolute tolerance. [Workflow](../diagnostics.md)
 
@@ -662,6 +748,8 @@ Resolve one stable ID within this collection.
 class Key
 ```
 
+A direct key. Use sequence for image tracks, placeholder_id for slots and value for curves.
+
 Save the motion, track and key IDs before reopening. [Workflow](../diagnostics.md)
 
 | Field | Type |
@@ -670,9 +758,25 @@ Save the motion, track and key IDs before reopening. [Workflow](../diagnostics.m
 | `time` | `float` |
 | `frame` | `float` |
 | `track` | `Track` |
-| `record` | `Any` |
+| `record` | `v.MotionKey \| v.AttachmentKey \| v.SequenceKey \| v.DrawOrderKey \| v.PhysicsResetKey \| v.DeformKey` |
 
-Related: [zipzi.animation.Track](animation.md#zipzi-animation-track)
+Related: [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey), [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+
+<a id="zipzi-animation-key-sequence"></a>
+
+### zipzi.animation.Key.sequence
+
+```python
+@property
+def sequence(self) -> v.SequenceKey:
+    ...
+```
+
+Read mode, index and delay in seconds. Raises ValueError on other tracks.
+
+Read the playback mode, index and delay in seconds. [Workflow](../frame-animation.md)
+
+Related: [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
 
 <a id="zipzi-animation-key-value"></a>
 
@@ -684,6 +788,8 @@ def value(self) -> float:
     ...
 ```
 
+Scalar or curve value. Use key.sequence for a sequence track.
+
 <a id="zipzi-animation-key-placeholder_id"></a>
 
 ### zipzi.animation.Key.placeholder_id
@@ -693,6 +799,8 @@ def value(self) -> float:
 def placeholder_id(self) -> str | None:
     ...
 ```
+
+Slot placeholder or explicit hide. Use key.sequence for a sequence track.
 
 <a id="zipzi-animation-keys"></a>
 
@@ -741,11 +849,37 @@ Related: [zipzi.animation.Keys](animation.md#zipzi-animation-keys)
 class Mesh
 ```
 
+Check sequence_frame_count before fetching geometry. [Workflow](../frame-animation.md)
+
 | Field | Type |
 | --- | --- |
 | `id` | `str` |
 | `name` | `str` |
 | `summary` | `WireMap` |
+
+<a id="zipzi-animation-mesh-sequence_frame_count"></a>
+
+### zipzi.animation.Mesh.sequence_frame_count
+
+```python
+@property
+def sequence_frame_count(self) -> int | None:
+    ...
+```
+
+Image count without loading geometry. Zero means static, None means unknown on this host.
+
+<a id="zipzi-animation-mesh-sequence_source_id"></a>
+
+### zipzi.animation.Mesh.sequence_source_id
+
+```python
+@property
+def sequence_source_id(self) -> str:
+    ...
+```
+
+Playback address for this mesh, shared by linked members even across skins.
 
 <a id="zipzi-animation-mesh-record"></a>
 
@@ -1049,6 +1183,21 @@ def bone(self, bone: Bone, channel: v.BoneChannel, keys: Mapping[float, float]) 
 Write local offsets (degrees for rotation and shear) or scale multipliers.
 
 Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref), [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
+
+<a id="zipzi-animation-motionbuilder-sequence"></a>
+
+### zipzi.animation.MotionBuilder.sequence
+
+```python
+def sequence(self, mesh: Mesh, keys: Mapping[float, SequenceStep]) -> TrackRef:
+    ...
+```
+
+Write hold or playback steps by author frame. Linked members share a track.
+
+Key by author frame. Use mesh_sequences_v1. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref)
 
 <a id="zipzi-animation-motionbuilder-attachment"></a>
 
@@ -1375,6 +1524,21 @@ def by_id(self, id: str) -> T:
 
 Resolve one stable ID within this collection.
 
+<a id="zipzi-animation-presets-for_sequence"></a>
+
+### zipzi.animation.Presets.for_sequence
+
+```python
+def for_sequence(self, mesh: Mesh) -> Application:
+    ...
+```
+
+Select the unique playback output for a mesh or its linked timeline source.
+
+Linked meshes share the source track. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.Application](animation.md#zipzi-animation-application), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh)
+
 <a id="zipzi-animation-presets-for_parameter"></a>
 
 ### zipzi.animation.Presets.for_parameter
@@ -1523,12 +1687,42 @@ class SlotPose
 class SequencePose
 ```
 
+Resolved state for one mesh, including unselected slot members.
+
+source is the playback mesh ID. frame is the zero-based index in this
+member's own table. image_asset_id identifies that image. setup is true
+when no playback write supplied an index. Check slots and drawables for visibility.
+
+Check slots and drawables separately for visibility. [Workflow](../frame-animation.md)
+
 | Field | Type |
 | --- | --- |
 | `source` | `str` |
 | `frame` | `int` |
 | `image_asset_id` | `str` |
 | `setup` | `bool` |
+
+<a id="zipzi-animation-sequencestep"></a>
+
+## zipzi.animation.SequenceStep
+
+```python
+class SequenceStep
+```
+
+Image playback starting at one author frame. Use a zero-based index for
+HOLD or an offset in playback steps for the other six modes. fps is the
+image rate, independent of the motion FPS. Omit it for HOLD.
+
+Pass playback FPS or choose hold(index). [Workflow](../frame-animation.md)
+
+| Field | Type |
+| --- | --- |
+| `mode` | `v.SequenceMode` |
+| `index` | `int` |
+| `fps` | `float \| None` |
+
+Related: [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
 
 <a id="zipzi-animation-stamp"></a>
 
@@ -1657,3 +1851,33 @@ def axis(lo: float, hi: float, *, default: float=0) -> v.DomainControl:
 Non-repeating Control axis with six decimal places.
 
 Related: [zipzi.values.DomainControl](values-common.md#zipzi-values-domaincontrol)
+
+<a id="zipzi-animation-hold"></a>
+
+## zipzi.animation.hold
+
+```python
+def hold(index: int) -> SequenceStep:
+    ...
+```
+
+Hold this zero-based image index until the next sequence key.
+
+Use a zero-based frame index. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep)
+
+<a id="zipzi-animation-loop"></a>
+
+## zipzi.animation.loop
+
+```python
+def loop(*, fps: float, index: int=0) -> SequenceStep:
+    ...
+```
+
+Cycle images at the given rate from a playback offset, within the motion.
+
+Set the clip duration to cover the desired cycles. [Workflow](../frame-animation.md)
+
+Related: [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep)

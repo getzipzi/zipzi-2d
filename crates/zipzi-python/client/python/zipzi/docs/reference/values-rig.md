@@ -84,7 +84,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 class AttachmentSequence(Value)
 ```
 
-Ordered image frames available to a mesh slot member.
+Ordered images on an independent mesh or a mesh in a slot.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -1034,7 +1034,7 @@ Response of the Y scale to constrained stretching along X.
 class SequenceFrame(Value)
 ```
 
-Image and vertex data for one frame of a slot member’s image sequence.
+Image and vertex data for one frame of a mesh sequence.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

@@ -823,12 +823,15 @@ class MotionCurveEditWriteSequenceKey(MotionCurveEdit)
 
 Write a playback key on a mesh sequence. Existing track and key IDs
 at this time are preserved. Empty key IDs are allocated on creation.
+Requires mesh_sequences_v1. A linked mesh writes to its shared timeline.
+
+Use clip-local seconds for key times. [Workflow](../frame-animation.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `mesh` | `str` | Required |  |
-| `track_id` | `str \| None` | `null` (`None`) |  |
-| `key` | `SequenceKey` | Required |  |
+| `mesh` | `str` | Required | Mesh ID. Both the selected mesh and its timeline source need a frame table. |
+| `track_id` | `str \| None` | `null` (`None`) | Optional stable track ID used only when creating a track. |
+| `key` | `SequenceKey` | Required | Playback mode, offset and timing in clip-local seconds. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
 
@@ -2425,15 +2428,17 @@ Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.v
 class SequenceKey(Value)
 ```
 
-SequenceKey contract value.
+One mesh playback key. Before the first key the track contributes no frame.
+
+Native time and delay are seconds. [Workflow](../frame-animation.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `id` | `str` | `""` |  |
-| `time` | `float` | Required |  |
-| `mode` | `SequenceMode` | Required |  |
-| `index` | `int` | Required |  |
-| `delay` | `float` | Required |  |
+| `id` | `str` | `""` | Stable key ID. Leave empty when inserting through WriteSequenceKey. |
+| `time` | `float` | Required | Absolute clip-local seconds. Divide an author frame by the motion FPS. |
+| `mode` | `SequenceMode` | Required | Playback within this key's interval, independent of motion looping. |
+| `index` | `int` | Required | Zero-based frame for Hold. Other modes start this many steps into playback. |
+| `delay` | `float` | Required | Seconds per image. Use 0 for Hold and a positive interval such as 1/12 for playback. |
 
 Related: [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
 
@@ -2445,17 +2450,21 @@ Related: [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
 class SequenceMode(StrEnum)
 ```
 
-SequenceMode choices.
+Image playback between sequence keys. Hold selects a frame. Once stops
+at the end, Loop wraps and Pingpong bounces without repeating endpoints.
+Reverse variants start at the last image before applying the step offset.
+
+Reverse modes count from the last image. [Workflow](../frame-animation.md)
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `HOLD` | `'hold'` |  |
-| `ONCE` | `'once'` |  |
-| `LOOP` | `'loop'` |  |
-| `PINGPONG` | `'pingpong'` |  |
-| `ONCE_REVERSE` | `'onceReverse'` |  |
-| `LOOP_REVERSE` | `'loopReverse'` |  |
-| `PINGPONG_REVERSE` | `'pingpongReverse'` |  |
+| `HOLD` | `'hold'` | Display the indexed frame until the next key. |
+| `ONCE` | `'once'` | Advance to the last frame and stay there. |
+| `LOOP` | `'loop'` | Advance and wrap to the first frame. |
+| `PINGPONG` | `'pingpong'` | Alternate directions without repeating either endpoint. |
+| `ONCE_REVERSE` | `'onceReverse'` | Count back from the last frame and stop at the first. |
+| `LOOP_REVERSE` | `'loopReverse'` | Count back from the last frame and wrap. |
+| `PINGPONG_REVERSE` | `'pingpongReverse'` | Bounce starting at the last frame. |
 
 <a id="zipzi-values-skeletalchannels"></a>
 

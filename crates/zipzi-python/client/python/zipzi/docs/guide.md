@@ -10,6 +10,7 @@ New users: start with [installation and first run](getting-started.md), then
 | What you want to do | Starting point |
 | --- | --- |
 | Discover animation on a character | [Inventory](#inventory-an-unfamiliar-project), [blink](animation.md#find-a-blink), [skin](rig.md#resolve-an-eye-slot) |
+| Animate images with or without a rig | [Create, inspect and drive an image sequence](frame-animation.md) |
 | Apply a curve or reference a timed action | [Functions and motion calls](functions.md) |
 | Ease a turn without adding keys | [Parameter presets and smoothstep](functions.md#ease-a-parameter-track) |
 | Compare snapshots or diagnose an inactive write | [Trace and repair](diagnostics.md) |
@@ -31,7 +32,7 @@ same path in a second Session while the first owns it raises `PROJECT_BUSY`.
 
 The inventory reads summaries before key data and keeps one source across
 pages. A model with zero parameters
-can still move through bones and slot attachments.
+can still move through bones, slot attachments and mesh image sequences.
 
 <!-- example: inventory -->
 ```python
@@ -40,6 +41,10 @@ from zipzi import values as v
 model = session.model
 summary = model.describe()
 print(summary.counts, summary.capabilities)
+if "mesh_sequences_v1" in summary.capabilities:
+    for mesh in model.meshes:
+        if mesh.sequence_frame_count:
+            print(mesh.name, mesh.id, mesh.sequence_frame_count, mesh.sequence_source_id)
 for bone in model.bones.tree():
     print(bone.name, bone.id, bone.parent_id)
 for motion in summary.motions:
