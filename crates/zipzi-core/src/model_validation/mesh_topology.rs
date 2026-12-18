@@ -369,6 +369,40 @@ fn referenced(key: &DeformKey, vertex_id: VertexId) -> Status {
     )
 }
 
+pub(crate) fn transfer_positions(
+    old: &Mesh,
+    new: &Mesh,
+    transfer: &MeshTopologyTransfer,
+    cells: &mut [Arc<Vec<Vec2>>],
+) -> Result<(), Status> {
+    let sources = VertexSources::prepare(old, new, transfer)?;
+    let mapping = new
+        .vertex_ids
+        .iter()
+        .map(|&id| {
+            let weights = sources
+                .iter(id)
+                .map(|(v, w)| (sources.old_slots[&v], w))
+                .collect::<Vec<_>>();
+            if weights.is_empty() {
+                return Err(Status::error("MISSING_VERTEX_SOURCE", id.to_string()));
+            }
+            Ok(weights)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for cell in cells {
+        let next = mapping
+            .iter()
+            .map(|weights| match weights.as_slice() {
+                [(i, 1.)] => Ok(cell[*i]),
+                _ => crate::geometry::extrapolate_vertex_channel(cell, weights),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        *cell = Arc::new(next);
+    }
+    Ok(())
+}
+
 pub(crate) fn transfer_offsets(
     key_id: &str,
     samples: &[MeshVertexOffset],
@@ -640,8 +674,10 @@ impl Model<'_> {
                 transfer: None,
             });
         }
-        let transfer_grid = (!sources.same_addresses() || !transfer.seeds.is_empty())
-            .then(|| (transfer.clone(), remove_content));
+        let transfer_grid = (old.vertex_ids != mesh.vertex_ids
+            || !sources.same_addresses()
+            || !transfer.seeds.is_empty())
+        .then(|| (transfer.clone(), remove_content));
         let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         if let Some(member) = member {
             for target in [member.target_id(), member.deform_source()] {

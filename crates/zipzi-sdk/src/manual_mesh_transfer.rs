@@ -653,7 +653,9 @@ impl<'a> ManualMeshSource<'a> {
         let mut binding = ordinary.cloned();
         if let Some(b) = &mut binding {
             for f in &mut b.keyforms {
-                remap(&mut f.positions)?;
+                if !f.positions.is_empty() {
+                    remap(&mut f.positions)?;
+                }
             }
         }
         let mut blend_bindings: Vec<_> = blends.iter().copied().cloned().collect();
@@ -672,7 +674,7 @@ impl<'a> ManualMeshSource<'a> {
             .collect();
         let mut seeds = HashMap::new();
         let mut skin_extension = HashMap::new();
-        if source.skeletal {
+        if source.skeletal || source.sampled_geometry {
             for (i, ((&vertex, &uv), origin)) in geometry
                 .vertex_ids
                 .iter()

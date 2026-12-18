@@ -25,7 +25,7 @@ fn argument(value: FunctionValue) -> Argument {
     }
 }
 
-pub(in crate::state) fn deform_mut<'a>(
+fn deform_mut<'a>(
     graph: &'a mut FunctionGraph,
     id: &str,
 ) -> Result<(&'a mut Call, &'a mut SampleTable, String), Status> {

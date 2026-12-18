@@ -374,3 +374,77 @@ fn face_isolate_absolute_opacity_edit_and_two_reopens() {
     assert_eq!(t.outputs.len(), 1);
     assert_eq!(t.outputs[port].cells(), 16);
 }
+
+#[test]
+fn face_independent_positions_follow_vertex_ids_through_topology_and_reopen() {
+    use zipzi_core::{evaluation::authoring_mesh_positions, function::*};
+    let base = load_native_with_resources(FACE).unwrap();
+    let doc = base.document;
+    let binding = &doc.binding_order()[0];
+    let mesh_id = &doc.mesh_order()[0];
+    let inputs = PreviewValues::from([
+        (doc.parameter_order()[0].clone(), 15.),
+        (doc.parameter_order()[1].clone(), 15.),
+    ]);
+    let application = format!("{binding}/positions");
+    let split = prepare(&doc, |b| {
+        b.edit_function(FunctionEdit::IsolateColumn {
+            application: application.clone(),
+        })
+    });
+    let mut expected = authoring_mesh_positions(&doc, mesh_id, &inputs).unwrap();
+    assert_eq!(
+        authoring_mesh_positions(&split, mesh_id, &inputs).unwrap(),
+        expected
+    );
+    let mut mesh = split.mesh(mesh_id).unwrap().clone();
+    let mapping = mesh.vertex_ids.iter().map(|&v| (v, Some(v))).collect();
+    mesh.base_positions.swap(0, 1);
+    mesh.uvs.swap(0, 1);
+    mesh.vertex_ids.swap(0, 1);
+    expected.swap(0, 1);
+    let edited = prepare(&split, |b| {
+        b.replace_mesh_topology(
+            mesh,
+            split.binding_for_mesh(mesh_id).cloned(),
+            vec![],
+            vec![],
+            mapping,
+        )
+    });
+    assert_eq!(split.mesh_shape(binding), edited.mesh_shape(binding));
+    let reopened = load_native(&upgrade(&edited, &base.resources)).unwrap();
+    assert_eq!(
+        authoring_mesh_positions(&reopened, mesh_id, &inputs).unwrap(),
+        expected
+    );
+    let mut frame = DrawableFrame::default();
+    zipzi_core::evaluate_frame(&reopened, &inputs, &mut frame)
+        .into_result()
+        .unwrap();
+    assert_eq!(frame.drawables[0].positions, expected);
+    let p = reopened.function_snapshot().unwrap();
+    let (_, leaf, port) = p.output_source(CHARACTER_INSTANCE, &application).unwrap();
+    let Some(FunctionDef::Table(t)) = p.definition(leaf) else {
+        panic!()
+    };
+    let Column::Positions { vertex_ids, values } = &t.outputs[port] else {
+        panic!()
+    };
+    assert_eq!(
+        vertex_ids.as_slice(),
+        reopened.mesh(mesh_id).unwrap().vertex_ids
+    );
+    let old = doc
+        .mesh_shape(binding)
+        .unwrap()
+        .columns()
+        .positions
+        .unwrap();
+    assert_eq!(values.len(), 9);
+    for (before, after) in old.iter().zip(values.iter()) {
+        let mut reordered = before.as_ref().clone();
+        reordered.swap(0, 1);
+        assert_eq!(reordered, **after);
+    }
+}

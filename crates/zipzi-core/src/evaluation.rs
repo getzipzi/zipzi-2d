@@ -194,27 +194,44 @@ pub fn authoring_mesh_positions(
         let mut out = selection::Selection::default();
         let sel = selection::select(doc, &values, &b.axes, &mut out);
         doc.geometry_parent_space(m.parent_id.as_ref())?;
-        selection::blend_positions(sel, |i| &b.keyforms[i].positions, &mut positions)?;
+        let columns = doc.mesh_rows(id).unwrap();
+        selection::blend_positions(sel, |i| columns.positions(i, m), &mut positions)?;
     } else {
         positions.clone_from(&m.base_positions);
     }
     if let Some(model) = doc.character_calls() {
-        use crate::function::{FunctionDef, SampleValue, CHARACTER_INSTANCE};
-        let matches = |a: &crate::function::Application| a.mesh_deform() == Some(id);
+        use crate::function::{Column, FunctionDef, PropertyKey, SampleValue, CHARACTER_INSTANCE};
+        let matches = |a: &crate::function::Application| matches!(a.target.property_key(), Some(PropertyKey::MeshGeometry{ mesh }) if mesh == id);
         if model.function_applications(CHARACTER_INSTANCE).any(matches) {
             let args = values.iter().map(|(k, v)| (k.clone(), *v)).collect();
+            let program = model.function_program().unwrap();
+            let mut offset = None;
             for (app, sample) in
                 model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, None, matches)?
             {
-                if matches!(sample.value, SampleValue::Shape) {
-                    let program = model.function_program().unwrap();
-                    let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
-                    if let (Some(FunctionDef::Table(grid)), Some(sel)) =
-                        (program.definition(&sample.definition), sample.selection)
-                    {
-                        meshes::apply_deform(m, grid.offsets(port).unwrap(), &sel, &mut positions)?;
+                if !matches!(sample.value, SampleValue::Shape) {
+                    continue;
+                }
+                let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                if let (Some(FunctionDef::Table(grid)), Some(sel)) =
+                    (program.definition(&sample.definition), sample.selection)
+                {
+                    match &grid.outputs[port] {
+                        Column::Positions { values, .. } => {
+                            selection::blend_positions(&sel, |i| &values[i], &mut positions)?
+                        }
+                        Column::VertexOffsets { values } => offset = Some((values, sel)),
+                        _ => {
+                            return Err(crate::Status::error(
+                                "INCOMPATIBLE_FUNCTION_TARGET",
+                                &app.id,
+                            ))
+                        }
                     }
                 }
+            }
+            if let Some((values, sel)) = offset {
+                meshes::apply_deform(m, values, &sel, &mut positions)?;
             }
         }
     }
