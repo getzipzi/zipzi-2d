@@ -142,10 +142,8 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         .chain(source.curves.iter().map(|c| &c.application))
         .chain(model.function_applications(id))
     {
-        let discrete = match &a.target {
-            Target::Timeline {
-                channel: TimelineTarget::Sequence { attachment },
-            } => Some((
+        let discrete = match a.target.selection() {
+            Some(zipzi_core::function::StepTarget::Sequence { mesh: attachment }) => Some((
                 attachment,
                 true,
                 model
@@ -154,9 +152,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
                     .unwrap_or(attachment),
                 matches!(model.sequence_source(attachment), Ok((src,_)) if src==attachment),
             )),
-            Target::Timeline {
-                channel: TimelineTarget::Attachment { slot },
-            } => Some((
+            Some(zipzi_core::function::StepTarget::Attachment { slot }) => Some((
                 slot,
                 false,
                 model.slot(slot).map(|s| s.name.as_str()).unwrap_or(slot),

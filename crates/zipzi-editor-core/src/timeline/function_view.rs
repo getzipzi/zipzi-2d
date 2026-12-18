@@ -643,7 +643,7 @@ impl Document {
             if let Some(program) = model.function_program() {
                 use zipzi_core::function::FunctionDef;
                 for app in model.function_applications(CHARACTER_INSTANCE) {
-                    if let zipzi_core::function::Target::Steps { property } = &app.target {
+                    if let Some(property) = app.target.selection() {
                         let path = program
                             .output_path(CHARACTER_INSTANCE, &app.output_id)
                             .ok()?;
@@ -651,6 +651,12 @@ impl Document {
                         let call = model
                             .function_calls(CHARACTER_INSTANCE)
                             .find(|c| c.id == *id)?;
+                        if !matches!(
+                            model.function_definition(&call.function_id),
+                            Some(FunctionDef::Steps(_))
+                        ) {
+                            continue;
+                        }
                         if let Some(row) = super::steps::row(
                             &model,
                             property,

@@ -1228,18 +1228,13 @@ impl Retained for crate::function::Target {
     fn retained(&self, cost: &mut Footprint) {
         use crate::function::Target;
         match self {
-            Target::Steps { property } => cost.add(property.object().len()),
             Target::Timeline { channel } => {
                 use crate::function::TimelineTarget::*;
                 match channel {
                     Scalar { target, .. } => target.retained(cost),
-                    Attachment { slot } => slot.retained(cost),
                     DrawOrder | Events => (),
                     PhysicsReset { constraint } => constraint.retained(cost),
-                    Sequence { attachment } | SourceDeform { attachment } => {
-                        attachment.retained(cost)
-                    }
-                    MeshDeform { mesh } => mesh.retained(cost),
+                    SourceDeform { attachment } => attachment.retained(cost),
                 }
             }
             Target::Cursor { parameter } | Target::Breath { parameter } => parameter.retained(cost),

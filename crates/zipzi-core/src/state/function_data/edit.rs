@@ -972,7 +972,7 @@ fn apply(
                 let (call, FunctionDef::Steps(track), _) = owned_property(
                     graph,
                     &app,
-                    |a| matches!(&a.target,Target::Steps{property:p} if *p==property),
+                    |a| a.target.selection() == Some(&property),
                     "MISSING_STEP_TRACK",
                 )?
                 else {
@@ -1010,7 +1010,10 @@ fn apply(
                     app,
                     call,
                     StepTrack::OUTPUT.into(),
-                    Target::Steps { property },
+                    Target::Property {
+                        key: PropertyKey::Selection { member: property },
+                        contribution: Contribution::Selection,
+                    },
                     None,
                     None,
                 )?;
@@ -1020,7 +1023,7 @@ fn apply(
             let (_, FunctionDef::Steps(track), _) = owned_property(
                 graph,
                 &id,
-                |a| matches!(a.target, Target::Steps { .. }),
+                |a| a.target.selection().is_some(),
                 "MISSING_STEP_TRACK",
             )?
             else {
@@ -1058,8 +1061,9 @@ fn apply(
                 app,
                 call,
                 "offsets".into(),
-                Target::Timeline {
-                    channel: TimelineTarget::MeshDeform { mesh },
+                Target::Property {
+                    key: PropertyKey::MeshGeometry { mesh },
+                    contribution: Contribution::Offset,
                 },
                 None,
                 None,
@@ -1406,11 +1410,10 @@ fn remove_character(
                 a.id == id
                     && matches!(
                         a.target,
-                        Target::Steps { .. }
-                            | Target::Timeline {
-                                channel: TimelineTarget::Sequence { .. }
-                                    | TimelineTarget::Attachment { .. }
-                            }
+                        Target::Property {
+                            key: PropertyKey::Selection { .. },
+                            contribution: Contribution::Selection
+                        }
                     )
             })
             .ok_or_else(|| Status::error("MISSING_DISCRETE_APPLICATION", &id))?,

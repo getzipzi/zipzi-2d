@@ -30,37 +30,31 @@ pub(super) fn evaluate(
     let mut orders = std::collections::HashMap::new();
     if let Some(model) = doc.character_calls() {
         use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
-        if model.function_applications(CHARACTER_INSTANCE).any(|a| {
-            matches!(
-                a.target,
-                Target::MeshDomain { .. } | Target::Property { .. }
-            ) || a.mesh_appearance().is_some()
+        let is_mesh = |a: &crate::function::Application| {
+            matches!(a.target, Target::MeshDomain { .. })
+                || a.target.mesh_absolute().is_some()
+                || a.mesh_appearance().is_some()
                 || a.mesh_deform().is_some()
-        }) {
+        };
+        if model.function_applications(CHARACTER_INSTANCE).any(is_mesh) {
             let args = state
                 .frame
                 .parameters
                 .iter()
                 .map(|v| (v.id.clone(), v.value))
                 .collect();
-            let samples =
-                match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls, |a| {
-                    matches!(
-                        a.target,
-                        Target::MeshDomain { .. } | Target::Property { .. }
-                    ) || a.mesh_appearance().is_some()
-                        || a.mesh_deform().is_some()
-                }) {
-                    Ok(s) => s,
-                    Err(e) => return e,
-                };
+            let samples = match model.sample_calls_with_controls(
+                CHARACTER_INSTANCE,
+                &args,
+                controls,
+                is_mesh,
+            ) {
+                Ok(s) => s,
+                Err(e) => return e,
+            };
             for (a, sample) in samples {
-                use crate::function::{Column, Contribution, FunctionDef, PropertyKey as K};
-                if let Target::Property {
-                    key,
-                    contribution: Contribution::Absolute,
-                } = &a.target
-                {
+                use crate::function::{Column, FunctionDef, PropertyKey as K};
+                if let Some(key) = a.target.mesh_absolute() {
                     if sample.value == SampleValue::Inactive {
                         continue;
                     }

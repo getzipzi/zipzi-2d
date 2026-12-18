@@ -4874,7 +4874,7 @@ fn weight_grid_selection_change_invalidates_non_mesh_preview(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
-    use zipzi_core::function::{CHARACTER_INSTANCE, Target, TimelineTarget};
+    use zipzi_core::function::{CHARACTER_INSTANCE, StepTarget};
     use zipzi_editor_core::ObjectKind;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/sequence.json");
@@ -4927,10 +4927,8 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
                 doc.skeletal_document()
                     .function_applications(CHARACTER_INSTANCE)
                     .any(|a| matches!(
-                        a.target,
-                        Target::Timeline {
-                            channel: TimelineTarget::Sequence { .. }
-                        }
+                        a.target.selection(),
+                        Some(StepTarget::Sequence { .. })
                     )),
                 apply
             );

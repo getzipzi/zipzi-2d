@@ -24,16 +24,9 @@ fn solver_parameters(doc: &impl EvaluationModel) -> impl Iterator<Item = &String
 }
 
 fn character_input(a: &crate::function::Application) -> bool {
-    use crate::function::{Target, TimelineTarget};
     crate::function::constraint_input(a).is_some()
         || a.slot_color().is_some()
-        || matches!(
-            a.target,
-            Target::Steps { .. }
-                | Target::Timeline {
-                    channel: TimelineTarget::Attachment { .. } | TimelineTarget::Sequence { .. }
-                }
-        )
+        || a.target.selection().is_some()
 }
 
 fn has_character_inputs(doc: &impl EvaluationModel) -> bool {
@@ -138,8 +131,9 @@ fn resolve_character_inputs(
             continue;
         }
         let Some((target, ch)) = constraint_input(app) else {
-            use crate::function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget};
-            if let Target::Steps { property } = &app.target {
+            use crate::function::{FunctionDef, SampleValue, StepTarget, Timeline};
+            let property = app.target.selection().unwrap();
+            if !matches!(sample.value, SampleValue::Timeline { .. }) {
                 use crate::function::{StepTarget as T, StepTrack, StepValue as V};
                 use crate::skeleton::{DiscretePosition, DiscreteValue as D, DiscreteWrite};
                 if sample.value == SampleValue::Inactive {
@@ -187,18 +181,15 @@ fn resolve_character_inputs(
                 }
                 continue;
             }
-            let Target::Timeline { channel } = &app.target else {
-                unreachable!()
-            };
             let SampleValue::Timeline { seconds } = sample.value else {
                 continue;
             };
             let body = state
                 .function_program()
                 .and_then(|p| p.definition(&sample.definition));
-            match (channel, body) {
+            match (property, body) {
                 (
-                    TimelineTarget::Attachment { slot },
+                    StepTarget::Attachment { slot },
                     Some(FunctionDef::Timeline(Timeline::Attachment(keys))),
                 ) => {
                     if let Some(i) = keys.partition_point(|k| k.time <= seconds).checked_sub(1) {
@@ -213,7 +204,7 @@ fn resolve_character_inputs(
                     }
                 }
                 (
-                    TimelineTarget::Sequence { attachment },
+                    StepTarget::Sequence { mesh: attachment },
                     Some(FunctionDef::Timeline(Timeline::Sequence(keys))),
                 ) => {
                     let (source, table) = state.sequence_source(attachment)?;

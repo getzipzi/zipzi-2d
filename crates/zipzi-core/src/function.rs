@@ -1051,9 +1051,13 @@ impl<'a> FunctionPlan<'a> {
                     }
                 }
                 let output = match (leaf, &app.target) {
-                    (FunctionDef::Steps(track), Target::Steps { property })
-                        if id == CHARACTER_INSTANCE && id == character =>
-                    {
+                    (
+                        FunctionDef::Steps(track),
+                        Target::Property {
+                            key: PropertyKey::Selection { member: property },
+                            contribution: Contribution::Selection,
+                        },
+                    ) if id == CHARACTER_INSTANCE && id == character => {
                         let invalid = || Status::error("INVALID_STEP_TARGET", property.object());
                         match property {
                             StepTarget::Attachment { slot } | StepTarget::SlotOrder { slot } => {
@@ -1243,7 +1247,7 @@ impl<'a> FunctionPlan<'a> {
                         events = true;
                         BoundOutput::Timeline(body)
                     }
-                    (FunctionDef::Timeline(body), Target::Timeline { channel }) => {
+                    (FunctionDef::Timeline(body), channel) => {
                         // Independent calls may intentionally write the same target.
                         // Validate each such application separately. The host applies
                         // them in declaration order after the direct tracks.
@@ -1441,8 +1445,9 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::Table(grid),
-                        Target::Timeline {
-                            channel: TimelineTarget::MeshDeform { mesh },
+                        Target::Property {
+                            key: PropertyKey::MeshGeometry { mesh },
+                            contribution: Contribution::Offset,
                         },
                     ) if id == CHARACTER_INSTANCE => {
                         if !deform_targets.insert(mesh) {

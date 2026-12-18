@@ -39,10 +39,10 @@ impl Document {
                     .unwrap()])?
                 }
                 FunctionEdit::RemoveStep { id, .. } | FunctionEdit::RemoveDiscrete { id } => {
-                    if let Some(zipzi_core::function::Target::Steps { property }) = model
+                    if let Some(property) = model
                         .function_applications(CHARACTER_INSTANCE)
                         .find(|a| a.id == *id)
-                        .map(|a| &a.target)
+                        .and_then(|a| a.target.selection())
                     {
                         self.ensure_editable(&[crate::TimelineChannelId::Property(
                             StateProperty::Selection {

@@ -59,24 +59,13 @@ impl DocumentState {
         }
         // Projected calls can have arbitrary export and application IDs.
         for app in self.function_applications(CHARACTER_INSTANCE) {
-            if let crate::function::Target::Property {
-                key,
-                contribution: Absolute,
-            } = &app.target
-            {
+            if let Some(key) = app.target.mesh_absolute() {
                 absolute.insert(key.clone(), app.id.clone());
             }
         }
         let mut writers = HashMap::<_, Vec<_>>::new();
         let mut record = |app: &crate::function::Application| {
-            if matches!(
-                app.target,
-                crate::function::Target::Property {
-                    contribution: Absolute,
-                    ..
-                }
-            ) && owner == CHARACTER_INSTANCE
-            {
+            if app.target.mesh_absolute().is_some() && owner == CHARACTER_INSTANCE {
                 return;
             }
             if let Some(key) = app.target.property_key() {

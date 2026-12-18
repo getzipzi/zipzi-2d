@@ -5,7 +5,7 @@ use zipzi_core::{
     BindingAxis, BindingSample,
     function::{
         CHARACTER_INSTANCE as ROOT, Call, FunctionDef, FunctionEdit, StepTarget as T, StepTrack,
-        StepValue as V, Target,
+        StepValue as V,
     },
     state::DocumentState,
 };
@@ -97,7 +97,7 @@ impl GridRow {
         let app = model
             .function_applications(ROOT)
             .find(|a| a.id == self.binding)?;
-        let Target::Steps { property } = &app.target else {
+        let Some(property) = app.target.selection() else {
             return None;
         };
         let key = track.sample(x);

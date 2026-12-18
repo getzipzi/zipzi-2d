@@ -862,10 +862,8 @@ fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Re
         .function_applications(CHARACTER_INSTANCE)
         .find(|a| {
             matches!(
-                a.target,
-                Target::Timeline {
-                    channel: TimelineTarget::Attachment { .. }
-                }
+                a.target.selection(),
+                Some(zipzi_core::function::StepTarget::Attachment { .. })
             )
         })
         .unwrap()

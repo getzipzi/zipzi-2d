@@ -595,7 +595,13 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                 continue;
             };
             let (target, axes, name) = match (program.definition(&call.function_id), &app.target) {
-                (Some(FunctionDef::Steps(track)), Target::Steps { property }) => {
+                (
+                    Some(FunctionDef::Steps(track)),
+                    Target::Property {
+                        key: zipzi_core::function::PropertyKey::Selection { member: property },
+                        ..
+                    },
+                ) => {
                     if let Some(axis) = call.arguments.get(StepTrack::INPUT).and_then(|a| a.input())
                     {
                         let values = track.keys.iter().map(|k| k.coordinate).collect::<Vec<_>>();

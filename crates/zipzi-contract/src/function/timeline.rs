@@ -23,11 +23,8 @@ pub enum Timeline {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TimelineTarget {
     Scalar { target: String, channel: Channel },
-    Attachment { slot: String },
     DrawOrder,
     PhysicsReset { constraint: String },
-    Sequence { attachment: String },
-    MeshDeform { mesh: String },
     SourceDeform { attachment: String },
     Events,
 }

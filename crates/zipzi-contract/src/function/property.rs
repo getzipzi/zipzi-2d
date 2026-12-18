@@ -69,6 +69,29 @@ impl PropertyKey {
 }
 
 impl Target {
+    pub fn mesh_absolute(&self) -> Option<&PropertyKey> {
+        match self {
+            Self::Property {
+                key:
+                    key @ (PropertyKey::MeshGeometry { .. }
+                    | PropertyKey::MeshAppearance { .. }
+                    | PropertyKey::MeshOrder { .. }),
+                contribution: Contribution::Absolute,
+            } => Some(key),
+            _ => None,
+        }
+    }
+
+    pub fn selection(&self) -> Option<&StepTarget> {
+        match self {
+            Self::Property {
+                key: PropertyKey::Selection { member },
+                contribution: Contribution::Selection,
+            } => Some(member),
+            _ => None,
+        }
+    }
+
     pub fn property_key(&self) -> Option<PropertyKey> {
         use PropertyKey as K;
         Some(match self {
@@ -96,19 +119,7 @@ impl Target {
             Self::Motion {
                 channel: MotionTrackTarget::Model { runtime_id },
             } if runtime_id == "Opacity" => K::ModelOpacity,
-            Self::Steps { property } => K::Selection {
-                member: property.clone(),
-            },
             Self::Timeline { channel } => match channel {
-                TimelineTarget::MeshDeform { mesh } => K::MeshGeometry { mesh: mesh.clone() },
-                TimelineTarget::Attachment { slot } => K::Selection {
-                    member: StepTarget::Attachment { slot: slot.clone() },
-                },
-                TimelineTarget::Sequence { attachment } => K::Selection {
-                    member: StepTarget::Sequence {
-                        mesh: attachment.clone(),
-                    },
-                },
                 TimelineTarget::Scalar { target, channel } => match channel {
                     Channel::Bone(channel) => K::Bone {
                         bone: target.clone(),

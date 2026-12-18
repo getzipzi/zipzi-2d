@@ -1,7 +1,10 @@
 //! Track order follows SkeletalChannels::tracks. IDs on empty tracks are
 //! significant. In particular an allocated draw-order track may have no keys.
 use super::*;
-use crate::function::{Application, Call, Export, Target, Timeline, TimelineTarget};
+use crate::function::{
+    Application, Call, Contribution, Export, PropertyKey, StepTarget, Target, Timeline,
+    TimelineTarget,
+};
 use crate::skeleton::{
     AttachmentTrack, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
 };
@@ -24,7 +27,7 @@ impl TimelineUse {
         }
     }
 
-    fn new(id: &str, function_id: String, channel: TimelineTarget, definition: Timeline) -> Self {
+    fn new(id: &str, function_id: String, target: Target, definition: Timeline) -> Self {
         Self {
             call: Call {
                 id: id.into(),
@@ -37,7 +40,7 @@ impl TimelineUse {
                 control: None,
                 id: id.into(),
                 output_id: id.into(),
-                target: Target::Timeline { channel },
+                target,
             },
             definition: Arc::new(definition),
         }
@@ -58,7 +61,9 @@ impl TimelineUse {
             Self::new(
                 "events",
                 format!("events/{id}"),
-                TimelineTarget::Events,
+                Target::Timeline {
+                    channel: TimelineTarget::Events,
+                },
                 Timeline::Events(events),
             )
         })
@@ -70,9 +75,11 @@ impl TimelineUse {
         use TimelineTarget as A;
         let (target, body) = match track {
             V::Scalar(t) => (
-                A::Scalar {
-                    target: t.target.clone(),
-                    channel: t.channel,
+                Target::Timeline {
+                    channel: A::Scalar {
+                        target: t.target.clone(),
+                        channel: t.channel,
+                    },
                 },
                 T::Scalar {
                     initial_key_id: t.initial_key_id.clone(),
@@ -80,31 +87,51 @@ impl TimelineUse {
                 },
             ),
             V::Attachment(t) => (
-                A::Attachment {
-                    slot: t.slot.clone(),
+                Target::Property {
+                    key: PropertyKey::Selection {
+                        member: StepTarget::Attachment {
+                            slot: t.slot.clone(),
+                        },
+                    },
+                    contribution: Contribution::Selection,
                 },
                 T::Attachment(t.keys.clone()),
             ),
-            V::DrawOrder(t) => (A::DrawOrder, T::DrawOrder(t.keys.clone())),
+            V::DrawOrder(t) => (
+                Target::Timeline {
+                    channel: A::DrawOrder,
+                },
+                T::DrawOrder(t.keys.clone()),
+            ),
             V::PhysicsReset(key, t) => (
-                A::PhysicsReset {
-                    constraint: key.into(),
+                Target::Timeline {
+                    channel: A::PhysicsReset {
+                        constraint: key.into(),
+                    },
                 },
                 T::PhysicsReset(t.keys.clone()),
             ),
             V::Sequence(key, t) => (
-                A::Sequence {
-                    attachment: key.into(),
+                Target::Property {
+                    key: PropertyKey::Selection {
+                        member: StepTarget::Sequence { mesh: key.into() },
+                    },
+                    contribution: Contribution::Selection,
                 },
                 T::Sequence(t.keys.clone()),
             ),
             V::MeshDeform(key, t) => (
-                A::MeshDeform { mesh: key.into() },
+                Target::Property {
+                    key: PropertyKey::MeshGeometry { mesh: key.into() },
+                    contribution: Contribution::Offset,
+                },
                 T::MeshDeform(t.keys.clone()),
             ),
             V::SourceDeform(key, t) => (
-                A::SourceDeform {
-                    attachment: key.into(),
+                Target::Timeline {
+                    channel: A::SourceDeform {
+                        attachment: key.into(),
+                    },
                 },
                 T::SourceDeform(t.keys.clone()),
             ),
@@ -123,14 +150,16 @@ impl TimelineUse {
 pub(crate) fn apply_timeline(
     channels: &mut SkeletalChannels,
     id: &str,
-    target: &TimelineTarget,
+    target: &Target,
     body: &Timeline,
 ) -> Result<(), Status> {
     use Timeline as T;
     use TimelineTarget as A;
     let duplicate = match (target, body) {
         (
-            A::Scalar { target, channel },
+            Target::Timeline {
+                channel: A::Scalar { target, channel },
+            },
             T::Scalar {
                 initial_key_id,
                 curve,
@@ -145,7 +174,16 @@ pub(crate) fn apply_timeline(
             });
             false
         }
-        (A::Attachment { slot }, T::Attachment(keys)) => {
+        (
+            Target::Property {
+                key:
+                    PropertyKey::Selection {
+                        member: StepTarget::Attachment { slot },
+                    },
+                contribution: Contribution::Selection,
+            },
+            T::Attachment(keys),
+        ) => {
             channels.attachments.push(AttachmentTrack {
                 id: id.into(),
                 slot: slot.clone(),
@@ -153,14 +191,24 @@ pub(crate) fn apply_timeline(
             });
             false
         }
-        (A::DrawOrder, T::DrawOrder(keys)) if channels.draw_order.id.is_empty() => {
+        (
+            Target::Timeline {
+                channel: A::DrawOrder,
+            },
+            T::DrawOrder(keys),
+        ) if channels.draw_order.id.is_empty() => {
             channels.draw_order = SkeletalKeyTrack {
                 id: id.into(),
                 keys: keys.clone(),
             };
             false
         }
-        (A::PhysicsReset { constraint }, T::PhysicsReset(keys)) => channels
+        (
+            Target::Timeline {
+                channel: A::PhysicsReset { constraint },
+            },
+            T::PhysicsReset(keys),
+        ) => channels
             .physics_resets
             .insert(
                 constraint.clone(),
@@ -170,7 +218,16 @@ pub(crate) fn apply_timeline(
                 },
             )
             .is_some(),
-        (A::Sequence { attachment }, T::Sequence(keys)) => channels
+        (
+            Target::Property {
+                key:
+                    PropertyKey::Selection {
+                        member: StepTarget::Sequence { mesh: attachment },
+                    },
+                contribution: Contribution::Selection,
+            },
+            T::Sequence(keys),
+        ) => channels
             .sequences
             .insert(
                 attachment.clone(),
@@ -180,7 +237,13 @@ pub(crate) fn apply_timeline(
                 },
             )
             .is_some(),
-        (A::MeshDeform { mesh }, T::MeshDeform(keys)) => channels
+        (
+            Target::Property {
+                key: PropertyKey::MeshGeometry { mesh },
+                contribution: Contribution::Offset,
+            },
+            T::MeshDeform(keys),
+        ) => channels
             .deforms
             .insert(
                 mesh.clone(),
@@ -190,7 +253,12 @@ pub(crate) fn apply_timeline(
                 },
             )
             .is_some(),
-        (A::SourceDeform { attachment }, T::SourceDeform(keys)) => channels
+        (
+            Target::Timeline {
+                channel: A::SourceDeform { attachment },
+            },
+            T::SourceDeform(keys),
+        ) => channels
             .source_deforms
             .insert(
                 attachment.clone(),
@@ -233,13 +301,10 @@ impl MotionTimelines {
         self.projection.get_or_init(|| {
             let mut channels = SkeletalChannels::default();
             for usage in self.iter() {
-                let Target::Timeline { channel } = &usage.application.target else {
-                    unreachable!("validated timeline target")
-                };
                 apply_timeline(
                     &mut channels,
                     &usage.application.id,
-                    channel,
+                    &usage.application.target,
                     &usage.definition,
                 )
                 .expect("validated timeline");

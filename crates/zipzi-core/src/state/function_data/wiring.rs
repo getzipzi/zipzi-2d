@@ -533,7 +533,7 @@ impl DocumentState {
         let mut discrete = BTreeMap::new();
         let mut priorities = std::collections::HashSet::new();
         for app in self.function_applications(CHARACTER_INSTANCE) {
-            if let Target::Steps { property } = &app.target {
+            if let Some(property) = app.target.selection() {
                 let address = property.object();
                 let conflict = match property {
                     StepTarget::Sequence { mesh } => {
@@ -550,38 +550,11 @@ impl DocumentState {
                 }
                 continue;
             }
-            if let Target::Timeline {
-                channel:
-                    channel @ (TimelineTarget::Sequence { .. } | TimelineTarget::Attachment { .. }),
-            } = &app.target
-            {
-                let address = match channel {
-                    TimelineTarget::Sequence { attachment } => {
-                        let (source, _) = self.sequence_source(attachment)?;
-                        if source != attachment {
-                            return Err(Status::error("INVALID_SEQUENCE_SOURCE", attachment));
-                        }
-                        source
-                    }
-                    TimelineTarget::Attachment { slot } => slot.as_str(),
-                    _ => unreachable!(),
-                };
-                if let Some(old) = discrete.insert(address, &app.id) {
-                    return Err(Status::error(
-                        "BINDING_CONFLICT",
-                        format!("{address}: {old}, {}", app.id),
-                    ));
-                }
-                continue;
-            }
             if !matches!(
                 &app.target,
                 Target::Control { .. }
                     | Target::Motion {
                         channel: MotionTrackTarget::MeshAppearance { .. }
-                    }
-                    | Target::Timeline {
-                        channel: TimelineTarget::MeshDeform { .. }
                     }
                     | Target::MeshDomain { .. }
                     | Target::Property { .. }
@@ -633,9 +606,7 @@ impl DocumentBuilder {
             for (id, instance) in &data.function_graph.instances {
                 let old = before.function_graph.instances.get(id);
                 for app in &instance.applications {
-                    if let Target::Timeline {
-                        channel: TimelineTarget::Sequence { attachment },
-                    } = &app.target
+                    if let Some(StepTarget::Sequence { mesh: attachment }) = app.target.selection()
                     {
                         if old.is_some_and(|prev| prev.applications.iter().any(|a| a == app)) {
                             continue;
@@ -890,7 +861,6 @@ impl DocumentState {
 fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
-        Target::Steps { property } => property.object(),
         Target::Control { input_id, .. } => input_id,
         Target::Motion {
             channel:
@@ -901,9 +871,7 @@ fn target_id(target: &Target) -> Option<&str> {
         } => part_id,
         Target::Timeline { channel } => match channel {
             T::Scalar { target, .. } => target,
-            T::Attachment { slot } => slot,
-            T::Sequence { attachment } | T::SourceDeform { attachment } => attachment,
-            T::MeshDeform { mesh } => mesh,
+            T::SourceDeform { attachment } => attachment,
             T::PhysicsReset { constraint } => constraint,
             _ => return None,
         },

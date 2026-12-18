@@ -2,7 +2,7 @@
 //! that mapping, while playback keys keep their phase in the new playback order.
 use super::*;
 use crate::{
-    function::{FunctionDef, Target, Timeline, TimelineTarget},
+    function::{FunctionDef, Timeline},
     skeleton::{AttachmentSequence, SequenceFrame, SequenceKey, SequenceMode},
 };
 use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
@@ -226,12 +226,8 @@ impl DocumentBuilder {
         let mut others = BTreeSet::new();
         for instance in program.instances().values() {
             for app in &instance.applications {
-                let (Target::Timeline {
-                    channel: TimelineTarget::Sequence { attachment },
-                }
-                | Target::Steps {
-                    property: crate::function::StepTarget::Sequence { mesh: attachment },
-                }) = &app.target
+                let Some(crate::function::StepTarget::Sequence { mesh: attachment }) =
+                    app.target.selection()
                 else {
                     continue;
                 };

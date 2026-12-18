@@ -53,12 +53,13 @@ impl Slider {
                     ),
                 )
             };
-            let Target::Timeline { channel } = &app.target else {
-                return Err(invalid());
-            };
-            let write = match channel {
-                TimelineTarget::Events => continue,
-                TimelineTarget::Scalar { target, channel } => match channel {
+            let write = match &app.target {
+                Target::Timeline {
+                    channel: TimelineTarget::Events,
+                } => continue,
+                Target::Timeline {
+                    channel: TimelineTarget::Scalar { target, channel },
+                } => match channel {
                     Channel::Bone(ch) => {
                         let i = *ids.get(target.as_str()).ok_or_else(invalid)?;
                         if !data.bones.contains(target) {
@@ -102,7 +103,13 @@ impl Slider {
                         Write::Color(i, target.clone(), k)
                     }
                 },
-                TimelineTarget::Sequence { attachment } => {
+                Target::Property {
+                    key:
+                        crate::function::PropertyKey::Selection {
+                            member: crate::function::StepTarget::Sequence { mesh: attachment },
+                        },
+                    ..
+                } => {
                     rig.slot_member(attachment).ok_or_else(invalid)?;
                     let n = doc
                         .get_mesh(attachment)

@@ -119,8 +119,14 @@ impl ClipFilter {
                         channel: TimelineTarget::Scalar {
                             channel: Channel::Bone(_),
                             ..
-                        } | TimelineTarget::Attachment { .. }
-                            | TimelineTarget::Sequence { .. }
+                        }
+                    }
+                    | Target::Property {
+                        key: zipzi_core::function::PropertyKey::Selection {
+                            member: zipzi_core::function::StepTarget::Attachment { .. }
+                                | zipzi_core::function::StepTarget::Sequence { .. }
+                        },
+                        ..
                     }
             );
             if !supported && (only || selected) {

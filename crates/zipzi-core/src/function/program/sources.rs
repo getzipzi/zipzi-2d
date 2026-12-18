@@ -320,7 +320,10 @@ impl Index {
                 };
                 let kind = if id == CHARACTER_INSTANCE {
                     match &app.target {
-                        Target::Steps { property } => match property {
+                        Target::Property {
+                            key: PropertyKey::Selection { member: property },
+                            ..
+                        } => match property {
                             StepTarget::Attachment { .. } => SourceKind::Attachment,
                             StepTarget::Sequence { .. } => SourceKind::Sequence,
                             _ => SourceKind::DrawOrder,
@@ -329,12 +332,6 @@ impl Index {
                         Target::Motion {
                             channel: MotionTrackTarget::MeshAppearance { .. },
                         } => SourceKind::Shape,
-                        Target::Timeline {
-                            channel: TimelineTarget::Sequence { .. },
-                        } => SourceKind::Sequence,
-                        Target::Timeline {
-                            channel: TimelineTarget::Attachment { .. },
-                        } => SourceKind::Attachment,
                         Target::Timeline {
                             channel:
                                 TimelineTarget::Scalar {
@@ -352,10 +349,7 @@ impl Index {
                         Target::Timeline {
                             channel: TimelineTarget::Scalar { .. },
                         } => SourceKind::SlotColor,
-                        Target::Timeline {
-                            channel: TimelineTarget::MeshDeform { .. },
-                        }
-                        | Target::Bone { .. }
+                        Target::Bone { .. }
                         | Target::MeshDomain { .. }
                         | Target::Property { .. }
                         | Target::Part { .. }
@@ -389,13 +383,7 @@ impl Index {
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
                 row.property = app.target.property_key();
                 row.mesh_channel = app.mesh_appearance().map(|(_, c)| c);
-                if let Target::Steps {
-                    property: StepTarget::Sequence { mesh: attachment },
-                }
-                | Target::Timeline {
-                    channel: TimelineTarget::Sequence { attachment },
-                } = &app.target
-                {
+                if let Some(StepTarget::Sequence { mesh: attachment }) = app.target.selection() {
                     self.sequence_writers
                         .entry(attachment.clone())
                         .or_default()
@@ -713,7 +701,6 @@ fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
         Target::Property { key, .. } => return key.object(),
-        Target::Steps { property } => property.object(),
         Target::Cursor { parameter: id }
         | Target::Breath { parameter: id }
         | Target::Control { input_id: id, .. }
@@ -736,9 +723,6 @@ fn target_id(target: &Target) -> Option<&str> {
         Target::Timeline {
             channel:
                 T::Scalar { target: id, .. }
-                | T::Attachment { slot: id }
-                | T::Sequence { attachment: id }
-                | T::MeshDeform { mesh: id }
                 | T::SourceDeform { attachment: id }
                 | T::PhysicsReset { constraint: id },
         } => id,

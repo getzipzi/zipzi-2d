@@ -636,9 +636,6 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
-    Steps {
-        property: StepTarget,
-    },
     Rig {
         binding: Box<RigBinding>,
     },
@@ -724,8 +721,9 @@ impl Application {
     }
     pub fn mesh_deform(&self) -> Option<&str> {
         match &self.target {
-            Target::Timeline {
-                channel: TimelineTarget::MeshDeform { mesh },
+            Target::Property {
+                key: PropertyKey::MeshGeometry { mesh },
+                contribution: Contribution::Offset,
             } => Some(mesh),
             _ => None,
         }

@@ -41,7 +41,7 @@ fn binding(
     };
     // At a rig position we can only consume skeletal outputs. In particular
     // calling Blink here must not overwrite an already resolved EyeOpen.
-    let skeletal=motion.applications.iter().any(|app|matches!(app.target,Target::Timeline{ref channel} if !matches!(channel,TimelineTarget::Events)));
+    let skeletal=motion.applications.iter().any(|app|app.target.selection().is_some() || app.mesh_deform().is_some() || matches!(app.target,Target::Timeline{ref channel} if !matches!(channel,TimelineTarget::Events)));
     if !skeletal
         && motion
             .applications

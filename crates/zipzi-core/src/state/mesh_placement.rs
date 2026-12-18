@@ -40,7 +40,7 @@ impl DocumentState {
         model.authoring_unlocked(&slot.id)?;
         let rig = self.rig().expect("slot belongs to skeleton");
         let slider_uses_mesh = rig.constraints.iter().any(|constraint| {
-            use crate::function::{slider_instance, Target, TimelineTarget};
+            use crate::function::slider_instance;
             if !matches!(
                 constraint.kind,
                 crate::skeleton::ConstraintKind::Slider { .. }
@@ -49,9 +49,7 @@ impl DocumentState {
             }
             self.function_applications(&slider_instance(&constraint.id))
                 .any(|app| {
-                    matches!(&app.target, Target::Timeline {
-                    channel: TimelineTarget::Sequence { attachment }
-                } if attachment == mesh)
+                    matches!(app.target.selection(),Some(crate::function::StepTarget::Sequence{mesh:attachment}) if attachment == mesh)
                 })
         });
         if slider_uses_mesh

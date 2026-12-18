@@ -5,7 +5,9 @@ pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
-    function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget},
+    function::{
+        FunctionDef, PropertyKey, SampleValue, StepTarget, Target, Timeline, TimelineTarget,
+    },
     skeleton::{
         BoneLocal, Channel, RigPoseChannels, RigPoseInput, SkeletalChannels, Skeleton,
         SlotSelection,
@@ -53,9 +55,7 @@ pub fn sample_rigid_mesh_channels(
     // viewport. Direct tracks need only the packed samples below.
     let drives_frame = |owner: &str| {
         doc.function_applications(owner).any(|app| {
-            matches!(&app.target, Target::Timeline {
-                channel: TimelineTarget::Sequence { attachment }
-            } if attachment == id)
+            matches!(app.target.selection(),Some(StepTarget::Sequence{mesh:attachment}) if attachment == id)
         })
     };
     let composed = doc.mesh(mesh).is_some_and(|m| m.has_frame_positions())
@@ -202,9 +202,11 @@ fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget
 }
 
 pub(crate) fn has_rig_calls(document: &DocumentState, motion: &str) -> bool {
-    document
-        .function_applications(motion)
-        .any(|a| matches!(a.target, Target::Timeline { .. }))
+    document.function_applications(motion).any(|a| {
+        a.target.selection().is_some()
+            || a.mesh_deform().is_some()
+            || matches!(a.target, Target::Timeline { .. })
+    })
 }
 
 impl SkeletalClip {
@@ -267,17 +269,21 @@ impl SkeletalClip {
         let mut sources: std::collections::HashSet<_> = clip.source_deforms.keys().collect();
         let mut meshes: std::collections::HashSet<_> = clip.deforms.keys().collect();
         for a in document.function_applications(&motion.id) {
-            let Target::Timeline { channel } = &a.target else {
-                continue;
-            };
-            match channel {
-                TimelineTarget::Scalar { target, channel } => {
+            match &a.target {
+                Target::Timeline {
+                    channel: TimelineTarget::Scalar { target, channel },
+                } => {
                     call_targets.insert(a.id.clone(), index(*channel, target)?);
                 }
-                TimelineTarget::MeshDeform { mesh } => {
+                Target::Property {
+                    key: PropertyKey::MeshGeometry { mesh },
+                    ..
+                } => {
                     meshes.insert(mesh);
                 }
-                TimelineTarget::SourceDeform { attachment } => {
+                Target::Timeline {
+                    channel: TimelineTarget::SourceDeform { attachment },
+                } => {
                     sources.insert(attachment);
                 }
                 _ => {}
@@ -650,9 +656,7 @@ impl SkeletalClip {
             }
         }
         for (a, sample) in calls {
-            let (Target::Timeline { channel }, SampleValue::Timeline { seconds: t }) =
-                (&a.target, sample.value)
-            else {
+            let SampleValue::Timeline { seconds: t } = sample.value else {
                 continue;
             };
             let body = self
@@ -664,8 +668,17 @@ impl SkeletalClip {
                 unreachable!()
             };
             use TimelineTarget as T;
-            match (channel, body) {
-                (T::Attachment { slot }, Timeline::Attachment(keys)) => {
+            match (&a.target, body) {
+                (
+                    Target::Property {
+                        key:
+                            PropertyKey::Selection {
+                                member: StepTarget::Attachment { slot },
+                            },
+                        ..
+                    },
+                    Timeline::Attachment(keys),
+                ) => {
                     if let Some(i) = at(keys, t, |k| k.time) {
                         record(&|| DiscreteWrite::attachment(&a.id, slot, t, &keys[i]));
                         slots.retain(|v| v.slot_id != slot);
@@ -675,14 +688,28 @@ impl SkeletalClip {
                         });
                     }
                 }
-                (T::DrawOrder, Timeline::DrawOrder(keys)) => {
+                (
+                    Target::Timeline {
+                        channel: T::DrawOrder,
+                    },
+                    Timeline::DrawOrder(keys),
+                ) => {
                     if let Some(i) = at(keys, t, |k| k.time) {
                         record_order(&mut record, &a.id, t, &keys[i]);
                         channels.draw_order.clone_from(&keys[i].values);
                         channels.mesh_draw_order.clone_from(&keys[i].mesh_values);
                     }
                 }
-                (T::Sequence { attachment: id }, Timeline::Sequence(keys)) => {
+                (
+                    Target::Property {
+                        key:
+                            PropertyKey::Selection {
+                                member: StepTarget::Sequence { mesh: id },
+                            },
+                        ..
+                    },
+                    Timeline::Sequence(keys),
+                ) => {
                     if let Some(index) =
                         sequence_frame(self.sequence_lengths.get(id).copied().unwrap_or(1), keys, t)
                     {
@@ -690,14 +717,25 @@ impl SkeletalClip {
                         channels.sequences.insert(id.clone(), index);
                     }
                 }
-                (T::SourceDeform { attachment: id }, Timeline::SourceDeform(keys)) => {
+                (
+                    Target::Timeline {
+                        channel: T::SourceDeform { attachment: id },
+                    },
+                    Timeline::SourceDeform(keys),
+                ) => {
                     if let Some(offsets) =
                         sample_packed_deform(keys, t, self.source_point_counts[id])?
                     {
                         channels.source_deforms.insert(id.clone(), offsets);
                     }
                 }
-                (T::MeshDeform { mesh: id }, Timeline::MeshDeform(keys)) => {
+                (
+                    Target::Property {
+                        key: PropertyKey::MeshGeometry { mesh: id },
+                        ..
+                    },
+                    Timeline::MeshDeform(keys),
+                ) => {
                     if let Some(offsets) = self.deforms[id].sample(keys, t) {
                         channels.deforms.insert(id.clone(), offsets);
                     }
