@@ -228,6 +228,7 @@ class AnimationCases:
                     "function_values",
                     "function_properties",
                     "function_bone_channels",
+                    "function_slot_color",
                     "function_expressions",
                     "function_solver",
                 ],

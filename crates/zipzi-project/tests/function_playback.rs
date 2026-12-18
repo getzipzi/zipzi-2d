@@ -775,7 +775,7 @@ fn upstream_writers_are_separate_from_replayed_contributions() {
     let sources = doc.function_sources(mesh).unwrap();
     let kinds: Vec<_> = sources.iter().map(|s| s.kind).collect();
     assert_eq!(
-        kinds,
+        kinds[9..],
         [
             K::Shape,
             K::PhysicsOutput,
@@ -784,15 +784,26 @@ fn upstream_writers_are_separate_from_replayed_contributions() {
             K::Expression
         ]
     );
-    assert_eq!(sources[0].inputs, [Y]);
-    assert_eq!(sources[1].target.as_deref(), Some(Y));
-    assert_eq!(sources[2].inputs, [PARAM]);
+    assert_eq!(kinds[..10], [K::Shape; 10]);
+    assert!(sources[..10].iter().all(|s| s.inputs == [Y]));
     assert_eq!(
-        sources[3].path,
+        sources[1..10]
+            .iter()
+            .filter_map(|s| s.property.as_ref())
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        9
+    );
+    let physics = 10;
+    let expression_source = 13;
+    assert_eq!(sources[physics].target.as_deref(), Some(Y));
+    assert_eq!(sources[11].inputs, [PARAM]);
+    assert_eq!(
+        sources[12].path,
         [doc.motion(MOTION).unwrap().tracks[0].id.clone()]
     );
     assert_eq!(
-        sources[4].record,
+        sources[expression_source].record,
         doc.expression(ADD).unwrap().entries[0].id
     );
     let mut preview = Schedule::reference().preview(&doc);
@@ -803,32 +814,36 @@ fn upstream_writers_are_separate_from_replayed_contributions() {
     assert_eq!(trace.states[0].steps, 60);
     assert_eq!(trace.sources, sources);
     assert_eq!(preview.snapshot(), &cold);
-    let expression = trace.contributions.iter().find(|v| v.source == 4).unwrap();
+    let expression = trace
+        .contributions
+        .iter()
+        .find(|v| v.source == expression_source)
+        .unwrap();
     near(expression.before.unwrap(), 0.49166666);
     near(expression.after.unwrap(), 0.69166666);
     assert_eq!(expression.value, Some(0.2));
     let output = trace
         .contributions
         .iter()
-        .find(|v| v.source == 1 && v.substep.is_none())
+        .find(|v| v.source == physics && v.substep.is_none())
         .unwrap();
     assert_eq!(output.after, Some(cold.parameters[Y]));
     let trace = preview.seek_with_trace(1.6, mesh, |_, _| true).unwrap();
     let activations: Vec<_> = trace
         .contributions
         .iter()
-        .filter(|v| v.source == 4)
+        .filter(|v| v.source == expression_source)
         .map(|v| v.activation)
         .collect();
     assert_eq!(activations, [Some(0), Some(1)]);
     preview.set_physics_enabled(false);
     let trace = preview.seek_with_trace(0.1, mesh, |_, _| true).unwrap();
     assert_eq!(
-        trace.participation[1],
+        trace.participation[physics],
         zipzi_animation::Participation::Bypassed
     );
     assert_eq!(
-        trace.participation[4],
+        trace.participation[expression_source],
         zipzi_animation::Participation::Inactive
     );
     let mut physics = doc.physics().clone().unwrap();

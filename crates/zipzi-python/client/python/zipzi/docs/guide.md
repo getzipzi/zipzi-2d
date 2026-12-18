@@ -410,7 +410,7 @@ blends from 1, so a factor of 2 at half weight multiplies the incoming
 scale by 1.5. A zero incoming scale stays zero. For rotation the last active
 writer with positive weight wins. Set `PropertyAddressApplicationWeight`
 on one application to change its influence independently. To disconnect
-a single writer use `PropertyAddressBone` with its bone, channel and application ID
+a single writer use `PropertyAddressState` with a `PropertyKeyBone` and application ID
 and a `None` source. Sample `HeadTurn` in the turn fixture at x = 0.5 to get
 amount = 0.5 and turn = 10°. The default 0.5 weight adds 5° to the 10° pose.
 
@@ -452,13 +452,30 @@ motion playback or event dispatch inside the call.
 
 ### Connect a property
 
-Check for `function_properties` in the runtime capabilities. Resolve the
+Check for `function_properties` in the runtime capabilities. For one host,
+query `v.QueryFunctionProperties(parameter=axis_id, offset=0, limit=128)`
+or `v.QueryFunctionProperties(motion=clip_id, offset=0, limit=128)`.
+Each record includes the property key, unit, contribution, neutral value,
+application IDs and any reason editing is unavailable. Use `resolved` for
+the real parameter behind a Part opacity alias.
+
+A mesh's `absolute_application` identifies its ordinary or detached column.
+`FunctionEditIsolateColumn(application=app_id)` keeps that ID and copies
+the selected column's sampling layout. `FunctionEditSetColumnScalar`
+takes a mapping from axis IDs to sample IDs. `FunctionEditSetShapeScalar`
+uses the same coordinates plus a binding ID and property key to edit an
+existing Part, Glue or deformer field. Neither value edit adds a sample.
+For a motion, `MotionCurveEditWriteWarpKey` takes local displacements in
+row-major order. Omit offsets to sample the existing track at the new time.
+
+Resolve the
 address against the session or draft you intend to edit. For a manual Slider
 identified by `slider`, inspect the unit, current output and disconnection
 policy before creating a constant in seconds.
 
 ```python
-address = v.PropertyAddressConstraint(constraint=slider, channel=v.ConstraintChannel.TIME)
+address = v.PropertyAddressState(
+    key=v.PropertyKeyConstraint(constraint=slider, channel=v.ConstraintChannel.TIME))
 page = session.query(v.QueryFunctionConnections(address=address, offset=0, limit=16)).value
 assert page["unit"] == "seconds" and page["disconnect"] == "setup"
 source = v.FunctionValueConstant(unit=v.Unit.SECONDS, value=0.4)

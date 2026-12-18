@@ -202,7 +202,7 @@ owner `"character"`, binding each port to `FunctionValueInput(input=parameter_id
 For each bone use `FunctionEditApplyBone` with that call ID, the chosen
 `BoneChannel`, its scalar output and a `FunctionValueOutput` pointing to the Weight port. To see a full native parameter motion, inspect
 `create_linear_motion` in [recipes.py](recipes.py). It builds a
-`MotionTrackTargetParameter` and sends `CommandCreateMotion`. Choose values
+`MotionTrackTargetProperty` with a `PropertyKeyParameter` and sends `CommandCreateMotion`. Choose values
 within your parameter's range. The following single-key expansion is
 equivalent to the Amount track above. It constructs one value offline.
 
@@ -210,7 +210,7 @@ equivalent to the Amount track above. It constructs one value offline.
 ```python
 amount_track = v.MotionTrack(
     id=str(uuid4()),
-    target=v.MotionTrackTargetParameter(parameter_id=controls["Amount"].id),
+    target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=controls["Amount"].id)),
     initial=v.MotionKey(id=str(uuid4()), time=0, value=0.8),
     segments=(), fade_in=0, fade_out=0, extensions={})
 assert amount_track.initial.value == 0.8

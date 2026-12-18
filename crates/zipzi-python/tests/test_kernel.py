@@ -1640,8 +1640,11 @@ class Lifecycle(AnimationCases, ObservationCases):
             query = v.QueryFunctionSources(object=mesh)
             sources = session.query(query).value
             self.assertEqual([r['kind'] for r in sources],
-                             ['shape', 'physics_output', 'physics_input', 'motion', 'expression'])
-            motion, add = sources[3]['owner'], sources[4]['owner']
+                             ['shape'] * 10 + ['physics_output', 'physics_input', 'motion', 'expression'])
+            self.assertCountEqual((s['property']['kind'] for s in sources[1:10]),
+                                  ['mesh_appearance'] * 7 + ['mesh_geometry', 'mesh_order'])
+            output, physics_input, motion_source, expression = sources[10:]
+            motion, add = motion_source['owner'], expression['owner']
             catalog = session.query(v.QueryFunctionProperties(
                 motion=motion, offset=0, limit=256)).value
             opacity = next(r for r in catalog['records'] if r['key'] == {
@@ -1662,16 +1665,16 @@ class Lifecycle(AnimationCases, ObservationCases):
             state, = traces[0]['states']
             self.assertEqual(state['steps'], 60)
             self.assertGreater(state['integrations'], 0)
-            self.assertEqual(state['address']['path'], [sources[1]['owner']])
-            self.assertEqual(state['address']['instance'], sources[1]['instance'])
-            rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
+            self.assertEqual(state['address']['path'], [output['owner']])
+            self.assertEqual(state['address']['instance'], output['instance'])
+            rows = [r for r in traces[1]['contributions'] if sources[r['source']] == expression]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
             cursor_binding = v.CursorPreviewBinding(axis=v.CursorPreviewAxis.RIGHT_X,
                 influence_percent=50., reversed=True)
             with session.draft('Configure test drag') as draft:
                 draft.apply(v.CommandEditorState(value=v.EditorState(
-                    cursor_preview_bindings={sources[4]['target']: cursor_binding})))
+                    cursor_preview_bindings={expression['target']: cursor_binding})))
                 cursor, = [s for s in draft.query(query).value if s['kind'] == 'cursor']
                 drag = v.QueryFunctionSamples(definition=cursor['instance'],
                     inputs={'axis': -.8}, outputs=('value',))
@@ -1680,7 +1683,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             session.undo()
             with session.draft('Configure interactive breathing') as draft:
                 draft.apply(v.CommandEditorState(value=v.EditorState(
-                    breath_preview_parameters=(sources[4]['target'],))))
+                    breath_preview_parameters=(expression['target'],))))
                 breath, = [s for s in draft.query(query).value if s['kind'] == 'breath']
                 wave = v.QueryFunctionSamples(definition=breath['instance'],
                     inputs={'time': 0.}, outputs=('value',))
@@ -1688,7 +1691,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertAlmostEqual(session.query(wave).value['value']['value']['value'], .25)
             session.undo()
             member = v.ReferenceEntryModelTargetRef(id=str(uuid4()),
-                target=v.ModelTargetRefResolved(object_id=sources[4]['target']))
+                target=v.ModelTargetRefResolved(object_id=expression['target']))
             group = v.ModelParameterGroup(id=str(uuid4()), name='EyeBlink', parameters=(member,))
             with session.draft('Bind a model effect') as draft:
                 draft.apply(v.CommandModelSettings(value=v.Model3Settings(groups=(group,), extensions={})))
@@ -1738,13 +1741,12 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(pose_order(session), (second, first))
             session.undo()
             self.assertEqual(pose_order(session), (first, second))
-            output = sources[1]
             physics = session.query(v.QueryFunctionInstance(instance=output['instance'])).value
             signature = session.query(v.QueryFunctionDefinition(definition=physics['definition'])).value
             self.assertEqual(physics['binding']['phase'], 'physics')
             self.assertIn(output['record'], signature['session_outputs'])
-            self.assertEqual(physics['drivers'][sources[2]['record']]['source']['parameter_id'],
-                             sources[4]['target'])
+            self.assertEqual(physics['drivers'][physics_input['record']]['source']['parameter_id'],
+                             expression['target'])
             rig = v.QueryFunctionDefinition(definition=output['definition'])
 
             def mobility(reader):
@@ -1762,7 +1764,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertAlmostEqual(mobility(session), changed)
             session.undo()
             self.assertEqual(mobility(session), original)
-            source = sources[4]
+            source = expression
             root = source['instance']
             entry = source['record']
             self.assertNotEqual(root, add)
@@ -2073,7 +2075,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             details = [session.query(v.QueryFunctionInstance(instance=s)).value for s in sliders]
             last, = [d for d in details if len(d['applications']) == 1]
             self.assertEqual(last['binding']['phase'], 'slider')
-            target = last['applications'][0]['target']['channel']['scalar']['target']
+            target = last['applications'][0]['target']['key']['bone']
             sample = v.SampleRequest(function_target=target, input=v.SampleInputAnimation(
                 times=(0., .1, 0.), motions=(), expressions=(), physics=True))
             with session.samples(sample) as job:
