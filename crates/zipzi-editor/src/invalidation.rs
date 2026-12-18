@@ -38,6 +38,7 @@ struct Revisions {
     workspace: u64,
     model: Option<u64>,
     tree: Option<u64>,
+    tree_editable: bool,
     properties: Option<u64>,
     pose: Option<u64>,
     inspection: Option<zipzi_editor_core::InspectionContextToken>,
@@ -119,7 +120,7 @@ impl EditorInvalidation {
             }) => {
                 return match panel {
                     PartsTree | Deformers | BoneTree | DrawOrder => true,
-                    Constraints => locking,
+                    Constraints | FunctionEditor | Parameters => locking,
                     Properties => inspector_changed,
                     _ => false,
                 };
@@ -160,7 +161,14 @@ impl EditorInvalidation {
         if self.includes(TreeState)
             && matches!(
                 panel,
-                PartsTree | Deformers | BoneTree | Constraints | DrawOrder | Properties
+                PartsTree
+                    | Deformers
+                    | BoneTree
+                    | Constraints
+                    | DrawOrder
+                    | Properties
+                    | FunctionEditor
+                    | Parameters
             )
         {
             return true;
@@ -273,6 +281,7 @@ impl EditorView {
             workspace: self.editor.workspace_revision(),
             model: document.map(|doc| doc.model_generation()),
             tree: self.editor.tree_revision(),
+            tree_editable: self.editor.can_edit_tree_state(),
             properties: document.map(|doc| doc.properties_revision()),
             pose: document.map(|doc| doc.preview_revision()),
             inspection: self.editor.inspection_context_token(),
@@ -322,6 +331,10 @@ impl EditorView {
         if let Some(previous) = &state.revisions {
             for (changed, change) in [
                 (previous.document != next.document, Change::Document),
+                (
+                    previous.tree_editable != next.tree_editable,
+                    Change::TreeState,
+                ),
                 (
                     previous.editing != next.editing || previous.workspace != next.workspace,
                     Change::Workspace,

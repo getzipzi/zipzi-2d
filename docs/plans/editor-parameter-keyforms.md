@@ -361,3 +361,20 @@ cargo test --locked -p zipzi-sdk --test authoring -- negative_angle_axis_has_ind
 ./tools/test-editor.sh ui ui_performance::function::
 ./tools/test-editor.sh ui parameter
 ```
+
+## 待办：在参数面板显示经 Function 驱动的属性
+
+2026-12-18 建模实验记录，基线 `fa31004be`，待设计和实现。
+
+**复现。** 打开本地实验工程 `models/local/demon_slayer_2k/demon_slayer_2k.zipzi`，选中 Wind Lag。滑杆缺少关联键标记，参数时间轴也没有列出受影响的骨骼旋转。固定 Wind Main 为 0.7、Wind Strength 为 0.9、VFX Surge 为 0.63、VFX Intensity 为 0.85，将 Wind Lag 从 −0.5 调到 0.8，实测 74 根骨骼的局部姿势和 54 个网格的顶点发生变化。
+
+例如，Wind Lag 接到 `wind_left_flame` 调用的 `Lib_WindSway.lag`。函数在 −1、0、1 处取 −5°、0°、5.2°，乘以 1.12 和该调用的 flex 后，经 `hair_2` 写入 `c01_yoriichi_top_HairBack_2.Rotation`。Wind Strength 经 `weight` 调节应用权重。同一调用的 `hair_1` 只读取 wind 和 flex，不能因为它与 `hair_2` 同属一次调用，就把它也算到 lag 上。
+
+**现状。** [参数属性行](../../crates/zipzi-editor-core/src/timeline/parameter_properties.rs)收集直接连接当前参数的 Curve。[滑杆标记](../../crates/zipzi-editor-core/src/document/projection.rs)复用这些属性行，部分其他来源只处理单层调用。用户难以区分没有本地键、经函数驱动和未使用三种情况。
+
+**验收建议**
+
+- 滑杆提示存在间接连接。参数时间轴按对象和属性列出目标，区分数值与权重，支持沿调用路径定位源函数和端口。面板与检查器共用同一份依赖查询。
+- 按实际输出端口追踪嵌套调用和权重，按目标属性去重并保留各条路径。区分静态依赖与当前帧的实际贡献。零权重或被覆盖时仍能查到来源。只有写入、没有下游使用的参数不计入驱动目标。
+- 可准确映回参数坐标的源键使用独立标记。共享源编辑前提示影响范围。多输入计算可固定其他输入预览响应曲线，计算结果不提供直接打键或删除源键操作。直接属性原有打键行为保持不变。
+- 本地模型的骨骼旋转属性数应为 Wind Main 77、Wind Lag 74、VFX Surge 23（数值），Wind Strength 128、VFX Intensity 3（权重）。自动化测试用小型合成工程覆盖多输出、权重和空参数，避免依赖本地素材。

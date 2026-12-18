@@ -16,7 +16,8 @@ use gpui_kit::{
 use std::rc::Rc;
 use zipzi_core::state::ContentId;
 use zipzi_editor_core::{
-    Document, DocumentId, MotionSelection, ObjectKind as K, ObjectRef, PanelKind,
+    CommandId, Document, DocumentId, MotionResource, MotionSelection, ObjectKind as K, ObjectRef,
+    PanelKind,
 };
 
 #[derive(Clone)]
@@ -33,6 +34,28 @@ struct Asset {
     icon: IconName,
     target: Target,
     uses: String,
+}
+
+/// Preserve registration order within each section and leave flat projects unchanged.
+pub(crate) fn motion_sections(doc: &Document) -> [(String, IconName, Vec<MotionResource>); 2] {
+    let (entries, references): (Vec<_>, Vec<_>) = doc
+        .motion_resources()
+        .into_iter()
+        .filter(MotionResource::playable)
+        .partition(|r| !r.referenced);
+    let title = if references.is_empty() {
+        t!("timeline.motions")
+    } else {
+        t!("timeline.motion_entries")
+    };
+    [
+        (title.into_owned(), IconName::Film, entries),
+        (
+            t!("timeline.motion_references").into_owned(),
+            IconName::Link,
+            references,
+        ),
+    ]
 }
 
 impl Asset {
@@ -55,17 +78,19 @@ impl Asset {
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
-        for motion in doc.motion_resources().into_iter().filter(|r| r.playable()) {
-            let Some(source) = model.motion_source(&motion.selection.clip_id) else {
-                continue;
-            };
-            assets.push(Self {
-                name: motion.name,
-                group: t!("editor.motions").into_owned(),
-                icon: IconName::Film,
-                uses: uses(&source.function_id),
-                target: Target::Motion(motion.selection),
-            });
+        for (group, icon, motions) in motion_sections(doc) {
+            for motion in motions {
+                let Some(source) = model.motion_source(&motion.selection.clip_id) else {
+                    continue;
+                };
+                assets.push(Self {
+                    name: motion.name,
+                    group: group.clone(),
+                    icon,
+                    uses: uses(&source.function_id),
+                    target: Target::Motion(motion.selection),
+                });
+            }
         }
         for expression in doc.expression_resources() {
             assets.push(Self {
@@ -163,7 +188,7 @@ impl Assets {
         })
     }
 
-    fn open(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+    fn open(&mut self, index: usize, play: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some((id, revision)) = self.catalog else {
             return;
         };
@@ -187,7 +212,10 @@ impl Assets {
             self.selected = Some(index);
             let mut panel = PanelKind::FunctionEditor;
             let result = match &item.target {
-                Target::Motion(m) => o.editor.select_motion(id, m.clone()),
+                Target::Motion(m) => {
+                    o.presentation.animation_anchor = None;
+                    o.editor.select_motion(id, m.clone())
+                }
                 Target::Definition(key) => o.editor.open_function_definition(id, key),
                 Target::Expression(key) => o.editor.open_expression(id, key),
                 Target::Panel(kind, object) => {
@@ -200,7 +228,11 @@ impl Assets {
             if result.is_ok() {
                 o.show_panel(panel, w, cx);
             }
+            let start = play && result.is_ok();
             o.complete_edit(result, cx);
+            if start {
+                o.run_command(CommandId::PlayPause, w, cx);
+            }
         });
         cx.notify();
     }
@@ -279,7 +311,7 @@ impl Render for Assets {
                 if event.keystroke.key == "enter"
                     && let Some(index) = this.selected
                 {
-                    this.open(index, w, cx);
+                    this.open(index, false, w, cx);
                     cx.stop_propagation();
                 }
             }));
@@ -314,7 +346,12 @@ impl Render for Assets {
                                 .into_any_element();
                         }
                         let text = asset.name.clone();
-                        let label = text.clone();
+                        let motion = matches!(asset.target, Target::Motion(_));
+                        let label = if motion {
+                            format!("{} · {}", text, t!("workspace.double_click_to_play"))
+                        } else {
+                            text.clone()
+                        };
                         row.id(("workbench-asset", index))
                             .test_support()
                             .role(Role::Button)
@@ -328,8 +365,11 @@ impl Render for Assets {
                             .child(div().min_w_0().flex_1().truncate().child(text))
                             .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
                             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
-                                if this.catalog == Some(catalog) && event.click_count() <= 1 {
-                                    this.open(index, w, cx)
+                                let play = motion && event.click_count() == 2;
+                                if this.catalog == Some(catalog)
+                                    && (event.click_count() <= 1 || play)
+                                {
+                                    this.open(index, play, w, cx)
                                 }
                             }))
                             .into_any_element()

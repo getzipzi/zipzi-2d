@@ -73,8 +73,38 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
             h.document(cx).parameter_timeline().unwrap().context.axis.id,
             X
         );
-        w.click(format!("function-close-parameter/{Y}"), cx);
+        use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+        let position = w
+            .find(format!("function-tab-parameter/{Y}"))
+            .bounds()
+            .center();
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Middle,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Middle,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
         w.render_frame(cx);
+        assert!(w.try_find(format!("function-tab-parameter/{Y}")).is_none());
+        assert_eq!(
+            h.document(cx).parameter_timeline().unwrap().context.axis.id,
+            X
+        );
         assert_eq!(w.find("edit-function").selected(), Some(true));
         w.click("edit-setup", cx);
         w.render_frame(cx);
@@ -403,6 +433,62 @@ fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn function_editor_tree_lock_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.set_preview_parameter(Y, 15.).unwrap();
+    doc.open_parameter_timeline(X).unwrap();
+    let row = doc.parameter_timeline().unwrap().rows[0].clone();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{X}"), cx);
+        w.render_frame(cx);
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::PartsTree, w, cx));
+        w.render_frame(cx);
+        let visible = format!("parts-vis-{}", row.target.id);
+        let lock = format!("parts-lock-{}", row.target.id);
+        w.click(visible, cx);
+        w.render_frame(cx);
+        assert!(!h.document(cx).object_state(&row.target).visible());
+        w.click(lock.clone(), cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).object_state(&row.target).locked());
+        let history = h.document(cx).history_lengths();
+        assert_eq!(history, (2, 0));
+        assert!(!h.document(cx).parameter_timeline().unwrap().has_keyform(0));
+        assert_eq!(
+            w.find(format!("axis-key-{}", row.binding)).disabled(),
+            Some(true)
+        );
+        w.click(format!("axis-row-{}", row.binding), cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), history);
+        w.click(lock, cx);
+        w.render_frame(cx);
+        assert_ne!(
+            w.find(format!("axis-key-{}", row.binding)).disabled(),
+            Some(true)
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
@@ -498,6 +584,33 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     });
     cx.run_until_parked();
     h
+}
+
+#[gpui_kit::test]
+fn function_editor_tree_controls_follow_preview_mode(cx: &mut TestAppContext) {
+    use zipzi_editor_core::AnimationPreviewMode::{Editing, Result};
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::PartsTree, w, cx));
+        w.render_frame(cx);
+        let mesh = h.document(cx).skeletal_document().mesh_order()[0].clone();
+        for mode in [Editing, Result, Editing] {
+            h.view.update(cx, |v, cx| {
+                v.editor
+                    .set_animation_preview_mode(v.editor.active_id().unwrap(), mode)
+                    .unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            for column in ["vis", "lock"] {
+                assert_eq!(
+                    w.find(format!("parts-{column}-{mesh}")).disabled() == Some(true),
+                    mode == Result
+                );
+            }
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -1071,11 +1184,14 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         );
         w.double_click(format!("map-name-{id}"), cx);
         w.render_frame(cx);
-        for (id, expected) in tools.into_iter().zip(axis_bounds) {
+        let source = w.find("function-source-bar").bounds();
+        assert!(source.bottom() <= w.find("timeline-header").bounds().top());
+        for (id, mut expected) in tools.into_iter().zip(axis_bounds) {
+            expected.origin.y += source.size.height;
             assert_eq!(
                 w.find(id).bounds(),
                 expected,
-                "{id} moved when changing targets"
+                "{id} shifted within the toolbar"
             );
         }
         let editor = &h.view.read(cx).editor;
@@ -1779,7 +1895,8 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
     });
     cx.run_until_parked();
-    h.in_window(cx, |w, cx| {
+    use crate::headless_tests::animation::toggle_preview_effect;
+    let (parent, tabs) = h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.workspace(), LayoutTemplate::Animation);
@@ -1788,12 +1905,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
         let parent = h.editor(cx).parent_preview().unwrap();
-        assert!(w.within("workspace-titlebar").find("edit-result").visible());
-        assert!(
-            w.within("function-editor")
-                .try_find("edit-result")
-                .is_none()
-        );
+        assert!(w.try_find("edit-result").is_none());
         assert_eq!(w.find("edit-function").label(), Some("Read-only parent"));
         h.view.update(cx, |v, _| {
             let doc = v.editor.active_id().unwrap();
@@ -1805,9 +1917,10 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         });
         assert_eq!(parent.parent_values["time"], 48. / 30.);
         assert_eq!(parent.inputs["time"], 3.25 / 30.);
-        w.click("edit-result", cx);
-        w.render_frame(cx);
+        toggle_preview_effect(w, "animation-preview-motion-fades", cx);
         assert_eq!(h.editor(cx).edit_target(), EditTarget::Result);
+        assert_eq!(w.find("edit-function").label(), Some("Read-only preview"));
+        assert!(w.try_find("edit-result").is_none());
         h.view.update(cx, |v, cx| {
             let editor = &mut v.editor;
             let doc = editor.active_id().unwrap();
@@ -1821,8 +1934,11 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("edit-result", cx);
-        w.render_frame(cx);
+        (parent, tabs)
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        toggle_preview_effect(w, "animation-preview-motion-fades", cx);
         assert_eq!(h.editor(cx).parent_preview().unwrap(), parent);
         assert_eq!(h.editor(cx).animation().unwrap().edit_time, 3.25 / 30.);
         w.click(format!("function-tab-{}", tabs[0].definition), cx);
@@ -2605,7 +2721,10 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         w.click("start-motion", cx);
         w.render_frame(cx);
         w.render_frame(cx);
-        w.click("open-motion-30000000-0000-4000-8000-000000000099", cx);
+        let happy = "open-motion-30000000-0000-4000-8000-000000000099";
+        let blink = "open-motion-54000000-0000-4000-8000-000000000003";
+        assert!(w.find(happy).bounds().top() < w.find(blink).bounds().top());
+        w.click(happy, cx);
         w.render_frame(cx);
     });
     cx.run_until_parked();
@@ -2655,6 +2774,10 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         assert_eq!(tabs.len(), 2);
         assert!(tabs[0].previous && !tabs[0].active && tabs[1].active);
         assert_eq!(tabs[1].name, "Blink");
+        assert!(
+            w.find("function-source-bar").bounds().bottom()
+                <= w.find("timeline-header").bounds().top()
+        );
         w.click("function-back", cx);
         w.render_frame(cx);
         assert_eq!(
@@ -2801,13 +2924,18 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn asset_search_single_click_opens_motion_in_function_editor(cx: &mut TestAppContext) {
+fn function_editor_asset_search_and_shared_source_open_the_entry_motion(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
     let (happy, blink) = h.in_window(cx, |w, cx| {
         h.view
             .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
         w.render_frame(cx);
-        let entries = h.document(cx).motion_resources();
+        let [(title, _, entries), (_, _, references)] =
+            crate::panels::assets::motion_sections(h.document(cx));
+        assert_eq!(title, "Entry motions");
+        assert!(entries.iter().any(|m| m.name == "Happy"));
+        assert!(references.iter().any(|m| m.name == "Blink"));
+        let entries: Vec<_> = entries.into_iter().chain(references).collect();
         let index = |name: &str| {
             entries
                 .iter()
@@ -2834,9 +2962,35 @@ fn asset_search_single_click_opens_motion_in_function_editor(cx: &mut TestAppCon
         let e = &h.view.read(cx).editor;
         assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
         assert!(e.motion_caller().is_none());
+        assert!(!e.animation().unwrap().playing);
         assert!(w.try_find("function-back").is_none());
         assert!(w.find("function-uses").visible());
+        w.click("function-uses", cx);
+        w.render_frame(cx);
+        w.render_frame(cx);
+        w.click("motion-entry-30000000-0000-4000-8000-000000000099", cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
         assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.double_click(("workbench-asset", blink), cx);
+        assert_eq!(
+            h.editor(cx).current_function_name().as_deref(),
+            Some("Blink")
+        );
+        assert!(h.editor(cx).animation().unwrap().playing);
+        h.view
+            .update(cx, |v, _| v.editor.advance_animation_clock(0.1));
+        assert!(h.editor(cx).animation().unwrap().time > 0.);
+        w.double_click(("workbench-asset", blink), cx);
+        let animation = h.editor(cx).animation().unwrap();
+        assert!(animation.playing);
+        assert_eq!(animation.time, 0.);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
 }
 

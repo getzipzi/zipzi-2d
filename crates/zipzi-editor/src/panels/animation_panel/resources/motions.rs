@@ -280,6 +280,9 @@ impl AnimationMotionsPanel {
                     let playable = resource.playable();
                     let mut hint =
                         format!("{} · {}", resource.name, motion_info(resource).join(" · "));
+                    if resource.referenced {
+                        hint.push_str(&format!(" · {}", t!("timeline.motion_references")));
+                    }
                     if playable {
                         hint.push_str(&format!(" · {}", t!("workspace.double_click_to_play")));
                     }
@@ -293,6 +296,13 @@ impl AnimationMotionsPanel {
                             cx,
                         )
                         .pl(group_header::left_padding(depth))
+                        .when(resource.referenced, |row| {
+                            row.child(
+                                Icon::new(IconName::Link)
+                                    .small()
+                                    .text_color(theme.muted_foreground),
+                            )
+                        })
                         .test_support()
                         .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
                         .child(

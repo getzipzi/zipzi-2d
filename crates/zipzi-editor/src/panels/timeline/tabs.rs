@@ -74,6 +74,89 @@ fn kind(target: EditTarget) -> (IconName, String) {
     }
 }
 
+fn menu_item(
+    owner: &WeakEntity<EditorView>,
+    token: EditingContextToken,
+    id: String,
+    label: String,
+    icon: IconName,
+    to: Destination,
+) -> PopupMenuItem {
+    let owner = owner.clone();
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .id(SharedString::from(id.clone()))
+            .test_support()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(Icon::new(icon.clone()).small())
+            .child(label.clone())
+    })
+    .on_click(move |_, w, cx| to.open(&owner, token, w, cx))
+}
+
+pub(super) fn motion_uses_menu(
+    menu: PopupMenu,
+    owner: &WeakEntity<EditorView>,
+    token: EditingContextToken,
+    definition: &str,
+    cx: &App,
+) -> PopupMenu {
+    let mut menu = compact::menu(menu).scrollable(true);
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let editor = &host.read(cx).editor;
+    let Some(doc) = editor
+        .document()
+        .filter(|_| editor.editing_context_token_valid(token))
+    else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let Some(program) = model.function_program() else {
+        return menu;
+    };
+    // Locations include indirect calls. Show each entry once above the individual paths.
+    let mut instances = std::collections::HashSet::new();
+    let mut paths = vec![];
+    for loc in program
+        .locations(definition)
+        .filter(|loc| !loc.path.is_empty())
+    {
+        let name = model
+            .motion_source(&loc.instance)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| t!("timeline.character").into_owned());
+        paths.push(format!("{name} › {}", loc.path.join(" › ")));
+        instances.insert(loc.instance);
+    }
+    let mut has_entry = false;
+    for motion in &doc.animation_catalog().motions {
+        if motion.referenced || !motion.playable() || !instances.remove(&motion.selection.clip_id) {
+            continue;
+        }
+        if !has_entry {
+            menu = menu.label(t!("timeline.motion_entries").into_owned());
+            has_entry = true;
+        }
+        menu = menu.item(menu_item(
+            owner,
+            token,
+            format!("motion-entry-{}", motion.selection.clip_id),
+            motion.name.clone(),
+            IconName::Film,
+            Destination::Motion(motion.selection.clone()),
+        ));
+    }
+    menu = menu.label(t!("editor.asset_uses").into_owned());
+    for path in paths {
+        menu = menu.label(path);
+    }
+    menu
+}
+
 /// Construct the catalog only when the menu opens.
 fn function_menu(
     menu: PopupMenu,
@@ -91,40 +174,37 @@ fn function_menu(
         return menu;
     };
     let model = doc.skeletal_document();
-    let item = |id: String, label: String, icon: IconName, to: Destination| {
-        let owner = owner.clone();
-        PopupMenuItem::element(move |_, _| {
-            div()
-                .id(SharedString::from(id.clone()))
-                .test_support()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(Icon::new(icon.clone()).small())
-                .child(label.clone())
-        })
-        .on_click(move |_, w, cx| to.open(&owner, token, w, cx))
-    };
+    let item = |id, label, icon, to| menu_item(owner, token, id, label, icon, to);
     if filter.is_none_or(|f| f == EditTarget::Motion) {
-        menu = menu.label(t!("timeline.motions").into_owned());
-        if !matches!(
+        let create = !matches!(
             editor.edit_target(),
             EditTarget::Result | EditTarget::SetupWeights
-        ) {
-            menu = menu.item(item(
-                "open-new-motion".into(),
-                t!("timeline.new_motion").into_owned(),
-                IconName::Plus,
-                Destination::CreateMotion,
-            ));
-        }
-        for resource in doc.motion_resources().into_iter().filter(|r| r.playable()) {
-            menu = menu.item(item(
-                format!("open-motion-{}", resource.selection.clip_id),
-                resource.name,
-                IconName::Film,
-                Destination::Motion(resource.selection),
-            ));
+        );
+        for (index, (title, icon, motions)) in crate::panels::assets::motion_sections(doc)
+            .into_iter()
+            .enumerate()
+        {
+            let show_create = index == 0 && create;
+            if !show_create && motions.is_empty() {
+                continue;
+            }
+            menu = menu.label(title);
+            if show_create {
+                menu = menu.item(item(
+                    "open-new-motion".into(),
+                    t!("timeline.new_motion").into_owned(),
+                    IconName::Plus,
+                    Destination::CreateMotion,
+                ));
+            }
+            for resource in motions {
+                menu = menu.item(item(
+                    format!("open-motion-{}", resource.selection.clip_id),
+                    resource.name,
+                    icon,
+                    Destination::Motion(resource.selection),
+                ));
+            }
         }
     }
     if filter.is_none_or(|f| f == EditTarget::Expression) && !model.expression_order().is_empty() {
@@ -319,6 +399,8 @@ impl FunctionEditor {
             let close = self.owner.clone();
             let to = Destination::Tab(key.clone());
             let dismiss = Destination::Close(key.clone());
+            let middle = dismiss.clone();
+            let middle_owner = self.owner.clone();
             let (icon, section) = kind(tab.target);
             let tip = format!("{section} · {}", tab.name);
             let active = tab.active;
@@ -332,6 +414,10 @@ impl FunctionEditor {
             let hover = cx.theme().foreground.opacity(0.06);
             strip = strip.child(
                 div()
+                    .on_mouse_down(MouseButton::Middle, move |_, w, cx| {
+                        cx.stop_propagation();
+                        middle.open(&middle_owner, token, w, cx);
+                    })
                     .flex()
                     .items_center()
                     .h_full()
@@ -424,7 +510,7 @@ impl FunctionEditor {
             .h(compact::rem(24.))
             .gap_1()
             .px_1()
-            .bg(compact::workspace(cx))
+            .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border);
         if editor.can_return_to_function_source() && editor.motion_caller().is_none() {

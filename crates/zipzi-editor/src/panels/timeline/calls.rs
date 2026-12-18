@@ -933,35 +933,20 @@ impl FunctionEditor {
                     }),
             );
         }
-        if let Some(program) = model.function_program() {
-            let locations = program.locations(&projection.context.definition);
-            let callers = locations
-                .filter(|l| !l.path.is_empty())
-                .map(|l| {
-                    let name = model
-                        .motion_source(&l.instance)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_else(|| t!("timeline.character").into_owned());
-                    format!("{} › {}", name, l.path.join(" › "))
-                })
-                .collect::<Vec<_>>();
-            if !callers.is_empty() {
+        if let Some(program) = model.function_program()
+            && let Some(token) = e.editing_context_token()
+        {
+            let definition = projection.context.definition.clone();
+            let count = program.caller_count(&definition);
+            if count > 0 {
                 has_context = true;
+                let owner = self.owner.clone();
                 bar = bar.child(
                     action_button(Button::new("function-uses"), IconName::Link)
-                        .tooltip(t!("timeline.open_source_hint"))
-                        .label(format!(
-                            "{} · {}",
-                            t!("timeline.linked_source"),
-                            callers.len()
-                        ))
-                        .dropdown_menu(move |menu, _, _| {
-                            let mut menu = compact::menu(menu);
-                            for name in &callers {
-                                menu =
-                                    menu.item(PopupMenuItem::new(SharedString::from(name.clone())));
-                            }
-                            menu
+                        .tooltip(t!("timeline.motion_uses_hint"))
+                        .label(format!("{} · {count}", t!("timeline.linked_source")))
+                        .dropdown_menu(move |menu, _, cx| {
+                            tabs::motion_uses_menu(menu, &owner, token, &definition, cx)
                         }),
                 );
             }
