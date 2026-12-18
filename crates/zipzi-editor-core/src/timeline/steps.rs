@@ -101,6 +101,7 @@ pub(super) fn row(
     id: &str,
     call: &Call,
     parameter: &str,
+    local: bool,
 ) -> Option<GridRow> {
     if call.arguments.get(StepTrack::INPUT)?.input()? != parameter {
         return None;
@@ -113,7 +114,7 @@ pub(super) fn row(
         label: step_label(model, property)?,
         binding: id.into(),
         kind: Kind::Steps,
-        extracted: model.function_program()?.caller_count(&call.function_id) != 1,
+        extracted: !local,
         call: call.id.clone(),
         definition: call.function_id.clone(),
         output: StepTrack::OUTPUT.into(),

@@ -533,6 +533,8 @@ impl Document {
                     })
                 })
                 .collect::<Vec<_>>();
+            let sources =
+                super::parameter_properties::parameter_sources(model, Some(&session.parameter));
             if let Some(program) = model.function_program() {
                 use zipzi_core::function::FunctionDef;
                 for app in model.function_applications(CHARACTER_INSTANCE) {
@@ -544,9 +546,14 @@ impl Document {
                         let call = model
                             .function_calls(CHARACTER_INSTANCE)
                             .find(|c| c.id == *id)?;
-                        if let Some(row) =
-                            super::steps::row(&model, property, &app.id, call, &session.parameter)
-                        {
+                        if let Some(row) = super::steps::row(
+                            &model,
+                            property,
+                            &app.id,
+                            call,
+                            &session.parameter,
+                            sources.local_calls.contains(call.id.as_str()),
+                        ) {
                             rows.push(row);
                         }
                         continue;
@@ -608,7 +615,7 @@ impl Document {
                         target,
                         binding: app.id.clone(),
                         kind,
-                        extracted: program.caller_count(&call.function_id) != 1,
+                        extracted: !sources.local_calls.contains(call.id.as_str()),
                         call: id.clone(),
                         definition: call.function_id.clone(),
                         output: output.into(),
@@ -624,11 +631,7 @@ impl Document {
             }
             *cache = Some(GridRows {
                 shared: super::shared::rows(model, &index, &rows, &session.parameter).into(),
-                properties: super::parameter_properties::projected_properties(
-                    model,
-                    Some(&session.parameter),
-                )
-                .into(),
+                properties: sources.properties.into(),
                 revision: source.version.revision,
                 rows: rows.into(),
                 by_target,

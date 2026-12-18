@@ -2251,3 +2251,55 @@ fn parameter_order_steps_keep_grid_and_motion_ownership() -> anyhow::Result<()> 
     );
     Ok(())
 }
+
+#[test]
+fn joint_appearance_with_two_consumers_requires_shared_editing() -> anyhow::Result<()> {
+    use zipzi_core::{document::MeshAppearanceChannel as C, function::FunctionEdit};
+    let (doc, _dir) = open("face")?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = view(&e).rows[0].target.id.clone();
+    let channel = TimelineChannelId::MeshAppearance {
+        mesh_id: mesh.clone(),
+        channel: C::Opacity,
+    };
+    e.locate_function_input(id, 0.)?;
+    e.add_joint_appearance(id, view(&e).source(), &channel, Y)?;
+    let row = view(&e).rows[1].clone();
+    let plan = e
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::ApplyMeshAppearance {
+            id: uuid::Uuid::new_v4().to_string(),
+            mesh,
+            channel: C::MultiplyRed,
+            call: row.call.clone(),
+            output: row.output.clone(),
+        })?;
+    e.execute_function(id, &plan)?;
+    e.select_parameter_row(
+        id,
+        view(&e).source(),
+        ParameterRowId::Grid(row.binding.clone()),
+        false,
+    )?;
+    assert!(view(&e).rows[1..].iter().all(|r| r.extracted));
+    assert!(view(&e).removal_at_cursor().is_none());
+    e.locate_function_input(id, 15.)?;
+    let history = e.document().unwrap().history_lengths();
+    assert!(e.key_function_selection(id).is_err());
+    assert_eq!(e.document().unwrap().history_lengths(), history);
+    assert!(view(&e).rows.iter().all(|r| r.size == 9));
+    let plan = e
+        .document()
+        .unwrap()
+        .plan_function(row.disconnect().unwrap())?;
+    e.execute_function(id, &plan)?;
+    let remaining = view(&e);
+    assert_eq!(remaining.rows.len(), 2);
+    assert_eq!(remaining.rows[1].call, row.call);
+    assert!(!remaining.rows[1].extracted);
+    Ok(())
+}

@@ -191,15 +191,21 @@ fn property(
     })
 }
 
-pub(crate) fn projected_properties(
-    model: &DocumentState,
+#[derive(Default)]
+pub(crate) struct ParameterSources<'a> {
+    pub properties: Vec<ParameterPropertyRow>,
+    pub local_calls: std::collections::HashSet<&'a str>,
+}
+
+pub(crate) fn parameter_sources<'a>(
+    model: &'a DocumentState,
     axis: Option<&str>,
-) -> Vec<ParameterPropertyRow> {
+) -> ParameterSources<'a> {
     let Some(program) = model.function_program() else {
-        return vec![];
+        return ParameterSources::default();
     };
     let Some(FunctionDef::Composite(root)) = program.definition(ROOT) else {
-        return vec![];
+        return ParameterSources::default();
     };
     // Index consumers once. Sharing one call among multiple application
     // outputs or other arguments is as significant as sharing a definition.
@@ -229,7 +235,12 @@ pub(crate) fn projected_properties(
             *uses.entry(call_id).or_default() += 1;
         }
     }
-    let mut rows = vec![];
+    let mut sources = ParameterSources::default();
+    for call in &root.calls {
+        if program.caller_count(&call.function_id) == 1 && uses.get(call.id.as_str()) == Some(&1) {
+            sources.local_calls.insert(&call.id);
+        }
+    }
     for app in model.function_applications(ROOT) {
         let channel = if let Target::Control { input_id, .. } = &app.target {
             TimelineChannelId::Parameter(input_id.clone())
@@ -283,17 +294,16 @@ pub(crate) fn projected_properties(
         ) else {
             continue;
         };
-        rows.push(ParameterPropertyRow {
+        sources.properties.push(ParameterPropertyRow {
             axis: input.into(),
             property,
             application: app.id.clone(),
             call: call.id.clone(),
             source: call.function_id.clone(),
-            local: program.caller_count(&call.function_id) == 1
-                && uses.get(call.id.as_str()) == Some(&1),
+            local: sources.local_calls.contains(call.id.as_str()),
         });
     }
-    rows
+    sources
 }
 
 impl Document {

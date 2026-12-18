@@ -174,6 +174,10 @@ impl FunctionEditor {
                 index.is_locked(&row.target) || index.is_locked(&row.binding_ref())
             })
         };
+        let shared = |n: usize| {
+            let row = &view.rows[n];
+            row.kind != zipzi_editor_core::ParameterGridKind::Ordinary && row.extracted
+        };
         let removal = view.removal_at_cursor().filter(|plan| {
             plan.changes()
                 .iter()
@@ -238,9 +242,9 @@ impl FunctionEditor {
                             }) && !view
                                 .missing_selected_rows()
                                 .any(|i| channels.matches(&view.rows[i].label)))
-                            || view
-                                .missing_selected_rows()
-                                .any(|i| channels.matches(&view.rows[i].label) && locked(i)),
+                            || view.missing_selected_rows().any(|i| {
+                                channels.matches(&view.rows[i].label) && (locked(i) || shared(i))
+                            }),
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
@@ -278,6 +282,8 @@ impl FunctionEditor {
                     t!("timeline.keyform_linked_hint").into_owned()
                 } else if row_locked {
                     t!("editor.object_locked").into_owned()
+                } else if shared(n) {
+                    t!("timeline.shared_grid").into_owned()
                 } else if stored {
                     t!("editor.stored_keyform").into_owned()
                 } else {
@@ -294,7 +300,7 @@ impl FunctionEditor {
                     .icon(KeyframeMark::from(Some(stored)).icon())
                     .accessibility_label(hint.clone())
                     .tooltip(hint)
-                    .disabled(stored || view.linked_preview || row_locked)
+                    .disabled(stored || view.linked_preview || row_locked || shared(n))
                     .on_click(move |_, w, cx| {
                         // Settle other controls before borrowing the timeline, since
                         // input capture cancellation also visits this panel.
@@ -576,6 +582,13 @@ impl FunctionEditor {
                             .items_center()
                             .gap_1()
                             .child(div().min_w_0().flex_1().truncate().child(row.label.clone()))
+                            .when(shared(n), |row| {
+                                row.child(
+                                    div()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(t!("timeline.shared_grid")),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex_shrink_0()

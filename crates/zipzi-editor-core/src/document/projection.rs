@@ -634,7 +634,7 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                 }
             }
         }
-        for row in crate::timeline::projected_properties(model, None) {
+        for row in crate::timeline::parameter_sources(model, None).properties {
             let Some(target) = row.property.channel.object() else {
                 continue;
             };
