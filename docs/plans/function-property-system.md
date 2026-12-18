@@ -1,12 +1,31 @@
 # 拆分 MeshGrid，统一 Parameter 与 Motion 的属性系统
 
-待评审 · 设计基线为 `codex/function` 的 `38800c802` 加上工作区中的六项回归修复。下文描述目标设计。标识符用于说明数据关系，落地时沿用仓库已有类型和命名。
+实现记录 · `codex/function` · v53。设计基线为 `38800c802` 加六项回归修复。原设计与验收条件保留在下文，实际接口和验证结果见[实施记录](#实施记录)。
 
 **同一个对象属性只有一个地址。** 作者在 Parameter 里选 Angle X，在 Motion 里选某段动作的本地时间，都能找到 Nose 的 Opacity。存在哪些键、键归谁、何时混合，由这次连接决定。普通形态保留成组编辑能力，存储改为一份采样布局和任意数量的独立输出列。
 
 本方案承接[属性行和独立打键](editor-parameter-keyforms.md)与 [Function Grid](function-grid.md)。它取代前者保留复合 MeshGrid 的决定，沿用后者的格点寻址和轴变更算法。继续使用 Function Graph、现有播放调度、求值阶段和文档事务。
 
 [示例](#用同一个-mesh-验收) · [存储](#布局与独立输出列) · [属性](#两页共用的属性系统) · [求值](#求值与合成) · [实施](#实施顺序) · [验收](#验收与测试)
+
+## 实施记录
+
+| 阶段 | 交付和核对入口 |
+| --- | --- |
+| 0 | `fa31004be` 冻结 [Face、回放和资源基线](../../fixtures/function/calls/README.md)。从 `47e7e9c4e` 可取回切换前的工程。 |
+| 1 | `f2e9991a8`、`e47b217ac`、`0945aab3d` 贯通 [PropertyKey 和 Contribution](../../crates/zipzi-contract/src/function/property.rs) 与[宿主属性清单](../../crates/zipzi-core/src/state/properties.rs)。运行时按 Parameter 或 Motion 分页，来源可沿调用路径追到实际端口。 |
+| 2 | `7c90bb02b`、`31e51fac7`、`ae246fb8c`、`dd9b37761` 将普通 Mesh、标量和局部偏移统一为 [SampleTable](../../crates/zipzi-contract/src/function/table.rs)。`bb09d646d` 按顶点 ID 转移几何。`fe22f7610` 从同一原表补多个轴。磁盘只写[当前 v53](../../crates/zipzi-project/FORMAT.md)。 |
+| 3 | `193974fcd`、`cb5442b3b`、`30e5a0e6d`、`8f52a720d`、`fdc70cf07`、`db2d91a18` 覆盖形态展开、独立打键、共享布局确认、复制、删除、本地结果反算与撤销。参见 [Face 对照](../../crates/zipzi-project/tests/function_native/samples.rs)和[窗口输入测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)。 |
+| 4 | `3eb626ed0`、`9e9a2fe8b` 统一骨骼、约束、Slot、选择和几何地址。`898899d5c`、`1361c160e`、`5f2b90a49`、`0daef411c`、`1c7677622` 接入模型输出、Part 别名、场景字段和 Warp 时间键。 |
+| 5 | `8f46b0545` 的读者查询、[Python 指南](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)、[格式说明](../../crates/zipzi-project/FORMAT.md)、[性能测试](../../crates/zipzi-project/tests/function_costs.rs)和下列实测记录。 |
+
+**写入边界。** 重新归组和断开见 `20c5325cd`、`0e62ba650`。 `IsolateColumn` 保持应用 ID。`RejoinColumn` 只合并采样规则、布局、实参一致且拥有独立路径的列，拒绝有损重采样。`DisconnectColumn` 移除指定的绝对贡献并保留其他读者。共享写入用 `FunctionTableReaders` 获取影响范围，提交 `SetSharedScalar` 或 `EditSharedLayout` 时重新核对。若端口作为参数或权重使用，或连接到其他实例，当前入口返回 `FUNCTION_SOURCE_REQUIRED`，需在所属函数编辑。对象剪贴板支持在两个工程间传递 Mesh、参数和纹理，目标须具备未随选区复制的依赖。编辑器对象剪贴板仍按文档保存，跨文档测试使用 Core 接口。
+
+**实测。** macOS arm64，Rust 1.100.1。原生函数 64 项、绑定 16 项、历史兼容 27 项、创作格式 12 项、动画预览 42 项、SDK 创作 567 项、EditorCore 集成 906 项、Function 窗口 61 项通过。归档发布并行测试曾遇到一次 `PROJECT_BUSY`，单线程及四线程复跑项目库 97 项均通过。工作区全目标检查、Contract 23 项、Python Local / Connected 行为 270 项、类型检查 1 项和生成一致性 18 项通过。安装后 Connected 的 149 项会话测试与 15 项发现、绑定等测试也通过。
+
+Release 下 48 × 48 Mesh 换轴峰值从 729,068 降至 112,595 字节，单次耗时从 579.25 降至 274.917 µs。Face 单改透明度并发布的峰值为 55,946 字节，耗时 88.458 µs，顶点缓冲和轴布局复用原引用。九列求值中位数 1.125 µs、P95 1.416 µs。标量表稳定播放零分配。耗时为本机单轮观测。
+
+**保留的两项基线差异。** 发梢轨迹第 2 个样本时间实测 0.01666666753590107，原期望 0.01666666567325592。Spine 弹簧重置次数实测 2，原期望 1。两项在切换前后均复现，严格断言保持不变。
 
 ## 用同一个 Mesh 验收
 
@@ -23,7 +42,7 @@
 
 另用一个没有任何普通绑定的 Mesh 验收。两页都能从空白添加外观和形变。Parameter 可直接选 X、Y 做联合采样，第二轴从可用输入中选取，无需先给 Mesh 建普通形态。Motion 可以给同一属性打时间键，无需复制参数布局。
 
-## 当前耦合在哪里
+## 切换前的耦合
 
 | 位置 | 当前约束 | 本次改动 |
 | --- | --- | --- |

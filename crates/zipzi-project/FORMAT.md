@@ -37,7 +37,7 @@ The `function_graph` stores definitions and instances. The character exposes
 controls as inputs. Motion instances connect clocks to curves and timelines.
 Call arguments reference parent inputs, typed constants or local outputs.
 The catalog stores reusable composite names, output labels and suggested
-targets. Unused definitions, shared references and scalar grids survive
+targets. Unused definitions, shared references and sample tables survive
 a round trip.
 
 A Mesh shape uses a `table` definition with one list of `axes`, a `sampling`
@@ -52,12 +52,21 @@ the ordinary binding identity. The character exports each applied column
 separately and connects it to a `property` application. Membership follows
 the actual call path and mesh target. A private column retains its sampling
 rule, axes, sample IDs and argument mapping when split from the group.
-The reader validates even unused outputs and rejects mixed layouts.
+Calls that share one table also share its axis and sample IDs. Each call
+provides its own argument mapping. The reader validates even unused
+outputs and rejects mixed layouts.
 The SDK command and query fields are independent of this archive layout.
 
-Character control applications default to a full-strength overwrite. Their
-optional `control` field carries an explicit blend and weight. Delta bindings
-store the constraint mix, with historical inputs converted to Minimum.
+A `property` target pairs a typed `key` with a `contribution`. Parameter
+overwrite, addition and multiplication use `absolute`, `offset` and `factor`
+respectively. Discrete properties use `selection`. A parameter or bone
+application can supply a `weight` argument. Omission gives full strength.
+The same key addresses a local motion track. Its channel determines the
+motion contribution. Warp keys carry the lattice dimensions, row-major
+local offsets, time, key ID and optional Bezier controller. The lattice
+must match the receiving Warp. Reflection uses stepped keys.
+
+Delta bindings store the constraint mix, with historical inputs converted to Minimum.
 A Slider owns an instance whose root calls the motion definition. The reader
 verifies the binding before projecting the motion ID for rig authoring.
 Animation tracks take precedence over character constraint inputs.
