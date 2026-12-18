@@ -143,6 +143,45 @@ impl FunctionEditor {
                 } else {
                     None
                 };
+            let switch = matches!(row.property.channel,zipzi_editor_core::TimelineChannelId::Constraint{channel,..} if channel.is_discrete());
+            let toggle = switch.then(|| {
+                let owner = self.owner.clone();
+                let source = row.source.clone();
+                let i = curve
+                    .segments
+                    .partition_point(|s| s.end.time <= view.cursor);
+                let key = if i == 0 {
+                    &curve.initial
+                } else {
+                    &curve.segments[i - 1].end
+                };
+                let current = key.value;
+                let coordinate = key.time;
+                let key = key.id.clone();
+                Button::new(SharedString::from(format!("property-switch-{source}")))
+                    .ghost()
+                    .xsmall()
+                    .label(if current == 0. { "0" } else { "1" })
+                    .selected(current != 0.)
+                    .disabled(!stored || !writable)
+                    .on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |o, cx| {
+                            if !o.prepare_property_inputs(document, w, cx) {
+                                return;
+                            }
+                            let result = o.editor.edit_function_curve(
+                                document,
+                                &source,
+                                &key,
+                                zipzi_editor_core::FunctionCurveEdit::Move {
+                                    coordinate,
+                                    value: 1. - current,
+                                },
+                            );
+                            o.complete_edit(result, cx);
+                        });
+                    })
+            });
             let line = grid_row(ROW)
                 .id(SharedString::from(format!(
                     "property-row-{}",
@@ -181,7 +220,7 @@ impl FunctionEditor {
                     line.child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
                 })
                 .children(
-                    writable
+                    (writable && !switch)
                         .then(|| {
                             function_curve::tools(
                                 self.owner.clone(),
@@ -195,13 +234,18 @@ impl FunctionEditor {
                         })
                         .flatten(),
                 )
+                .children(toggle)
                 .child(key);
             channels.track(name, line, || {
                 self.curve_track(
                     at,
                     &row.source,
                     curve,
-                    row.property.range,
+                    if switch {
+                        function_curve::ValueRange::Switch
+                    } else {
+                        row.property.range.into()
+                    },
                     writable,
                     None,
                     &self.view,

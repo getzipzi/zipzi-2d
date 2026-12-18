@@ -499,29 +499,22 @@ impl SkeletalClip {
                         .insert(p, v);
                     observe(record, v, before, v);
                 }
-                Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue => {
-                    let slot = &rig.expect("validated slot channel").slots[index];
-                    let component = match channel {
-                        Channel::SlotDarkRed => 0,
-                        Channel::SlotDarkGreen => 1,
-                        Channel::SlotDarkBlue => 2,
-                        _ => unreachable!(),
-                    };
-                    let base = slot.dark_color.unwrap_or([0.; 3]);
-                    channels.dark_colors.entry(slot.id.clone()).or_insert(base)[component] =
-                        v.clamp(0., 1.);
-                }
                 c => {
                     let slot = &rig.expect("validated slot channel").slots[index];
-                    let component = match c {
-                        Channel::SlotRed => 0,
-                        Channel::SlotGreen => 1,
-                        Channel::SlotBlue => 2,
-                        Channel::SlotAlpha => 3,
-                        _ => unreachable!(),
+                    let i =
+                        zipzi_core::skeleton::SlotColorChannel::from_channel(c).unwrap() as usize;
+                    channels.color_weights.entry(slot.id.clone()).or_default()[i] = 1.;
+                    let component = if i < 4 {
+                        &mut channels.colors.entry(slot.id.clone()).or_insert(slot.color)[i]
+                    } else {
+                        &mut channels
+                            .dark_colors
+                            .entry(slot.id.clone())
+                            .or_insert(slot.dark_color.unwrap_or_default())[i - 4]
                     };
-                    channels.colors.entry(slot.id.clone()).or_insert(slot.color)[component] =
-                        v.clamp(0., 1.);
+                    let before = *component;
+                    *component = v.clamp(0., 1.);
+                    observe(record, v, Some(before), *component);
                 }
             };
         for (t, &index) in data.scalars.iter().zip(&self.targets) {
@@ -952,6 +945,21 @@ impl<'a> SkeletalSample<'a> {
             a.skins = b.skins;
         }
         for slot in rig.into_iter().flat_map(|rig| &rig.slots) {
+            let weights = b.color_weights.get(&slot.id);
+            if weights.is_some() || a.color_weights.contains_key(&slot.id) {
+                let old = a.color_weights.entry(slot.id.clone()).or_default();
+                for (i, x) in old.iter_mut().enumerate() {
+                    *x = lerp(*x, weights.map_or(0., |v| v[i]));
+                }
+            }
+            let next = b.dark_colors.get(&slot.id);
+            if next.is_some() || a.dark_colors.contains_key(&slot.id) {
+                let setup = slot.dark_color.unwrap_or_default();
+                let old = a.dark_colors.entry(slot.id.clone()).or_insert(setup);
+                for (x, y) in old.iter_mut().zip(next.unwrap_or(&setup)) {
+                    *x = lerp(*x, *y);
+                }
+            }
             let next = b.colors.get(&slot.id);
             if next.is_some() || a.colors.contains_key(&slot.id) {
                 let old = a.colors.entry(slot.id.clone()).or_insert(slot.color);

@@ -11143,6 +11143,47 @@
           "rust_name": "ExportOutput"
         },
         {
+          "doc": "One component of the slot multiplier before motion and ordered sliders.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "SlotColorChannel"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionOutput"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_color",
+          "rust_name": "SetSlotColor"
+        },
+        {
           "doc": "Connect a pure scalar output to one constraint setup channel.\nA missing source disconnects it, revealing the unchanged setup value.",
           "fields": [
             {
@@ -24969,6 +25010,32 @@
           "form": "record",
           "name": "application_weight",
           "rust_name": "ApplicationWeight"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "SlotColorChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "slot_color",
+          "rust_name": "SlotColor"
         },
         {
           "fields": [

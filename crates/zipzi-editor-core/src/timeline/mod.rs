@@ -44,6 +44,10 @@ pub enum TimelineChannelId {
         bone_id: String,
         channel: zipzi_core::skeleton::BoneChannel,
     },
+    SlotColor {
+        slot: String,
+        channel: zipzi_core::skeleton::SlotColorChannel,
+    },
     Constraint {
         id: String,
         channel: zipzi_core::skeleton::ConstraintChannel,
@@ -70,6 +74,7 @@ impl TimelineChannelId {
         use crate::ObjectKind as K;
         let (kind, id) = match self {
             Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
+            Self::SlotColor { slot, .. } => (K::Slot, slot),
             Self::Bone { bone_id, .. } => (K::Bone, bone_id),
             Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
             Self::MeshAppearance { mesh_id: id, .. } | Self::MeshDeform(id) => (K::Mesh, id),
@@ -110,6 +115,7 @@ impl TimelineChannelId {
             | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
             | Self::MeshDeform(_)
+            | Self::SlotColor { .. }
             | Self::Constraint { .. }
             | Self::PhysicsReset(_) => return None,
             Self::Unresolved {

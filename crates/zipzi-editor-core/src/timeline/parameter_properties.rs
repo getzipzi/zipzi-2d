@@ -124,11 +124,36 @@ fn property(
                 channel.neutral(),
             )
         }
+        TimelineChannelId::SlotColor { slot, channel } => {
+            let target = model.slot(slot)?;
+            if !channel.available(target) {
+                return None;
+            }
+            (
+                format!(
+                    "{} · {}",
+                    target.name,
+                    skeletal_channel_label(channel.into_channel())
+                ),
+                slot.clone(),
+                (0., 1.),
+                PropertyAddress::SlotColor {
+                    slot: slot.clone(),
+                    channel: *channel,
+                },
+                Unit::Weight,
+                channel.setup_value(target),
+            )
+        }
         TimelineChannelId::Constraint { id, channel } => {
             let c = model.skeletal_constraint(id)?;
-            let unit = constraint_input_unit(&c.kind, *channel)?;
+            let unit = constraint_input_unit(c, *channel)?;
             let range = match unit {
                 Unit::Seconds => (0., model.motion(&c.target)?.duration),
+                _ if *channel == C::Softness => (0., f32::MAX),
+                _ if channel.minimum_key_value().is_some() => {
+                    (channel.minimum_key_value().unwrap(), f32::MAX)
+                }
                 Unit::Weight => (0., 1.),
                 _ => (-f32::MAX, f32::MAX),
             };
@@ -218,6 +243,11 @@ pub(crate) fn projected_properties(
                 bone_id: bone.into(),
                 channel,
             }
+        } else if let Some((slot, channel)) = app.slot_color() {
+            TimelineChannelId::SlotColor {
+                slot: slot.into(),
+                channel,
+            }
         } else if let Some((id, channel)) = constraint_input(app) {
             TimelineChannelId::Constraint {
                 id: id.into(),
@@ -298,10 +328,30 @@ impl Document {
                 })
             })
         });
-        let constraints = model.skeletal_constraint_order().iter().flat_map(|id| {
-            [C::Time, C::Mix, C::Wind]
+        let colors = model
+            .function_applications(ROOT)
+            .filter_map(|a| a.slot_color())
+            .collect::<std::collections::HashSet<_>>();
+        let slots = model.slot_order().iter().flat_map(|id| {
+            let colors = &colors;
+            zipzi_core::skeleton::SlotColorChannel::ALL
                 .into_iter()
-                .filter_map(|channel| {
+                .filter_map(move |channel| {
+                    if colors.contains(&(id.as_str(), channel)) {
+                        return None;
+                    }
+                    Some(TimelineChannelId::SlotColor {
+                        slot: id.clone(),
+                        channel,
+                    })
+                })
+        });
+        let constraints = model.skeletal_constraint_order().iter().flat_map(|id| {
+            model
+                .skeletal_constraint(id)
+                .into_iter()
+                .flat_map(|c| c.setup_channels())
+                .filter_map(|(channel, _)| {
                     if model
                         .function_applications(ROOT)
                         .any(|a| constraint_input(a) == Some((id.as_str(), channel)))
@@ -335,6 +385,7 @@ impl Document {
             .chain(appearance)
             .chain(bones)
             .chain(constraints)
+            .chain(slots)
             .filter(|channel| {
                 !view
                     .properties

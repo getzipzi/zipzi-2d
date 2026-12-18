@@ -26,7 +26,9 @@
 
 - **阶段 3**（`69db497e6`）按骨骼、通道和应用 ID 独立解析七个局部分量。X/Y 使用距离，旋转及剪切使用角度，缩放使用倍率。满权重时倍率直接乘基础值，部分权重从 1 混合，基础缩放为零时保持零。新增六个分量禁止重复创建直接来源，旋转仍支持有序覆盖。属性连接、采样、权重、断开和追踪使用同一通道。标量表按输出单位检查值域。Runtime 与 Python 统一为 `function_bone_channels` 和 `drive_bone`。v53 的权重字段为 `bone_weight`，已同步 Turn 和 LookAt 样例及校验和。[七通道编辑测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖普通姿势表并存与重开，[SDK 测试](../../crates/zipzi-sdk/tests/function_properties.rs)验证共享来源、零缩放、权重和实测轨迹。
 
-- **阶段 4** 为 Mesh 增加本地外观差值和独立形变。Parameter、Motion 共用七个外观分量。普通形态后依次合成角色、动作差值，再应用 BlendShape 和继承外观。[Face 验收](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖独立外观、联合采样、按顶点 ID 存储的形变、编辑预览和正式播放。独立形变的[网格转换](../../crates/zipzi-core/src/function/deform.rs)沿用普通表的切片方案。[视口拖动](../../crates/zipzi-editor-core/src/control_edit.rs)写入所选的 Deform 格点，断开后保留普通表。Python 提供 `drive_mesh_appearance`、`deform` 和 Motion 的 `mesh_appearance`，能力名为 `mesh_property_keys`。
+- **阶段 4**（`a534818f5`）为 Mesh 增加本地外观差值和独立形变。Parameter、Motion 共用七个外观分量。普通形态后依次合成角色、动作差值，再应用 BlendShape 和继承外观。[Face 验收](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖独立外观、联合采样、按顶点 ID 存储的形变、编辑预览和正式播放。独立形变的[网格转换](../../crates/zipzi-core/src/function/deform.rs)沿用普通表的切片方案。[视口拖动](../../crates/zipzi-editor-core/src/control_edit.rs)写入所选的 Deform 格点，断开后保留普通表。Python 提供 `drive_mesh_appearance`、`deform` 和 Motion 的 `mesh_appearance`，能力名为 `mesh_property_keys`。
+
+- **阶段 5a** 两页共用 [约束可用通道](../../crates/zipzi-contract/src/skeleton/constraints.rs)，根据 IK 链长、变换映射、路径单位和 Slider 时钟筛选。IK 开关用 0/1 阶跃键，骨架物理输入在实际子步追踪。Slot 明色 RGBA 与可用的暗色 RGB 可按分量添加，保留 Motion 颜色选择器的成组提交。播放时按分量应用动作权重，再执行有序 Slider。[SDK 验收](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)覆盖同一 Slot 多通道、首键前后、回拖和重开。Python 提供 `drive_slot_color` 与 `slot_color`。
 
 ## 操作示例
 

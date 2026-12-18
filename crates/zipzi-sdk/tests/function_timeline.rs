@@ -1559,6 +1559,33 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
         Unit::Control,
         2.,
     ));
+    use ConstraintChannel as C;
+    assert!(zipzi_core::function::constraint_input_unit(
+        doc.skeletal_constraint(&id(997)).unwrap(),
+        C::BendPositive
+    )
+    .is_none());
+    for (ch, v) in [(C::Damping, -0.1), (C::Mass, 0.)] {
+        let mut invalid = doc.builder();
+        assert!(
+            invalid
+                .edit_function_batch(fixed_input(&id(998), ch, Unit::Control, v))
+                .is_err()
+                || invalid.freeze().is_err()
+        );
+    }
+    for (ch, value) in [
+        (C::Gravity, 0.5),
+        (C::Damping, 0.9),
+        (C::Mass, 2.),
+        (C::Strength, 110.),
+        (C::Inertia, 0.6),
+    ] {
+        edits.extend(fixed_input(&id(998), ch, Unit::Control, value));
+    }
+    let mut stretch = constraint_curve(&id(997), C::Stretch, Unit::Weight, 1.);
+    stretch.swap(1, 2);
+    edits.extend(stretch);
     b.edit_function_batch(edits).unwrap();
     let saved = Snapshot::new(b.freeze().unwrap().state, Default::default()).unwrap();
     let reopened = crate::support::roundtrip(&saved);
@@ -1570,6 +1597,10 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
             .unwrap();
         assert_eq!(inputs.channels[&id(997)][&ConstraintChannel::Mix], x);
         assert_eq!(inputs.channels[&id(998)][&ConstraintChannel::Wind], 2. * x);
+        assert_eq!(
+            inputs.channels[&id(997)][&C::Stretch],
+            if x == 1. { 1. } else { 0. }
+        );
         let pose = RigPoseInput {
             character_inputs: Some(&inputs),
             ..Default::default()
@@ -1627,6 +1658,18 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
             .unwrap();
         assert!(decision.simulation);
         if time > 0. {
+            for ch in [C::Gravity, C::Mass, C::Damping, C::Inertia, C::Strength] {
+                let read = trace
+                    .simulation
+                    .as_ref()
+                    .unwrap()
+                    .reads
+                    .iter()
+                    .find(|r| r.channel == ch)
+                    .unwrap();
+                assert_eq!(read.driven, Some(read.value));
+                assert!(read.substeps.is_some());
+            }
             let read = &trace.simulation.as_ref().unwrap().reads[decision.read.unwrap()];
             assert_eq!(read.channel, ConstraintChannel::Wind);
             assert_eq!(read.value, read.driven.unwrap());

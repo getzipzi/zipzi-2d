@@ -774,6 +774,7 @@ impl TimelineProjection {
             TimelineChannelId::PartOpacity(_) => "Opacity".into(),
             TimelineChannelId::MeshAppearance { channel, .. } => format!("Δ {}", channel.label()),
             TimelineChannelId::Bone { .. }
+            | TimelineChannelId::SlotColor { .. }
             | TimelineChannelId::Constraint { .. }
             | TimelineChannelId::ObjectTrack { .. }
             | TimelineChannelId::PhysicsReset(_) => channel
@@ -958,7 +959,10 @@ impl TimelineProjection {
                     );
                     return Ok(component.compose(self.bone_base(channel, time as f32)?, sampled));
                 }
-                if matches!(channel.id, TimelineChannelId::Constraint { .. }) {
+                if matches!(
+                    channel.id,
+                    TimelineChannelId::SlotColor { .. } | TimelineChannelId::Constraint { .. }
+                ) {
                     let curve = self.tracks[id]
                         .bone_curve()
                         .ok_or_else(|| anyhow::anyhow!("Missing constraint curve"))?;

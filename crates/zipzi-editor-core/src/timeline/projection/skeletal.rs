@@ -100,9 +100,7 @@ impl TimelineProjection {
             {
                 continue;
             }
-            if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
-                return None;
-            }
+
             let existing = self.tracks.get(&track.id)?;
             if !existing.has_key_layout(track.keys().map(|(id, point)| (id, point.time))) {
                 return None;
@@ -222,18 +220,66 @@ impl TimelineProjection {
         }
         let mut authored = std::collections::HashSet::new();
         let mut constraint_tracks = HashMap::new();
+        let mut color_tracks = HashMap::new();
         let mut resets = HashMap::new();
         for &track in &rows {
             match track {
                 MotionTrackView::Scalar(s) => {
                     if let Channel::Constraint(c) = s.channel {
                         constraint_tracks.insert((s.target.as_str(), c), s);
+                    } else if let Some(c) =
+                        zipzi_core::skeleton::SlotColorChannel::from_channel(s.channel)
+                    {
+                        color_tracks.insert((s.target.as_str(), c), s);
                     }
                 }
                 MotionTrackView::PhysicsReset(id, t) => {
                     resets.insert(id, t);
                 }
                 _ => {}
+            }
+        }
+        for slot in &rig.slots {
+            let editable = self.editable
+                && !model.editor_state().get(&self.clip_id).locked
+                && !model.editor_state().get(&slot.id).locked;
+            for component in zipzi_core::skeleton::SlotColorChannel::ALL {
+                if !component.available(slot) {
+                    continue;
+                }
+                let t = color_tracks.get(&(slot.id.as_str(), component)).copied();
+                let default_value = component.setup_value(slot);
+                let channel = TimelineChannel {
+                    id: TimelineChannelId::SlotColor {
+                        slot: slot.id.clone(),
+                        channel: component,
+                    },
+                    name: format!(
+                        "{} · {}",
+                        slot.name,
+                        skeletal_channel_label(component.into_channel())
+                    ),
+                    runtime_id: String::new(),
+                    range: Some((0., 1.)),
+                    curve_range: t.map(|t| scalar_curve_range(&t.curve, default_value)),
+                    default_value,
+                    tracks: t.into_iter().map(|t| t.id.clone()).collect(),
+                    editable: editable && t.is_none_or(|t| !model.editor_state().get(&t.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(t) = t {
+                    authored.insert(t.id.as_str());
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &t.id,
+                        true,
+                        Some(t.curve.clone()),
+                        t.keys().map(|(id, p)| (id, p.time, p.value)),
+                    );
+                } else {
+                    self.push_channel(channel)
+                }
             }
         }
         for c in &rig.constraints {
@@ -465,6 +511,7 @@ impl TimelineProjection {
         let data = if let Some(curve) = bone_curve {
             let scalar = match channel.id {
                 TimelineChannelId::Bone { channel, .. } => Channel::Bone(channel),
+                TimelineChannelId::SlotColor { channel, .. } => channel.into_channel(),
                 TimelineChannelId::Constraint { channel, .. } => Channel::Constraint(channel),
                 _ => unreachable!("scalar curve on a non-scalar row"),
             };

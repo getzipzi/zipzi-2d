@@ -74,6 +74,10 @@ pub enum PropertyAddress {
     ApplicationWeight {
         application: String,
     },
+    SlotColor {
+        slot: String,
+        channel: crate::skeleton::SlotColorChannel,
+    },
     Constraint {
         constraint: String,
         channel: crate::skeleton::ConstraintChannel,
@@ -294,6 +298,12 @@ pub enum FunctionEdit {
         id: String,
         call: String,
         output: String,
+    },
+    /// One component of the slot multiplier before motion and ordered sliders.
+    SetSlotColor {
+        slot: String,
+        channel: crate::skeleton::SlotColorChannel,
+        source: Option<FunctionOutput>,
     },
     /// Connect a pure scalar output to one constraint setup channel.
     /// A missing source disconnects it, revealing the unchanged setup value.

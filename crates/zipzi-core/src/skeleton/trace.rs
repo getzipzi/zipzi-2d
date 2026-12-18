@@ -8,6 +8,8 @@ pub struct RigFunctionTrace {
     #[serde(skip)]
     pub discrete: Vec<DiscreteWrite>,
     #[serde(skip)]
+    pub slot_colors: Vec<SlotColorWrite>,
+    #[serde(skip)]
     pub slider_frames: std::collections::BTreeMap<usize, DiscreteWrite>,
     pub solvers: Vec<SolverStep>,
     pub function_steps: Vec<FunctionStep>,
@@ -22,6 +24,16 @@ pub struct RigFunctionTrace {
     pub(super) path_points: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SlotColorWrite {
+    pub application: String,
+    pub slot: String,
+    pub channel: super::SlotColorChannel,
+    pub setup: f32,
+    pub value: f32,
+    pub motion_weight: f32,
 }
 
 /// Discrete identity stays typed. A missing placeholder explicitly clears the slot.

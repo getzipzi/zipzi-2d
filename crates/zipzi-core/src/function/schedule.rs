@@ -114,9 +114,7 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             channel: TimelineTarget::Scalar { channel, .. },
         } => Some(match channel {
             C::Bone(c) => c.unit(),
-            C::Constraint(crate::skeleton::ConstraintChannel::Time) => Unit::Seconds,
-            C::Constraint(crate::skeleton::ConstraintChannel::Mix) => Unit::Weight,
-            C::Constraint(_) => Unit::Control,
+            C::Constraint(ch) => ch.input_unit(),
             _ => Unit::Weight,
         }),
         _ => None,

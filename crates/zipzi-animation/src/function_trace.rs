@@ -253,6 +253,7 @@ impl FunctionTrace {
                 s.kind,
                 K::Slider
                     | K::RigConstraint
+                    | K::SlotColor
                     | K::ConstraintInput
                     | K::Bone
                     | K::Attachment
@@ -322,6 +323,26 @@ impl FunctionTrace {
                 None,
                 1.,
             );
+        }
+        for w in std::mem::take(&mut trace.slot_colors) {
+            let Some(&source) = self.addresses.get(&w.application).and_then(|entries| {
+                entries
+                    .iter()
+                    .find(|&&i| self.sources[i].kind == K::SlotColor)
+            }) else {
+                continue;
+            };
+            self.push(Contribution {
+                source,
+                before: Some(w.setup),
+                value: Some(w.value),
+                after: Some(w.value),
+                weight: Some(1. - w.motion_weight),
+                ..Default::default()
+            });
+            if w.motion_weight == 1. {
+                self.participation[source] = Participation::Overridden
+            }
         }
         self.constraint_inputs(&trace);
         if !trace.disabled.is_empty() {

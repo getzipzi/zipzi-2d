@@ -13,6 +13,7 @@ pub enum ReadPosition {
     Physics,
     BoneBase,
     MeshLocal,
+    SlotColor,
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +74,18 @@ impl PropertySlot {
                     .connect(self.before_mapping.clone().ok_or_else(invalid)?),
                 DisconnectPolicy::FullWeight => {
                     self.binding.as_ref().ok_or_else(invalid)?.connect(full())
+                }
+                DisconnectPolicy::Setup
+                    if matches!(self.address, PropertyAddress::SlotColor { .. }) =>
+                {
+                    let PropertyAddress::SlotColor { slot, channel } = &self.address else {
+                        unreachable!()
+                    };
+                    FunctionEdit::SetSlotColor {
+                        slot: slot.clone(),
+                        channel: *channel,
+                        source: None,
+                    }
                 }
                 DisconnectPolicy::Setup => {
                     let PropertyAddress::Constraint {
@@ -151,6 +164,11 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
+            PropertyAddress::SlotColor { slot, channel } => FunctionEdit::SetSlotColor {
+                slot: slot.clone(),
+                channel: *channel,
+                source: Some(FunctionOutput { call, output }),
+            },
             PropertyAddress::MeshAppearance { mesh, channel, .. } => {
                 FunctionEdit::ApplyMeshAppearance {
                     id: self
@@ -316,6 +334,44 @@ impl DocumentState {
                     _ => {}
                 }
             }
+            PropertyAddress::SlotColor { slot: id, channel } => {
+                let target = self
+                    .slot(id)
+                    .ok_or_else(|| Status::error("MISSING_SLOT", id))?;
+                if !channel.available(target) {
+                    return Err(Status::error("UNSUPPORTED_SLOT_CHANNEL", id));
+                }
+                slot.read_at = ReadPosition::SlotColor;
+                slot.disconnect = DisconnectPolicy::Setup;
+                slot.unit = Unit::Weight;
+                slot.setup = Some(channel.setup_value(target));
+                let address = Some((id.as_str(), *channel));
+                if let Some(app) = actor()?
+                    .applications
+                    .iter()
+                    .find(|a| a.slot_color() == address)
+                {
+                    slot.application = Some(app.id.clone());
+                    slot.current = Some(value(app)?);
+                }
+                slot.tracks =
+                    self.motion_order()
+                        .iter()
+                        .filter(|motion| {
+                            self.motion(motion)
+                                .and_then(|m| m.skeletal.as_ref())
+                                .is_some_and(|s| {
+                                    s.channels.scalars.iter().any(|t| {
+                                        t.target == *id && t.channel == channel.into_channel()
+                                    })
+                                })
+                                || self
+                                    .function_applications(motion)
+                                    .any(|a| a.slot_color() == address)
+                        })
+                        .cloned()
+                        .collect();
+            }
             PropertyAddress::ApplicationWeight { application } => {
                 slot.binding = Some(p.weight_binding(application)?);
                 slot.application = Some(application.clone());
@@ -338,7 +394,7 @@ impl DocumentState {
                 let c = self
                     .skeletal_constraint(constraint)
                     .ok_or_else(|| Status::error("MISSING_CONSTRAINT", constraint))?;
-                slot.unit = constraint_input_unit(&c.kind, *channel)
+                slot.unit = constraint_input_unit(c, *channel)
                     .ok_or_else(|| Status::error("UNSUPPORTED_CONSTRAINT_INPUT", constraint))?;
                 slot.setup = c
                     .setup_channels()

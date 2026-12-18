@@ -35,7 +35,12 @@ fn field(target: &Target) -> Option<TimelineChannelId> {
                 id: target.clone(),
                 channel: *channel,
             }),
-            _ => None,
+            other => zipzi_core::skeleton::SlotColorChannel::from_channel(*other).map(|channel| {
+                TimelineChannelId::SlotColor {
+                    slot: target.clone(),
+                    channel,
+                }
+            }),
         },
         _ => None,
     }

@@ -279,6 +279,32 @@ class AnimationCases:
             s.undo()
             self.assertFalse(s.model.motions)
 
+    def test_function_slot_color(self):
+        from zipzi import animation as a
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = scene(s)
+            slot = model.slots["Eyes"]
+            edit = model.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                name="Tint", runtime_id="Tint", minimum=0, maximum=1, default_value=0
+            ))["Tint"]
+            fn = edit.define("Tint", inputs={"u": a.axis(0, 1)})
+            fn.export({"red": fn.curve("u", {0: 0.25, 1: 1}, unit=v.Unit.WEIGHT)})
+            signal = edit.call(fn, at="tint", inputs={"u": p})["red"]
+            edit.drive_slot_color(slot, v.SlotColorChannel.RED, signal)
+            shot = edit.motion("Blue", fps=30, end_frame=30)
+            shot.slot_color(slot, v.SlotColorChannel.BLUE, {0: 0.5})
+            with s.draft() as d:
+                edit.apply(d)
+            model = s.model
+            self.assertEqual(len(model.applications), 1)
+            edit = model.edit()
+            edit.drive_slot_color(model.slots["Eyes"], v.SlotColorChannel.RED, None)
+            with s.draft() as d:
+                edit.apply(d)
+            self.assertFalse(s.model.applications)
+
     def test_function_mesh_properties(self):
         from zipzi import animation as a
         with self.factory() as runtime:

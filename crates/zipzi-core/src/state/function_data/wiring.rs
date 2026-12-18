@@ -528,11 +528,7 @@ impl DocumentState {
                     }
                     | Target::Mesh { .. }
                     | Target::Timeline {
-                        channel: TimelineTarget::Scalar {
-                            channel: crate::skeleton::Channel::Bone(_)
-                                | crate::skeleton::Channel::Constraint(_),
-                            ..
-                        }
+                        channel: TimelineTarget::Scalar { channel: _, .. }
                     }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));

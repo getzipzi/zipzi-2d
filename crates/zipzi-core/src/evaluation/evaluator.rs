@@ -494,6 +494,11 @@ fn evaluate_into(
         ..pose
     };
     if let Some(t) = &mut functions {
+        for write in &mut t.slot_colors {
+            write.motion_weight = pose
+                .channels
+                .map_or(0., |m| m.color_weight(&write.slot, write.channel as usize));
+        }
         for write in &mut t.discrete {
             write.overridden = match write.value {
                 crate::skeleton::DiscreteValue::Sequence { .. } => pose
@@ -517,7 +522,7 @@ fn evaluate_into(
     // maps when Character writes frames, before any ordered Slider writes.
     let mut appearance = pose
         .character_inputs
-        .filter(|c| !c.sequences.is_empty())
+        .filter(|c| !c.sequences.is_empty() || !c.slot_colors.is_empty())
         .map(|c| {
             let mut out = crate::skeleton::RigPoseChannels {
                 sequences: c.sequences.clone(),

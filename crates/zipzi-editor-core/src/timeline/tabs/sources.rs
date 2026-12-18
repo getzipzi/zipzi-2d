@@ -238,6 +238,7 @@ impl Editor {
                     S::Control
                     | S::Shape
                     | S::ConstraintInput
+                    | S::SlotColor
                     | S::Bone
                     | S::Sequence
                     | S::Attachment => first.cloned(),
@@ -247,13 +248,16 @@ impl Editor {
                     S::Shape | S::PhysicsInput | S::PoseEntry | S::PoseLink => {
                         first.map_or_else(|| label(model, &source.owner), |id| label(model, id))
                     }
-                    S::Control | S::ConstraintInput | S::Bone | S::Sequence | S::Attachment => {
-                        source
-                            .path
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| source.record.clone())
-                    }
+                    S::Control
+                    | S::ConstraintInput
+                    | S::SlotColor
+                    | S::Bone
+                    | S::Sequence
+                    | S::Attachment => source
+                        .path
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| source.record.clone()),
                     _ => label(model, &source.owner),
                 };
                 let step = presented
@@ -487,8 +491,11 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, object)?;
             }
-            S::ConstraintInput | S::Bone | S::Sequence | S::Attachment if route.input.is_none() => {
+            S::ConstraintInput | S::SlotColor | S::Bone | S::Sequence | S::Attachment
+                if route.input.is_none() =>
+            {
                 let kind = match source.kind {
+                    S::SlotColor => K::Slot,
                     S::ConstraintInput => K::RigConstraint,
                     S::Sequence => K::Mesh,
                     S::Attachment => K::Slot,
@@ -501,7 +508,13 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, ObjectRef::new(kind, target))?;
             }
-            S::Shape | S::Control | S::ConstraintInput | S::Bone | S::Sequence | S::Attachment => {
+            S::Shape
+            | S::Control
+            | S::ConstraintInput
+            | S::SlotColor
+            | S::Bone
+            | S::Sequence
+            | S::Attachment => {
                 let axis = route
                     .input
                     .as_ref()

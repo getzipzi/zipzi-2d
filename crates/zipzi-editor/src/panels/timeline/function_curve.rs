@@ -414,13 +414,22 @@ pub(super) struct Drag {
     last: Option<Edit>,
 }
 
+pub(super) enum ValueRange {
+    Continuous((f32, f32)),
+    Switch,
+}
+impl From<(f32, f32)> for ValueRange {
+    fn from(range: (f32, f32)) -> Self {
+        Self::Continuous(range)
+    }
+}
 impl FunctionEditor {
     pub(super) fn curve_track<'a>(
         &self,
         address: &Address,
         source: &str,
         curve: impl Into<CurveSource<'a>>,
-        limits: (f32, f32),
+        limits: impl Into<ValueRange>,
         enabled: bool,
         call: Option<&str>,
         view: &TimelineViewState,
@@ -431,6 +440,10 @@ impl FunctionEditor {
         let expanded = view.mode == TimelineDisplayMode::Curves;
         let snap = view.snap;
         let curve = curve.into();
+        let (limits, switch) = match limits.into() {
+            ValueRange::Continuous(range) => (range, false),
+            ValueRange::Switch => ((0., 1.), true),
+        };
         let mut targets = curve.targets();
         let mut sampled = Vec::new();
         let mut handles = None;
@@ -715,7 +728,7 @@ impl FunctionEditor {
                                 address.at = point.time;
                             }
                             this.set_gesture(input::Gesture::Curve(Drag {
-                                vertical: expanded,
+                                vertical: expanded && !switch,
                                 snap,
                                 binding,
                                 address: address.clone(),

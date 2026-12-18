@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, VecDeque};
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     ConstraintInput,
+    SlotColor,
     Sequence,
     Attachment,
     Bone,
@@ -338,6 +339,9 @@ impl Index {
                                     ..
                                 },
                         } => SourceKind::Bone,
+                        Target::Timeline {
+                            channel: TimelineTarget::Scalar { .. },
+                        } => SourceKind::SlotColor,
                         Target::Timeline {
                             channel: TimelineTarget::MeshDeform { .. },
                         }

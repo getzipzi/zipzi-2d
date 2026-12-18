@@ -545,16 +545,20 @@ impl Solver {
                         config,
                         &values,
                         step.time,
-                        |wind, count| {
+                        |_, count| {
                             if let Some(t) = functions.as_deref_mut() {
-                                observe(
-                                    t,
-                                    ConstraintChannel::Wind,
-                                    0.,
-                                    wind as f32,
-                                    count != 0,
-                                    Some(count),
-                                );
+                                for (ch, setup) in self.data.setup_channels() {
+                                    if ch.simulation_input() {
+                                        observe(
+                                            t,
+                                            ch,
+                                            setup,
+                                            values.get(ch, setup.into()) as f32,
+                                            count != 0,
+                                            Some(count),
+                                        );
+                                    }
+                                }
                             }
                         },
                     )?;
@@ -696,6 +700,27 @@ impl Solver {
                         s.recover_local(b);
                     }
                     s.descendants(b);
+                }
+            }
+        }
+        if let Some(t) = functions.as_deref_mut().filter(|_| {
+            matches!(
+                self.data.kind,
+                ConstraintKind::Path { .. }
+                    | ConstraintKind::Transform { .. }
+                    | ConstraintKind::Ik { .. }
+            )
+        }) {
+            for (ch, setup) in self.data.setup_channels() {
+                if ch != ConstraintChannel::Mix {
+                    observe(
+                        t,
+                        ch,
+                        setup,
+                        values.get(ch, setup.into()) as f32,
+                        applied,
+                        None,
+                    );
                 }
             }
         }

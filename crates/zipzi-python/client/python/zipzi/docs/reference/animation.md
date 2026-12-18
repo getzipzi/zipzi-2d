@@ -476,6 +476,19 @@ def motion(self, name: str, *, fps: float, end_frame: float) -> MotionBuilder:
 
 Related: [zipzi.animation.MotionBuilder](animation.md#zipzi-animation-motionbuilder)
 
+<a id="zipzi-animation-edit-drive_slot_color"></a>
+
+### zipzi.animation.Edit.drive_slot_color
+
+```python
+def drive_slot_color(self, slot: Slot, channel: v.SlotColorChannel, signal: Signal | None) -> None:
+    ...
+```
+
+Set one slot component before motion. None restores its setup value.
+
+Related: [zipzi.animation.Signal](animation.md#zipzi-animation-signal), [zipzi.animation.Slot](animation.md#zipzi-animation-slot), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+
 <a id="zipzi-animation-edit-drive_mesh_appearance"></a>
 
 ### zipzi.animation.Edit.drive_mesh_appearance
@@ -1209,6 +1222,19 @@ def mesh_appearance(self, mesh: Mesh, channel: v.MeshAppearanceChannel, keys: Ma
 Write signed local offsets at motion frames. Zero preserves the pose.
 
 Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref), [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
+
+<a id="zipzi-animation-motionbuilder-slot_color"></a>
+
+### zipzi.animation.MotionBuilder.slot_color
+
+```python
+def slot_color(self, slot: Slot, channel: v.SlotColorChannel, keys: Mapping[float, float]) -> TrackRef:
+    ...
+```
+
+Key one slot color component without replacing other components.
+
+Related: [zipzi.animation.Slot](animation.md#zipzi-animation-slot), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
 
 <a id="zipzi-animation-motionbuilder-bone"></a>
 

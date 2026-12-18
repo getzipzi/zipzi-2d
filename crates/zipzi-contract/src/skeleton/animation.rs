@@ -115,6 +115,22 @@ pub enum SlotColorChannel {
 }
 
 impl SlotColorChannel {
+    pub const ALL: [Self; 7] = [
+        Self::Red,
+        Self::Green,
+        Self::Blue,
+        Self::Alpha,
+        Self::DarkRed,
+        Self::DarkGreen,
+        Self::DarkBlue,
+    ];
+    pub fn from_channel(channel: Channel) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.into_channel() == channel)
+    }
+    pub fn available(self, slot: &super::Slot) -> bool {
+        (self as usize) < 4 || slot.dark_color.is_some()
+    }
+
     pub fn into_channel(self) -> Channel {
         match self {
             Self::Red => Channel::SlotRed,

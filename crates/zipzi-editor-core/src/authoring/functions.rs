@@ -27,6 +27,29 @@ impl Document {
                 .map(|(bone, _)| bone)
         };
         for edit in &edits {
+            match edit {
+                FunctionEdit::SetSlotColor { slot, .. }
+                | FunctionEdit::SetProperty {
+                    address: PropertyAddress::SlotColor { slot, .. },
+                    ..
+                }
+                | FunctionEdit::MapProperty {
+                    address: PropertyAddress::SlotColor { slot, .. },
+                    ..
+                } => self.ensure_editable(&[ObjectRef::new(ObjectKind::Slot, slot)])?,
+                FunctionEdit::SetConstraintInput { constraint, .. }
+                | FunctionEdit::SetProperty {
+                    address: PropertyAddress::Constraint { constraint, .. },
+                    ..
+                }
+                | FunctionEdit::MapProperty {
+                    address: PropertyAddress::Constraint { constraint, .. },
+                    ..
+                } => {
+                    self.ensure_editable(&[ObjectRef::new(ObjectKind::RigConstraint, constraint)])?
+                }
+                _ => {}
+            }
             let mesh = match edit {
                 FunctionEdit::SetDeformCell { id, .. }
                 | FunctionEdit::EditDeformGrid { id, .. }

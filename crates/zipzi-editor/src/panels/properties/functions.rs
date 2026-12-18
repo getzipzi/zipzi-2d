@@ -29,6 +29,7 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
             S::Sequence => t!("sequence.title"),
             S::Attachment => t!("skeletal.slot"),
+            S::SlotColor => t!("skeletal.slot"),
             S::Bone => t!("skeletal.bone"),
             S::ConstraintInput | S::RigConstraint => t!("timeline.source_constraint"),
             S::Slider => "Slider".into(),

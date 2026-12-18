@@ -477,6 +477,28 @@ class MotionBuilder:
         )
         return TrackRef(self.id, id)
 
+    def slot_color(
+        self, slot: Slot, channel: v.SlotColorChannel, keys: Mapping[float, float]
+    ) -> TrackRef:
+        """Key one slot color component without replacing other components."""
+        self._edit._check(slot, Slot)
+        if not isinstance(channel, v.SlotColorChannel):
+            raise TypeError("Expected a slot color channel")
+        track = _id()
+        commands = [
+            v.CommandMotionCurve(
+                clip=self.id,
+                edit=v.MotionCurveEditWriteSlotColorKey(
+                    slot=slot.id, channel=channel, track_id=track,
+                    key_id=_id(), time=t, value=_range(y, 0, 1),
+                ),
+            )
+            for t, y in self._times(keys)
+        ]
+        self._reserve(("slot_color", slot.id, channel.value))
+        self._extra.extend(commands)
+        return TrackRef(self.id, track)
+
     def bone(
         self, bone: Bone, channel: v.BoneChannel, keys: Mapping[float, float]
     ) -> TrackRef:
@@ -884,6 +906,19 @@ class Edit(_Graph):
         if not isinstance(source, v.FunctionValueOutput):
             raise ValueError("Bind a character output")
         return source
+
+    def drive_slot_color(
+        self, slot: Slot, channel: v.SlotColorChannel, signal: Signal | None
+    ) -> None:
+        """Set one slot component before motion. None restores its setup value."""
+        self._check(slot, Slot)
+        if not isinstance(channel, v.SlotColorChannel):
+            raise TypeError("Expected a slot color channel")
+        source = self._output(signal, v.Unit.WEIGHT) if signal is not None else None
+        self._graph.append(v.FunctionEditSetSlotColor(
+            slot=slot.id, channel=channel,
+            source=v.FunctionOutput(call=source.call, output=source.output) if source else None,
+        ))
 
     def drive_mesh_appearance(
         self, mesh: Mesh, channel: v.MeshAppearanceChannel, signal: Signal
@@ -1295,6 +1330,8 @@ class Edit(_Graph):
             required = {"function_values", "function_inspection"}
             if any(isinstance(e, v.FunctionEditApplyBone) for e in self._graph):
                 required.add("function_bone_channels")
+            if any(isinstance(e, v.FunctionEditSetSlotColor) for e in self._graph):
+                required.add("function_slot_color")
             if self._weights:
                 required.add("function_properties")
             if missing := required.difference(caps):

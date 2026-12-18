@@ -1010,71 +1010,28 @@ fn apply(
                 Some(argument(weight)),
             )?;
         }
+        SetSlotColor {
+            slot,
+            channel,
+            source,
+        } => set_setup_channel(
+            graph,
+            slot,
+            channel.into_channel(),
+            source,
+            "MISSING_SLOT_INPUT",
+        )?,
         SetConstraintInput {
             constraint,
             channel,
             source,
-        } => {
-            let target = Target::Timeline {
-                channel: TimelineTarget::Scalar {
-                    target: constraint.clone(),
-                    channel: Channel::Constraint(channel),
-                },
-            };
-            let (apps, exports) = character_links(graph)?;
-            let previous = apps.iter().position(|a| a.target == target);
-            let mut export = None;
-            if let Some(index) = previous {
-                let old = &apps[index];
-                if !apps
-                    .iter()
-                    .any(|a| a.id != old.id && a.output_id == old.output_id)
-                {
-                    let i = exports
-                        .iter()
-                        .position(|e| e.id == old.output_id)
-                        .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
-                    if source.is_none() {
-                        exports.remove(i);
-                    } else {
-                        export = Some(i);
-                    }
-                }
-            }
-            match source {
-                Some(FunctionOutput { call, output }) => {
-                    let key = if let Some(slot) = export {
-                        exports[slot].call_id = call;
-                        exports[slot].output_id = output;
-                        exports[slot].id.clone()
-                    } else {
-                        let key = id();
-                        exports.push(Export {
-                            id: key.clone(),
-                            call_id: call,
-                            output_id: output,
-                        });
-                        key
-                    };
-                    if let Some(i) = previous {
-                        apps[i].output_id = key;
-                    } else {
-                        apps.push(Application {
-                            id: id(),
-                            output_id: key,
-                            target,
-                            bone_weight: None,
-                            control: None,
-                        });
-                    }
-                }
-                None => {
-                    let i = previous
-                        .ok_or_else(|| Status::error("MISSING_CONSTRAINT_INPUT", &constraint))?;
-                    apps.remove(i);
-                }
-            }
-        }
+        } => set_setup_channel(
+            graph,
+            constraint,
+            Channel::Constraint(channel),
+            source,
+            "MISSING_CONSTRAINT_INPUT",
+        )?,
         MoveControl { id, before } => {
             let apps = targets_mut(graph, catalog, CHARACTER_INSTANCE)?;
             let index = control_index(apps, &id)?;
@@ -1218,6 +1175,73 @@ pub(super) fn argument_sources(call: &Call) -> impl Iterator<Item = &str> {
     })
 }
 
+fn set_setup_channel(
+    graph: &mut FunctionGraph,
+    object: String,
+    channel: Channel,
+    source: Option<FunctionOutput>,
+    missing: &'static str,
+) -> Result<(), Status> {
+    let target = Target::Timeline {
+        channel: TimelineTarget::Scalar {
+            target: object.clone(),
+            channel,
+        },
+    };
+    let (apps, exports) = character_links(graph)?;
+    let previous = apps.iter().position(|a| a.target == target);
+    let mut export = None;
+    if let Some(index) = previous {
+        let old = &apps[index];
+        if !apps
+            .iter()
+            .any(|a| a.id != old.id && a.output_id == old.output_id)
+        {
+            let i = exports
+                .iter()
+                .position(|e| e.id == old.output_id)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
+            if source.is_none() {
+                exports.remove(i);
+            } else {
+                export = Some(i);
+            }
+        }
+    }
+    match source {
+        Some(FunctionOutput { call, output }) => {
+            let key = if let Some(slot) = export {
+                exports[slot].call_id = call;
+                exports[slot].output_id = output;
+                exports[slot].id.clone()
+            } else {
+                let key = id();
+                exports.push(Export {
+                    id: key.clone(),
+                    call_id: call,
+                    output_id: output,
+                });
+                key
+            };
+            if let Some(i) = previous {
+                apps[i].output_id = key;
+            } else {
+                apps.push(Application {
+                    id: id(),
+                    output_id: key,
+                    target,
+                    bone_weight: None,
+                    control: None,
+                });
+            }
+        }
+        None => {
+            let i = previous.ok_or_else(|| Status::error(missing, &object))?;
+            apps.remove(i);
+        }
+    }
+    Ok(())
+}
 fn character_links(
     graph: &mut FunctionGraph,
 ) -> Result<(&mut Vec<Application>, &mut Vec<Export>), Status> {
@@ -1314,6 +1338,36 @@ fn curve_call(id: String, function_id: String, axis: String) -> Call {
         weights: None,
     }
 }
+/// Follow only the exported result. A switch holds until the next parameter key.
+fn switch_source(graph: &FunctionGraph, source: &str) -> bool {
+    let Some(root) = graph.instances.get(CHARACTER_INSTANCE) else {
+        return false;
+    };
+    root.applications.iter().any(|app| {
+        if !crate::function::constraint_input(app).is_some_and(|(_, ch)| ch.is_discrete()) {
+            return false;
+        }
+        let mut function = &root.function_id;
+        let mut port = &app.output_id;
+        for _ in 0..=crate::function::MAX_CALL_DEPTH {
+            if function == source {
+                return true;
+            }
+            let Some(FunctionDef::Composite(c)) = graph.functions.get(function) else {
+                return false;
+            };
+            let Some(export) = c.outputs.iter().find(|e| e.id == *port) else {
+                return false;
+            };
+            let Some(call) = c.calls.iter().find(|a| a.id == export.call_id) else {
+                return false;
+            };
+            function = &call.function_id;
+            port = &export.output_id;
+        }
+        false
+    })
+}
 fn key(
     writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
@@ -1345,6 +1399,11 @@ fn key(
         point.time = time;
         return Ok(());
     }
+    let edge = if existing.is_none() && switch_source(graph, source) {
+        MotionCurve::Stepped {}
+    } else {
+        MotionCurve::Linear {}
+    };
     let Some(FunctionDef::Curve(curve)) = graph.functions.get_mut(source) else {
         return Err(Status::error("FUNCTION_SOURCE_REQUIRED", source));
     };
@@ -1389,9 +1448,9 @@ fn key(
         let index = segments.partition_point(|s| s.end.time < time);
         if time < curve.initial.time {
             std::mem::swap(&mut k, &mut curve.initial);
-            segments.insert(0, MotionSegment::new(k, MotionCurve::Linear {}));
+            segments.insert(0, MotionSegment::new(k, edge));
         } else if index == segments.len() {
-            segments.push(MotionSegment::new(k, MotionCurve::Linear {}));
+            segments.push(MotionSegment::new(k, edge));
         } else {
             let restricted = matches!(
                 curve.signature.map(|s| s.domain),

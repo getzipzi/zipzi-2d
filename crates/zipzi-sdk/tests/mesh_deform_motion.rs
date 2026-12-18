@@ -1955,3 +1955,128 @@ fn remesh_merges_same_bone_influences_across_repeated_edits_and_exports_clean_sp
         .unwrap();
     assert_spine_vertices_have_unique_bones(verts, 6);
 }
+
+#[test]
+fn slot_color_inputs_yield_only_the_animated_component() {
+    use zipzi_core::{function::*, skeleton::SlotColorChannel as C};
+    let original = mesh_sequence(1., false, false);
+    let doc = original.snapshot().document();
+    let mut b = doc.builder();
+    let mut slot = doc.slot(&id(6)).unwrap().clone();
+    slot.dark_color = Some([0.; 3]);
+    b.replace_slot(slot).unwrap();
+    b.create_parameter(Parameter {
+        id: id(31),
+        name: "Light".into(),
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut s = AuthoringSession::new(
+        zipzi_sdk::Snapshot::new(
+            b.freeze().unwrap().state,
+            original.snapshot().resources().clone(),
+        )
+        .unwrap(),
+    );
+    edit(&mut s, |cmd| {
+        cmd.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Tint".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        cmd.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteSlotColorKey {
+                slot: id(6),
+                channel: C::Red,
+                track_id: id(20),
+                key_id: id(21),
+                time: 0.5,
+                value: Some(0.75),
+            },
+        )?;
+        cmd.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteSlotColorKey {
+                slot: id(6),
+                channel: C::Red,
+                track_id: id(22),
+                key_id: id(23),
+                time: 1.,
+                value: Some(0.75),
+            },
+        )?;
+        for (channel, value) in [
+            (C::Red, 0.25),
+            (C::Green, 0.5),
+            (C::Alpha, 0.625),
+            (C::DarkBlue, 0.125),
+        ] {
+            let call = format!("tint-{channel:?}");
+            cmd.edit_function(FunctionEdit::ScalarKey {
+                owner: CHARACTER_INSTANCE.into(),
+                call: call.clone(),
+                axis: id(31),
+                unit: Unit::Weight,
+                coordinate: 0.,
+                value,
+            })?;
+            cmd.edit_function(FunctionEdit::SetSlotColor {
+                slot: id(6),
+                channel,
+                source: Some(FunctionOutput {
+                    call,
+                    output: "value".into(),
+                }),
+            })?;
+        }
+        Ok(())
+    });
+    let saved = crate::support::roundtrip(s.snapshot());
+    let doc = saved.document();
+    assert!(doc.check_flat_export(Some(CHARACTER_INSTANCE)).is_err());
+    let mut editing = MotionEditingPreview::new(doc);
+    let mut player = MotionPreview::new(doc);
+    player.set_motion_fades_enabled(false);
+    player.schedule_motion(&id(10), 0.5).unwrap();
+    for time in [0.25, 0.5, 0.25] {
+        editing.sample(Some(&id(10)), time).unwrap();
+        let trace = player
+            .seek_with_trace(time + 0.5, &id(6), |_, _| true)
+            .unwrap();
+        assert_eq!(
+            trace
+                .sources
+                .iter()
+                .filter(|r| r.kind == SourceKind::SlotColor)
+                .count(),
+            4
+        );
+        let overridden = trace
+            .participation
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| {
+                trace.sources[*i].kind == SourceKind::SlotColor
+                    && **p == zipzi_animation::Participation::Overridden
+            })
+            .count();
+        assert_eq!(overridden, usize::from(time >= 0.5));
+        for (mode, frame) in [
+            ("editing", editing.evaluate_drawables().unwrap()),
+            ("player", player.evaluate_drawables().unwrap()),
+        ] {
+            let d = &frame.drawables[0];
+            assert_eq!(
+                d.multiply_color[0],
+                if time < 0.5 { 0.25 } else { 0.75 },
+                "{mode} {time}"
+            );
+            assert_eq!(d.multiply_color[1], 0.5);
+            assert_eq!(d.opacity, 0.625);
+            assert_eq!(d.dark_color[2], 0.125);
+        }
+    }
+}

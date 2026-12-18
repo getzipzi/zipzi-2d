@@ -42,7 +42,7 @@ impl ConstraintRow {
         }
         rows.push(Self::Skin);
         for (channel, _) in c.setup_channels() {
-            if zipzi_core::function::constraint_input_unit(&c.kind, channel).is_some() {
+            if zipzi_core::function::constraint_input_unit(c, channel).is_some() {
                 rows.push(Self::Source(channel));
             }
         }

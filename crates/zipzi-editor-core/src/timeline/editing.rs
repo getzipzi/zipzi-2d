@@ -982,6 +982,17 @@ impl TimelineEdit {
             |key| Ok(key.time as f32),
         )?;
         match channel_id {
+            TimelineChannelId::SlotColor { slot, channel } => {
+                curves.push(MotionCurveEdit::WriteSlotColorKey {
+                    slot: slot.clone(),
+                    channel: *channel,
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
+                    time,
+                    value,
+                });
+                return Ok(());
+            }
             TimelineChannelId::Constraint { id, channel } => {
                 curves.push(MotionCurveEdit::WriteConstraintKey {
                     constraint: id.clone(),

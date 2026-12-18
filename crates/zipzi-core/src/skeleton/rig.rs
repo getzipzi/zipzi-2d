@@ -9,9 +9,17 @@ use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 pub struct CharacterInputs {
     pub channels: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub parameters: crate::function::Arguments,
+    pub slot_colors: HashMap<String, SlotInputs>,
     /// Sparse Character writes, below the already blended motion.
     pub slots: HashMap<String, Option<String>>,
     pub sequences: HashMap<String, usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlotInputs {
+    pub light: [f32; 4],
+    pub dark: [f32; 3],
+    pub components: [Option<f32>; 7],
 }
 
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
@@ -56,12 +64,28 @@ pub struct RigPoseChannels {
     pub physics: HashMap<String, BonePhysicsOffset>,
     pub sequences: HashMap<String, usize>,
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
+    /// How much of each component was supplied by motion, including fades.
+    pub color_weights: HashMap<String, [f32; 7]>,
     pub colors: HashMap<String, [f32; 4]>,
     pub dark_colors: HashMap<String, [f32; 3]>,
     pub draw_order: std::collections::BTreeMap<String, i32>,
     pub mesh_draw_order: std::collections::BTreeMap<String, i32>,
     pub source_deforms: HashMap<String, Vec<f32>>,
     pub deforms: HashMap<String, Vec<f32>>,
+}
+
+impl RigPoseChannels {
+    pub(crate) fn color_weight(&self, id: &str, i: usize) -> f32 {
+        if let Some(weights) = self.color_weights.get(id) {
+            weights[i]
+        } else if (i < 4 && self.colors.contains_key(id))
+            || (i >= 4 && self.dark_colors.contains_key(id))
+        {
+            1.
+        } else {
+            0.
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1315,6 +1339,33 @@ impl PreparedRig {
                 out.dark_colors.clone_from(&input.dark_colors);
                 out.sequences
                     .extend(input.sequences.iter().map(|(k, v)| (k.clone(), *v)));
+            }
+        }
+        if let (Some(inputs), Some(out)) = (input.character_inputs, appearance.as_mut()) {
+            for (id, values) in &inputs.slot_colors {
+                for (i, &v) in values.components.iter().enumerate() {
+                    let Some(v) = v else { continue };
+                    let weight = input.channels.map_or(0., |c| c.color_weight(id, i));
+                    if weight == 1. {
+                        continue;
+                    }
+                    let (component, setup) = if i < 4 {
+                        (
+                            &mut out.colors.entry(id.clone()).or_insert(values.light)[i],
+                            values.light[i],
+                        )
+                    } else {
+                        (
+                            &mut out.dark_colors.entry(id.clone()).or_insert(values.dark)[i - 4],
+                            values.dark[i - 4],
+                        )
+                    };
+                    *component = if weight == 0. {
+                        v
+                    } else {
+                        (*component + (v - setup) * (1. - weight)).clamp(0., 1.)
+                    };
+                }
             }
         }
         if appearance.is_none()

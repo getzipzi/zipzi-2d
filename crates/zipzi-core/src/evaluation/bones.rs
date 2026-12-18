@@ -26,6 +26,7 @@ fn solver_parameters(doc: &impl EvaluationModel) -> impl Iterator<Item = &String
 fn character_input(a: &crate::function::Application) -> bool {
     use crate::function::{Target, TimelineTarget};
     crate::function::constraint_input(a).is_some()
+        || a.slot_color().is_some()
         || matches!(
             a.target,
             Target::Timeline {
@@ -105,6 +106,36 @@ fn resolve_character_inputs(
     for (app, sample) in
         state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, character_input)?
     {
+        if let Some((id, channel)) = app.slot_color() {
+            let Some(value) = sample.scalar() else {
+                continue;
+            };
+            if !crate::function::Unit::Weight.accepts(value) {
+                return Err(Status::error("INVALID_SLOT_COLOR", id));
+            }
+            let slot = state
+                .slot(id)
+                .ok_or_else(|| Status::error("MISSING_SLOT", id))?;
+            let inputs = inputs.slot_colors.entry(id.into()).or_insert_with(|| {
+                crate::skeleton::SlotInputs {
+                    light: slot.color,
+                    dark: slot.dark_color.unwrap_or_default(),
+                    components: [None; 7],
+                }
+            });
+            inputs.components[channel as usize] = Some(value);
+            if let Some(t) = trace.as_deref_mut() {
+                t.slot_colors.push(crate::skeleton::SlotColorWrite {
+                    application: app.id.clone(),
+                    slot: id.into(),
+                    channel,
+                    setup: channel.setup_value(slot),
+                    value,
+                    motion_weight: 0.,
+                });
+            }
+            continue;
+        }
         let Some((target, ch)) = constraint_input(app) else {
             use crate::function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget};
             let Target::Timeline { channel } = &app.target else {
@@ -155,7 +186,7 @@ fn resolve_character_inputs(
         if let Some(t) = trace.as_deref_mut() {
             let unit = state
                 .skeletal_constraint(target)
-                .and_then(|c| crate::function::constraint_input_unit(&c.kind, ch))
+                .and_then(|c| crate::function::constraint_input_unit(c, ch))
                 .ok_or_else(|| Status::error("INVALID_CONSTRAINT_INPUT", target))?;
             t.candidates.push(crate::skeleton::ConstraintCandidate {
                 application: app.id.clone(),
@@ -166,13 +197,7 @@ fn resolve_character_inputs(
             });
         }
         if let Some(v) = sample.scalar() {
-            if !v.is_finite()
-                || match ch {
-                    crate::skeleton::ConstraintChannel::Mix => !(0.0..=1.).contains(&v),
-                    crate::skeleton::ConstraintChannel::Time => v < 0.,
-                    _ => false,
-                }
-            {
+            if !crate::function::check_constraint_value(ch, v) {
                 return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
             }
             inputs
@@ -184,6 +209,7 @@ fn resolve_character_inputs(
     }
     Ok((!inputs.channels.is_empty()
         || !inputs.parameters.is_empty()
+        || !inputs.slot_colors.is_empty()
         || !inputs.slots.is_empty()
         || !inputs.sequences.is_empty())
     .then_some(inputs))

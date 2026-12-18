@@ -137,7 +137,8 @@ fn page(
                 Some(t!("timeline.scalar_remap"))
             } else if matches!(
                 at.address,
-                PropertyAddress::Constraint { .. }
+                PropertyAddress::SlotColor { .. }
+                    | PropertyAddress::Constraint { .. }
                     | PropertyAddress::Parameter { .. }
                     | PropertyAddress::Bone { .. }
             ) {

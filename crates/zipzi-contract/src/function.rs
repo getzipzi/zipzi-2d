@@ -729,6 +729,18 @@ impl Application {
             _ => None,
         }
     }
+    pub fn slot_color(&self) -> Option<(&str, crate::skeleton::SlotColorChannel)> {
+        let Target::Timeline {
+            channel: TimelineTarget::Scalar { target, channel },
+        } = &self.target
+        else {
+            return None;
+        };
+        Some((
+            target,
+            crate::skeleton::SlotColorChannel::from_channel(*channel)?,
+        ))
+    }
     pub fn bone_channel(&self) -> Option<(&str, crate::skeleton::BoneChannel)> {
         match &self.target {
             Target::Timeline {

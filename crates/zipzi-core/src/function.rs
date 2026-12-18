@@ -40,25 +40,40 @@ pub fn physics_instance(owner: &str) -> String {
 
 pub const CHARACTER_INSTANCE: &str = "character";
 
-/// Only these numeric inputs can be replaced without changing the solver's
-/// coordinate system or the meaning of imported animation channels.
+/// Match the same chain, mapping and clock conditions as the Motion picker.
 pub fn constraint_input_unit(
-    kind: &crate::skeleton::ConstraintKind,
+    constraint: &crate::skeleton::RigConstraint,
     channel: crate::skeleton::ConstraintChannel,
 ) -> Option<Unit> {
-    use crate::skeleton::{ConstraintChannel as C, ConstraintKind as K, SliderSource};
-    match (kind, channel) {
+    use crate::skeleton::{ConstraintChannel as C, ConstraintKind as K, PathSpacing};
+    constraint
+        .setup_channels()
+        .into_iter()
+        .find(|(ch, _)| *ch == channel)?;
+    Some(match (&constraint.kind, channel) {
         (
-            K::Slider {
-                source: SliderSource::Manual,
+            K::Path {
+                position_percent: true,
                 ..
             },
-            C::Time,
-        ) => Some(Unit::Seconds),
-        (K::Slider { .. } | K::Ik { .. } | K::Physics(_), C::Mix) => Some(Unit::Weight),
-        (K::Physics(_), C::Wind) => Some(Unit::Control),
-        _ => None,
-    }
+            C::Position,
+        )
+        | (
+            K::Path {
+                spacing: PathSpacing::Proportional | PathSpacing::Percent,
+                ..
+            },
+            C::Spacing,
+        ) => Unit::Ratio,
+        _ => channel.input_unit(),
+    })
+}
+
+pub(crate) fn check_constraint_value(ch: crate::skeleton::ConstraintChannel, value: f32) -> bool {
+    ch.input_unit().accepts(value)
+        && ch.accepts_key_value(value)
+        && (!ch.is_discrete() || matches!(value, 0. | 1.))
+        && (ch != crate::skeleton::ConstraintChannel::Softness || value >= 0.)
 }
 
 pub fn constraint_input(app: &Application) -> Option<(&str, crate::skeleton::ConstraintChannel)> {
@@ -947,6 +962,7 @@ impl<'a> FunctionPlan<'a> {
                 .map(|e| &e.id)
                 .collect();
             let mut constraint_inputs = HashSet::new();
+            let mut color_inputs = HashSet::new();
             let mut channels = None;
             let mut events = false;
             for app in &instance.applications {
@@ -982,7 +998,9 @@ impl<'a> FunctionPlan<'a> {
                     Ok(route.inputs.clone())
                 };
                 let leaf = &graph.functions[route.source_id];
-                if let Some(expected) = schedule::application_unit(app) {
+                if let Some(expected) = schedule::application_unit(app)
+                    .filter(|_| id != CHARACTER_INSTANCE || constraint_input(app).is_none())
+                {
                     if let FunctionDef::Curve(Curve {
                         signature: Some(signature),
                         ..
@@ -994,6 +1012,39 @@ impl<'a> FunctionPlan<'a> {
                     }
                 }
                 let output = match (leaf, &app.target) {
+                    (
+                        FunctionDef::ScalarOp(_)
+                        | FunctionDef::ScalarGrid(_)
+                        | FunctionDef::Curve(Curve {
+                            signature: Some(_), ..
+                        }),
+                        _,
+                    ) if id == character
+                        && id == CHARACTER_INSTANCE
+                        && app.slot_color().is_some() =>
+                    {
+                        let (target, channel) = app.slot_color().unwrap();
+                        let slot = rig
+                            .and_then(|r| r.slots.iter().find(|s| s.id == target))
+                            .ok_or_else(|| Status::error("MISSING_SLOT", target))?;
+                        if !channel.available(slot) {
+                            return Err(Status::error("UNSUPPORTED_SLOT_CHANNEL", target));
+                        }
+                        if !color_inputs.insert((target, channel)) {
+                            return Err(Status::error("BINDING_CONFLICT", target));
+                        }
+                        if schedule::output_unit(
+                            graph,
+                            &routes,
+                            &units,
+                            &instance.function_id,
+                            &app.output_id,
+                        )? != Unit::Weight
+                        {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        BoundOutput::Computed
+                    }
                     (
                         _,
                         Target::Timeline {
@@ -1007,7 +1058,7 @@ impl<'a> FunctionPlan<'a> {
                         let constraint = rig
                             .and_then(|rig| rig.constraints.iter().find(|c| c.id == *target))
                             .ok_or_else(|| Status::error("MISSING_CONSTRAINT", target))?;
-                        let expected = constraint_input_unit(&constraint.kind, *ch)
+                        let expected = constraint_input_unit(constraint, *ch)
                             .ok_or_else(|| Status::error("UNSUPPORTED_CONSTRAINT_INPUT", target))?;
                         let unit = schedule::output_unit(
                             graph,
@@ -1026,6 +1077,27 @@ impl<'a> FunctionPlan<'a> {
                             )
                         {
                             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        if let FunctionDef::Curve(curve) = leaf {
+                            if !check_constraint_value(*ch, curve.initial.value)
+                                || curve.segments.iter().any(|s| {
+                                    !check_constraint_value(*ch, s.end.value)
+                                        || (ch.is_discrete()
+                                            && !matches!(
+                                                s.curve,
+                                                crate::document::MotionCurve::Stepped {}
+                                            ))
+                                })
+                            {
+                                return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
+                            }
+                        } else if let FunctionDef::ScalarOp(ScalarOp::Constant { value, .. }) = leaf
+                        {
+                            if !check_constraint_value(*ch, *value) {
+                                return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
+                            }
+                        } else if ch.is_discrete() {
+                            return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
                         }
                         if !constraint_inputs.insert((target, *ch)) {
                             return Err(Status::error("BINDING_CONFLICT", target));

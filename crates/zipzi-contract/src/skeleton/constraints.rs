@@ -60,6 +60,43 @@ pub enum ConstraintChannel {
     Time,
 }
 impl ConstraintChannel {
+    /// Path modes can override the default length unit with a fraction.
+    pub fn input_unit(self) -> crate::function::Unit {
+        use crate::function::Unit;
+        match self {
+            Self::Time => Unit::Seconds,
+            Self::Mix
+            | Self::MixX
+            | Self::MixY
+            | Self::MixRotate
+            | Self::MixScaleX
+            | Self::MixScaleY
+            | Self::MixShearY
+            | Self::Stretch
+            | Self::Compress
+            | Self::BendPositive => Unit::Weight,
+            Self::Position | Self::Spacing | Self::Softness => Unit::Distance,
+            Self::Inertia
+            | Self::Strength
+            | Self::Damping
+            | Self::Mass
+            | Self::Wind
+            | Self::Gravity => Unit::Control,
+        }
+    }
+
+    pub fn simulation_input(self) -> bool {
+        matches!(
+            self,
+            Self::Inertia
+                | Self::Strength
+                | Self::Damping
+                | Self::Mass
+                | Self::Wind
+                | Self::Gravity
+        )
+    }
+
     pub fn is_discrete(self) -> bool {
         matches!(self, Self::BendPositive | Self::Stretch | Self::Compress)
     }

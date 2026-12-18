@@ -55,7 +55,7 @@ impl FunctionTrace {
                 }
             }
             for c in &pose.candidates {
-                if (c.channel == C::Wind && self.simulation.is_some()) != simulation {
+                if (c.channel.simulation_input() && self.simulation.is_some()) != simulation {
                     continue;
                 }
                 let Some(&source) = self.addresses.get(&c.application).and_then(|rows| {
@@ -80,9 +80,9 @@ impl FunctionTrace {
                     Participation::Overridden
                 } else if muted {
                     Participation::ZeroWeight
-                } else if c.channel == C::Wind && !simulation {
+                } else if c.channel.simulation_input() && !simulation {
                     Participation::Bypassed
-                } else if c.channel == C::Wind && !result.is_some_and(|r| r.consumed) {
+                } else if c.channel.simulation_input() && !result.is_some_and(|r| r.consumed) {
                     Participation::NoStep
                 } else if result.is_some_and(|r| r.consumed) {
                     Participation::Applied
