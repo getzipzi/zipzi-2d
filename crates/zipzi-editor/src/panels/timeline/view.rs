@@ -451,10 +451,10 @@ impl Render for FunctionEditor {
             let target = editor.edit_target();
             let controls = self.editing_tools(None, None, window, cx);
             return panel
+                .children(self.source_bar(None, cx))
                 .when_some(controls, |panel, controls| {
                     panel.child(toolbar.child(controls))
                 })
-                .children(self.source_bar(None, cx))
                 .child(self.start_view(target, hint.into_owned(), cx))
                 .into_any_element();
         };
@@ -474,6 +474,7 @@ impl Render for FunctionEditor {
                 t!("timeline.overview")
             };
             return panel
+                .children(self.source_bar(None, cx))
                 .child(
                     toolbar
                         .gap_2()
@@ -495,7 +496,6 @@ impl Render for FunctionEditor {
                                 .child(editor.current_function_name().unwrap_or_default()),
                         ),
                 )
-                .children(self.source_bar(None, cx))
                 .children(self.call_form.clone())
                 .children(outputs)
                 .child(self.connections(&active.channels, time, cx))
@@ -509,6 +509,7 @@ impl Render for FunctionEditor {
                 self.effects = effects::Plot::default();
                 self.channel_height = 0.;
                 return panel
+                    .children(self.source_bar(None, cx))
                     .child(
                         toolbar
                             .gap_2()
@@ -522,7 +523,6 @@ impl Render for FunctionEditor {
                                 ),
                             ),
                     )
-                    .children(self.source_bar(None, cx))
                     .when_some(self.error.clone(), |p, e| p.child(e))
                     .child(self.expression_table(editor, &id, cx))
                     .into_any_element();
@@ -568,10 +568,10 @@ impl Render for FunctionEditor {
         };
         let toolbar = toolbar.children(self.editing_tools(channels.add, primary, window, cx));
         panel = panel
+            .children(self.source_bar(channels.context, cx))
             .child(toolbar)
             .children(self.parameter_review_strip(cx))
             .children(self.add_strip(channels.add_actions, cx))
-            .children(self.source_bar(channels.context, cx))
             .children(link)
             .children(outputs)
             .children(self.call_form.clone());

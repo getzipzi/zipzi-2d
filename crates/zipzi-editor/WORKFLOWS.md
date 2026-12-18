@@ -4,7 +4,11 @@
 
 ## Function Editor
 
-Open the Workbench at the bottom of the window. Use **Open** or **Assets** to find a function. Click a motion, expression or function definition in **Assets** to open it in the Function Editor. The title bar returns you to the active target after previewing a result.
+Open the Workbench at the bottom of the window. Use **Open** or **Assets** to find a function. Click a motion, expression or function definition in **Assets** to open it in the Function Editor. Double-click a motion in **Assets** to play it from the start. Middle-click a tab to close it without first selecting it.
+
+In a project with motion calls, **Open** and **Assets** list **Entry motions** first. These have no incoming calls. **Referenced motions** remain available for direct editing. Open **Shared source** on a referenced motion to jump to an entry that uses it, including through nested calls. The badge counts direct calls. The menu lists individual call paths below the entries.
+
+Use the visibility and lock buttons in the hierarchy while editing a function. These flags are saved with the project and support Undo. They leave animation keys unchanged. Parent previews are read-only. In the viewport header, use **Preview effects** to enable expressions, motion fades or physics. With a motion open, enabling any effect makes the preview read-only. Turn off the last effect to return to editing.
 
 Use **Add** to expand the available actions below the toolbar. Press **Esc** or click **Add** again to close the strip.
 
