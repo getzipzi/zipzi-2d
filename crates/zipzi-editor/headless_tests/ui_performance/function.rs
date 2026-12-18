@@ -5330,3 +5330,80 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
         assert_eq!(rotation(cx), 25.);
     });
 }
+
+#[gpui_kit::test]
+fn joint_picker_uses_inputs_without_an_ordinary_binding(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, OrdinaryBindingAction, TimelineChannelId};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let mesh = model.mesh_order()[0].clone();
+    let binding = ObjectRef::new(ObjectKind::MeshBinding, &model.binding_order()[0]);
+    let remove = doc
+        .plan_ordinary_binding(&OrdinaryBindingAction::Delete(binding))
+        .unwrap();
+    doc.execute_ordinary_binding(&remove).unwrap();
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])
+        .unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_parameter_axis(v.editor.active_id().unwrap(), X, w, cx)
+        });
+        w.render_frame(cx);
+        let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
+        let index = h
+            .document(cx)
+            .parameter_property_candidates(&view(cx))
+            .iter()
+            .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+            .position(|p| {
+                matches!(
+                    p.channel,
+                    TimelineChannelId::MeshAppearance {
+                        channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        for query in ["Opacity", "Deform"] {
+            let before = h.document(cx).history_lengths().0;
+            assert!(view(cx).rows.is_empty());
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click("track-add-joint", cx);
+            w.render_frame(cx);
+            w.click("track-search", cx);
+            w.input(query, cx);
+            w.render_frame(cx);
+            if query == "Opacity" {
+                w.click(("add-property", index), cx);
+            } else {
+                w.click(format!("add-deform-{mesh}"), cx);
+            }
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths().0, before);
+            w.click(format!("joint-axis-{Y}"), cx);
+            w.render_frame(cx);
+            let v = view(cx);
+            assert_eq!(v.rows.len(), 1);
+            assert_eq!(v.rows[0].size, 9);
+            assert!(v.row_selected(0));
+            assert_eq!(h.document(cx).history_lengths().0, before + 1);
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            assert!(view(cx).rows.is_empty());
+        }
+    });
+}

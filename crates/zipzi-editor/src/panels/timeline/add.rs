@@ -17,6 +17,8 @@ pub(super) struct AddPanel {
 }
 struct Picker {
     groups: Vec<Group>,
+    joint_axes: Vec<(String, String, usize)>,
+    axis_choices: Option<Vec<Rc<Choice>>>,
     selected: usize,
     input: Entity<InputState>,
     _events: Subscription,
@@ -103,7 +105,7 @@ impl Action {
                     let result = match self {
                         Self::Joint(_, other) => {
                             o.editor
-                                .add_joint_appearance(address.document, source, channel, other)
+                                .add_joint_property(address.document, source, channel, other)
                         }
                         _ => o
                             .editor
@@ -264,12 +266,25 @@ impl FunctionEditor {
                 choices: vec![],
             },
         ];
+        let mut joint_axes = vec![];
         let motions = if let Some(source) = address.parameter_source {
             let view = doc.parameter_timeline()?;
             if source != view.source() || view.linked_preview {
                 return None;
             }
-            let mut joint_choices = vec![];
+            joint_axes = view
+                .joint_axes(&model)
+                .into_iter()
+                .map(|(id, cells)| {
+                    let p = model.parameter(&id).unwrap();
+                    let name = if p.name.is_empty() {
+                        p.runtime_id.clone()
+                    } else {
+                        p.name.clone()
+                    };
+                    (id, name, cells)
+                })
+                .collect();
             for mut property in doc.parameter_property_candidates(&view) {
                 let group =
                     usize::from(!matches!(property.channel, TimelineChannelId::Parameter(_)));
@@ -285,23 +300,6 @@ impl FunctionEditor {
                             .filter(|a| a.parameter_id != view.context.axis.id)
                         {
                             let other = model.parameter(&a.parameter_id)?;
-                            let p = model.parameter(&view.context.axis.id)?;
-                            let count = |p: &zipzi_core::Parameter, v: f32| {
-                                if v == p.minimum || v == p.maximum {
-                                    2
-                                } else {
-                                    3
-                                }
-                            };
-                            let n =
-                                count(p, view.cursor) * count(other, view.context.fixed[&other.id]);
-                            joint_choices.push(Rc::new(Choice {
-                                id: SharedString::from(format!("joint-{index}-{}", other.id))
-                                    .into(),
-                                name: format!("{} · {} × {}", property.name, p.name, other.name),
-                                detail: format!("{} · 0 → {n}", t!("timeline.joint_sampling")),
-                                action: Action::Joint(property.channel.clone(), other.id.clone()),
-                            }));
                             property.runtime_id.push_str(&format!(
                                 " · {} {}",
                                 t!("timeline.all_slices"),
@@ -370,7 +368,26 @@ impl FunctionEditor {
                     action: Action::Property(id),
                 }));
             }
-            groups[1].choices.extend(joint_choices);
+            if !joint_axes.is_empty() {
+                let choices = groups[1]
+                    .choices
+                    .iter()
+                    .filter(|choice| match &choice.action {
+                        Action::Property(TimelineChannelId::MeshAppearance { .. }) => true,
+                        Action::Property(TimelineChannelId::MeshDeform(id)) => {
+                            !existing.contains(id.as_str())
+                        }
+                        _ => false,
+                    })
+                    .cloned()
+                    .collect();
+                groups.push(Group {
+                    id: "track-add-joint",
+                    label: t!("timeline.joint_sampling").into(),
+                    hint: t!("timeline.joint_sampling").into(),
+                    choices,
+                });
+            }
             let mut choices = vec![];
             for mapping in view.mapping_choices(&model) {
                 let mapping = Rc::new(mapping);
@@ -518,6 +535,8 @@ impl FunctionEditor {
         w.defer(cx, move |w, cx| w.focus(&focus, cx));
         Some(Picker {
             groups,
+            joint_axes,
+            axis_choices: None,
             selected,
             input,
             _events: events,
@@ -577,6 +596,7 @@ impl FunctionEditor {
                             this.add_panel.as_mut().and_then(|p| p.picker.as_mut())
                         {
                             picker.selected = index;
+                            picker.axis_choices = None;
                             picker.input.update(cx, |input, cx| {
                                 input.set_value("", w, cx);
                                 input.focus(w, cx);
@@ -601,8 +621,12 @@ impl FunctionEditor {
                     .label(t!("timeline.search").into_owned()),
             );
         let query = picker.input.read(cx).value().trim().to_lowercase();
-        let items: Vec<_> = picker.groups[picker.selected]
-            .choices
+        let group = &picker.groups[picker.selected];
+        let choose_property = group.id == "track-add-joint" && picker.axis_choices.is_none();
+        let items: Vec<_> = picker
+            .axis_choices
+            .as_ref()
+            .unwrap_or(&group.choices)
             .iter()
             .filter(|item| {
                 query.is_empty()
@@ -639,7 +663,14 @@ impl FunctionEditor {
         let focus = self.focus.clone();
         let panel = cx.weak_entity();
         let rows = uniform_list(
-            ("track-options", picker.selected),
+            (
+                if picker.axis_choices.is_some() {
+                    "joint-axes"
+                } else {
+                    "track-options"
+                },
+                picker.selected,
+            ),
             items.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 range
@@ -684,6 +715,44 @@ impl FunctionEditor {
                                     .build(w, cx)
                             })
                             .on_click(move |_, w, cx| {
+                                if choose_property && let Action::Property(channel) = &item.action {
+                                    let _ = panel.update(cx, |this, cx| {
+                                        let Some(picker) =
+                                            this.add_panel.as_mut().and_then(|p| p.picker.as_mut())
+                                        else {
+                                            return;
+                                        };
+                                        picker.axis_choices = Some(
+                                            picker
+                                                .joint_axes
+                                                .iter()
+                                                .map(|(id, name, cells)| {
+                                                    Rc::new(Choice {
+                                                        id: SharedString::from(format!(
+                                                            "joint-axis-{id}"
+                                                        ))
+                                                        .into(),
+                                                        name: name.clone(),
+                                                        detail: format!(
+                                                            "{} · 0 → {cells}",
+                                                            item.name
+                                                        ),
+                                                        action: Action::Joint(
+                                                            channel.clone(),
+                                                            id.clone(),
+                                                        ),
+                                                    })
+                                                })
+                                                .collect(),
+                                        );
+                                        picker.input.update(cx, |input, cx| {
+                                            input.set_value("", w, cx);
+                                            input.focus(w, cx);
+                                        });
+                                        cx.notify();
+                                    });
+                                    return;
+                                }
                                 w.focus(&focus, cx);
                                 let _ = panel.update(cx, |this, cx| {
                                     this.dismiss_add(w, cx);

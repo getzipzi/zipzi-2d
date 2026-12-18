@@ -239,6 +239,7 @@ pub struct ParameterTimeline {
     pub selected: Option<usize>,
     pub(crate) selected_rows: Vec<usize>,
     pub fixed_names: BTreeMap<String, String>,
+    pub(super) inputs: zipzi_core::PreviewValues,
     source: ParameterTimelineSource,
     // One entry for each active dimension, in row order; no mesh data.
     samples: Vec<Vec<Option<usize>>>,
@@ -753,6 +754,7 @@ impl Document {
                 .map_or(input_cursor, |c| c.after),
             controls,
             cursor: values[&session.parameter],
+            inputs: values,
             rows,
             selected,
             selected_rows,

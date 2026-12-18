@@ -320,10 +320,39 @@ fn joint_samples(model: &DocumentState, axis: &str, cursor: f32) -> Result<Vec<f
     Ok(keys)
 }
 
+impl ParameterTimeline {
+    /// All configured axes are eligible, including inputs which have no
+    /// ordinary binding on this mesh. Reuse the evaluated snapshot so repeat
+    /// endpoints and linked controls match the coordinates used for writing.
+    pub fn joint_axes(&self, model: &DocumentState) -> Vec<(String, usize)> {
+        if self.linked_preview {
+            return vec![];
+        }
+        let Some(x) = model.parameter(&self.context.axis.id) else {
+            return vec![];
+        };
+        let count =
+            |p: &zipzi_core::Parameter, v: f32| 2 + usize::from(v != p.minimum && v != p.maximum);
+        let n = count(x, self.cursor);
+        model
+            .ordered_parameter_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let p = model.parameter(&id)?;
+                if id == x.id || p.kind != zipzi_core::ParameterKind::Normal {
+                    return None;
+                }
+                let cells = n * count(p, *self.inputs.get(&id)?);
+                Some((id, cells))
+            })
+            .collect()
+    }
+}
+
 impl Editor {
     /// Create a separate two-axis table at the domain bounds and cursor. This
     /// does not convert the ordinary table or discard an existing curve.
-    pub fn add_joint_appearance(
+    pub fn add_joint_property(
         &mut self,
         document: DocumentId,
         source: ParameterTimelineSource,
@@ -342,32 +371,54 @@ impl Editor {
         let view = doc
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing axis"))?;
-        let TimelineChannelId::MeshAppearance { mesh_id, .. } = channel else {
-            anyhow::bail!("Choose a mesh channel")
+        let mesh_id = match channel {
+            TimelineChannelId::MeshAppearance { mesh_id, .. }
+            | TimelineChannelId::MeshDeform(mesh_id) => mesh_id,
+            _ => anyhow::bail!("Choose a mesh channel"),
         };
-        ensure!(
-            source == view.source() && !view.linked_preview && second != view.context.axis.id,
-            "The parameter selection changed"
-        );
+        ensure!(source == view.source(), "The parameter selection changed");
         doc.ensure_editable(&[ObjectRef::new(crate::ObjectKind::Mesh, mesh_id)])?;
         let model = doc.skeletal_document();
+        ensure!(
+            view.joint_axes(&model).iter().any(|(id, _)| id == second),
+            "Missing second axis"
+        );
+        let inputs = [
+            (view.context.axis.id.as_str(), view.cursor),
+            (second, view.inputs[second]),
+        ];
+        if matches!(channel, TimelineChannelId::MeshDeform(_)) {
+            use zipzi_core::BindingAxisEditing;
+            let id = uuid::Uuid::new_v4().to_string();
+            let axes = inputs
+                .into_iter()
+                .map(|(input, value)| {
+                    Ok(zipzi_core::BindingAxis::new(
+                        input,
+                        joint_samples(&model, input, value)?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let plan = doc.plan_function(FunctionEdit::AddDeformGrid {
+                id: id.clone(),
+                mesh: mesh_id.clone(),
+                axes,
+            })?;
+            self.execute_function(document, &plan)?;
+            let next = self
+                .document()
+                .unwrap()
+                .parameter_timeline_source()
+                .ok_or_else(|| anyhow!("Missing axis"))?;
+            return self.select_parameter_row(document, next, ParameterRowId::Grid(id), false);
+        }
         let property = property(&model, channel.clone(), None, Blend::Overwrite)
             .ok_or_else(|| anyhow!("Missing mesh"))?;
         let slot = model.property_slot(&property.address)?;
         let uuid = || uuid::Uuid::new_v4().to_string();
         let mut axes = vec![];
         let mut arguments = vec![];
-        for (input, value) in [
-            (view.context.axis.id.as_str(), view.cursor),
-            (
-                second,
-                *view
-                    .context
-                    .fixed
-                    .get(second)
-                    .ok_or_else(|| anyhow!("Missing axis"))?,
-            ),
-        ] {
+        for (input, value) in inputs {
             let port = uuid();
             let keys = joint_samples(&model, input, value)?;
             axes.push(GridAxis {

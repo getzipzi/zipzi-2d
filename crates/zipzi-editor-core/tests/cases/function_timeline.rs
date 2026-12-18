@@ -2136,7 +2136,7 @@ fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::R
         mesh_id: mesh,
         channel: C::Opacity,
     };
-    e.add_joint_appearance(id, view(&e).source(), &channel, Y)?;
+    e.add_joint_property(id, view(&e).source(), &channel, Y)?;
     let v = view(&e);
     assert_eq!(v.rows[1].size, 9);
     let address = v
@@ -2266,7 +2266,7 @@ fn joint_appearance_with_two_consumers_requires_shared_editing() -> anyhow::Resu
         channel: C::Opacity,
     };
     e.locate_function_input(id, 0.)?;
-    e.add_joint_appearance(id, view(&e).source(), &channel, Y)?;
+    e.add_joint_property(id, view(&e).source(), &channel, Y)?;
     let row = view(&e).rows[1].clone();
     let plan = e
         .document()
