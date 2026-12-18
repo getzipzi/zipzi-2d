@@ -11,9 +11,7 @@ use crate::state::{ConversionControl, ConversionLimits};
 use crate::{Appearance, BindingSample, Parameter, ParameterKind, Status, Vec2};
 pub(crate) use selection::Selection as GridScratch;
 use std::collections::{BTreeMap, HashSet};
-use zipzi_contract::function::{
-    FunctionDef, FunctionGraph, MeshGrid, ScalarCell, ScalarGrid, Unit,
-};
+use zipzi_contract::function::{FunctionDef, FunctionGraph, MeshGrid, ScalarCell, ScalarGrid};
 
 /// A source address is independent of the currently displayed axis order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,16 +75,11 @@ pub struct MeshSample {
 pub(crate) const MAX_SCALAR_CELLS: usize = 65_536;
 
 pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), Status> {
-    if !matches!(grid.unit, Unit::Control | Unit::Ratio | Unit::Weight) {
-        return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", id));
-    }
     if grid.table.rows.len() > MAX_SCALAR_CELLS {
         return Err(Status::error("RESOURCE_LIMIT", id));
     }
     validate_cells(id, &grid.table)?;
-    if grid.table.rows.iter().any(|c| {
-        !c.value.is_finite() || grid.unit == Unit::Weight && !(0. ..=1.).contains(&c.value)
-    }) {
+    if grid.table.rows.iter().any(|c| !grid.unit.accepts(c.value)) {
         return Err(Status::error("INVALID_GRID_VALUE", id));
     }
     Ok(())
@@ -443,7 +436,7 @@ mod tests {
     use super::*;
     use crate::MeshKeyform;
     use zipzi_contract::{
-        function::{GridAxis, OrdinaryGrid},
+        function::{GridAxis, OrdinaryGrid, Unit},
         model::{BoneKeyform, GlueKeyform, PartKeyform, RotationKeyform, WarpKeyform},
     };
 
@@ -575,6 +568,30 @@ mod tests {
                 assert_eq!(
                     missing.resolve_slot(&graph).unwrap_err().code,
                     "MISSING_SAMPLE"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_grid_checks_each_output_unit() {
+        let mut g = scalar(&[2]);
+        for unit in [
+            Unit::Control,
+            Unit::Degrees,
+            Unit::Distance,
+            Unit::Weight,
+            Unit::Seconds,
+            Unit::Ratio,
+        ] {
+            g.unit = unit;
+            for value in [-1., 0., 0.5, 2., f32::NAN] {
+                for cell in &mut g.table.rows {
+                    cell.value = value;
+                }
+                assert_eq!(
+                    validate_scalar_grid("grid", &g).is_ok(),
+                    unit.accepts(value)
                 );
             }
         }

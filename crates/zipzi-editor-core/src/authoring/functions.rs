@@ -17,6 +17,35 @@ impl Document {
             !self.has_pending_edit(),
             "Finish the pending edit before changing calls"
         );
+        use zipzi_core::function::{CHARACTER_INSTANCE, PropertyAddress};
+        let model = self.model();
+        let application_bone = |id: &str| {
+            model
+                .function_applications(CHARACTER_INSTANCE)
+                .find(|app| app.id == id)
+                .and_then(|app| app.bone_channel())
+                .map(|(bone, _)| bone)
+        };
+        for edit in &edits {
+            let bone = match edit {
+                FunctionEdit::ApplyBone { bone, .. } | FunctionEdit::BoneKey { bone, .. } => {
+                    Some(bone.as_str())
+                }
+                FunctionEdit::RemoveBone { id } => application_bone(id),
+                FunctionEdit::SetProperty { address, .. }
+                | FunctionEdit::MapProperty { address, .. } => match address {
+                    PropertyAddress::Bone { bone, .. } => Some(bone.as_str()),
+                    PropertyAddress::ApplicationWeight { application } => {
+                        application_bone(application)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(bone) = bone {
+                self.ensure_editable(&[ObjectRef::new(ObjectKind::Bone, bone)])?;
+            }
+        }
         let property = !edits.is_empty()
             && edits.iter().all(|e| {
                 matches!(

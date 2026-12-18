@@ -1019,9 +1019,9 @@ impl<'a> FunctionPlan<'a> {
                         _,
                     ) if id == character
                         && id == CHARACTER_INSTANCE
-                        && app.rotation_bone().is_some() =>
+                        && app.bone_channel().is_some() =>
                     {
-                        let target = app.rotation_bone().unwrap();
+                        let (target, component) = app.bone_channel().unwrap();
                         if rig.and_then(|r| r.bone(target)).is_none() {
                             return Err(Status::error("MISSING_BONE", target));
                         }
@@ -1031,7 +1031,7 @@ impl<'a> FunctionPlan<'a> {
                             &units,
                             &instance.function_id,
                             &app.output_id,
-                        )? != Unit::Degrees
+                        )? != component.unit()
                         {
                             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
                         }

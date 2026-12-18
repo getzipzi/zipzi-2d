@@ -24,9 +24,11 @@ struct BonePlan {
 impl BonePlan {
     fn matches(&self, apps: &[&Application]) -> bool {
         self.ports.len() == apps.len()
-            && self.ports.iter().zip(apps).all(|((port, weight), app)| {
-                port == &app.output_id && weight == &app.rotation_weight
-            })
+            && self
+                .ports
+                .iter()
+                .zip(apps)
+                .all(|((port, weight), app)| port == &app.output_id && weight == &app.bone_weight)
     }
 }
 
@@ -135,15 +137,17 @@ impl ControlPlan {
     ) -> Result<Self, Status> {
         for (id, instance) in &graph.instances {
             for a in &instance.applications {
-                if let Some(weight) = &a.rotation_weight {
-                    let ordered = id.starts_with("rig/")
+                if let Some(weight) = &a.bone_weight {
+                    let ordered = a.rotation_bone().is_some()
+                        && id.starts_with("rig/")
                         && id == &instance.function_id
                         && matches!(weight,Argument::Constant{unit:Unit::Weight,value} if (0.0..=1.).contains(value));
-                    if a.rotation_bone().is_none() || (id != CHARACTER_INSTANCE && !ordered) {
-                        return Err(Status::error("INVALID_ROTATION_APPLICATION", &a.id));
+                    if a.bone_channel().is_none() || (id != CHARACTER_INSTANCE && !ordered) {
+                        return Err(Status::error("INVALID_BONE_APPLICATION", &a.id));
                     }
                 }
-                if id == CHARACTER_INSTANCE && a.rotation_bone().is_some() {
+                if let Some((_, component)) = a.bone_channel().filter(|_| id == CHARACTER_INSTANCE)
+                {
                     let schedule = &schedules[&instance.function_id];
                     if schedule.requires_session(&a.output_id) {
                         return Err(Status::error("FUNCTION_SESSION_REQUIRED", &a.id));
@@ -154,7 +158,7 @@ impl ControlPlan {
                         units,
                         &instance.function_id,
                         &a.output_id,
-                    )? != Unit::Degrees
+                    )? != component.unit()
                     {
                         return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id));
                     }
@@ -172,7 +176,7 @@ impl ControlPlan {
         let apps = &instance.applications;
         if !apps
             .iter()
-            .any(|a| matches!(a.target, Target::Control { .. }) || a.rotation_weight.is_some())
+            .any(|a| matches!(a.target, Target::Control { .. }) || a.bone_weight.is_some())
         {
             return Ok(Self::default());
         }
@@ -580,7 +584,7 @@ impl FunctionProgram {
         let weights = || {
             let schedule = &self.schedules[root];
             apps.iter()
-                .filter_map(|a| match &a.rotation_weight {
+                .filter_map(|a| match &a.bone_weight {
                     Some(Argument::Output { call_id, output_id }) => {
                         Some((schedule.calls[call_id], output_id.as_str()))
                     }
@@ -598,7 +602,7 @@ impl FunctionProgram {
                         scalar: ScalarPlan::compile(self, root, &outputs(), &weights())?,
                         ports: apps
                             .iter()
-                            .map(|a| (a.output_id.clone(), a.rotation_weight.clone()))
+                            .map(|a| (a.output_id.clone(), a.bone_weight.clone()))
                             .collect(),
                     })
                 })
@@ -630,11 +634,11 @@ impl FunctionProgram {
             .into_iter()
             .zip(&values)
             .map(|(a, &value)| {
-                let weight = match &a.rotation_weight {
+                let weight = match &a.bone_weight {
                     None => Some(1.),
                     Some(Argument::Constant { value, .. }) => Some(*value),
                     Some(Argument::Output { .. }) => weights.next().expect("sampled local weight"),
-                    _ => unreachable!("validated rotation weight"),
+                    _ => unreachable!("validated bone weight"),
                 };
                 (a, value, weight)
             })

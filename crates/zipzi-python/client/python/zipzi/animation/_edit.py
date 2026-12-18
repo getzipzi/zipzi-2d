@@ -863,15 +863,24 @@ class Edit(_Graph):
             raise ValueError("Bind a character output")
         return source
 
-    def rotate(
-        self, bone: Bone, signal: Signal, *, weight: Signal | float = 1.0
+    def drive_bone(
+        self, bone: Bone, channel: v.BoneChannel, signal: Signal, *, weight: Signal | float = 1.0
     ) -> ApplicationRef:
-        """Apply a Degrees offset to the incoming local bone pose."""
+        """Apply an offset or scale factor to one component of the local pose."""
         self._check(bone, Bone)
-        src = self._output(signal, v.Unit.DEGREES)
+        if not isinstance(channel, v.BoneChannel):
+            raise TypeError("Expected a bone channel")
+        if channel in (v.BoneChannel.X, v.BoneChannel.Y):
+            unit = v.Unit.DISTANCE
+        elif channel in (v.BoneChannel.SCALE_X, v.BoneChannel.SCALE_Y):
+            unit = v.Unit.RATIO
+        else:
+            unit = v.Unit.DEGREES
+        src = self._output(signal, unit)
         id = _id()
         self._graph.append(
-            v.FunctionEditApplyRotation(
+            v.FunctionEditApplyBone(
+                channel=channel,
                 id=id,
                 bone=bone.id,
                 call=src.call,
@@ -972,7 +981,7 @@ class Edit(_Graph):
             application.instance_id != "character"
             or not (
                 "control" in application.record
-                or "rotation_weight" in application.record
+                or "bone_weight" in application.record
             )
             or application.id in self._weights
         ):
@@ -1218,8 +1227,8 @@ class Edit(_Graph):
             raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
         if self._graph or any(m._calls for m in self._motions.values()):
             required = {"function_values", "function_inspection"}
-            if any(isinstance(e, v.FunctionEditApplyRotation) for e in self._graph):
-                required.add("function_rotation")
+            if any(isinstance(e, v.FunctionEditApplyBone) for e in self._graph):
+                required.add("function_bone_channels")
             if self._weights:
                 required.add("function_properties")
             if missing := required.difference(caps):

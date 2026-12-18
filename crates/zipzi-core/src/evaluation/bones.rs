@@ -478,7 +478,7 @@ fn apply_bone_outputs<'a>(
     for (application, value, weight) in outputs {
         let Some(weight) = weight else { continue };
         if !(0.0..=1.).contains(&weight) {
-            return Err(Status::error("INVALID_ROTATION_WEIGHT", &application.id));
+            return Err(Status::error("INVALID_BONE_WEIGHT", &application.id));
         }
         let (
             Target::Timeline {
@@ -500,7 +500,12 @@ fn apply_bone_outputs<'a>(
         let after = if weight == 0. {
             channel.value(locals[i])
         } else {
-            channel.compose(channel.value(base), value * weight)
+            let scaled = if weight == 1. {
+                value
+            } else {
+                channel.neutral() * (1. - weight) + value * weight
+            };
+            channel.compose(channel.value(base), scaled)
         };
         if !after.is_finite() {
             return Err(Status::error("NON_FINITE", &application.id));

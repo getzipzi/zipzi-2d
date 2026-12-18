@@ -657,7 +657,7 @@ impl Reader<'_> {
                     let Some(Argument::Constant {
                         unit: Unit::Weight,
                         value,
-                    }) = app.rotation_weight
+                    }) = app.bone_weight
                     else {
                         return Err(invalid(&app.id));
                     };

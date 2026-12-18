@@ -476,18 +476,18 @@ def motion(self, name: str, *, fps: float, end_frame: float) -> MotionBuilder:
 
 Related: [zipzi.animation.MotionBuilder](animation.md#zipzi-animation-motionbuilder)
 
-<a id="zipzi-animation-edit-rotate"></a>
+<a id="zipzi-animation-edit-drive_bone"></a>
 
-### zipzi.animation.Edit.rotate
+### zipzi.animation.Edit.drive_bone
 
 ```python
-def rotate(self, bone: Bone, signal: Signal, *, weight: Signal | float=1.0) -> ApplicationRef:
+def drive_bone(self, bone: Bone, channel: v.BoneChannel, signal: Signal, *, weight: Signal | float=1.0) -> ApplicationRef:
     ...
 ```
 
-Apply a Degrees offset to the incoming local bone pose.
+Apply an offset or scale factor to one component of the local pose.
 
-Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.Signal](animation.md#zipzi-animation-signal)
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Bone](animation.md#zipzi-animation-bone), [zipzi.animation.Signal](animation.md#zipzi-animation-signal), [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
 
 <a id="zipzi-animation-edit-drive"></a>
 

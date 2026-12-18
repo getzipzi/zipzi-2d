@@ -60,8 +60,9 @@ pub enum PropertyAddress {
         call: String,
         port: String,
     },
-    /// Character rotation offset. Omit the application identity to add a new writer.
-    BoneRotation {
+    /// Local bone component. Scale is multiplicative, the other channels are offsets.
+    Bone {
+        channel: crate::skeleton::BoneChannel,
         bone: String,
         application: Option<String>,
     },
@@ -287,8 +288,9 @@ pub enum FunctionEdit {
         blend: crate::document::ExpressionBlend,
         weight: FunctionValue,
     },
-    /// Apply a result in degrees to a bone relative to its incoming local pose.
-    ApplyRotation {
+    /// Apply a scalar to a bone component relative to its incoming local pose.
+    ApplyBone {
+        channel: crate::skeleton::BoneChannel,
         id: String,
         call: String,
         output: String,
@@ -299,8 +301,8 @@ pub enum FunctionEdit {
     RemoveDiscrete {
         id: String,
     },
-    /// Remove one character rotation offset and its unshared export.
-    RemoveRotation {
+    /// Remove one character bone contribution and its unshared export.
+    RemoveBone {
         id: String,
     },
     /// Reorder contributions to the same parameter. None places the entry last.
@@ -312,8 +314,9 @@ pub enum FunctionEdit {
     RemoveControl {
         id: String,
     },
-    /// Create or update one independently sampled rotation channel.
-    RotationKey {
+    /// Create or update one independently sampled bone channel.
+    BoneKey {
+        channel: crate::skeleton::BoneChannel,
         owner: String,
         bone: String,
         coordinate: f32,

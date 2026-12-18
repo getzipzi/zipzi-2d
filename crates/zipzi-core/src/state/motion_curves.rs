@@ -92,7 +92,7 @@ impl MotionCurveUse {
             definition,
             key_aliases,
             application: Application {
-                rotation_weight: None,
+                bone_weight: None,
                 control: None,
                 id: track.id.clone(),
                 output_id: track.id,

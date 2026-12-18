@@ -23,7 +23,7 @@ fn breath_application(parameter: String) -> Application {
     Application {
         id: parameter.clone(),
         target: Target::Breath { parameter },
-        rotation_weight: None,
+        bone_weight: None,
         control: None,
         output_id: "value".into(),
     }
@@ -82,7 +82,7 @@ fn cursor_application(parameter: String) -> Application {
     Application {
         id: parameter.clone(),
         target: Target::Cursor { parameter },
-        rotation_weight: None,
+        bone_weight: None,
         control: None,
         output_id: "value".into(),
     }

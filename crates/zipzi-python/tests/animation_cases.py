@@ -136,8 +136,8 @@ def listen(session):
             "amount": controls["ResponseAmount"],
         },
     )
-    edit.rotate(head, call["head"], weight=call["strength"])
-    edit.rotate(neck, call["neck"], weight=call["strength"])
+    edit.drive_bone(head, v.BoneChannel.ROTATION, call["head"], weight=call["strength"])
+    edit.drive_bone(neck, v.BoneChannel.ROTATION, call["neck"], weight=call["strength"])
 
     shot = edit.motion("听见了", fps=30, end_frame=90)
     strength = shot.parameter(controls["ResponseAmount"], {0: 0.8})
@@ -227,7 +227,7 @@ class AnimationCases:
                     "function_inspection",
                     "function_values",
                     "function_properties",
-                    "function_rotation",
+                    "function_bone_channels",
                     "function_expressions",
                     "function_solver",
                 ],
@@ -235,10 +235,10 @@ class AnimationCases:
             session = runtime.sessions.create()
             scene(session)
             edit, *_ = listen(session)
-            remaining = tuple(c for c in caps if c != "function_rotation")
+            remaining = tuple(c for c in caps if c != "function_bone_channels")
             with session.draft() as draft:
                 with patch.object(runtime, "capabilities", return_value=remaining):
-                    with self.assertRaisesRegex(zipzi.SdkFailure, "function_rotation"):
+                    with self.assertRaisesRegex(zipzi.SdkFailure, "function_bone_channels"):
                         edit.apply(draft)
                 self.assertEqual(draft.source.sequence, 0)
                 edit.apply(draft)
@@ -259,7 +259,7 @@ class AnimationCases:
             with self.assertRaises(ValueError):
                 fn.input("turn")
             with self.assertRaises(ValueError):
-                edit.rotate(scene(runtime.sessions.create()).bones["Head"], None)
+                edit.drive_bone(scene(runtime.sessions.create()).bones["Head"], v.BoneChannel.ROTATION, None)
             with s.draft("listen", expected=m.version) as d:
                 edit.apply(d)
                 self.assertEqual(d.source.sequence, 1)
@@ -278,6 +278,41 @@ class AnimationCases:
             self.assertEqual(len(s.model.motions), 1)
             s.undo()
             self.assertFalse(s.model.motions)
+
+    def test_function_bone_components(self):
+        from zipzi import animation as a
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = scene(s)
+            head = model.bones["Head"]
+            edit = model.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                name="Axis", runtime_id="Axis", minimum=-1, maximum=1, default_value=0
+            ))["Axis"]
+            fn = edit.define("Pose", inputs={"u": a.axis(-1, 1)})
+            fn.export({
+                "move": fn.curve("u", {-1: 0, 1: 5}, unit=v.Unit.DISTANCE),
+                "size": fn.curve("u", {-1: 1, 1: 2}, unit=v.Unit.RATIO),
+                "turn": fn.curve("u", {-1: 0, 0: 10, 1: 0}, unit=v.Unit.DEGREES),
+            })
+            call = edit.call(fn, at="pose", inputs={"u": p})
+            with self.assertRaises(ValueError):
+                edit.drive_bone(head, v.BoneChannel.X, call["turn"])
+            refs = {
+                c: edit.drive_bone(head, c, call[port], weight=0.5)
+                for c, port in [(v.BoneChannel.X, "move"), (v.BoneChannel.SCALE_X, "size"),
+                                (v.BoneChannel.ROTATION, "turn")]
+            }
+            with s.draft("Pose", expected=model.version) as draft:
+                edit.apply(draft)
+            updated = s.model
+            for c, ref in refs.items():
+                app = updated.applications.by_id(ref.id)
+                self.assertEqual(app.target["channel"]["scalar"], {
+                    "target": head.id, "channel": {"Bone": c.value}
+                })
+            s.undo()
+            self.assertEqual(len(s.model.applications), 0)
 
     def test_animation_ports_and_scopes(self):
         from zipzi import animation as a
@@ -311,8 +346,8 @@ class AnimationCases:
                 edit.call(fn, at="one", inputs={"id": other, "inputs": literal})
             call = edit.call(fn, at="one", inputs={"id": p, "inputs": literal})
             with self.assertRaises(ValueError):
-                edit.rotate(model.bones["Head"], call["id"])
-            edit.rotate(model.bones["Head"], call["x-y"])
+                edit.drive_bone(model.bones["Head"], v.BoneChannel.ROTATION, call["id"])
+            edit.drive_bone(model.bones["Head"], v.BoneChannel.ROTATION, call["x-y"])
             shot = edit.motion("test", fps=24, end_frame=12)
             with self.assertRaises(ValueError):
                 shot.parameter(p, {0: 2})
@@ -905,7 +940,7 @@ class AnimationCases:
                     "amount": v.FunctionValueConstant(unit=v.Unit.CONTROL, value=1),
                 },
             )
-            edit.rotate(model.bones["Head"], call["head"])
+            edit.drive_bone(model.bones["Head"], v.BoneChannel.ROTATION, call["head"])
             with s.draft() as d:
                 edit.apply(d)
             m = s.model

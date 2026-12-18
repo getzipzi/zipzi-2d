@@ -344,6 +344,16 @@ pub enum Unit {
     Ratio,
 }
 
+impl crate::skeleton::BoneChannel {
+    pub fn unit(self) -> Unit {
+        match self {
+            Self::X | Self::Y => Unit::Distance,
+            Self::ScaleX | Self::ScaleY => Unit::Ratio,
+            Self::Rotation | Self::ShearX | Self::ShearY => Unit::Degrees,
+        }
+    }
+}
+
 impl Unit {
     pub fn accepts(self, value: f32) -> bool {
         value.is_finite()
@@ -612,9 +622,9 @@ pub struct Application {
     /// the control is overwritten at full strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlMix>,
-    /// Character local rotation offset. Omission means full weight.
+    /// Weight of a local bone component. Omission means full weight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rotation_weight: Option<Argument>,
+    pub bone_weight: Option<Argument>,
     pub id: String,
     pub output_id: String,
     pub target: Target,
@@ -700,19 +710,24 @@ impl Application {
         self.control
             .as_ref()
             .map(|m| &m.weight)
-            .or(self.rotation_weight.as_ref())
+            .or(self.bone_weight.as_ref())
     }
-    pub fn rotation_bone(&self) -> Option<&str> {
+    pub fn bone_channel(&self) -> Option<(&str, crate::skeleton::BoneChannel)> {
         match &self.target {
             Target::Timeline {
                 channel:
                     TimelineTarget::Scalar {
                         target,
-                        channel:
-                            crate::skeleton::Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+                        channel: crate::skeleton::Channel::Bone(c),
                     },
-            } => Some(target),
+            } => Some((target, *c)),
             _ => None,
         }
+    }
+
+    /// Ordered solver steps expose only local rotations.
+    pub fn rotation_bone(&self) -> Option<&str> {
+        self.bone_channel()
+            .and_then(|(id, c)| (c == crate::skeleton::BoneChannel::Rotation).then_some(id))
     }
 }

@@ -88,9 +88,9 @@ impl PropertySlot {
                     }
                 }
                 DisconnectPolicy::RemoveApplication
-                    if matches!(self.address, PropertyAddress::BoneRotation { .. }) =>
+                    if matches!(self.address, PropertyAddress::Bone { .. }) =>
                 {
-                    FunctionEdit::RemoveRotation {
+                    FunctionEdit::RemoveBone {
                         id: self.application.clone().ok_or_else(invalid)?,
                     }
                 }
@@ -143,7 +143,8 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
-            PropertyAddress::BoneRotation { bone, .. } => FunctionEdit::ApplyRotation {
+            PropertyAddress::Bone { bone, channel, .. } => FunctionEdit::ApplyBone {
+                channel: *channel,
                 id: self
                     .application
                     .clone()
@@ -235,19 +236,34 @@ impl DocumentState {
                     _ => None,
                 };
             }
-            PropertyAddress::BoneRotation { bone, application } => {
+            PropertyAddress::Bone {
+                bone,
+                channel,
+                application,
+            } => {
                 self.bone(bone)
                     .ok_or_else(|| Status::error("MISSING_BONE", bone))?;
-                slot.unit = Unit::Degrees;
-                slot.setup = Some(0.);
+                if application.is_none()
+                    && *channel != crate::skeleton::BoneChannel::Rotation
+                    && actor()?
+                        .applications
+                        .iter()
+                        .any(|a| a.bone_channel() == Some((bone.as_str(), *channel)))
+                {
+                    return Err(Status::error("BINDING_CONFLICT", bone));
+                }
+                slot.unit = channel.unit();
+                slot.setup = Some(channel.neutral());
                 slot.read_at = ReadPosition::BoneBase;
                 slot.disconnect = DisconnectPolicy::RemoveApplication;
                 if let Some(id) = application {
                     let app = actor()?
                         .applications
                         .iter()
-                        .find(|a| a.id == *id && a.rotation_bone() == Some(bone.as_str()))
-                        .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", id))?;
+                        .find(|a| {
+                            a.id == *id && a.bone_channel() == Some((bone.as_str(), *channel))
+                        })
+                        .ok_or_else(|| Status::error("MISSING_BONE_APPLICATION", id))?;
                     slot.application = Some(id.clone());
                     slot.current = Some(value(app)?);
                     slot.weight = app.weight().map(Into::into);
@@ -259,7 +275,7 @@ impl DocumentState {
                 slot.read_at = if actor()?
                     .applications
                     .iter()
-                    .any(|a| a.id == *application && a.rotation_bone().is_some())
+                    .any(|a| a.id == *application && a.bone_channel().is_some())
                 {
                     ReadPosition::BoneBase
                 } else {

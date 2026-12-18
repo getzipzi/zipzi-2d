@@ -2166,7 +2166,7 @@ class Lifecycle(AnimationCases, ObservationCases):
 
     def test_function_periodic_and_independent_bone_weights(self):
         with self.factory() as runtime:
-            self.assertIn('function_rotation', runtime.capabilities())
+            self.assertIn('function_bone_channels', runtime.capabilities())
             session = runtime.sessions.create()
             with session.open(ROOT / 'fixtures/function/properties/turn-v53.zipzi') as job:
                 job.wait(timeout=15)

@@ -1,4 +1,4 @@
-//! Frame tracing in Result mode and the bone rotation source picker.
+//! Frame tracing in Result mode and the bone channel source picker.
 use super::*;
 use gpui_kit::component::menu::DropdownMenu;
 use zipzi_animation::Participation;
@@ -381,10 +381,10 @@ impl PropertiesPanel {
                 let bone = object.id.clone();
                 let owner = self.owner.clone();
                 return Some(
-                    compact::header_button(Button::new("bone-rotation-sources"))
-                        .label(format!("{} · °", t!("timeline.property_source")))
+                    compact::header_button(Button::new("bone-channel-sources"))
+                        .label(t!("timeline.property_source"))
                         .dropdown_menu(move |m, w, cx| {
-                            crate::panels::timeline::source_picker::rotation(
+                            crate::panels::timeline::source_picker::bone_sources(
                                 m,
                                 owner.clone(),
                                 &bone,

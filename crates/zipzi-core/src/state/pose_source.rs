@@ -42,7 +42,7 @@ impl PoseCall {
                 applications.push(Application {
                     id: entry.id.clone(),
                     output_id: entry.id.clone(),
-                    rotation_weight: None,
+                    bone_weight: None,
                     control: None,
                     target: Target::Pose {
                         part: entry.part.clone(),
@@ -52,7 +52,7 @@ impl PoseCall {
                     applications.push(Application {
                         id: link.id.clone(),
                         output_id: entry.id.clone(),
-                        rotation_weight: None,
+                        bone_weight: None,
                         control: None,
                         target: Target::PoseLink {
                             part: link.target.clone(),

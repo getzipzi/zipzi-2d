@@ -167,7 +167,8 @@ enum Destination {
         call: String,
         port: String,
     },
-    Rotation {
+    Bone {
+        channel: crate::skeleton::BoneChannel,
         id: String,
         call: String,
         output: String,
@@ -186,7 +187,7 @@ impl FunctionBinding {
     fn owner(&self) -> &str {
         match &self.destination {
             Destination::Argument { owner, .. } => owner,
-            Destination::Rotation { .. } | Destination::Weight { .. } => CHARACTER_INSTANCE,
+            Destination::Bone { .. } | Destination::Weight { .. } => CHARACTER_INSTANCE,
         }
     }
 
@@ -200,12 +201,14 @@ impl FunctionBinding {
                     value,
                 },
             },
-            Destination::Rotation {
+            Destination::Bone {
                 id,
                 call,
                 output,
                 bone,
-            } => FunctionEdit::ApplyRotation {
+                channel,
+            } => FunctionEdit::ApplyBone {
+                channel: *channel,
                 id: id.clone(),
                 call: call.clone(),
                 output: output.clone(),
@@ -369,17 +372,18 @@ impl FunctionProgram {
             .iter()
             .find(|e| e.id == app.output_id)
             .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
-        if let Some(bone) = app.rotation_bone() {
+        if let Some((bone, channel)) = app.bone_channel() {
             return Ok(self.binding(
                 scope,
-                Destination::Rotation {
+                Destination::Bone {
                     id: id.into(),
                     call: export.call_id.clone(),
                     output: export.output_id.clone(),
                     bone: bone.into(),
+                    channel,
                 },
                 Unit::Weight,
-                app.rotation_weight.as_ref().unwrap_or(&Argument::Constant {
+                app.bone_weight.as_ref().unwrap_or(&Argument::Constant {
                     unit: Unit::Weight,
                     value: 1.,
                 }),

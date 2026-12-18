@@ -271,7 +271,7 @@ class Application(Ref):
     def _supported(self) -> bool:
         channel = self.target.get("channel", {})
         weight = self.record.get(
-            "rotation_weight", self.record.get("control", {}).get("weight")
+            "bone_weight", self.record.get("control", {}).get("weight")
         )
         return (
             channel != "events"

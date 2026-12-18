@@ -475,7 +475,7 @@ mod tests {
                         instance_id: CHARACTER_INSTANCE.into(),
                         input_id: id.into(),
                     },
-                    rotation_weight: None,
+                    bone_weight: None,
                     control: None,
                 });
         }

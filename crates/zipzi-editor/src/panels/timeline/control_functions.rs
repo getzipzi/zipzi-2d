@@ -429,7 +429,8 @@ fn rotation_key(
         Field::Number(value, -3600., 3600.),
         move |s| {
             Ok(vec![
-                FunctionEdit::RotationKey {
+                FunctionEdit::BoneKey {
+                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
                     owner: source.clone(),
                     bone: bone.clone(),
                     coordinate: x,

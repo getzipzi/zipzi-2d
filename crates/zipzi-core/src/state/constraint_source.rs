@@ -58,7 +58,7 @@ impl FunctionPayload for RigConstraint {
         let application = Application {
             id,
             output_id: "pose".into(),
-            rotation_weight: None,
+            bone_weight: None,
             control: None,
             target: Target::Rig {
                 binding: Box::new(RigBinding {
@@ -198,7 +198,7 @@ impl DocumentState {
                             },
                         },
                         control: None,
-                        rotation_weight: Some(Argument::Constant {
+                        bone_weight: Some(Argument::Constant {
                             unit: Unit::Weight,
                             value: o.weight,
                         }),

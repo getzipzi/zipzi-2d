@@ -339,7 +339,8 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
             (&right, -30., 0.),
             (&right, 10., 20.),
         ] {
-            c.edit_function(FunctionEdit::RotationKey {
+            c.edit_function(FunctionEdit::BoneKey {
+                channel: zipzi_core::skeleton::BoneChannel::Rotation,
                 owner: "turn".into(),
                 bone: bone.into(),
                 coordinate: x,

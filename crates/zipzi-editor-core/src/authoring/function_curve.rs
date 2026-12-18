@@ -38,6 +38,25 @@ impl Editor {
         program: &'a zipzi_core::function::FunctionProgram,
         source: &str,
     ) -> Result<&'a Curve> {
+        // Validate against the published selection when a gesture starts. An active
+        // scalar gesture already owns the checked source and stable edit context.
+        if self.edit_target() == EditTarget::Character
+            && let Some(doc) = self.document()
+            && doc.scalar_curve_owner().is_none()
+        {
+            let axis = doc
+                .parameter_timeline()
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            ensure!(!axis.linked_preview, "Switch to shape editing first");
+            for row in axis.properties.iter().filter(|r| r.source == source) {
+                ensure!(row.local, "Open the shared source to edit this property");
+                doc.ensure_editable(&[row
+                    .property
+                    .channel
+                    .object()
+                    .ok_or_else(|| anyhow!("Missing target"))?])?;
+            }
+        }
         let owner = match self.edit_target() {
             EditTarget::Motion if self.motion_head_editable() => self
                 .timeline_projection()
@@ -73,21 +92,6 @@ impl Editor {
             .call_key_selection()
             .ok_or_else(|| anyhow!("Select a curve"))?;
         let source = &selected.source;
-        if self.edit_target() == EditTarget::Character {
-            let doc = self.document().unwrap();
-            let axis = doc
-                .parameter_timeline()
-                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
-            ensure!(!axis.linked_preview, "Switch to shape editing first");
-            for row in axis.properties.iter().filter(|r| r.source == *source) {
-                ensure!(row.local, "Open the shared source to edit this property");
-                doc.ensure_editable(&[row
-                    .property
-                    .channel
-                    .object()
-                    .ok_or_else(|| anyhow!("Missing target"))?])?;
-            }
-        }
         let projection = self
             .function_projection()
             .ok_or_else(|| anyhow!("Missing function"))?;

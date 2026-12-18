@@ -139,7 +139,7 @@ fn page(
                 at.address,
                 PropertyAddress::Constraint { .. }
                     | PropertyAddress::Parameter { .. }
-                    | PropertyAddress::BoneRotation { .. }
+                    | PropertyAddress::Bone { .. }
             ) {
                 match &source {
                     Some(FunctionValue::Input { .. }) => Some(t!("timeline.scalar_identity")),
@@ -271,7 +271,7 @@ fn page(
     menu
 }
 
-pub(crate) fn rotation(
+pub(crate) fn bone_sources(
     mut menu: PopupMenu,
     owner: WeakEntity<EditorView>,
     bone: &str,
@@ -285,30 +285,44 @@ pub(crate) fn rotation(
         return menu;
     };
     let model = doc.skeletal_document();
-    let mut options = vec![(
-        t!("timeline.call_rotation").into_owned(),
-        PropertyAddress::BoneRotation {
-            bone: bone.into(),
-            application: None,
-        },
-    )];
-    for app in model
-        .function_applications(CHARACTER_INSTANCE)
-        .filter(|a| a.rotation_bone() == Some(bone))
-    {
-        options.push((
-            format!("{} · °", app.id),
-            PropertyAddress::BoneRotation {
-                bone: bone.into(),
-                application: Some(app.id.clone()),
-            },
-        ));
-        options.push((
-            format!("{} · {}", app.id, scalar::unit_name(Unit::Weight)),
-            PropertyAddress::ApplicationWeight {
-                application: app.id.clone(),
-            },
-        ));
+    use zipzi_core::skeleton::BoneChannel;
+    let mut options = vec![];
+    for channel in BoneChannel::ALL {
+        let apps = model
+            .function_applications(CHARACTER_INSTANCE)
+            .filter(|a| a.bone_channel() == Some((bone, channel)))
+            .collect::<Vec<_>>();
+        let name = format!("{channel:?} · {}", scalar::unit_name(channel.unit()));
+        if apps.is_empty() || channel == BoneChannel::Rotation {
+            options.push((
+                format!("+ {name}"),
+                PropertyAddress::Bone {
+                    bone: bone.into(),
+                    channel,
+                    application: None,
+                },
+            ));
+        }
+        for app in apps {
+            options.push((
+                format!("{name} · {}", app.id),
+                PropertyAddress::Bone {
+                    bone: bone.into(),
+                    channel,
+                    application: Some(app.id.clone()),
+                },
+            ));
+            options.push((
+                format!(
+                    "{channel:?} · {} · {}",
+                    scalar::unit_name(Unit::Weight),
+                    app.id
+                ),
+                PropertyAddress::ApplicationWeight {
+                    application: app.id.clone(),
+                },
+            ));
+        }
     }
     for (label, address) in options {
         let owner = owner.clone();

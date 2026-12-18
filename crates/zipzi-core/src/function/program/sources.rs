@@ -231,7 +231,7 @@ impl Index {
                         row.path = program.output_path(root, &app.output_id)?;
                         row.output = Some(app.output_id.clone());
                         row.definition = Some(step.target.clone());
-                        row.weight = app.rotation_weight.clone();
+                        row.weight = app.bone_weight.clone();
                         row.channel = Some(Channel::Bone(crate::skeleton::BoneChannel::Rotation));
                         row.inputs = program
                             .output_inputs(root, &app.output_id)

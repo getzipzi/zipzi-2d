@@ -4,7 +4,7 @@ Local or Connected, CPU. These examples use the client with `zipzi.animation`
 (check `hasattr(zipzi.Session, "model")`). For direct commands see
 [native wiring](#native-wiring). Run the fragments in order with a new empty
 `session`. They publish an unsaved test rig. Check for `function_values`,
-`function_rotation` and `function_inspection`. The rig uses an unmapped
+`function_bone_channels` and `function_inspection`. The rig uses an unmapped
 eye slot so you can see the distinction between a selection and a mesh.
 [Add artwork and skins](rig.md) for a visible blink.
 For a blink that swaps images on a single mesh, follow
@@ -44,7 +44,7 @@ weight = fn.curve("amount", {0: 0, 1: 1}, unit=v.Unit.WEIGHT)
 fn.export({"angle": angle, "soft": angle * 0.25, "weight": weight})
 response = edit.call(fn, at="listen", inputs={"turn": controls["Turn"], "amount": controls["Amount"]})
 head = model.bones["Head"]
-edit.rotate(head, response["angle"], weight=response["weight"])
+edit.drive_bone(head, v.BoneChannel.ROTATION, response["angle"], weight=response["weight"])
 shot = edit.motion("Listen", fps=30, end_frame=90)
 turn = shot.parameter(controls["Turn"], {0: 0, 28: 1, 90: 0})
 strength = shot.parameter(controls["Amount"], {0: 0.8})
@@ -199,8 +199,8 @@ with `FunctionEditScalarKey` in Degrees or Weight, remove its implicit export
 with `FunctionEditRemoveOutput`, then declare named outputs using
 `FunctionEditExportOutput` with output `"value"`. Use `FunctionEditAddCall` with
 owner `"character"`, binding each port to `FunctionValueInput(input=parameter_id)`.
-For each bone use `FunctionEditApplyRotation` with that call ID and a
-`FunctionValueOutput` pointing to its Weight port. To see a full native parameter motion, inspect
+For each bone use `FunctionEditApplyBone` with that call ID, the chosen
+`BoneChannel`, its scalar output and a `FunctionValueOutput` pointing to the Weight port. To see a full native parameter motion, inspect
 `create_linear_motion` in [recipes.py](recipes.py). It builds a
 `MotionTrackTargetParameter` and sends `CommandCreateMotion`. Choose values
 within your parameter's range. The following single-key expansion is

@@ -742,8 +742,8 @@ impl DocumentState {
                 };
                 let mix = app.control.as_ref().map_or_else(
                     || {
-                        app.rotation_weight.as_ref().map_or_else(String::new, |w| {
-                            format!(", weighted local rotation {w:?}")
+                        app.bone_weight.as_ref().map_or_else(String::new, |w| {
+                            format!(", weighted local bone component {w:?}")
                         })
                     },
                     |control| format!(", {:?} with weight {:?}", control.blend, control.weight),

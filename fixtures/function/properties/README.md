@@ -27,7 +27,7 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/turn-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `367344b30af498bf3b4c38283cc45259dfdb214f07ebc2912f72950e8a0f28a0`。[双目标集成测试](../../../crates/zipzi-sdk/tests/function_properties.rs)对比直接采样、播放、追踪和重开。
+提交文件的 SHA-256 为 `68d86afa3a3604a08cfbb5aef3d41a81f351ef29d448ee22cfa5fa5cf9ebc56b`。[双目标集成测试](../../../crates/zipzi-sdk/tests/function_properties.rs)对比直接采样、播放、追踪和重开。
 
 ## 表情按激活时间调用共享函数
 
@@ -49,4 +49,4 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/look-at-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `f688178edd59d1d8d4c68c8468a4e6d76932628d42e5867ef9ad50c5a0c8966c`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。
+提交文件的 SHA-256 为 `1bf127da90c894f8f06d6af21b8c41b989b5064481cf1cdacf08274454bdb2cd`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。

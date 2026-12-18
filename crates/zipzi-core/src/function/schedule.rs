@@ -99,7 +99,7 @@ pub(super) fn application_unit(app: &Application) -> Option<Unit> {
 }
 
 pub(super) fn target_unit(t: &Target) -> Option<Unit> {
-    use crate::skeleton::{BoneChannel as B, Channel as C};
+    use crate::skeleton::Channel as C;
     match t {
         Target::Expression {
             blend: Some(crate::document::ExpressionBlend::Multiply),
@@ -110,9 +110,7 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
         Target::Timeline {
             channel: TimelineTarget::Scalar { channel, .. },
         } => Some(match channel {
-            C::Bone(B::Rotation | B::ShearX | B::ShearY) => Unit::Degrees,
-            C::Bone(B::X | B::Y) => Unit::Distance,
-            C::Bone(_) => Unit::Ratio,
+            C::Bone(c) => c.unit(),
             C::Constraint(crate::skeleton::ConstraintChannel::Time) => Unit::Seconds,
             C::Constraint(crate::skeleton::ConstraintChannel::Mix) => Unit::Weight,
             C::Constraint(_) => Unit::Control,

@@ -582,7 +582,8 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
             },
             unit: Unit::Control,
         },
-        FunctionEdit::RotationKey {
+        FunctionEdit::BoneKey {
+            channel: zipzi_core::skeleton::BoneChannel::Rotation,
             owner: "turn".into(),
             bone: LID.into(),
             coordinate: 0.,
@@ -826,7 +827,8 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
             },
             unit: Unit::Control,
         },
-        FunctionEdit::RotationKey {
+        FunctionEdit::BoneKey {
+            channel: zipzi_core::skeleton::BoneChannel::Rotation,
             owner: "turn".into(),
             bone: LID.into(),
             coordinate: 0.,
@@ -1683,5 +1685,147 @@ fn ordinary_bone_shapes_support_presets_and_explicit_row_keying() -> anyhow::Res
     assert!(axis(&editor).has_keyform(0));
     editor.execute(EditorCommand::Undo)?;
     assert!(!axis(&editor).has_keyform(0));
+    Ok(())
+}
+
+#[test]
+fn seven_bone_channels_keep_separate_keys_on_one_axis_and_one_grid() -> anyhow::Result<()> {
+    use zipzi_core::{
+        function::{FunctionDef, FunctionEdit},
+        skeleton::BoneChannel as B,
+    };
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("head.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )?;
+    let mut doc = Document::open(&path)?;
+    let bone = ObjectRef::new(ObjectKind::Bone, &doc.skeletal_document().bone_order()[0]);
+    let parameter = doc.create_parameter(ParameterDraft {
+        runtime_id: "AngleX".into(),
+        name: "Angle X".into(),
+        minimum: -30.,
+        maximum: 30.,
+        default_value: 0.,
+        ..Default::default()
+    })?;
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &parameter)?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    let grid = editor.document().unwrap().plan_parameter_sampling(
+        axis(&editor).source(),
+        std::slice::from_ref(&bone),
+        SamplingAction::Three,
+    )?;
+    editor.execute_parameter_sampling(id, &grid)?;
+    let channel = |c| TimelineChannelId::Bone {
+        bone_id: bone.id.clone(),
+        channel: c,
+    };
+    let row = |e: &Editor, c| {
+        axis(e)
+            .properties
+            .iter()
+            .find(|p| p.property.channel == channel(c))
+            .unwrap()
+            .clone()
+    };
+    let curve = |doc: &Document, source: &str| {
+        let model = doc.skeletal_document();
+        let Some(FunctionDef::Curve(curve)) = model.function_program().unwrap().definition(source)
+        else {
+            panic!()
+        };
+        curve.clone()
+    };
+    for c in [
+        B::Rotation,
+        B::X,
+        B::Y,
+        B::ScaleX,
+        B::ScaleY,
+        B::ShearX,
+        B::ShearY,
+    ] {
+        editor.locate_function_input(id, -30.)?;
+        editor.add_parameter_property(id, axis(&editor).source(), &channel(c))?;
+        let r = row(&editor, c);
+        assert_eq!(r.property.neutral, c.neutral());
+        assert_eq!(r.property.unit, c.unit());
+        assert_eq!(axis(&editor).selected_ids(), vec![r.id()]);
+        let keys: &[f32] = match c {
+            B::Rotation => &[0., 30.],
+            B::X => &[10.],
+            _ => &[],
+        };
+        for &x in keys {
+            editor.locate_function_input(id, x)?;
+            editor.key_function_selection(id)?;
+        }
+        let stored = curve(editor.document().unwrap(), &r.source);
+        assert_eq!(stored.initial.value, c.neutral());
+        assert_eq!(
+            stored
+                .segments
+                .iter()
+                .map(|s| s.end.time)
+                .collect::<Vec<_>>(),
+            keys
+        );
+    }
+    let view = axis(&editor);
+    assert_eq!(view.properties.len(), 7);
+    assert_eq!(view.rows[0].size, 3);
+    let rot = row(&editor, B::Rotation);
+    let x = row(&editor, B::X);
+    let original = curve(editor.document().unwrap(), &rot.source);
+    let key = curve(editor.document().unwrap(), &x.source).segments[0]
+        .end
+        .id
+        .clone();
+    editor.select_parameter_row(id, view.source(), x.id(), false)?;
+    editor.edit_function_curve(
+        id,
+        &x.source,
+        &key,
+        FunctionCurveEdit::Move {
+            coordinate: 20.,
+            value: 5.,
+        },
+    )?;
+    let moved = curve(editor.document().unwrap(), &x.source);
+    assert_eq!(moved.segments[0].end.time, 20.);
+    editor.edit_function_curve(id, &x.source, &key, FunctionCurveEdit::Delete)?;
+    assert!(
+        curve(editor.document().unwrap(), &x.source)
+            .segments
+            .is_empty()
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(curve(editor.document().unwrap(), &x.source), moved);
+    assert_eq!(curve(editor.document().unwrap(), &rot.source), original);
+    let plan = editor
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::SetProperty {
+            address: x.property.address.clone(),
+            source: None,
+        })?;
+    editor.execute_function(id, &plan)?;
+    assert_eq!(axis(&editor).properties.len(), 6);
+    assert_eq!(curve(editor.document().unwrap(), &rot.source), original);
+    editor.execute(EditorCommand::Undo)?;
+    let task = editor.prepare_save(id, &dir.path().join("channels.zipzi"), false)?;
+    let saved = editor.finish_save(&mut task.run())?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.open_parameter_timeline(&parameter)?;
+    let restored = reopened.parameter_timeline().unwrap();
+    assert_eq!(restored.properties.len(), 7);
+    assert_eq!(restored.rows[0].size, 3);
+    assert_eq!(curve(&reopened, &x.source), moved);
+    assert_eq!(curve(&reopened, &rot.source), original);
     Ok(())
 }

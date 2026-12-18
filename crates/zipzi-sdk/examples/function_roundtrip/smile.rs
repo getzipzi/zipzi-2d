@@ -350,7 +350,8 @@ pub fn turn(c: &mut Commands) -> Result<(), Status> {
             blend: ExpressionBlend::Overwrite,
             weight: literal(Unit::Weight, 1.),
         },
-        ApplyRotation {
+        ApplyBone {
+            channel: zipzi_core::skeleton::BoneChannel::Rotation,
             id: "turn-link".into(),
             call: "head".into(),
             output: "turn".into(),

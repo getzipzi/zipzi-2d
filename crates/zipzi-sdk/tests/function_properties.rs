@@ -932,7 +932,8 @@ fn two_targets_share_one_call_but_weights_and_history_are_independent() {
     };
     let doc = session.snapshot().document();
     check(doc, 15., 0.5);
-    let rotation = PropertyAddress::BoneRotation {
+    let rotation = PropertyAddress::Bone {
+        channel: zipzi_core::skeleton::BoneChannel::Rotation,
         bone: HEAD.into(),
         application: Some("turn-link".into()),
     };
@@ -976,7 +977,8 @@ fn two_targets_share_one_call_but_weights_and_history_are_independent() {
     // use the group's incoming pose and never accumulate the earlier offset.
     for (weight, expected) in [(0., 15.), (0.25, 12.5)] {
         let (_, change) = prepared(&session, |c| {
-            c.edit_function(FunctionEdit::ApplyRotation {
+            c.edit_function(FunctionEdit::ApplyBone {
+                channel: zipzi_core::skeleton::BoneChannel::Rotation,
                 id: "other-rotation".into(),
                 call: "head".into(),
                 output: "turn".into(),
@@ -1424,7 +1426,8 @@ fn property_batch_keeps_source_and_weight_in_either_order() {
     for reverse in [false, true] {
         let mut edits = vec![
             set(
-                PropertyAddress::BoneRotation {
+                PropertyAddress::Bone {
+                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
                     bone: HEAD.into(),
                     application: Some("turn-link".into()),
                 },
@@ -1682,4 +1685,157 @@ fn scalar_grid_draft_preserves_addresses_and_rejects_stale_and_shared_edits() {
             before
         );
     }
+}
+
+#[test]
+fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
+    use zipzi_core::{
+        evaluation::{sample_bone_base, EvaluatedRigPose},
+        skeleton::{Bone, BoneChannel as B, BoneLocal, Inherit},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let bone = "59000000-0000-4000-8000-000000000099";
+    let base = BoneLocal {
+        x: 12.,
+        rotation: 10.,
+        scale_x: 2.,
+        scale_y: 0.,
+        ..Default::default()
+    };
+    let address = |channel, application| PropertyAddress::Bone {
+        bone: bone.into(),
+        channel,
+        application,
+    };
+    let constant = |unit, value| FunctionValue::Constant { unit, value };
+    let set = |channel, value| FunctionEdit::SetProperty {
+        address: address(channel, None),
+        source: Some(constant(channel.unit(), value)),
+    };
+    let (_, change) = prepared(&session, |c| {
+        smile::turn(c)?;
+        c.create_bone(
+            "59000000-0000-4000-8000-000000000001".into(),
+            Bone {
+                id: bone.into(),
+                name: "Pose".into(),
+                length: 10.,
+                parent_id: None,
+                inherit: Inherit::Normal,
+                setup: base,
+            },
+        )?;
+        c.edit_function_batch(vec![
+            set(B::X, 5.),
+            set(B::Rotation, 6.),
+            set(B::ScaleX, 2.),
+            set(B::ScaleY, 3.),
+            set(B::ShearX, -3.),
+        ])
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let find = |doc: &DocumentState, channel| {
+        doc.function_applications(CHARACTER_INSTANCE)
+            .find(|a| a.bone_channel() == Some((bone, channel)))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let doc = session.snapshot().document();
+    let scale = find(doc, B::ScaleX);
+    let x = find(doc, B::X);
+    let src = doc
+        .property_slot(&address(B::X, Some(x.clone())))
+        .unwrap()
+        .current;
+    assert!(doc
+        .property_slot(&address(B::Rotation, Some(x.clone())))
+        .is_err());
+    assert!(prepared(&session, |c| c.edit_function(set(B::X, 1.))).is_err());
+    assert!(
+        prepared(&session, |c| c.edit_function(FunctionEdit::SetProperty {
+            address: address(B::Y, None),
+            source: Some(constant(Unit::Degrees, 1.))
+        }))
+        .is_err()
+    );
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function_batch(vec![
+            FunctionEdit::SetProperty {
+                address: PropertyAddress::ApplicationWeight {
+                    application: scale.clone(),
+                },
+                source: Some(constant(Unit::Weight, 0.5)),
+            },
+            FunctionEdit::SetProperty {
+                address: address(B::Y, None),
+                source: src,
+            },
+        ])
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let check = |doc: &DocumentState, expected_x: f32| {
+        let i = doc
+            .rig()
+            .unwrap()
+            .bones
+            .iter()
+            .position(|b| b.id == bone)
+            .unwrap();
+        let pose = sample_bone_base(doc, |_| None).unwrap()[i];
+        assert_eq!(
+            pose,
+            BoneLocal {
+                x: expected_x,
+                y: 5.,
+                rotation: 16.,
+                scale_x: 3.,
+                scale_y: 0.,
+                shear_x: -3.,
+                ..Default::default()
+            }
+        );
+        let mut preview = MotionPreview::new(doc);
+        let mut traced = EvaluatedRigPose::default();
+        let (_, trace) = preview
+            .observe_with_trace(0., bone, |_, _| true, Some(&mut traced), None)
+            .unwrap();
+        assert_eq!(traced.locals[i], pose);
+        let pos = trace
+            .sources
+            .iter()
+            .position(|s| s.record == scale)
+            .unwrap();
+        let contribution = trace
+            .contributions
+            .iter()
+            .find(|c| c.source == pos)
+            .unwrap();
+        assert_eq!(
+            (contribution.before, contribution.weight, contribution.after),
+            (Some(2.), Some(0.5), Some(3.))
+        );
+    };
+    check(session.snapshot().document(), 17.);
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(FunctionEdit::SetProperty {
+            address: address(B::X, Some(x)),
+            source: None,
+        })
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    check(session.snapshot().document(), 12.);
+    let path = session
+        .save_as(&io, &dir.path().join("bone-components.zipzi"), None, || {
+            true
+        })
+        .unwrap()
+        .path;
+    let (again, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    check(again.snapshot().document(), 12.);
 }

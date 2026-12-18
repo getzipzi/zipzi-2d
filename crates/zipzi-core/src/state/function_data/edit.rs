@@ -304,7 +304,7 @@ fn apply_preset(
             id: format!("{call}/{}", app.id),
             output_id: output.clone(),
             target: app.target.clone(),
-            rotation_weight: app.rotation_weight.clone(),
+            bone_weight: app.bone_weight.clone(),
             control: app.control.clone(),
         });
     }
@@ -340,10 +340,16 @@ fn apply_character(
     output: String,
     target: Target,
     mut control: Option<ControlMix>,
-    mut rotation_weight: Option<Argument>,
+    mut bone_weight: Option<Argument>,
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.id == app_id);
+    if previous.is_none()
+        && matches!(target,Target::Timeline{channel:TimelineTarget::Scalar{channel:Channel::Bone(c),..}} if c!=BoneChannel::Rotation)
+        && apps.iter().any(|a| a.target == target)
+    {
+        return Err(Status::error("BINDING_CONFLICT", &app_id));
+    }
     let mut output_id = None;
     if previous.is_none() && update != ApplicationUpdate::Whole {
         return Err(Status::error("MISSING_FUNCTION_APPLICATION", &app_id));
@@ -352,7 +358,7 @@ fn apply_character(
         if !matches!(
             (&apps[i].target, &target),
             (Target::Control { .. }, Target::Control { .. })
-        ) && !(apps[i].rotation_bone().is_some() && matches!(target, Target::Timeline { .. }))
+        ) && !(apps[i].bone_channel().is_some() && apps[i].target == target)
         {
             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
         }
@@ -366,7 +372,7 @@ fn apply_character(
                         mix.weight = weight.clone();
                     }
                 } else {
-                    rotation_weight = old.rotation_weight.clone();
+                    bone_weight = old.bone_weight.clone();
                 }
             }
             ApplicationUpdate::Weight => {
@@ -376,7 +382,7 @@ fn apply_character(
                     }
                     apps[i].control = Some(mix);
                 } else {
-                    apps[i].rotation_weight = rotation_weight;
+                    apps[i].bone_weight = bone_weight;
                 }
                 return Ok(());
             }
@@ -417,7 +423,7 @@ fn apply_character(
         output_id,
         target,
         control,
-        rotation_weight,
+        bone_weight,
     };
     if let Some(i) = previous {
         apps[i] = app
@@ -849,7 +855,8 @@ fn apply(
                 None,
             )?;
         }
-        ApplyRotation {
+        ApplyBone {
+            channel,
             id,
             call,
             output,
@@ -859,7 +866,7 @@ fn apply(
             let target = Target::Timeline {
                 channel: TimelineTarget::Scalar {
                     target: bone,
-                    channel: Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+                    channel: Channel::Bone(channel),
                 },
             };
             apply_character(
@@ -927,7 +934,7 @@ fn apply(
                             id: id(),
                             output_id: key,
                             target,
-                            rotation_weight: None,
+                            bone_weight: None,
                             control: None,
                         });
                     }
@@ -960,9 +967,10 @@ fn apply(
             apps.insert(at, app);
         }
         RemoveControl { id } => remove_character(graph, writes, id, CharacterTarget::Control)?,
-        RemoveRotation { id } => remove_character(graph, writes, id, CharacterTarget::Rotation)?,
+        RemoveBone { id } => remove_character(graph, writes, id, CharacterTarget::Bone)?,
         RemoveDiscrete { id } => remove_character(graph, writes, id, CharacterTarget::Discrete)?,
-        RotationKey {
+        BoneKey {
+            channel,
             owner,
             bone,
             coordinate,
@@ -971,7 +979,7 @@ fn apply(
             let target = Target::Timeline {
                 channel: TimelineTarget::Scalar {
                     target: bone,
-                    channel: Channel::Bone(BoneChannel::Rotation),
+                    channel: Channel::Bone(channel),
                 },
             };
             let t = catalog
@@ -994,7 +1002,7 @@ fn apply(
                 let (axis, domain) = (x.id.clone(), x.domain);
                 let curve = id();
                 let track = id();
-                let body = new_curve(domain, Unit::Degrees, coordinate, value);
+                let body = new_curve(domain, channel.unit(), coordinate, value);
                 writes.record(&curve, &body.initial.id, coordinate, value)?;
                 insert(graph, curve.clone(), FunctionDef::Curve(body))?;
                 let c = definition_mut(graph, &owner)?;
@@ -1005,7 +1013,7 @@ fn apply(
                     output_id: "value".into(),
                 });
                 targets_mut(graph, catalog, &owner)?.push(Application {
-                    rotation_weight: None,
+                    bone_weight: None,
                     control: None,
                     id: track.clone(),
                     output_id: track,
@@ -1096,7 +1104,7 @@ fn character_links(
 
 enum CharacterTarget {
     Control,
-    Rotation,
+    Bone,
     Discrete,
 }
 
@@ -1109,10 +1117,10 @@ fn remove_character(
     let (apps, exports) = character_links(graph)?;
     let index = match target {
         CharacterTarget::Control => control_index(apps, &id)?,
-        CharacterTarget::Rotation => apps
+        CharacterTarget::Bone => apps
             .iter()
-            .position(|a| a.id == id && a.rotation_bone().is_some())
-            .ok_or_else(|| Status::error("MISSING_ROTATION_APPLICATION", &id))?,
+            .position(|a| a.id == id && a.bone_channel().is_some())
+            .ok_or_else(|| Status::error("MISSING_BONE_APPLICATION", &id))?,
         CharacterTarget::Discrete => apps
             .iter()
             .position(|a| {
@@ -1443,7 +1451,7 @@ impl DocumentBuilder {
                 };
                 let update = match address {
                     PropertyAddress::ApplicationWeight { .. } => ApplicationUpdate::Weight,
-                    PropertyAddress::BoneRotation {
+                    PropertyAddress::Bone {
                         application: Some(_),
                         ..
                     }

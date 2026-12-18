@@ -404,11 +404,13 @@ own constant or curve. A connected row cannot be flattened on exp3 export.
 
 ### Local rotation and explicit time
 
-`FunctionEditApplyRotation` accepts an output in degrees and a Weight. The
-offset is relative to the incoming local pose of the bone. The last active
+`FunctionEditApplyBone` takes a bone ID, a `BoneChannel`, a scalar output and a Weight.
+X and Y use Distance. Rotation and shear use Degrees. Scale uses Ratio and
+blends from 1, so a factor of 2 at half weight multiplies the incoming
+scale by 1.5. A zero incoming scale stays zero. For rotation the last active
 writer with positive weight wins. Set `PropertyAddressApplicationWeight`
 on one application to change its influence independently. To disconnect
-a single writer use `PropertyAddressBoneRotation` with its application ID
+a single writer use `PropertyAddressBone` with its bone, channel and application ID
 and a `None` source. Sample `HeadTurn` in the turn fixture at x = 0.5 to get
 amount = 0.5 and turn = 10°. The default 0.5 weight adds 5° to the 10° pose.
 

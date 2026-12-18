@@ -194,7 +194,7 @@ impl Protocol {
             "function_inspection",
             "function_values",
             "function_properties",
-            "function_rotation",
+            "function_bone_channels",
             "function_expressions",
             "function_solver",
             "isolated_drafts",

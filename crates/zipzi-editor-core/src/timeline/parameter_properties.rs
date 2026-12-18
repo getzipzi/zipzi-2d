@@ -90,25 +90,23 @@ fn property(
                 neutral,
             )
         }
-        TimelineChannelId::Bone {
-            bone_id,
-            channel: BoneChannel::Rotation,
-        } => {
+        TimelineChannelId::Bone { bone_id, channel } => {
             let bone = model.bone(bone_id)?;
             (
                 format!(
                     "{} · {}",
                     bone.name,
-                    skeletal_channel_label(Channel::Bone(BoneChannel::Rotation))
+                    skeletal_channel_label(Channel::Bone(*channel))
                 ),
                 bone_id.clone(),
                 (-f32::MAX, f32::MAX),
-                PropertyAddress::BoneRotation {
+                PropertyAddress::Bone {
                     bone: bone_id.clone(),
+                    channel: *channel,
                     application,
                 },
-                Unit::Degrees,
-                0.,
+                channel.unit(),
+                channel.neutral(),
             )
         }
         TimelineChannelId::Constraint { id, channel } => {
@@ -195,10 +193,10 @@ pub(crate) fn projected_properties(
     for app in model.function_applications(ROOT) {
         let channel = if let Target::Control { input_id, .. } = &app.target {
             TimelineChannelId::Parameter(input_id.clone())
-        } else if let Some(bone) = app.rotation_bone() {
+        } else if let Some((bone, channel)) = app.bone_channel() {
             TimelineChannelId::Bone {
                 bone_id: bone.into(),
-                channel: BoneChannel::Rotation,
+                channel,
             }
         } else if let Some((id, channel)) = constraint_input(app) {
             TimelineChannelId::Constraint {
@@ -264,9 +262,21 @@ impl Document {
             .iter()
             .filter(|id| **id != view.context.axis.id)
             .map(|id| TimelineChannelId::Parameter(id.clone()));
-        let bones = model.bone_order().iter().map(|id| TimelineChannelId::Bone {
-            bone_id: id.clone(),
-            channel: BoneChannel::Rotation,
+        let driven = model
+            .function_applications(ROOT)
+            .filter_map(|a| a.bone_channel())
+            .collect::<std::collections::HashSet<_>>();
+        let bones = model.bone_order().iter().flat_map(|id| {
+            let driven = &driven;
+            BoneChannel::ALL.into_iter().filter_map(move |channel| {
+                if channel != BoneChannel::Rotation && driven.contains(&(id.as_str(), channel)) {
+                    return None;
+                }
+                Some(TimelineChannelId::Bone {
+                    bone_id: id.clone(),
+                    channel,
+                })
+            })
         });
         let constraints = model.skeletal_constraint_order().iter().flat_map(|id| {
             [C::Time, C::Mix, C::Wind]

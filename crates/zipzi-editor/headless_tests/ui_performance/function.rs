@@ -1864,7 +1864,8 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
                 },
                 unit: Unit::Control,
             },
-            FunctionEdit::RotationKey {
+            FunctionEdit::BoneKey {
+                channel: zipzi_core::skeleton::BoneChannel::Rotation,
                 owner: "turn".into(),
                 bone: "54000000-0000-4000-8000-000000000022".into(),
                 coordinate: 0.,
@@ -2409,7 +2410,8 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
-    let rotation = |x| FunctionEdit::RotationKey {
+    let rotation = |x| FunctionEdit::BoneKey {
+        channel: zipzi_core::skeleton::BoneChannel::Rotation,
         owner: "turn".into(),
         bone: "54000000-0000-4000-8000-000000000022".into(),
         coordinate: x,
@@ -5054,5 +5056,90 @@ fn add_parameter_property_and_shift_key_with_grid(cx: &mut TestAppContext) {
             h.document(cx).parameter_timeline().unwrap().selected_ids(),
             [row.id()]
         );
+    });
+}
+
+#[gpui_kit::test]
+fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) {
+    use zipzi_core::{function::FunctionDef, skeleton::BoneChannel as B};
+    use zipzi_editor_core::{ObjectKind, ObjectRef, TimelineChannelId};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axis.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let bone = doc.skeletal_document().bone_order()[0].clone();
+    let axis = doc.parameters()[0].id.clone();
+    doc.select_object(ObjectRef::new(ObjectKind::Bone, &bone))
+        .unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_parameter_axis(v.editor.active_id().unwrap(), &axis, w, cx)
+        });
+        w.render_frame(cx);
+        let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
+        for c in [B::Rotation, B::X] {
+            let channel = TimelineChannelId::Bone {
+                bone_id: bone.clone(),
+                channel: c,
+            };
+            let index = h
+                .document(cx)
+                .parameter_property_candidates(&view(cx))
+                .iter()
+                .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+                .position(|p| p.channel == channel)
+                .unwrap();
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click("track-add-property", cx);
+            w.render_frame(cx);
+            w.click("track-search", cx);
+            w.input(
+                if c == B::Rotation {
+                    "Rotation"
+                } else {
+                    "Position X"
+                },
+                cx,
+            );
+            w.render_frame(cx);
+            w.click(("add-property", index), cx);
+            w.render_frame(cx);
+            let v = view(cx);
+            let row = v
+                .properties
+                .iter()
+                .find(|r| r.property.channel == channel)
+                .unwrap();
+            assert_eq!(v.selected_ids(), vec![row.id()]);
+        }
+        let v = view(cx);
+        let next = v.value_at(if v.cursor == v.value_at(0.) { 1. } else { 0. });
+        h.view.update(cx, |host, cx| {
+            host.editor
+                .locate_function_input(host.editor.active_id().unwrap(), next)
+                .unwrap();
+            host.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        for row in view(cx).properties.iter() {
+            if let TimelineChannelId::Bone { channel, .. } = row.property.channel {
+                let Some(FunctionDef::Curve(c)) =
+                    model.function_program().unwrap().definition(&row.source)
+                else {
+                    panic!()
+                };
+                assert_eq!(c.segments.len(), usize::from(channel == B::X));
+            }
+        }
     });
 }

@@ -317,7 +317,7 @@ fn character() -> FunctionGraph {
                 instance_id: CHARACTER_INSTANCE.into(),
                 input_id: target.into(),
             },
-            rotation_weight: None,
+            bone_weight: None,
             control: Some(ControlMix {
                 blend,
                 weight: literal(Unit::Weight, 1.),
@@ -611,7 +611,12 @@ fn scalar_grid_rejects_invalid_cells_and_units_before_sampling() {
             g.table.rows.pop();
         }),
         ("INVALID_KEY_COMBINATION", |g| g.table.rows.swap(1, 2)),
-        ("INCOMPATIBLE_FUNCTION_OUTPUT", |g| g.unit = Unit::Seconds),
+        // Seconds is a legal grid unit but cannot drive a control weight.
+        ("INVALID_CONTROL_WEIGHT", |g| g.unit = Unit::Seconds),
+        ("INVALID_GRID_VALUE", |g| {
+            g.unit = Unit::Seconds;
+            g.table.rows[0].value = -1.;
+        }),
     ] {
         let mut graph = weighted_grid();
         let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut("table") else {
@@ -669,7 +674,7 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
         .unwrap()
         .applications[0];
     app.control = None;
-    app.rotation_weight = Some(Argument::Output {
+    app.bone_weight = Some(Argument::Output {
         call_id: "mix".into(),
         output_id: "value".into(),
     });

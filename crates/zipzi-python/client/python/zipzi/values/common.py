@@ -523,10 +523,11 @@ class FunctionEditApplyControl(FunctionEdit):
     weight: FunctionValue
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditApplyRotation(FunctionEdit):
-    """Apply a result in degrees to a bone relative to its incoming local pose.
+class FunctionEditApplyBone(FunctionEdit):
+    """Apply a scalar to a bone component relative to its incoming local pose.
     """
-    _variant = 'apply_rotation'
+    _variant = 'apply_bone'
+    channel: motion.BoneChannel
     id: str
     call: str
     output: str
@@ -541,10 +542,10 @@ class FunctionEditRemoveDiscrete(FunctionEdit):
     id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditRemoveRotation(FunctionEdit):
-    """Remove one character rotation offset and its unshared export.
+class FunctionEditRemoveBone(FunctionEdit):
+    """Remove one character bone contribution and its unshared export.
     """
-    _variant = 'remove_rotation'
+    _variant = 'remove_bone'
     id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -563,10 +564,11 @@ class FunctionEditRemoveControl(FunctionEdit):
     id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditRotationKey(FunctionEdit):
-    """Create or update one independently sampled rotation channel.
+class FunctionEditBoneKey(FunctionEdit):
+    """Create or update one independently sampled bone channel.
     """
-    _variant = 'rotation_key'
+    _variant = 'bone_key'
+    channel: motion.BoneChannel
     owner: str
     bone: str
     coordinate: float
@@ -838,10 +840,11 @@ class PropertyAddressArgument(PropertyAddress):
     port: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressBoneRotation(PropertyAddress):
-    """Character rotation offset. Omit the application identity to add a new writer.
+class PropertyAddressBone(PropertyAddress):
+    """Local bone component. Scale is multiplicative, the other channels are offsets.
     """
-    _variant = 'bone_rotation'
+    _variant = 'bone'
+    channel: motion.BoneChannel
     bone: str
     application: str | None = None
 
@@ -1030,14 +1033,14 @@ __all__ = [
     'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
     'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
     'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
-    'FunctionEditApplyRotation', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveRotation', 'FunctionEditMoveControl',
-    'FunctionEditRemoveControl', 'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes',
+    'FunctionEditApplyBone', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveBone', 'FunctionEditMoveControl',
+    'FunctionEditRemoveControl', 'FunctionEditBoneKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes',
     'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics',
     'FunctionEditBindExpression', 'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput',
     'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
     'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
     'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBoneRotation',
+    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBone',
     'PropertyAddressApplicationWeight', 'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource',
     'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
     'SliderSourceBone', 'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation',

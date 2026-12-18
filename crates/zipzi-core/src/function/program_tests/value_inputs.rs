@@ -213,7 +213,7 @@ fn control_workspace_and_retained_outputs_obey_value_dependencies() {
                 instance_id: CHARACTER_INSTANCE.into(),
                 input_id: port.into(),
             },
-            rotation_weight: None,
+            bone_weight: None,
             control: None,
         });
     }
