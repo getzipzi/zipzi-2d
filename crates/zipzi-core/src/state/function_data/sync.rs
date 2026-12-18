@@ -70,6 +70,7 @@ impl Content {
         if self.function_wiring.roots.is_empty() && base.function_program().is_none() {
             return Ok(());
         }
+        self.release_deleted_properties(base, writes)?;
         let mut readers = None;
         for write in &writes.records {
             if write.change != RecordChange::Replaced {
@@ -99,6 +100,108 @@ impl Content {
                 writes.roots.insert(RootDomain::Functions);
             }
         }
+        Ok(())
+    }
+
+    // Delete just the edges owned by the removed targets. Another export,
+    // application, argument or weight can still need the same producer.
+    fn release_deleted_properties(
+        &mut self,
+        base: &DocumentState,
+        writes: &mut WriteSet,
+    ) -> Result<(), Status> {
+        let Some(root) = self.function_wiring.roots.get(CHARACTER_INSTANCE) else {
+            return Ok(());
+        };
+        let deleted: BTreeSet<_> = writes
+            .records()
+            .iter()
+            .filter(|w| w.change == RecordChange::Deleted)
+            .map(|w| w.id.as_str())
+            .collect();
+        if deleted.is_empty() {
+            return Ok(());
+        }
+        let mut remove = BTreeSet::new();
+        for a in root.applications.values() {
+            match &a.target {
+                Target::MeshDomain { mesh_id }
+                    if deleted.contains(mesh_id.as_str()) || deleted.contains(a.id.as_str()) => {}
+                Target::Property { key, .. }
+                    if key.object().is_some_and(|id| deleted.contains(id)) => {}
+                _ if a.target.mesh_absolute().is_some() => {
+                    let mesh = a.target.mesh_absolute().unwrap().object().unwrap();
+                    let Some(group) = base.mesh_shape_for_target(mesh) else {
+                        continue;
+                    };
+                    let id = &group.application.id;
+                    if !deleted.contains(id.as_str()) {
+                        continue;
+                    }
+                    let Some(domain) = root.applications.values().find(|app| app.id == *id) else {
+                        continue;
+                    };
+                    let Some(p) = base.function_program() else {
+                        continue;
+                    };
+                    if p.output_path(CHARACTER_INSTANCE, &a.output_id)?
+                        != p.output_path(CHARACTER_INSTANCE, &domain.output_id)?
+                    {
+                        continue;
+                    }
+                }
+                _ => continue,
+            }
+            remove.insert(a.id.clone());
+        }
+        if remove.is_empty() {
+            return Ok(());
+        }
+        let wiring = Arc::make_mut(&mut self.function_wiring);
+        let root = wiring.roots.get_mut(CHARACTER_INSTANCE).unwrap();
+        let mut outputs = BTreeSet::new();
+        let mut released = BTreeSet::new();
+        let weight = |a: &Application| match a.weight() {
+            Some(Argument::Output { call_id, .. }) => Some(call_id.clone()),
+            _ => None,
+        };
+        root.projected.retain(|id, _| !remove.contains(id));
+        root.applications.retain(|_, a| {
+            if !remove.contains(&a.id) {
+                return true;
+            }
+            outputs.insert(a.output_id.clone());
+            released.extend(weight(a));
+            false
+        });
+        for a in root.applications.values() {
+            outputs.remove(&a.output_id);
+        }
+        root.outputs.retain(|_, e| {
+            if !outputs.contains(&e.id) {
+                return true;
+            }
+            released.insert(e.call_id.clone());
+            false
+        });
+        for e in root.outputs.values() {
+            released.remove(&e.call_id);
+        }
+        for call in root.applications.values().filter_map(weight) {
+            released.remove(&call);
+        }
+        for call in root.calls.values() {
+            for arg in call.arguments.values() {
+                if let Argument::Output { call_id, .. } = arg {
+                    released.remove(call_id);
+                }
+            }
+        }
+        root.calls.retain(|_, c| !released.contains(&c.id));
+        if root.calls.is_empty() && root.outputs.is_empty() && root.applications.is_empty() {
+            wiring.roots.remove(CHARACTER_INSTANCE);
+        }
+        writes.roots.insert(RootDomain::Functions);
         Ok(())
     }
 

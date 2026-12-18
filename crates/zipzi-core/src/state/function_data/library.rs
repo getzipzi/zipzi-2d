@@ -140,6 +140,13 @@ impl Content {
                 Arc::make_mut(&mut self.function_library).remove(id);
             }
         }
+        // A deleted occurrence does not release a definition still owned by
+        // another mesh. A dormant library copy would shadow subsequent edits.
+        if removed.values().any(|d| matches!(d, FunctionDef::Table(_))) {
+            for shape in self.bindings.ordered().filter_map(FunctionRecord::source) {
+                removed.remove(&shape.call.function_id);
+            }
+        }
         if !removed.is_empty() && self.has_linked_curves {
             for motion in self.motions.ordered().filter_map(FunctionRecord::source) {
                 for usage in motion.curves.iter() {

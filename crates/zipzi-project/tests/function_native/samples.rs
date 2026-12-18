@@ -1040,7 +1040,8 @@ fn face_paste_copies_detached_column_within_and_between_projects() {
                 value: 0.5,
             })
         });
-        let reopened = load_native(&upgrade(&changed, resources)).unwrap();
+        let opened = load_native_with_resources(&upgrade(&changed, resources)).unwrap();
+        let reopened = opened.document;
         let mut frame = DrawableFrame::default();
         let inputs = PreviewValues::from([
             (doc.parameter_order()[0].clone(), 15.),
@@ -1050,6 +1051,13 @@ fn face_paste_copies_detached_column_within_and_between_projects() {
             .into_result()
             .unwrap();
         assert_eq!(frame.drawables.len(), 2);
+        let deleted = delete_mesh(&reopened, copy);
+        assert_eq!(deleted.mesh_order(), target.mesh_order());
+        let saved = load_native(&upgrade(&deleted, &opened.resources)).unwrap();
+        assert_eq!(
+            saved.function_snapshot().unwrap().instances()[CHARACTER_INSTANCE].applications,
+            target.function_snapshot().unwrap().instances()[CHARACTER_INSTANCE].applications
+        );
         for d in frame.drawables {
             assert_eq!(d.opacity, if &d.id == copy { 0.875 } else { 0.75 });
         }
@@ -1117,7 +1125,8 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
         );
     }
     let (copy, map) = paste(&edited);
-    let saved = load_native(&upgrade(&copy, &shared.resources)).unwrap();
+    let opened = load_native_with_resources(&upgrade(&copy, &shared.resources)).unwrap();
+    let saved = opened.document;
     let copied = &map[id];
     let readers = saved.mesh_table_readers(copied, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 2);
@@ -1128,4 +1137,41 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
         saved.mesh_table_readers(id, Some("opacity")).unwrap().len(),
         2
     );
+
+    let removed = delete_mesh(&saved, &map[&d.mesh_order()[0]]);
+    let remaining = &map[&d.binding_order()[1]];
+    let reopened = load_native(&upgrade(&removed, &opened.resources)).unwrap();
+    let readers = reopened
+        .mesh_table_readers(remaining, Some("opacity"))
+        .unwrap();
+    assert_eq!(readers.len(), 1);
+    let changed = prepare(&reopened, |b| {
+        b.edit_function(FunctionEdit::SetColumnScalar {
+            application: readers[0].id.clone(),
+            samples: GridLayout::new(&reopened.binding(remaining).unwrap().axes)
+                .address(8)
+                .unwrap(),
+            value: 0.125,
+        })
+    });
+    assert_eq!(
+        changed
+            .binding(remaining)
+            .unwrap()
+            .columns
+            .appearance(8, Default::default())
+            .opacity,
+        0.125
+    );
+}
+
+fn delete_mesh(d: &DocumentState, mesh: &str) -> DocumentState {
+    use zipzi_core::document::{OrganizationDeletePolicy, OrganizationEdit};
+    let mut b = d.builder();
+    b.edit_organization(OrganizationEdit::Delete {
+        ids: vec![mesh.into()],
+        policy: OrganizationDeletePolicy::Contents,
+    })
+    .unwrap();
+    b.freeze().unwrap().state
 }
