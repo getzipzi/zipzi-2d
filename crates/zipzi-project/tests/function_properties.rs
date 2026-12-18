@@ -229,15 +229,21 @@ fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
     assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
     support::verify_function_archive(&loaded.document, &loaded.resources);
     let original = project_json(bytes);
-    for key in ["rows", "value", "id"] {
+    for key in ["order", "length", "value", "id"] {
         let mut damaged = original.clone();
-        let cells =
-            &mut damaged["document"]["function_graph"]["functions"]["eye-weight"]["table"]["rows"];
+        let table = &mut damaged["document"]["function_graph"]["functions"]["eye-weight"];
+        let cells = &mut table["outputs"]["value"]["values"];
         assert_eq!(cells.as_array().unwrap().len(), 4);
         match key {
-            "rows" => cells.as_array_mut().unwrap().swap(1, 2),
-            "value" => cells[1]["value"] = json!(1.1),
-            _ => cells[1]["samples"][0] = json!("unknown"),
+            "length" => {
+                cells.as_array_mut().unwrap().pop();
+            }
+            "value" => cells[1] = json!(1.1),
+            "order" => table["axes"][0]["samples"]
+                .as_array_mut()
+                .unwrap()
+                .swap(0, 1),
+            _ => table["axes"][0]["samples"][0]["id"] = json!("unknown"),
         }
         assert!(load_native(&replace_project_json(bytes, &damaged)).is_err());
     }
@@ -248,7 +254,7 @@ fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
     let bytes = replace_project_json(seed, &dormant);
     let loaded = load_native_with_resources(&bytes).unwrap();
     support::verify_function_archive(&loaded.document, &loaded.resources);
-    dormant["document"]["function_graph"]["functions"]["unused"]["table"]["rows"][0]["value"] =
+    dormant["document"]["function_graph"]["functions"]["unused"]["outputs"]["value"]["values"][0] =
         json!(1.1);
     assert!(load_native(&replace_project_json(seed, &dormant)).is_err());
 }
