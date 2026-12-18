@@ -88,7 +88,7 @@ pub fn set_table_scalar(
 }
 
 fn remap<T: Clone>(
-    plan: &GridEditPlan<GridAxis>,
+    plan: &GridEditPlan<impl GridDimension>,
     values: &[T],
     control: &ConversionControl,
     mut interpolate: impl FnMut(&[(usize, f32)]) -> Result<T, Status>,
@@ -214,6 +214,25 @@ pub fn edit_table(
     }
     limits.check_conversion(count, bytes.saturating_mul(count.max(old)))?;
     let plan = GridEditPlan::new(&table.axes, axes, removed, count)?;
+    let outputs = resample_columns(table, &plan, neutral_slice, base_order, control)?;
+    let result = SampleTable {
+        axes: Arc::new(plan.axes),
+        sampling: table.sampling,
+        outputs,
+    };
+    validate_table("table", &result)?;
+    control.check()?;
+    Ok(result)
+}
+
+pub(crate) fn resample_columns(
+    table: &SampleTable,
+    plan: &GridEditPlan<impl GridDimension>,
+    neutral_slice: Option<usize>,
+    base_order: f32,
+    control: &ConversionControl,
+) -> Result<BTreeMap<String, Column>, Status> {
+    let count = plan.count;
     let mut outputs = BTreeMap::new();
     for (id, c) in &table.outputs {
         let next = match c {
@@ -239,12 +258,12 @@ pub fn edit_table(
             }
             Column::Scalar { unit, values } => Column::Scalar {
                 unit: *unit,
-                values: remap(&plan, values, control, |w| {
+                values: remap(plan, values, control, |w| {
                     Ok(w.iter().map(|&(i, k)| values[i] * k).sum())
                 })?,
             },
             Column::OptionalOrder { values } => Column::OptionalOrder {
-                values: remap(&plan, values, control, |w| {
+                values: remap(plan, values, control, |w| {
                     Ok(w.iter().any(|&(i, _)| values[i].is_some()).then(|| {
                         w.iter()
                             .map(|&(i, k)| values[i].unwrap_or(base_order) * k)
@@ -254,18 +273,18 @@ pub fn edit_table(
             },
             Column::Positions { vertex_ids, values } => Column::Positions {
                 vertex_ids: vertex_ids.clone(),
-                values: remap(&plan, values, control, |w| {
+                values: remap(plan, values, control, |w| {
                     points(w, |i| &values[i]).map(Arc::new)
                 })?,
             },
             Column::VertexOffsets { values } => {
-                let mut cells = remap(&plan, values, control, |w| Ok(offsets(values, w)))?;
+                let mut cells = remap(plan, values, control, |w| Ok(offsets(values, w)))?;
                 if let Some(i) = neutral_slice {
                     let old = &table.axes[i].samples;
-                    let axis = &plan.axes[i];
+                    let samples = plan.axes[i].samples();
                     let stride = GridLayout::new(&plan.axes[..i]).row_count()?.max(1);
                     for (slot, cell) in Arc::make_mut(&mut cells).iter_mut().enumerate() {
-                        let value = axis.samples[(slot / stride) % axis.samples.len()].value;
+                        let value = samples[(slot / stride) % samples.len()].value;
                         if value < old[0].value || value > old.last().unwrap().value {
                             *cell = Arc::default();
                         }
@@ -276,14 +295,7 @@ pub fn edit_table(
         };
         outputs.insert(id.clone(), next);
     }
-    let result = SampleTable {
-        axes: Arc::new(plan.axes),
-        sampling: table.sampling,
-        outputs,
-    };
-    validate_table("table", &result)?;
-    control.check()?;
-    Ok(result)
+    Ok(outputs)
 }
 
 #[cfg(test)]

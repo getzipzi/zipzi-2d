@@ -193,14 +193,32 @@ impl Inventory {
         }
     }
     pub(crate) fn mesh(&mut self, b: &MeshBinding) {
-        self.clear(&b.id);
-        self.item(
-            &b.id,
-            ConversionElement::Object,
-            ConversionLocation::default(),
-        );
-        self.axes(&b.id, &b.axes);
-        self.forms(&b.id, b.keyforms.iter().map(|f| f.samples.as_slice()));
+        self.mesh_layout(&b.id, &b.axes);
+    }
+
+    pub(crate) fn mesh_layout(&mut self, id: &str, axes: &[BindingAxis]) {
+        self.clear(id);
+        self.item(id, ConversionElement::Object, ConversionLocation::default());
+        self.axes(id, axes);
+        let layout = crate::function::GridLayout::new(axes);
+        for ordinal in 0..layout.row_count().unwrap_or_default() {
+            if self.1.is_cancelled() {
+                return;
+            }
+            let mut samples = layout
+                .coordinates_at(ordinal)
+                .map(|(_, s)| s.id.clone())
+                .collect::<Vec<_>>();
+            samples.sort();
+            self.item(
+                id,
+                ConversionElement::Keyform(samples),
+                ConversionLocation {
+                    ordinal,
+                    ..Default::default()
+                },
+            );
+        }
     }
     pub(crate) fn scene(&mut self, b: &SceneBinding) {
         self.clear(&b.id);

@@ -176,15 +176,25 @@ impl DocumentBuilder {
                 }
             }
             GridFragment::Mesh {
-                binding,
+                source,
                 base,
                 create,
             } => {
+                let id = source.application.id.clone();
                 if create {
-                    self.create_binding(binding)?;
-                } else {
-                    self.replace_binding(binding)?;
+                    self.check_new_id(&id)?;
                 }
+                self.touched
+                    .entry(RecordDomain::Binding)
+                    .or_default()
+                    .insert(id.clone());
+                self.content.bindings.insert(
+                    id,
+                    FunctionRecord::Published {
+                        source: Arc::new(source),
+                        view: Default::default(),
+                    },
+                );
                 if let Some(base) = base {
                     self.replace_mesh(base)?;
                 }

@@ -182,51 +182,6 @@ impl BindingConversion {
     }
 }
 
-impl<A: crate::function::GridDimension> GridEditPlan<A> {
-    pub(crate) fn mesh_forms<'a>(
-        &self,
-        form: impl Fn(usize) -> &'a MeshKeyform,
-        fallback: f32,
-        control: &ConversionControl,
-    ) -> Result<Vec<MeshKeyform>, Status> {
-        let mut forms = Vec::with_capacity(self.count);
-        for (slot, source) in self.sources().enumerate() {
-            let weights = source.weights();
-            let w = weights.slice();
-            control.checkpoint()?;
-            let f = if w.len() == 1 {
-                let old = form(w[0].0);
-                MeshKeyform {
-                    positions: old.positions.clone(),
-                    appearance: old.appearance,
-                    draw_order: old.draw_order,
-                    ..Default::default()
-                }
-            } else {
-                MeshKeyform {
-                    positions: points(w, |i| form(i).positions.as_slice())?,
-                    appearance: appearance(w, |i| form(i).appearance),
-                    draw_order: if w.iter().all(|(i, _)| form(*i).draw_order.is_none()) {
-                        None
-                    } else {
-                        Some(
-                            w.iter()
-                                .map(|(i, w)| form(*i).draw_order.unwrap_or(fallback) * w)
-                                .sum(),
-                        )
-                    },
-                    ..Default::default()
-                }
-            };
-            forms.push(MeshKeyform {
-                keys: vec![],
-                samples: self.coordinates(slot),
-                ..f
-            });
-        }
-        Ok(forms)
-    }
-}
 pub(super) fn appearance(
     weights: &[(usize, f32)],
     get: impl Fn(usize) -> Appearance,

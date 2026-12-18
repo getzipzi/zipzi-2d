@@ -17,6 +17,85 @@ pub struct MeshFunction {
 }
 
 impl MeshFunction {
+    pub(crate) fn convert(
+        mut self,
+        mesh: &Mesh,
+        plan: &crate::model_validation::conversion::grid_plan::GridEditPlan<BindingAxis>,
+        base_order: f32,
+        control: &ConversionControl,
+    ) -> Result<(Self, Option<Mesh>), Status> {
+        use crate::function::{resample_columns, validate_table};
+        let was_active = GridLayout::new(&self.definition.axes)
+            .active()
+            .next()
+            .is_some();
+        let (axes, inputs) = split_axes(plan.axes.clone());
+        let active = GridLayout::new(&axes).active().next().is_some();
+        if !was_active && active {
+            // The first assigned dimension starts at the target's base, and
+            // only seeds fields that are still members of this group.
+            for (field, port) in &self.ports.0 {
+                let value = match field.as_str() {
+                    POSITIONS => Column::Positions {
+                        vertex_ids: Arc::new(mesh.vertex_ids.clone()),
+                        values: Arc::new(vec![Arc::new(mesh.base_positions.clone())]),
+                    },
+                    ORDER => Column::OptionalOrder {
+                        values: Arc::new(vec![mesh.draw_order]),
+                    },
+                    _ => {
+                        let channel =
+                            Channel::ALL[COMPONENTS.iter().position(|p| p == field).unwrap()];
+                        Column::Scalar {
+                            unit: Unit::Ratio,
+                            values: Arc::new(vec![channel.get(mesh.appearance)]),
+                        }
+                    }
+                };
+                self.definition.outputs.insert(port.clone(), value);
+            }
+            if self.definition.outputs.len() != self.ports.0.len() {
+                return Err(Status::error(
+                    "FUNCTION_SOURCE_REQUIRED",
+                    &self.call.function_id,
+                ));
+            }
+        }
+        if was_active || active {
+            self.definition.outputs =
+                resample_columns(&self.definition, plan, None, base_order, control)?;
+        }
+        let base = if was_active && !active {
+            let mut next = mesh.clone();
+            let cols = self.columns();
+            if let Some(values) = cols.positions {
+                next.base_positions = values[0].as_ref().clone();
+            }
+            if let Some(values) = cols.order {
+                next.draw_order = values[0];
+            }
+            next.appearance = cols.appearance(0, mesh.appearance);
+            for column in self.definition.outputs.values_mut() {
+                match column {
+                    Column::Positions { values, .. } => *values = Arc::default(),
+                    Column::OptionalOrder { values } => *values = Arc::default(),
+                    Column::Scalar { values, .. } => *values = Arc::default(),
+                    Column::VertexOffsets { values } => *values = Arc::default(),
+                }
+            }
+            Some(next)
+        } else {
+            None
+        };
+        self.definition.axes = Arc::new(axes);
+        self.call.arguments = inputs
+            .into_iter()
+            .map(|(id, input)| (id, input.into()))
+            .collect();
+        validate_table(&self.call.function_id, &self.definition)?;
+        Ok((self, base))
+    }
+
     pub fn export(&self) -> Export {
         Export {
             id: self.application.output_id.clone(),

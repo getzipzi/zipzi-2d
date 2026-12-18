@@ -1,8 +1,8 @@
 use super::lattice::{self, active};
 use super::*;
 use crate::{
-    BoneKeyform, GlueBinding, GlueKeyform, MeshKeyform, OffscreenKeyform, PartKeyform,
-    RotationKeyform, SceneTrack, WarpKeyform,
+    BoneKeyform, GlueBinding, GlueKeyform, OffscreenKeyform, PartKeyform, RotationKeyform,
+    SceneTrack, WarpKeyform,
 };
 use zipzi_core::OffscreenLookup;
 use zipzi_core::SceneTrackEvaluation;
@@ -16,7 +16,7 @@ pub(crate) enum GridFragment {
         scene: bool,
     },
     Mesh {
-        binding: MeshBinding,
+        source: crate::state::MeshFunction,
         base: Option<Mesh>,
         create: bool,
     },
@@ -209,48 +209,33 @@ impl Model<'_> {
                 if create && self.binding_for_mesh(&t).is_some() {
                     return Err(Status::error("BINDING_CONFLICT", t));
                 }
-                let old = (!create).then(|| self.get_binding(&id).unwrap());
+                use crate::state::{FunctionPayload, FunctionRecord};
+                let source = if let Some(FunctionRecord::Published { source, .. }) =
+                    self.content.bindings.stored(&id)
+                {
+                    source.as_ref().clone()
+                } else {
+                    let binding = if create {
+                        MeshBinding {
+                            id: id.clone(),
+                            mesh_id: t.clone(),
+                            axes: vec![],
+                            keyforms: vec![],
+                        }
+                    } else {
+                        self.get_binding(&id).unwrap().clone()
+                    };
+                    binding.into_source((mesh.vertex_ids.clone(), None))
+                };
                 let fallback = mesh.draw_order.unwrap_or_else(|| {
                     self.mesh_order().iter().position(|id| id == &t).unwrap() as f32
                 });
-                let base_form = MeshKeyform {
-                    positions: if old_driven {
-                        vec![]
-                    } else {
-                        mesh.base_positions.clone()
-                    },
-                    appearance: mesh.appearance,
-                    draw_order: mesh.draw_order,
-                    ..Default::default()
-                };
-                let form = |slot: usize| {
-                    if old_driven {
-                        &old.unwrap().keyforms[slot]
-                    } else {
-                        &base_form
-                    }
-                };
-                let forms = plan.mesh_forms(form, fallback, control)?;
-                let base = if !driven && old_driven {
-                    let f = &forms[0];
-                    let mut m = mesh.clone();
-                    m.base_positions = f.positions.clone();
-                    m.appearance = f.appearance;
-                    m.draw_order = f.draw_order;
-                    self.validate_mesh_properties(&m).into_result()?;
-                    Some(m)
-                } else {
-                    None
-                };
-                let mut binding = MeshBinding {
-                    id,
-                    mesh_id: t,
-                    axes: plan.axes.clone(),
-                    keyforms: if driven { forms } else { vec![] },
-                };
-                self.canonicalize_binding(&mut binding).into_result()?;
+                let (source, base) = source.convert(mesh, plan, fallback, control)?;
+                if let Some(m) = &base {
+                    self.validate_mesh_properties(m).into_result()?;
+                }
                 GridFragment::Mesh {
-                    binding,
+                    source,
                     base,
                     create,
                 }
@@ -607,7 +592,7 @@ impl Model<'_> {
         let mut after = self.conversion_inventory(&affected, control);
         match &fragment {
             GridFragment::Delete { .. } => unreachable!(),
-            GridFragment::Mesh { binding, .. } => after.mesh(binding),
+            GridFragment::Mesh { .. } => after.mesh_layout(&report_owner, &plan.axes),
             GridFragment::Scene {
                 binding, offscreen, ..
             } => {

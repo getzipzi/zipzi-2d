@@ -4,6 +4,12 @@ pub(crate) enum RecordView<'a, T, S = T> {
     Shared(&'a HashMap<String, Arc<T>>),
 }
 impl<'a, T: 'a, S: 'a> RecordView<'a, T, S> {
+    pub fn stored(&self, id: &str) -> Option<&'a S> {
+        match self {
+            Self::Projected(records, _) => records.get(id).map(AsRef::as_ref),
+            Self::Shared(_) => None,
+        }
+    }
     pub fn len(&self) -> usize {
         match self {
             Self::Shared(records) => records.len(),

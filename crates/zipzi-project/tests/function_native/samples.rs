@@ -448,3 +448,89 @@ fn face_independent_positions_follow_vertex_ids_through_topology_and_reopen() {
         assert_eq!(reordered, **after);
     }
 }
+
+#[test]
+fn face_grid_edits_preserve_private_columns_and_existing_vertex_buffers() {
+    use std::sync::Arc;
+    use zipzi_core::{
+        document::{AxisReduction, BindingGridEdit, GridOperation},
+        function::*,
+    };
+    let base = load_native_with_resources(FACE).unwrap();
+    let doc = base.document;
+    let binding = &doc.binding_order()[0];
+    let split = prepare(&doc, |b| {
+        b.edit_function(FunctionEdit::IsolateColumn {
+            application: format!("{binding}/positions"),
+        })
+    });
+    let program = split.function_snapshot().unwrap();
+    let (_, leaf, _) = program
+        .output_source(CHARACTER_INSTANCE, &format!("{binding}/positions"))
+        .unwrap();
+    let before = split.function_definition(leaf).unwrap();
+    let operation = |doc: &DocumentState, operation| {
+        prepare(doc, |b| {
+            b.edit_binding_grid(
+                BindingGridEdit::Edit {
+                    owner: binding.clone(),
+                    operation,
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        })
+    };
+    let mut grouped = doc.clone();
+    let mut edited = split.clone();
+    let axes = &doc.mesh_shape(binding).unwrap().definition.axes;
+    for (i, axis) in axes.iter().enumerate() {
+        let insert = GridOperation::InsertSample {
+            axis_id: axis.id.clone(),
+            id: uuid::Uuid::new_v4().to_string(),
+            value: 15.,
+        };
+        grouped = operation(&grouped, insert.clone());
+        edited = operation(&edited, insert);
+        assert_eq!(edited.function_definition(leaf), Some(before));
+        let shape = edited.mesh_shape(binding).unwrap();
+        assert_eq!(shape.definition.outputs.len(), 8);
+        assert!(shape
+            .definition
+            .outputs
+            .values()
+            .all(|v| v.cells() == [12, 16][i]));
+        assert!(Arc::ptr_eq(
+            &doc.mesh_shape(binding)
+                .unwrap()
+                .columns()
+                .positions
+                .unwrap()[0],
+            &grouped
+                .mesh_shape(binding)
+                .unwrap()
+                .columns()
+                .positions
+                .unwrap()[0]
+        ));
+    }
+    for axis in axes.iter() {
+        edited = operation(
+            &edited,
+            GridOperation::RemoveAxis {
+                axis_id: axis.id.clone(),
+                reduction: Some(AxisReduction::Slice(0.)),
+                keep_pending: false,
+            },
+        );
+        assert_eq!(edited.function_definition(leaf), Some(before));
+    }
+    let reopened = load_native(&upgrade(&edited, &base.resources)).unwrap();
+    assert_eq!(reopened.function_definition(leaf), Some(before));
+    let mesh = &doc.mesh_order()[0];
+    assert_eq!(
+        doc.mesh(mesh).unwrap().base_positions,
+        reopened.mesh(mesh).unwrap().base_positions
+    );
+}
