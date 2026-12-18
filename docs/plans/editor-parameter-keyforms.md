@@ -34,6 +34,12 @@
 
 - **阶段 5c** 在参数页接入 [Glue 强度、Offscreen 映射、BlendShape 共享表与约束权重](../../crates/zipzi-editor-core/src/timeline/shared.rs)。Glue 强度可单独打键，保留顶点对和权重。相同外观槽之间插入 Part 采样仍引用原槽，两端均为中性时维持中性。点击槽号重新映射，点击不透明度修改所有引用该槽的格点，先创建独立槽可只改当前格点。共享表和权重使用[自己的预览与确认](../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)，普通 K 不改这两类表。变更基准点时若约束使原结果无法保留，整次操作拒绝写入。[共享编辑测试](../../crates/zipzi-editor-core/src/property/glue.rs)和[外观槽测试](../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)覆盖取消、过期、撤销及保存重开。
 
+### 补键与断开的边界
+
+- 离散键、Deform 和联合外观表按精确坐标识别键，普通形态仍按参数精度吸附。一次调用的输出被多个属性、权重或调用参数使用时，参数页标出共享源，禁止就地改表。断开最后一个使用者时清理不再被引用的本地调用，保留可复用的定义。
+- 在 Deform 的已有采样范围外按 K，新切片写零偏移，旧端点和新键之间按表的规则插值。给已有 Deform 添加一维时，在新轴的两端和游标处复制原表，重合的采样只保留一份。见 [Face 回归测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。
+- 在另一条参数轴上添加已有的骨骼旋转时，先提示覆盖范围并允许输入相对基础姿势的角度。确认后创建新来源，取消不写入。见[旋转覆盖交互测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)。
+
 ### 保留的边界
 
 - [动作轨道](../../crates/zipzi-animation/src/motion_tracks.rs)负责模型透明度、EyeBlink 和 LipSync。全局透明度留在播放快照，效果组按既有顺序作用于成员。参数页可驱动真实成员参数。无播放器时的全局输出和效果组重复作用规则尚未定义，暂不提供同名组轨。
