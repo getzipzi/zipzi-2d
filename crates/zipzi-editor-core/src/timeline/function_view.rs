@@ -88,7 +88,8 @@ impl GridRow {
         let id = self.binding.clone();
         match self.kind {
             ParameterGridKind::Steps => Some(E::RemoveDiscrete { id }),
-            ParameterGridKind::Ordinary | ParameterGridKind::Column(_) => None,
+            ParameterGridKind::Ordinary => None,
+            ParameterGridKind::Column(_) => Some(E::DisconnectColumn { application: id }),
             ParameterGridKind::Deform => Some(E::RemoveDeformGrid { id }),
             ParameterGridKind::Appearance(_) => Some(E::RemoveMeshAppearance { id }),
         }

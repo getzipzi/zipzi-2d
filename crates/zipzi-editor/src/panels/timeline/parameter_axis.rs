@@ -548,6 +548,55 @@ impl FunctionEditor {
                             }),
                     )
                 })();
+                let rejoin = matches!(row.kind, zipzi_editor_core::ParameterGridKind::Column(_))
+                    .then(|| {
+                        let compatible = view.rows.iter().any(|group| {
+                            group.target == row.target
+                                && group.kind == zipzi_editor_core::ParameterGridKind::Ordinary
+                                && group.axes == row.axes
+                        });
+                        let owner = self.owner.clone();
+                        let application = row.binding.clone();
+                        Button::new(SharedString::from(format!("column-rejoin-{application}")))
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Link)
+                            .tooltip(if compatible {
+                                t!("timeline.rejoin_column")
+                            } else {
+                                t!("timeline.incompatible_layout")
+                            })
+                            .disabled(
+                                !compatible || row_locked || row.extracted || view.linked_preview,
+                            )
+                            .on_click(move |_, w, cx| {
+                                let _ = owner.update(cx, |o, cx| {
+                                    if o.editor.active_id() != Some(document)
+                                        || !o.prepare_property_inputs(document, w, cx)
+                                    {
+                                        return;
+                                    }
+                                    let Some(doc) = o.editor.document() else {
+                                        return;
+                                    };
+                                    if doc
+                                        .parameter_timeline()
+                                        .is_none_or(|v| v.source() != source)
+                                    {
+                                        return;
+                                    }
+                                    let plan = doc.plan_function(
+                                        zipzi_core::function::FunctionEdit::RejoinColumn {
+                                            application: application.clone(),
+                                        },
+                                    );
+                                    let result = plan
+                                        .and_then(|p| o.editor.execute_function(document, &p))
+                                        .map(|_| ());
+                                    o.complete_edit(result, cx);
+                                });
+                            })
+                    });
                 let disconnect = row.disconnect().map(|edit| {
                     let owner = self.owner.clone();
                     let panel = panel.clone();
@@ -625,6 +674,8 @@ impl FunctionEditor {
                             })
                             .child(
                                 div()
+                                    .flex()
+                                    .items_center()
                                     .flex_shrink_0()
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
@@ -632,6 +683,7 @@ impl FunctionEditor {
                                     .children(self.glue_strength(document, view, n, row_locked, cx))
                                     .children(choice)
                                     .children(scalar)
+                                    .children(rejoin)
                                     .children(disconnect)
                                     .child(key),
                             ),

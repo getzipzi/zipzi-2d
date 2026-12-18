@@ -5523,6 +5523,19 @@ fn face_shape_expansion_isolates_and_keys_only_opacity(cx: &mut TestAppContext) 
             assert_eq!(h.document(cx).history_lengths().0, count);
         }
         assert_eq!(axis(cx).rows, before.rows);
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Redo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let restored = axis(cx);
+        assert_eq!(restored.rows[0].axes, restored.rows[1].axes);
+        assert!(!restored.rows[1].extracted);
+        w.click(format!("column-rejoin-{}", opacity.application), cx);
+        w.render_frame(cx);
+        assert_eq!(axis(cx).rows.len(), 1);
+        assert_eq!(axis(cx).rows[0].members.len(), 9);
+        assert_eq!(h.document(cx).history_lengths(), (2, 0));
     });
 }
 
