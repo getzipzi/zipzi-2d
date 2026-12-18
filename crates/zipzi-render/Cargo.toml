@@ -12,7 +12,7 @@ test-support = []
 
 [dependencies]
 bytemuck = { workspace = true }
-zipzi-core = { version = "=0.9.0-alpha.1", path = "../zipzi-core" }
+zipzi-core = { version = "=0.9.0-alpha.2", path = "../zipzi-core" }
 
 [[bench]]
 name = "render_benchmark"
