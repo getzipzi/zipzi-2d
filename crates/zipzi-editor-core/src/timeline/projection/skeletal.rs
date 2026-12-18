@@ -329,18 +329,29 @@ impl TimelineProjection {
                 self.push_channel(channel)
             }
         }
+        let mut fields = HashMap::new();
+        for descriptor in properties {
+            if let StateProperty::Constraint {
+                constraint,
+                channel,
+            } = &descriptor.key
+            {
+                fields
+                    .entry(constraint.as_str())
+                    .or_insert_with(Vec::new)
+                    .push((*channel, descriptor));
+            }
+        }
         for c in &rig.constraints {
             let editable = self.editable
                 && !model.editor_state().get(&self.clip_id).locked
                 && !model.editor_state().get(&c.id).locked;
-            for (component, default_value) in c.setup_channels() {
+            for (component, descriptor) in fields.remove(c.id.as_str()).unwrap_or_default() {
+                let default_value = descriptor.neutral.expect("constraint setup value");
+                let editable = self.editable && descriptor.unavailable != Some("OBJECT_LOCKED");
                 let t = constraint_tracks.get(&(c.id.as_str(), component)).copied();
-                let id = TimelineChannelId::Property(StateProperty::Constraint {
-                    constraint: c.id.clone(),
-                    channel: component,
-                });
                 let channel = TimelineChannel {
-                    id: id.clone(),
+                    id: descriptor.key.clone().into(),
                     name: format!("{} · {component:?}", c.name),
                     runtime_id: String::new(),
                     range: None,

@@ -435,61 +435,80 @@ impl crate::Editor {
         }
         let source = doc.session.capture_authoring();
         let model = source.captured.snapshot.document();
+        let mut changes = Vec::new();
+        let mut layouts = std::collections::BTreeMap::new();
         for cell in &plans {
             let row = cell.row();
             doc.ensure_editable(&[row.target.clone(), row.binding_ref()])?;
+            if !row.shared_layout() {
+                changes.push(format!("{}  {} → {}", row.label, row.size, cell.new_size()));
+                continue;
+            }
+            let group = model
+                .mesh_shape(&row.binding)
+                .ok_or_else(|| anyhow::anyhow!("Missing table"))?;
+            let (_, samples) = layouts
+                .entry(&group.call.function_id)
+                .or_insert_with(|| (row, Vec::<GridInsertion>::new()));
+            for point in cell.coordinates().iter().filter(|p| p.insert) {
+                if samples
+                    .iter()
+                    .any(|s| s.axis_id == point.axis && s.sample.value == point.value)
+                {
+                    continue;
+                }
+                samples.push(GridInsertion {
+                    axis_id: point.axis.clone(),
+                    sample: zipzi_core::BindingSample {
+                        id: point.sample.clone(),
+                        value: point.value,
+                    },
+                });
+            }
+        }
+        let mut shared = vec![];
+        for (row, samples) in layouts.into_values() {
+            let readers = model.mesh_table_readers(&row.binding, None)?;
+            let table = &model.mesh_shape(&row.binding).unwrap().definition;
+            let size = table
+                .axes
+                .iter()
+                .filter(|a| !a.unassigned)
+                .try_fold(1usize, |n, a| {
+                    n.checked_mul(
+                        a.samples.len() + samples.iter().filter(|s| s.axis_id == a.id).count(),
+                    )
+                })
+                .ok_or_else(|| anyhow::anyhow!("Grid too large"))?;
+            changes.push(format!(
+                "{}  {} → {} · {} × {} · {}",
+                row.label,
+                row.size,
+                size,
+                table.outputs.len(),
+                size,
+                row.member_names()
+            ));
+            for a in &readers {
+                if a.id != row.binding && !row.members.iter().any(|m| m.application == a.id) {
+                    changes.push(format!("{} · {:?}", a.id, a.target));
+                }
+            }
+            shared.push(FunctionEdit::EditSharedLayout {
+                binding: row.binding.clone(),
+                applications: readers.into_iter().map(|a| a.id).collect(),
+                operation: GridOperation::InsertSamples { samples },
+            });
         }
         let mut draft = source.begin_draft("Key shared layouts")?;
-        let mut changes = Vec::new();
         draft.apply(|c| {
             if !edits.is_empty() {
                 c.edit_function_batch(edits)?;
             }
-            for cell in plans {
-                let row = cell.row();
-                changes.push(format!(
-                    "{}  {} → {} · {}",
-                    row.label,
-                    row.size,
-                    cell.new_size(),
-                    row.member_names()
-                ));
-                if !row.shared_layout() {
-                    cell.apply(c, None)?;
-                    continue;
-                }
-                let readers = model.mesh_table_readers(&row.binding, None)?;
-                for a in &readers {
-                    if a.id != row.binding && !row.members.iter().any(|m| m.application == a.id) {
-                        changes.push(format!("{} · {:?}", a.id, a.target));
-                    }
-                }
-                let table = &model.mesh_shape(&row.binding).unwrap().definition;
-                changes.push(format!(
-                    "{} × {} → {} × {}",
-                    table.outputs.len(),
-                    row.size,
-                    table.outputs.len(),
-                    cell.new_size()
-                ));
-                let samples = cell
-                    .coordinates()
-                    .iter()
-                    .filter(|s| s.insert)
-                    .map(|s| GridInsertion {
-                        axis_id: s.axis.clone(),
-                        sample: zipzi_core::BindingSample {
-                            id: s.sample.clone(),
-                            value: s.value,
-                        },
-                    })
-                    .collect();
-                c.edit_function(FunctionEdit::EditSharedLayout {
-                    binding: row.binding.clone(),
-                    applications: readers.into_iter().map(|a| a.id).collect(),
-                    operation: GridOperation::InsertSamples { samples },
-                })?;
+            for cell in plans.iter().filter(|cell| !cell.row().shared_layout()) {
+                cell.apply(c, None)?;
             }
+            c.edit_function_batch(shared)?;
             Ok(())
         })?;
         let preview = EditPreview::from_candidate(
