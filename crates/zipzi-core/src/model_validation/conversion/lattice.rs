@@ -246,7 +246,7 @@ pub(super) fn appearance(
     }
     out
 }
-pub(super) fn points<'a>(
+pub(crate) fn points<'a>(
     weights: &[(usize, f32)],
     get: impl Fn(usize) -> &'a [Vec2],
 ) -> Result<Vec<Vec2>, Status> {

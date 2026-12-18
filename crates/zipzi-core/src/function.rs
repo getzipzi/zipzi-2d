@@ -17,6 +17,8 @@ pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
 
 mod requirements;
 use requirements::{session_error, Leaf};
+mod table;
+pub use table::*;
 mod scalar;
 mod schedule;
 pub use program::*;

@@ -173,8 +173,20 @@ impl<'a, A: GridDimension> GridLayout<'a, A> {
         address: &BTreeMap<String, String>,
         rows: &[impl GridRow],
     ) -> Result<usize, Status> {
+        let slot = self.resolve_address(address, rows.len())?;
+        if !rows.get(slot).is_some_and(|r| self.matches(slot, r)) {
+            return Err(Status::error("INVALID_GRID_ADDRESS", "Grid coordinate"));
+        }
+        Ok(slot)
+    }
+
+    pub fn resolve_address(
+        &self,
+        address: &BTreeMap<String, String>,
+        cells: usize,
+    ) -> Result<usize, Status> {
         let invalid = || Status::error("INVALID_GRID_ADDRESS", "Grid coordinate");
-        if address.len() != self.active().count() || self.row_count()? != rows.len() {
+        if address.len() != self.active().count() || self.row_count()? != cells {
             return Err(invalid());
         }
         let mut error = None;
@@ -191,9 +203,6 @@ impl<'a, A: GridDimension> GridLayout<'a, A> {
                 index
             })
             .ok_or_else(|| error.unwrap_or_else(invalid))?;
-        if !rows.get(slot).is_some_and(|r| self.matches(slot, r)) {
-            return Err(invalid());
-        }
         Ok(slot)
     }
 

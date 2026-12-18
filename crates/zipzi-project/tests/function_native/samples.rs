@@ -191,3 +191,116 @@ fn property_catalog_agrees_across_hosts_and_traces() {
         .any(|row| row.property.as_ref() == Some(&rotation.key)
             && rotation.applications.contains(&row.record)));
 }
+
+#[test]
+fn face_columns_share_one_layout_but_not_buffers() {
+    use std::sync::Arc;
+    use zipzi_core::{
+        document::{AxisReduction, GridOperation as Op, MeshAppearanceChannel as C},
+        function::*,
+    };
+    let face = load_native(FACE).unwrap();
+    let source = face.mesh_grid(&face.binding_order()[0]).unwrap();
+    let original = &source.definition;
+    let rows = &original.table.rows;
+    let mut table = SampleTable {
+        axes: Arc::new(original.table.axes.clone()),
+        sampling: Sampling::Ordinary,
+        outputs: Default::default(),
+    };
+    for c in C::ALL {
+        table.outputs.insert(
+            c.label().into(),
+            Column::Scalar {
+                unit: Unit::Ratio,
+                values: Arc::new(rows.iter().map(|f| c.get(f.appearance)).collect()),
+            },
+        );
+    }
+    table.outputs.insert(
+        "z".into(),
+        Column::OptionalOrder {
+            values: Arc::new(rows.iter().map(|f| f.draw_order).collect()),
+        },
+    );
+    let positions = Arc::new(
+        rows.iter()
+            .map(|f| Arc::new(f.positions.clone()))
+            .collect::<Vec<_>>(),
+    );
+    table.outputs.insert(
+        "g".into(),
+        Column::Positions {
+            vertex_ids: Arc::new(original.vertex_ids.clone()),
+            values: positions.clone(),
+        },
+    );
+    validate_table("face", &table).unwrap();
+    let mut draft = table.clone();
+    let address = GridLayout::new(&table.axes).address(8).unwrap();
+    set_table_scalar(&mut draft, "Opacity", &address, 0.125).unwrap();
+    let Column::Positions { values, .. } = &draft.outputs["g"] else {
+        panic!()
+    };
+    assert!(Arc::ptr_eq(values, &positions));
+    assert!(Arc::ptr_eq(&draft.axes, &table.axes));
+    assert_ne!(draft.outputs["Opacity"], table.outputs["Opacity"]);
+    for (port, column) in &table.outputs {
+        if port != "Opacity" {
+            assert_eq!(column, &draft.outputs[port]);
+        }
+    }
+    let change = |t: &SampleTable, op| {
+        edit_table(t, op, 0., Default::default(), &Default::default()).unwrap()
+    };
+    let x = table.axes[0].id.clone();
+    let y = table.axes[1].id.clone();
+    let insert = |axis_id: String| Op::InsertSample {
+        axis_id,
+        id: uuid::Uuid::new_v4().to_string(),
+        value: 15.,
+    };
+    let twelve = change(&table, insert(x.clone()));
+    assert!(twelve.outputs.values().all(|c| c.cells() == 12));
+    let sixteen = change(&twelve, insert(y.clone()));
+    assert!(sixteen.outputs.values().all(|c| c.cells() == 16));
+    let Column::Scalar { values, .. } = &sixteen.outputs["Opacity"] else {
+        panic!()
+    };
+    assert_eq!(values[10], 0.75);
+    let Column::Positions { values, .. } = &sixteen.outputs["g"] else {
+        panic!()
+    };
+    assert_eq!((values[10][0].x, values[10][0].y), (135.5, 31.5));
+    let swapped = change(
+        &sixteen,
+        Op::ReorderAxes {
+            axis_ids: vec![y.clone(), x.clone()],
+        },
+    );
+    assert_eq!(
+        change(
+            &swapped,
+            Op::ReorderAxes {
+                axis_ids: vec![x, y.clone()]
+            }
+        ),
+        sixteen
+    );
+    let reduced = change(
+        &swapped,
+        Op::RemoveAxis {
+            axis_id: y,
+            reduction: Some(AxisReduction::Slice(15.)),
+            keep_pending: false,
+        },
+    );
+    assert!(reduced.outputs.values().all(|c| c.cells() == 4));
+    assert!(set_table_scalar(
+        &mut draft,
+        "Opacity",
+        &GridLayout::new(&sixteen.axes).address(10).unwrap(),
+        1.
+    )
+    .is_err());
+}

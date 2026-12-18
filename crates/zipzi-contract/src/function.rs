@@ -13,6 +13,8 @@ mod property;
 pub use property::*;
 mod grid;
 pub use grid::*;
+mod table;
+pub use table::*;
 mod scalar;
 pub use edit::*;
 pub use scalar::ScalarOp;
