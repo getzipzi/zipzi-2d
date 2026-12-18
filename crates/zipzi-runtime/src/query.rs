@@ -546,6 +546,9 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
+        Query::FunctionTableReaders { binding, output } => {
+            bounded(&s.mesh_table_readers(&binding, output.as_deref())?, &mut remaining)?
+        }
         Query::FunctionProperties {
             parameter,
             motion,

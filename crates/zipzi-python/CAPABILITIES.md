@@ -27,6 +27,7 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | Local mesh appearance and parameter deformation | `mesh_property_keys` | [Author mesh properties](client/python/zipzi/docs/reference/animation.md) |
 | Weighted bone channels and periodic | `function_bone_channels` | [Use local offsets and explicit time](client/python/zipzi/docs/guide.md#local-rotation-and-explicit-time) |
 | Function properties | `function_properties` | [Inspect, preflight or replace a property source](client/python/zipzi/docs/guide.md#connect-a-property) |
+| Shared table readers | `function_table_readers` | [Review affected applications](client/python/zipzi/docs/guide.md#connect-a-property) before editing a column or layout. |
 | Ordered solver calls | `function_solver` | [Read the current pose during the solve](client/python/zipzi/docs/guide.md#run-a-library-function-after-ik) and write local rotation offsets. |
 | Function inspection | `function_inspection` | [Inspect definitions, instances, call paths and solver reads](client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses) on a Draft or publication. |
 | Pose and vertex diagnostics | `session.samples()` | Sample evaluated bones, hits, constraints, per-vertex weights and deformation stages against a frozen source. |

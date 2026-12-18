@@ -26364,7 +26364,37 @@
           "rust_name": "FunctionControls"
         },
         {
-          "doc": "Page scalar property capabilities for exactly one parameter axis or motion.",
+          "doc": "Read the complete list of Character applications for a table edit.\nOmit output for a layout change. Otherwise supply a definition-local port.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_table_readers",
+          "rust_name": "FunctionTableReaders"
+        },
+        {
+          "doc": "Page property capabilities for exactly one parameter axis or motion.",
           "fields": [
             {
               "default": null,
@@ -36804,6 +36834,12 @@
         "FunctionControls",
         {
           "shape": "record"
+        }
+      ],
+      [
+        "FunctionTableReaders",
+        {
+          "shape": "records"
         }
       ],
       [

@@ -227,6 +227,7 @@ class AnimationCases:
                     "function_inspection",
                     "function_values",
                     "function_properties",
+                    "function_table_readers",
                     "function_bone_channels",
                     "function_slot_color",
                     "function_expressions",

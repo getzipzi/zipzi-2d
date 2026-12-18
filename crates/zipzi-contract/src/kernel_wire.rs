@@ -166,7 +166,13 @@ pub enum Query {
         inputs: crate::evaluation::PreviewValues,
         outputs: Vec<String>,
     },
-    /// Page scalar property capabilities for exactly one parameter axis or motion.
+    /// Read the complete list of Character applications for a table edit.
+    /// Omit output for a layout change. Otherwise supply a definition-local port.
+    FunctionTableReaders {
+        binding: String,
+        output: Option<String>,
+    },
+    /// Page property capabilities for exactly one parameter axis or motion.
     FunctionProperties {
         parameter: Option<String>,
         motion: Option<String>,
@@ -335,6 +341,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("FunctionSourcePlan", Record),
         ("FunctionSamples", Record),
         ("FunctionControls", Record),
+        ("FunctionTableReaders", Records),
         ("FunctionProperties", Record),
         ("FunctionSources", Records),
         ("MotionSummaries", Named("Collection")),

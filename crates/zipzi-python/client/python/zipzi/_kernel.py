@@ -436,7 +436,8 @@ class Session:
     def query(
         self,
         query: (
-            v.QueryFunctionSources
+            v.QueryFunctionTableReaders
+            | v.QueryFunctionSources
             | v.QueryParameterExportDiagnostics
         ),
         *,
@@ -960,7 +961,8 @@ class Draft:
     def query(
         self,
         query: (
-            v.QueryFunctionSources
+            v.QueryFunctionTableReaders
+            | v.QueryFunctionSources
             | v.QueryParameterExportDiagnostics
         ),
     ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...

@@ -682,8 +682,17 @@ class QueryFunctionControls(Query):
     outputs: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionTableReaders(Query):
+    """Read the complete list of Character applications for a table edit.
+    Omit output for a layout change. Otherwise supply a definition-local port.
+    """
+    _variant = 'function_table_readers'
+    binding: str
+    output: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionProperties(Query):
-    """Page scalar property capabilities for exactly one parameter axis or motion.
+    """Page property capabilities for exactly one parameter axis or motion.
     """
     _variant = 'function_properties'
     parameter: str | None = None
@@ -904,11 +913,11 @@ __all__ = [
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionInstances',
     'QueryFunctionInstance', 'QueryFunctionLocations', 'QueryFunctionCall', 'QueryFunctionConnections',
-    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionProperties',
-    'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
-    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
-    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
-    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
-    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
-    'QueryObjects', 'QueryCollection',
+    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionTableReaders',
+    'QueryFunctionProperties', 'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks',
+    'QueryMotionKeys', 'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId',
+    'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics',
+    'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies',
+    'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures',
+    'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]

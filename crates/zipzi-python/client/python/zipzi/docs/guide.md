@@ -465,6 +465,15 @@ the selected column's sampling layout. `FunctionEditSetColumnScalar`
 takes a mapping from axis IDs to sample IDs. `FunctionEditSetShapeScalar`
 uses the same coordinates plus a binding ID and property key to edit an
 existing Part, Glue or deformer field. Neither value edit adds a sample.
+
+Before changing a shared table, query `v.QueryFunctionTableReaders(binding=binding_id)`
+for the whole layout or pass `output=port` for a single column. Use the
+definition-local `port` from `QueryFunctionSources`. Show all returned targets
+for confirmation and pass their application IDs as `applications` to
+`FunctionEditEditSharedLayout` or `FunctionEditSetSharedScalar` in the same
+draft. A changed reader set aborts the edit. An argument or weight consumer
+requires editing the owning function.
+
 For a motion, `MotionCurveEditWriteWarpKey` takes local displacements in
 row-major order. Omit offsets to sample the existing track at the new time.
 

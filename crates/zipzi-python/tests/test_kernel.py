@@ -1643,6 +1643,12 @@ class Lifecycle(AnimationCases, ObservationCases):
                              ['shape'] * 10 + ['physics_output', 'physics_input', 'motion', 'expression'])
             self.assertCountEqual((s['property']['kind'] for s in sources[1:10]),
                                   ['mesh_appearance'] * 7 + ['mesh_geometry', 'mesh_order'])
+            binding = sources[0]['record']
+            readers = session.query(v.QueryFunctionTableReaders(binding=binding)).value
+            self.assertCountEqual([a['id'] for a in readers], [s['record'] for s in sources[:10]])
+            single, = session.query(v.QueryFunctionTableReaders(
+                binding=binding, output='opacity')).value
+            self.assertEqual(single['target']['key']['channel'], 'opacity')
             output, physics_input, motion_source, expression = sources[10:]
             motion, add = motion_source['owner'], expression['owner']
             catalog = session.query(v.QueryFunctionProperties(

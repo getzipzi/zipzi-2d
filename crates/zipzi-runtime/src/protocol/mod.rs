@@ -194,6 +194,7 @@ impl Protocol {
             "function_inspection",
             "function_values",
             "function_properties",
+            "function_table_readers",
             "function_bone_channels",
             "mesh_property_keys",
             "function_slot_color",
