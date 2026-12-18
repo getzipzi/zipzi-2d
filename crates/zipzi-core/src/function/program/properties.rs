@@ -286,6 +286,38 @@ impl DocumentState {
         p: &FunctionProgram,
         address: &PropertyAddress,
     ) -> Result<PropertySlot, Status> {
+        if let PropertyAddress::State {
+            key: PropertyKey::PartOpacity { part },
+            application,
+            blend: None,
+        } = address
+        {
+            self.part(part)
+                .ok_or_else(|| Status::error("MISSING_PART", part))?;
+            let parameter = self
+                .real_parameter_for_part(part)
+                .ok_or_else(|| Status::error("POSE_PLAYBACK_REQUIRED", part))?;
+            self.builder().authoring_unlocked(part)?;
+            if application.is_none()
+                && p.instances().get(CHARACTER_INSTANCE).is_some_and(|i| {
+                    i.applications
+                        .iter()
+                        .any(|a| a.target.control_id() == Some(&parameter.id))
+                })
+            {
+                return Err(Status::error("BINDING_CONFLICT", part));
+            }
+            return self.resolve_property(
+                p,
+                &PropertyAddress::State {
+                    key: PropertyKey::Parameter {
+                        parameter: parameter.id.clone(),
+                    },
+                    application: application.clone(),
+                    blend: Some(crate::document::ExpressionBlend::Overwrite),
+                },
+            );
+        }
         let mut slot = PropertySlot {
             address: address.clone(),
             unit: Unit::Control,

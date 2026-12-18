@@ -535,7 +535,10 @@ impl TimelineProjection {
                 );
             }
         }
-        for id in model.part_order() {
+        for d in &properties {
+            let PropertyKey::PartOpacity { part: id } = &d.key else {
+                continue;
+            };
             let part = model.part(id).unwrap();
             result.add_channel(
                 &mut tracks_by_channel,
@@ -543,8 +546,8 @@ impl TimelineProjection {
                 part.name.clone(),
                 part.runtime_id.clone(),
                 Some((0., 1.)),
-                1.,
-                if model.pose().is_none() {
+                d.neutral.unwrap_or(1.),
+                if d.diagnostic.is_some() {
                     vec![TimelineDiagnostic::PartOpacityWithoutPose]
                 } else {
                     vec![]
@@ -590,8 +593,11 @@ impl TimelineProjection {
             }
         }
         for property in &properties {
-            if property.unavailable == Some("OBJECT_LOCKED") {
-                if let Some(index) = result.channel_index(&property.key.clone().into()) {
+            if let Some(index) = result.channel_index(&property.key.clone().into()) {
+                if property.unavailable == Some("OBJECT_LOCKED")
+                    || (property.unavailable == Some("BINDING_CONFLICT")
+                        && result.channels[index].tracks.is_empty())
+                {
                     Arc::make_mut(&mut result.channels)
                         .update(index, |channel| channel.editable = false);
                 }

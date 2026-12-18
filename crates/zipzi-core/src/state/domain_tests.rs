@@ -1397,3 +1397,77 @@ fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
                 + 2 * std::mem::size_of::<crate::function::FunctionDef>()
     );
 }
+
+#[test]
+fn part_opacity_resolves_real_parameter_and_guards_new_aliases() {
+    use crate::function::{PropertyAddress, PropertyKey as K};
+    let part = K::PartOpacity { part: id(2) };
+    let parameter = K::Parameter { parameter: id(4) };
+    let setup = || {
+        let mut input = owned();
+        input.parts[0].runtime_id = input.parameters[0].runtime_id.clone();
+        input
+    };
+    let state = DocumentState::from_owned(setup()).unwrap();
+    let mut input = setup();
+    let list = state.properties(PropertyHost::Motion(&id(30))).unwrap();
+    let alias = list.iter().find(|d| d.key == part).unwrap();
+    assert_eq!(alias.resolved.as_ref(), Some(&parameter));
+    assert_eq!(alias.unavailable, Some("BINDING_CONFLICT"));
+    assert_eq!(alias.applications, [id(31)]);
+    let slot = state
+        .property_slot(&PropertyAddress::State {
+            key: part.clone(),
+            application: None,
+            blend: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(slot.address,PropertyAddress::State{key,blend:Some(ExpressionBlend::Overwrite),..}if key==parameter)
+    );
+    let mut alias = input.motions[0].tracks[0].clone();
+    alias.id = id(71);
+    alias.initial.id = id(72);
+    alias.segments = Arc::new(vec![]);
+    alias.target = MotionTrackTarget::Property { key: part.clone() };
+    input.motions[0].push_curve_track(alias);
+    let mut b = state.builder();
+    assert_eq!(
+        b.replace_authored_motion(input.motions[0].clone())
+            .unwrap_err()
+            .code,
+        "BINDING_CONFLICT"
+    );
+    // Previous order is preserved when importing a file that already has both.
+    let imported = DocumentState::from_owned(input).unwrap();
+    let mut clip = imported.motion(&id(30)).unwrap().clone();
+    clip.tracks[1].initial.value = 0.25;
+    let mut b = imported.builder();
+    b.replace_authored_motion(clip).unwrap();
+    b.freeze().unwrap();
+}
+
+#[test]
+fn part_opacity_virtual_channel_reports_missing_pose_host() {
+    use crate::function::PropertyKey as K;
+    let mut input = owned();
+    input.pose = None;
+    let state = DocumentState::from_owned(input).unwrap();
+    for (host, reason) in [
+        (
+            PropertyHost::Parameter(&id(4)),
+            Some("POSE_PLAYBACK_REQUIRED"),
+        ),
+        (PropertyHost::Motion(&id(30)), None),
+    ] {
+        let d = state
+            .properties(host)
+            .unwrap()
+            .into_iter()
+            .find(|d| matches!(d.key, K::PartOpacity { .. }))
+            .unwrap();
+        assert_eq!(d.unavailable, reason);
+        assert_eq!(d.diagnostic, Some("PART_OPACITY_WITHOUT_POSE"));
+        assert!(d.resolved.is_none());
+    }
+}

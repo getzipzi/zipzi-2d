@@ -80,6 +80,16 @@ fn property(
             Unit::Control,
             1.,
         ),
+        StateProperty::PartOpacity { part } => {
+            let p = model.real_parameter_for_part(part)?;
+            (
+                format!("{} · Opacity", model.part(part)?.name),
+                p.runtime_id.clone(),
+                (p.minimum, p.maximum),
+                Unit::Control,
+                p.default_value,
+            )
+        }
         StateProperty::Parameter { parameter: id } => {
             let p = model.parameter(id)?;
             let (range, unit, neutral) = match blend {

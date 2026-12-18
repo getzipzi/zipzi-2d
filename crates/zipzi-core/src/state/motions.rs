@@ -392,8 +392,66 @@ impl DocumentBuilder {
             }
         })
     }
+    // Imported tracks retain their authored ordering. Only a newly routed
+    // track may introduce a conflict between two spellings of one input.
+    fn check_part_aliases(&self, clip: &MotionClip) -> Result<(), Status> {
+        use crate::document::MotionTrackTarget::Property;
+        use crate::function::PropertyKey as K;
+        if !clip.tracks.iter().any(|t| {
+            matches!(
+                t.target,
+                Property {
+                    key: K::PartOpacity { .. }
+                }
+            )
+        }) {
+            return Ok(());
+        }
+        let old = self.motion(&clip.id);
+        let previous = old
+            .into_iter()
+            .flat_map(|c| &c.tracks)
+            .map(|t| (&t.id, &t.target))
+            .collect::<std::collections::HashMap<_, _>>();
+        #[derive(Default)]
+        struct Writers {
+            direct: bool,
+            part: bool,
+            changed: bool,
+        }
+        let mut writers = std::collections::HashMap::<_, Writers>::new();
+        for t in &clip.tracks {
+            let (p, via_part) = match &t.target {
+                Property {
+                    key: K::Parameter { parameter },
+                } => (parameter, false),
+                Property {
+                    key: K::PartOpacity { part },
+                } => {
+                    let Some(parameter) = self
+                        .part(part)
+                        .and_then(|part| self.content.parameter_runtime_ids.get(&part.runtime_id))
+                    else {
+                        continue;
+                    };
+                    (parameter, true)
+                }
+                _ => continue,
+            };
+            let entry = writers.entry(p).or_default();
+            entry.direct |= !via_part;
+            entry.part |= via_part;
+            entry.changed |= previous.get(&t.id).copied() != Some(&t.target);
+            if entry.changed && entry.part && entry.direct {
+                return Err(Status::error("BINDING_CONFLICT", p));
+            }
+        }
+        Ok(())
+    }
+
     pub fn create_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
         self.write(|this| {
+            this.check_part_aliases(&clip)?;
             this.content.model().validate_motion_unlocked(&clip)?;
             let id = clip.id.clone();
             this.create_motion(clip)?;
@@ -414,6 +472,7 @@ impl DocumentBuilder {
             let old = this
                 .motion(&clip.id)
                 .ok_or_else(|| Status::error("MISSING_MOTION", &clip.id))?;
+            this.check_part_aliases(&clip)?;
             this.content.model().validate_motion_unlocked(&clip)?;
             if !this.editor_state().objects.is_empty() {
                 let mut candidates: HashSet<_> = clip_ids(old)
@@ -503,6 +562,7 @@ impl DocumentBuilder {
                     }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
                     (Some(old), Some(clip)) if old != clip.as_ref() => {
+                        this.check_part_aliases(clip)?;
                         replacements.push(clip.as_ref().clone());
                     }
                     _ => {}

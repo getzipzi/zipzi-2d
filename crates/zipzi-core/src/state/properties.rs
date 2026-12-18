@@ -10,6 +10,9 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Serialize)]
 pub struct PropertyDescriptor {
     pub key: PropertyKey,
+    /// Actual write address when Part.Opacity is a real parameter.
+    pub resolved: Option<PropertyKey>,
+    pub diagnostic: Option<&'static str>,
     pub unit: Option<Unit>,
     pub contribution: Contribution,
     pub neutral: Option<f32>,
@@ -81,6 +84,20 @@ impl DocumentState {
                 record(&track.application);
             }
         }
+        let mut aliases = HashMap::new();
+        for part in self.part_order() {
+            if let Some(parameter) = self.real_parameter_for_part(part) {
+                let k = K::PartOpacity { part: part.clone() };
+                let p = K::Parameter {
+                    parameter: parameter.id.clone(),
+                };
+                let a = writers.get(&k).cloned().unwrap_or_default();
+                let b = writers.get(&p).cloned().unwrap_or_default();
+                aliases.insert(k.clone(), p.clone());
+                writers.entry(k).or_default().extend(b);
+                writers.entry(p).or_default().extend(a);
+            }
+        }
         let model = self.content.model();
         let mut properties = Vec::new();
         let mut push = |key: PropertyKey,
@@ -96,9 +113,25 @@ impl DocumentState {
                         ..
                     }
                 );
-            let unavailable = if key
-                .object()
+            let resolved = aliases.remove(&key);
+            let virtual_part = matches!(key, K::PartOpacity { .. }) && resolved.is_none();
+            let diagnostic =
+                (virtual_part && self.pose().is_none()).then_some("PART_OPACITY_WITHOUT_POSE");
+            let unavailable = if virtual_part && axis.is_some() {
+                Some("POSE_PLAYBACK_REQUIRED")
+            } else if resolved
+                .as_ref()
+                .and_then(|k| k.object())
+                .is_some_and(|id| Some(id) == axis)
+            {
+                Some("FUNCTION_CYCLE")
+            } else if resolved
+                .as_ref()
+                .and_then(|k| k.object())
                 .is_some_and(|id| model.authoring_unlocked(id).is_err())
+                || key
+                    .object()
+                    .is_some_and(|id| model.authoring_unlocked(id).is_err())
                 || (axis.is_none() && self.editor_state().get(owner).locked)
             {
                 Some("OBJECT_LOCKED")
@@ -116,6 +149,8 @@ impl DocumentState {
                 None
             };
             properties.push(PropertyDescriptor {
+                resolved,
+                diagnostic,
                 absolute_application: absolute.remove(&key),
                 key,
                 unit,
@@ -160,6 +195,17 @@ impl DocumentState {
         }
         let mut push = |key, unit, mode, neutral| push(key, Some(unit), mode, Some(neutral));
         push(K::ModelOpacity, Unit::Control, Absolute, 1.);
+        for part in self.part_order() {
+            let v = self
+                .real_parameter_for_part(part)
+                .map_or(1., |p| p.default_value);
+            push(
+                K::PartOpacity { part: part.clone() },
+                Unit::Control,
+                Absolute,
+                v,
+            );
+        }
         for parameter in self.ordered_parameter_ids() {
             let default = self.parameter(&parameter).unwrap().default_value;
             let (mode, neutral) = if axis.is_some() {
