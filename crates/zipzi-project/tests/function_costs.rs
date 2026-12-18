@@ -610,3 +610,47 @@ fn grid_mesh_reorder() {
     });
     assert!(result.outputs.values().all(|col| col.cells() == 48 * 48));
 }
+
+#[test]
+fn grid_face_opacity_publish_and_sample() {
+    let doc = support::load_native(include_bytes!(
+        "../../../fixtures/function/calls/face-v53.zipzi"
+    ))
+    .unwrap();
+    let id = &doc.binding_order()[0];
+    let table = &doc.mesh_shape(id).unwrap().definition;
+    let address = GridLayout::new(&table.axes).address(8).unwrap();
+    let changed = measure_edit("Face Opacity only, through publication", || {
+        let mut b = doc.builder();
+        b.edit_function(FunctionEdit::SetColumnScalar {
+            application: format!("{id}/opacity"),
+            samples: address.clone(),
+            value: 0.5,
+        })
+        .unwrap();
+        b.freeze().unwrap().state
+    });
+    let edited = &changed.mesh_shape(id).unwrap().definition;
+    assert!(Arc::ptr_eq(&table.axes, &edited.axes));
+    let Column::Positions { values: before, .. } = &table.outputs["positions"] else {
+        panic!()
+    };
+    let Column::Positions { values: after, .. } = &edited.outputs["positions"] else {
+        panic!()
+    };
+    assert!(Arc::ptr_eq(before, after));
+    let preview: zipzi_core::PreviewValues = doc
+        .parameter_order()
+        .iter()
+        .map(|p| (p.clone(), 15.))
+        .collect();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let mut sample = || {
+        zipzi_core::evaluate_frame(&changed, &preview, &mut frame)
+            .into_result()
+            .unwrap()
+    };
+    sample();
+    report("Face 9 columns", sample);
+    assert_eq!(frame.drawables[0].opacity, 0.875);
+}

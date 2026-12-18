@@ -15,6 +15,7 @@ pub(super) fn evaluate(
     slot_appearance: Option<&crate::skeleton::RigPoseChannels>,
     controls: Option<&crate::function::ControlFrame>,
     motion: Option<&std::collections::BTreeMap<String, [f32; 7]>>,
+    mut functions: Option<&mut crate::skeleton::RigFunctionTrace>,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let layout = &prepared.layout;
@@ -288,6 +289,19 @@ pub(super) fn evaluate(
                     if let Some(t) = trace.as_deref_mut() {
                         t.stage("parameter_deform", &d.positions);
                     }
+                }
+            }
+            if let Some(t) = functions.as_deref_mut() {
+                let channels = crate::document::MeshAppearanceChannel::ALL.map(|ch| {
+                    let i = ch as usize;
+                    let from_group = sel_ref.enabled
+                        && !sel_ref.indices.is_empty()
+                        && b.is_some_and(|r| r.columns.components[i].is_some());
+                    let from_private = absolute.get(id.as_str()).is_some_and(|v| v[i].is_some());
+                    (from_group || from_private).then(|| ch.get(appearance))
+                });
+                if channels.iter().any(Option::is_some) {
+                    t.mesh_scalars.insert(id.clone(), channels);
                 }
             }
             let character_offsets = offsets.get(id.as_str());

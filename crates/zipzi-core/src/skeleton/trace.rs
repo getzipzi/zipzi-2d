@@ -8,6 +8,10 @@ pub struct RigFunctionTrace {
     #[serde(skip)]
     pub discrete: Vec<DiscreteWrite>,
     #[serde(skip)]
+    pub shape_scalars: Vec<ShapeScalarWrite>,
+    #[serde(skip)]
+    pub mesh_scalars: std::collections::HashMap<String, [Option<f32>; 7]>,
+    #[serde(skip)]
     pub slot_colors: Vec<SlotColorWrite>,
     #[serde(skip)]
     pub slider_frames: std::collections::BTreeMap<usize, DiscreteWrite>,
@@ -24,6 +28,14 @@ pub struct RigFunctionTrace {
     pub(super) path_points: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShapeScalarWrite {
+    pub application: String,
+    pub before: Option<f32>,
+    pub value: f32,
+    pub after: Option<f32>,
 }
 
 #[derive(Debug, Clone)]

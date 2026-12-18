@@ -61,10 +61,23 @@ pub(crate) fn apply_motion_tracks(
             .iter()
             .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
     };
-    let mut warp = |id: &str, keys: &[zipzi_core::skeleton::WarpKey], t: f32| {
+    let mut warp = |record: &str, id: &str, keys: &[zipzi_core::skeleton::WarpKey], t: f32| {
         let Some(mut points) = zipzi_core::skeleton::WarpKey::sample(keys, t) else {
             return;
         };
+        if let Some((observer, activation)) = &mut trace {
+            observer.write(
+                zipzi_core::function::SourceKind::Motion,
+                &clip.id,
+                record,
+                crate::Contribution {
+                    activation: Some(*activation),
+                    elapsed: Some(t),
+                    weight: Some(motion_weight),
+                    ..Default::default()
+                },
+            );
+        }
         let current = &mut snapshot
             .scene_offsets
             .entry(id.to_owned())
@@ -88,7 +101,7 @@ pub(crate) fn apply_motion_tracks(
     if let Some(s) = &clip.skeletal {
         for (id, track) in &s.channels.warps {
             if filter.is_none_or(|f| f.includes_track(&track.id)) {
-                warp(id, &track.keys, time);
+                warp(&track.id, id, &track.keys, time);
             }
         }
     }
@@ -107,7 +120,7 @@ pub(crate) fn apply_motion_tracks(
                 .function_program()
                 .and_then(|p| p.definition(&sample.definition))
             {
-                warp(deformer, keys, *seconds);
+                warp(&app.id, deformer, keys, *seconds);
             }
         }
     }

@@ -441,6 +441,12 @@ fn evaluate_into(
             }
         }
     }
+    let mut functions = match &capture {
+        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => {
+            Some(crate::skeleton::RigFunctionTrace::default())
+        }
+        _ => None,
+    };
     if let Some(model) = doc.character_calls() {
         use crate::function::CHARACTER_INSTANCE;
         let include = |app: &crate::function::Application| matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some());
@@ -464,11 +470,19 @@ fn evaluate_into(
                 if let (crate::function::Target::Property { key, .. }, Some(value)) =
                     (&app.target, sample.scalar())
                 {
-                    state
+                    let change = state
                         .scene
                         .entry(key.object().unwrap().to_owned())
                         .or_default()
                         .blend(key, value, 1.);
+                    if let (Some(t), Some((before, after))) = (&mut functions, change) {
+                        t.shape_scalars.push(crate::skeleton::ShapeScalarWrite {
+                            application: app.id.clone(),
+                            before,
+                            value,
+                            after,
+                        });
+                    }
                 }
             }
         }
@@ -512,10 +526,6 @@ fn evaluate_into(
         }
     } else {
         pose
-    };
-    let mut functions = match &capture {
-        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
-        _ => None,
     };
     let driven = match super::bones::character_inputs(
         doc,
@@ -648,6 +658,7 @@ fn evaluate_into(
         appearance,
         controls,
         pose.mesh_offsets,
+        functions.as_mut(),
         &mut state,
     );
     if !status.is_ok() {

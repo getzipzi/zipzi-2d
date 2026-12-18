@@ -282,6 +282,14 @@ impl FunctionTrace {
                     | K::Attachment
                     | K::Sequence
             ) || s.mesh_channel.is_some()
+                || s.kind == K::Shape
+                    && s.property.as_ref().is_some_and(|key| {
+                        key.scene_scalar().is_some()
+                            || matches!(
+                                key,
+                                zipzi_core::function::PropertyKey::MeshAppearance { .. }
+                            )
+                    })
                 || (s.kind == K::Motion && s.channel.is_none())
                 || matches!(
                     s.channel,
@@ -340,6 +348,47 @@ impl FunctionTrace {
     }
 
     pub(crate) fn rig_writes(&mut self, mut trace: zipzi_core::skeleton::RigFunctionTrace) {
+        for write in std::mem::take(&mut trace.shape_scalars) {
+            self.write(
+                K::Shape,
+                zipzi_core::function::CHARACTER_INSTANCE,
+                &write.application,
+                Contribution {
+                    value: Some(write.value),
+                    before: write.before,
+                    after: write.after,
+                    weight: Some(1.),
+                    ..Default::default()
+                },
+            );
+        }
+        for i in 0..self.sources.len() {
+            let source = &self.sources[i];
+            if source.kind != K::Shape
+                || source.mesh_channel.is_some()
+                || source.status != SourceStatus::Available
+            {
+                continue;
+            }
+            if let Some(zipzi_core::function::PropertyKey::MeshAppearance { mesh, channel }) =
+                &source.property
+            {
+                if let Some(value) = trace
+                    .mesh_scalars
+                    .get(mesh)
+                    .and_then(|a| a[*channel as usize])
+                {
+                    self.push(Contribution {
+                        source: i,
+                        value: Some(value),
+                        after: Some(value),
+                        weight: Some(1.),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        trace.mesh_scalars.clear();
         for write in std::mem::take(&mut trace.discrete) {
             let kind = match write.value {
                 zipzi_core::skeleton::DiscreteValue::SlotOrder { .. }
@@ -546,8 +595,13 @@ impl FunctionTrace {
             match source.kind {
                 K::Shape
                     if source.mesh_channel.is_none()
-                        && source.property
-                            != Some(zipzi_core::function::PropertyKey::ModelOpacity) =>
+                        && !source.property.as_ref().is_some_and(|key| {
+                            key.is_scene_output()
+                                || matches!(
+                                    key,
+                                    zipzi_core::function::PropertyKey::MeshAppearance { .. }
+                                )
+                        }) =>
                 {
                     for j in 0..source.inputs.len() {
                         let value = s.parameters.get(&self.sources[i].inputs[j]).copied();

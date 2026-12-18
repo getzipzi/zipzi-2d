@@ -181,6 +181,25 @@ fn property_catalog_agrees_across_hosts_and_traces() {
         .into_iter()
         .find(|p| p.key == nose)
         .unwrap();
+    for doc in [&face, &detached] {
+        let mut preview = zipzi_animation::MotionPreview::new(doc);
+        let trace = preview
+            .seek_with_trace(0., &face.mesh_order()[0], |_, _| true)
+            .unwrap();
+        let source = trace
+            .sources
+            .iter()
+            .position(|s| s.record == absolute)
+            .unwrap();
+        let hits: Vec<_> = trace
+            .contributions
+            .iter()
+            .filter(|e| e.source == source)
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].value, Some(1.));
+        assert_eq!(hits[0].weight, Some(1.));
+    }
     assert_eq!(independent.absolute_application, Some(absolute));
     assert_eq!(independent.unavailable, None);
     assert!(independent.applications.is_empty());
@@ -807,6 +826,18 @@ fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
         state = loaded.document;
         resources = loaded.resources;
         assert_eq!(state.motion(&id).unwrap(), &clip);
+        let mut playback = zipzi_animation::MotionPreview::new(&state);
+        let trace = playback
+            .seek_with_trace(0., &deformer, |_, _| true)
+            .unwrap();
+        assert!(trace
+            .contributions
+            .iter()
+            .any(
+                |c| trace.sources[c.source].property == Some(channel(R::Angle))
+                    && c.value == Some(45.)
+                    && c.weight == Some(1.)
+            ));
         let mut preview = zipzi_animation::MotionEditingPreview::new(&state);
         assert_eq!(
             preview.sample(Some(&id), 0.).unwrap().scene_offsets[&deformer].scale,
