@@ -247,6 +247,11 @@ impl Commands<'_> {
                     track_id,
                     key,
                 } => workspace.write_sequence_key(document, &mesh, track_id, key)?,
+                E::WriteDrawOrder {
+                    member,
+                    time,
+                    value,
+                } => workspace.write_draw_order(document, &member, time, value)?,
                 E::WriteSlotAttachment {
                     slot,
                     placeholder_id,

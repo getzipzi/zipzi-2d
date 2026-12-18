@@ -226,9 +226,12 @@ impl DocumentBuilder {
         let mut others = BTreeSet::new();
         for instance in program.instances().values() {
             for app in &instance.applications {
-                let Target::Timeline {
+                let (Target::Timeline {
                     channel: TimelineTarget::Sequence { attachment },
-                } = &app.target
+                }
+                | Target::Steps {
+                    property: crate::function::StepTarget::Sequence { mesh: attachment },
+                }) = &app.target
                 else {
                     continue;
                 };
@@ -260,6 +263,30 @@ impl DocumentBuilder {
         }
         let mut library = Vec::new();
         for leaf in affected {
+            if let Some(FunctionDef::Steps(track)) = program.definition(leaf) {
+                let mut next = track.clone();
+                for k in &mut next.keys {
+                    let crate::function::StepValue::Sequence { frame } = &mut k.value else {
+                        return Err(Status::error("INVALID_SEQUENCE_SOURCE", leaf));
+                    };
+                    let Some(dest) = map.get(*frame) else {
+                        continue;
+                    };
+                    let index =
+                        dest.ok_or_else(|| Status::error("SEQUENCE_FRAME_IN_USE", &k.id))?;
+                    if index != *frame {
+                        if others.contains(leaf) {
+                            return Err(Status::error("SHARED_SEQUENCE_CONFLICT", leaf));
+                        }
+                        self.authoring_unlocked(&k.id)?;
+                        *frame = index;
+                    }
+                }
+                if next != *track {
+                    library.push((leaf, FunctionDef::Steps(next)))
+                }
+                continue;
+            }
             let Some(FunctionDef::Timeline(Timeline::Sequence(keys))) = program.definition(leaf)
             else {
                 return Err(Status::error("INVALID_SEQUENCE_SOURCE", leaf));
@@ -296,15 +323,13 @@ impl DocumentBuilder {
                     .keys = next;
                 self.replace_authored_motion(clip)?;
             } else {
-                library.push((leaf, next));
+                library.push((leaf, FunctionDef::Timeline(Timeline::Sequence(next))));
             }
         }
         if !library.is_empty() {
             self.edit_functions(|graph, _| {
                 for (leaf, keys) in library {
-                    graph
-                        .functions
-                        .insert(leaf.into(), FunctionDef::Timeline(Timeline::Sequence(keys)));
+                    graph.functions.insert(leaf.into(), keys);
                 }
                 Ok(())
             })?;

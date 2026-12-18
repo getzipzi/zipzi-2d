@@ -348,6 +348,13 @@ pub enum MotionCurveEdit {
         /// Playback mode, offset and timing in clip-local seconds.
         key: crate::skeleton::SequenceKey,
     },
+    /// Change one slot or independent mesh in the shared order key.
+    /// New keys copy the preceding record. None clears just this priority.
+    WriteDrawOrder {
+        member: String,
+        time: f32,
+        value: Option<i32>,
+    },
     /// Select a Slot placeholder at clip-local seconds. None writes a hide key.
     /// An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
     WriteSlotAttachment {

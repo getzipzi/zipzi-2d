@@ -300,6 +300,146 @@ impl FunctionEditor {
                                 .update(cx, |this, cx| this.insert_cell(Some((source, n)), w, cx));
                         }
                     });
+                let choice = (|| {
+                    use super::calls::{Address, Field, confirm};
+                    use zipzi_core::function::{
+                        FunctionEdit as E, StepTarget as T, StepValue as V,
+                    };
+                    if row.kind != zipzi_editor_core::ParameterGridKind::Steps {
+                        return None;
+                    }
+                    let host = self.owner.upgrade()?;
+                    let editor = &host.read(cx).editor;
+                    let model = editor.document()?.skeletal_document();
+                    let (edit, active) = row.step_edit(&model, cursor)?;
+                    let E::SetStep {
+                        property, value, ..
+                    } = &edit
+                    else {
+                        return None;
+                    };
+                    let address = Address {
+                        parameter_source: Some(source),
+                        target: editor.inspection_context_token()?,
+                        document,
+                        view: view.context.clone().into(),
+                        at: cursor,
+                        revision: model.content_id(),
+                    };
+                    let owner = self.owner.clone();
+                    let label = row.label.clone();
+                    let button =
+                        Button::new(SharedString::from(format!("step-value-{}", row.binding)))
+                            .xsmall()
+                            .ghost()
+                            .disabled(view.linked_preview || row_locked);
+                    let display = |v: String| if active { v } else { "—".into() };
+                    let button = match (property, value) {
+                        (T::Attachment { slot }, V::Attachment { placeholder_id }) => {
+                            let slot = model.slot(slot)?;
+                            let name = slot
+                                .placeholders
+                                .iter()
+                                .find(|p| Some(&p.id) == placeholder_id.as_ref())
+                                .map(|p| p.name.clone())
+                                .unwrap_or_else(|| "∅".into());
+                            let choices = std::iter::once((None, "∅".to_string()))
+                                .chain(
+                                    slot.placeholders
+                                        .iter()
+                                        .map(|p| (Some(p.id.clone()), p.name.clone())),
+                                )
+                                .collect::<Vec<_>>();
+                            button
+                                .label(display(name))
+                                .max_w(compact::rem(96.))
+                                .overflow_hidden()
+                                .dropdown_menu(move |menu, _, _| {
+                                    let mut menu = compact::menu(menu).scrollable(true);
+                                    for (id, name) in &choices {
+                                        let (owner, address, name) =
+                                            (owner.clone(), address.clone(), name.clone());
+                                        let mut next = edit.clone();
+                                        if let E::SetStep { value, .. } = &mut next {
+                                            *value = V::Attachment {
+                                                placeholder_id: id.clone(),
+                                            };
+                                        }
+                                        let key = SharedString::from(format!(
+                                            "step-attachment-{}",
+                                            id.as_deref().unwrap_or("hide")
+                                        ));
+                                        menu = menu.item(
+                                            PopupMenuItem::element(move |_, _| {
+                                                div()
+                                                    .id(key.clone())
+                                                    .test_support()
+                                                    .child(name.clone())
+                                            })
+                                            .on_click(move |_, w, cx| {
+                                                let next = next.clone();
+                                                confirm(
+                                                    owner.clone(),
+                                                    address.clone(),
+                                                    String::new(),
+                                                    String::new(),
+                                                    Field::Immediate,
+                                                    move |_| Ok(next.clone()),
+                                                    w,
+                                                    cx,
+                                                );
+                                            }),
+                                        );
+                                    }
+                                    menu
+                                })
+                                .into_any_element()
+                        }
+                        (_, V::Order { .. } | V::Sequence { .. }) => {
+                            let (text, is_frame) = match value {
+                                V::Order { value } => (value.to_string(), false),
+                                V::Sequence { frame } => (frame.to_string(), true),
+                                _ => unreachable!(),
+                            };
+                            button
+                                .label(display(if is_frame {
+                                    format!("#{text}")
+                                } else {
+                                    text.clone()
+                                }))
+                                .on_click(move |_, w, cx| {
+                                    let edit = edit.clone();
+                                    confirm(
+                                        owner.clone(),
+                                        address.clone(),
+                                        label.clone(),
+                                        String::new(),
+                                        Field::Name(text.clone()),
+                                        move |s| {
+                                            let mut edit = edit.clone();
+                                            if let E::SetStep { value, .. } = &mut edit {
+                                                *value = if is_frame {
+                                                    V::Sequence {
+                                                        frame: s.trim().parse()?,
+                                                    }
+                                                } else {
+                                                    V::Order {
+                                                        value: s.trim().parse()?,
+                                                    }
+                                                };
+                                            }
+                                            Ok(edit)
+                                        },
+                                        w,
+                                        cx,
+                                    );
+                                })
+                                .into_any_element()
+                        }
+                        _ => return None,
+                    };
+                    Some(button)
+                })();
                 let scalar = (|| {
                     use super::calls::{Address, Field, confirm};
                     use zipzi_core::function::{FunctionDef, FunctionEdit, GridLayout};
@@ -436,6 +576,7 @@ impl FunctionEditor {
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
+                                    .children(choice)
                                     .children(scalar)
                                     .children(disconnect)
                                     .child(key),

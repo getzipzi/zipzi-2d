@@ -66,6 +66,8 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey)
 - [zipzi.values.FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey)
 - [zipzi.values.FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput)
+- [zipzi.values.FunctionEditSetStep](values-common.md#zipzi-values-functioneditsetstep)
+- [zipzi.values.FunctionEditRemoveStep](values-common.md#zipzi-values-functioneditremovestep)
 - [zipzi.values.FunctionEditSetSlotColor](values-common.md#zipzi-values-functioneditsetslotcolor)
 - [zipzi.values.FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput)
 - [zipzi.values.FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol)
@@ -120,6 +122,15 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SolverSourceParameter](values-common.md#zipzi-values-solversourceparameter)
 - [zipzi.values.SolverSourceConstant](values-common.md#zipzi-values-solversourceconstant)
 - [zipzi.values.Status](values-common.md#zipzi-values-status)
+- [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+- [zipzi.values.StepTargetAttachment](values-common.md#zipzi-values-steptargetattachment)
+- [zipzi.values.StepTargetSequence](values-common.md#zipzi-values-steptargetsequence)
+- [zipzi.values.StepTargetSlotOrder](values-common.md#zipzi-values-steptargetslotorder)
+- [zipzi.values.StepTargetMeshOrder](values-common.md#zipzi-values-steptargetmeshorder)
+- [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+- [zipzi.values.StepValueAttachment](values-common.md#zipzi-values-stepvalueattachment)
+- [zipzi.values.StepValueSequence](values-common.md#zipzi-values-stepvaluesequence)
+- [zipzi.values.StepValueOrder](values-common.md#zipzi-values-stepvalueorder)
 - [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
@@ -630,7 +641,7 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid), [FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid), [FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell), [FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid), [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes), [FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample), [FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetSlotColor](values-common.md#zipzi-values-functioneditsetslotcolor), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone), [FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance), [FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance), [FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete), [FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression), [FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+Variants: [FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid), [FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid), [FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell), [FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid), [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes), [FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample), [FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetStep](values-common.md#zipzi-values-functioneditsetstep), [FunctionEditRemoveStep](values-common.md#zipzi-values-functioneditremovestep), [FunctionEditSetSlotColor](values-common.md#zipzi-values-functioneditsetslotcolor), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone), [FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance), [FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance), [FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete), [FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression), [FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
 
 <a id="zipzi-values-functioneditadddeformgrid"></a>
 
@@ -1133,6 +1144,43 @@ Re-export a child output from a reusable composite, without binding a scene targ
 | `id` | `str` | Required |  |
 | `call` | `str` | Required |  |
 | `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetstep"></a>
+
+## zipzi.values.FunctionEditSetStep
+
+```python
+class FunctionEditSetStep(FunctionEdit)
+```
+
+Insert or replace a single parameter selection, retaining an existing key ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `property` | `StepTarget` | Required |  |
+| `axis` | `str` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `StepValue` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget), [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-functioneditremovestep"></a>
+
+## zipzi.values.FunctionEditRemoveStep
+
+```python
+class FunctionEditRemoveStep(FunctionEdit)
+```
+
+Remove one key. Disconnect the application explicitly to remove the last key.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `key` | `str` | Required |  |
 
 Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 
@@ -2092,6 +2140,142 @@ Status contract value.
 | --- | --- | --- | --- |
 | `code` | `str` | Required |  |
 | `message` | `str` | Required |  |
+
+<a id="zipzi-values-steptarget"></a>
+
+## zipzi.values.StepTarget
+
+```python
+class StepTarget(Value)
+```
+
+A sparse selection in parameter space. No time, playback mode or event cursor.
+
+Variants: [StepTargetAttachment](values-common.md#zipzi-values-steptargetattachment), [StepTargetSequence](values-common.md#zipzi-values-steptargetsequence), [StepTargetSlotOrder](values-common.md#zipzi-values-steptargetslotorder), [StepTargetMeshOrder](values-common.md#zipzi-values-steptargetmeshorder)
+
+<a id="zipzi-values-steptargetattachment"></a>
+
+## zipzi.values.StepTargetAttachment
+
+```python
+class StepTargetAttachment(StepTarget)
+```
+
+Attachment variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetsequence"></a>
+
+## zipzi.values.StepTargetSequence
+
+```python
+class StepTargetSequence(StepTarget)
+```
+
+Sequence variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetslotorder"></a>
+
+## zipzi.values.StepTargetSlotOrder
+
+```python
+class StepTargetSlotOrder(StepTarget)
+```
+
+SlotOrder variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetmeshorder"></a>
+
+## zipzi.values.StepTargetMeshOrder
+
+```python
+class StepTargetMeshOrder(StepTarget)
+```
+
+MeshOrder variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-stepvalue"></a>
+
+## zipzi.values.StepValue
+
+```python
+class StepValue(Value)
+```
+
+StepValue variants; inspect subclasses for constructors.
+
+Variants: [StepValueAttachment](values-common.md#zipzi-values-stepvalueattachment), [StepValueSequence](values-common.md#zipzi-values-stepvaluesequence), [StepValueOrder](values-common.md#zipzi-values-stepvalueorder)
+
+<a id="zipzi-values-stepvalueattachment"></a>
+
+## zipzi.values.StepValueAttachment
+
+```python
+class StepValueAttachment(StepValue)
+```
+
+Attachment variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `placeholder_id` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-stepvaluesequence"></a>
+
+## zipzi.values.StepValueSequence
+
+```python
+class StepValueSequence(StepValue)
+```
+
+Sequence variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `frame` | `int` | Required |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-stepvalueorder"></a>
+
+## zipzi.values.StepValueOrder
+
+```python
+class StepValueOrder(StepValue)
+```
+
+Order variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `int` | Required |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
 
 <a id="zipzi-values-unit"></a>
 

@@ -544,6 +544,20 @@ class MotionBuilder:
         self._edit._uses_sequences = True
         return TrackRef(self.id, track)
 
+    def draw_order(self, member: Mesh | Slot, keys: Mapping[float, int | None]) -> None:
+        """Set one member at each frame. None clears it while preserving the others."""
+        self._edit._check(member, Mesh if isinstance(member, Mesh) else Slot)
+        commands = [
+            v.CommandMotionCurve(
+                clip=self.id,
+                edit=v.MotionCurveEditWriteDrawOrder(member=member.id, time=t, value=value),
+            )
+            for t, value in self._times(keys)
+        ]
+        self._reserve(("order", member.id))
+        self._extra.extend(commands)
+        self._edit._uses_steps = True
+
     def attachment(
         self, slot: Slot, keys: Mapping[float, Placeholder | None]
     ) -> TrackRef:
@@ -779,6 +793,7 @@ class Edit(_Graph):
         self._motions: dict[str, MotionBuilder] = {}
         self._tables: dict[str, v.CommandEditMeshSequence] = {}
         self._uses_sequences = False
+        self._uses_steps = False
         self._uses_mesh_properties = False
 
     def _check(self, ref: Ref, kind: type[Ref]) -> None:
@@ -906,6 +921,53 @@ class Edit(_Graph):
         if not isinstance(source, v.FunctionValueOutput):
             raise ValueError("Bind a character output")
         return source
+
+    def _step_track(
+        self, axis: Parameter | ParameterRef, target: v.StepTarget,
+        keys: Mapping[float, v.StepValue],
+    ) -> ApplicationRef:
+        self._parameter(axis)
+        id = _id()
+        edits = [
+            v.FunctionEditSetStep(
+                id=id, property=target, axis=axis.id,
+                coordinate=_range(x, axis.minimum, axis.maximum), value=value,
+            )
+            for x, value in _points(keys)
+        ]
+        self._graph.extend(edits)
+        self._uses_steps = True
+        return ApplicationRef(self.id, id)
+
+    def attachment(
+        self, slot: Slot, axis: Parameter | ParameterRef,
+        keys: Mapping[float, Placeholder | None],
+    ) -> ApplicationRef:
+        """Hold placeholders on a parameter axis. None explicitly hides the slot."""
+        self._check(slot, Slot)
+        return self._step_track(axis, v.StepTargetAttachment(slot=slot.id), {
+            x: v.StepValueAttachment(placeholder_id=self._placeholder(slot.id, p))
+            for x, p in keys.items()
+        })
+
+    def sequence_frames(
+        self, mesh: Mesh, axis: Parameter | ParameterRef, keys: Mapping[float, int]
+    ) -> ApplicationRef:
+        """Select zero-based frames directly on the shared sequence source."""
+        self._check(mesh, Mesh)
+        return self._step_track(axis, v.StepTargetSequence(mesh=mesh.sequence_source_id), {
+            x: v.StepValueSequence(frame=i) for x, i in keys.items()
+        })
+
+    def draw_order(
+        self, member: Mesh | Slot, axis: Parameter | ParameterRef, keys: Mapping[float, int]
+    ) -> ApplicationRef:
+        """Set stepped drawing priorities for one slot or independent mesh."""
+        self._check(member, Mesh if isinstance(member, Mesh) else Slot)
+        return self._step_track(axis, (
+            v.StepTargetSlotOrder(slot=member.id) if isinstance(member, Slot)
+            else v.StepTargetMeshOrder(mesh=member.id)
+        ), {x: v.StepValueOrder(value=n) for x, n in keys.items()})
 
     def drive_slot_color(
         self, slot: Slot, channel: v.SlotColorChannel, signal: Signal | None
@@ -1322,6 +1384,8 @@ class Edit(_Graph):
         if any(not d._exports for d in self._definitions):
             raise ValueError("Export each definition before applying")
         caps = yield m._session.runtime.capabilities
+        if self._uses_steps and "parameter_steps" not in caps:
+            raise SdkFailure("UNSUPPORTED_OPERATION", "parameter_steps")
         if self._uses_mesh_properties and "mesh_property_keys" not in caps:
             raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_property_keys")
         if self._uses_sequences and "mesh_sequences_v1" not in caps:

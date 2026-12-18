@@ -476,6 +476,45 @@ def motion(self, name: str, *, fps: float, end_frame: float) -> MotionBuilder:
 
 Related: [zipzi.animation.MotionBuilder](animation.md#zipzi-animation-motionbuilder)
 
+<a id="zipzi-animation-edit-attachment"></a>
+
+### zipzi.animation.Edit.attachment
+
+```python
+def attachment(self, slot: Slot, axis: Parameter | ParameterRef, keys: Mapping[float, Placeholder | None]) -> ApplicationRef:
+    ...
+```
+
+Hold placeholders on a parameter axis. None explicitly hides the slot.
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.animation.Placeholder](animation.md#zipzi-animation-placeholder), [zipzi.animation.Slot](animation.md#zipzi-animation-slot)
+
+<a id="zipzi-animation-edit-sequence_frames"></a>
+
+### zipzi.animation.Edit.sequence_frames
+
+```python
+def sequence_frames(self, mesh: Mesh, axis: Parameter | ParameterRef, keys: Mapping[float, int]) -> ApplicationRef:
+    ...
+```
+
+Select zero-based frames directly on the shared sequence source.
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref)
+
+<a id="zipzi-animation-edit-draw_order"></a>
+
+### zipzi.animation.Edit.draw_order
+
+```python
+def draw_order(self, member: Mesh | Slot, axis: Parameter | ParameterRef, keys: Mapping[float, int]) -> ApplicationRef:
+    ...
+```
+
+Set stepped drawing priorities for one slot or independent mesh.
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.animation.Slot](animation.md#zipzi-animation-slot)
+
 <a id="zipzi-animation-edit-drive_slot_color"></a>
 
 ### zipzi.animation.Edit.drive_slot_color
@@ -1263,6 +1302,19 @@ Write hold or playback steps by author frame. Linked members share a track.
 Key by author frame. Use mesh_sequences_v1. [Workflow](../frame-animation.md)
 
 Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.SequenceStep](animation.md#zipzi-animation-sequencestep), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref)
+
+<a id="zipzi-animation-motionbuilder-draw_order"></a>
+
+### zipzi.animation.MotionBuilder.draw_order
+
+```python
+def draw_order(self, member: Mesh | Slot, keys: Mapping[float, int | None]) -> None:
+    ...
+```
+
+Set one member at each frame. None clears it while preserving the others.
+
+Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Slot](animation.md#zipzi-animation-slot)
 
 <a id="zipzi-animation-motionbuilder-attachment"></a>
 

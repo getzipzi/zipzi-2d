@@ -482,7 +482,7 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
     };
     let joint = |kind, id: &str, target: &str, dimensions: usize| {
         (dimensions > 1).then(|| ParameterGridSource {
-            binding: Arc::new(crate::ObjectRef::new(kind, id)),
+            binding: Arc::new((Some(kind), id.into())),
             target: target.into(),
             selected: false,
             selection_size: 0,
@@ -559,6 +559,59 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
         }
     }
     if let Some(program) = model.function_program() {
+        use zipzi_core::function::{CHARACTER_INSTANCE as ROOT, FunctionDef, StepTrack, Target};
+        let calls = model
+            .function_calls(ROOT)
+            .map(|c| (c.id.as_str(), c))
+            .collect::<HashMap<_, _>>();
+        for app in model.function_applications(ROOT) {
+            let Ok(path) = program.output_path(ROOT, &app.output_id) else {
+                continue;
+            };
+            let [id] = path.as_slice() else { continue };
+            let Some(call) = calls.get(id.as_str()) else {
+                continue;
+            };
+            let (target, axes, name) = match (program.definition(&call.function_id), &app.target) {
+                (Some(FunctionDef::Steps(track)), Target::Steps { property }) => {
+                    if let Some(axis) = call.arguments.get(StepTrack::INPUT).and_then(|a| a.input())
+                    {
+                        let values = track.keys.iter().map(|k| k.coordinate).collect::<Vec<_>>();
+                        let label = crate::timeline::step_label(model, property);
+                        add_axis(
+                            axis,
+                            &values,
+                            property.object(),
+                            None,
+                            None,
+                            label.as_deref(),
+                        );
+                    }
+                    continue;
+                }
+                (Some(FunctionDef::DeformGrid(g)), _) if app.mesh_deform().is_some() => {
+                    (app.mesh_deform().unwrap(), &g.table.axes, "Deform".into())
+                }
+                (Some(FunctionDef::ScalarGrid(g)), _) if app.mesh_appearance().is_some() => {
+                    let (mesh, c) = app.mesh_appearance().unwrap();
+                    (mesh, &g.table.axes, format!("Δ {}", c.label()))
+                }
+                _ => continue,
+            };
+            let active = axes.iter().filter(|a| !a.unassigned).count();
+            let grid = (active > 1).then(|| ParameterGridSource {
+                binding: Arc::new((None, app.id.clone())),
+                target: target.into(),
+                selected: false,
+                selection_size: 0,
+            });
+            for axis in axes.iter().filter(|a| !a.unassigned) {
+                if let Some(input) = call.arguments.get(&axis.id).and_then(|a| a.input()) {
+                    let times = axis.samples.iter().map(|s| s.value).collect::<Vec<_>>();
+                    add_axis(input, &times, target, None, grid.as_ref(), Some(&name));
+                }
+            }
+        }
         for row in crate::timeline::projected_properties(model, None) {
             let Some(target) = row.property.channel.object() else {
                 continue;

@@ -13,6 +13,18 @@ impl GridCellEdit {
     ) -> Result<()> {
         let id = &self.row.binding;
         use crate::ParameterGridKind as Kind;
+        if self.row.kind == Kind::Steps {
+            ensure!(
+                opacity.is_none() && !self.row.extracted,
+                "Choose a local step track"
+            );
+            let (edit, _) = self
+                .row
+                .step_edit(&commands.read_document()?, self.coordinates[0].value)
+                .ok_or_else(|| anyhow::anyhow!("Missing step track"))?;
+            commands.edit_function(edit)?;
+            return Ok(());
+        }
         if let Kind::Appearance(_) = self.row.kind {
             ensure!(
                 opacity.is_none() && !self.row.extracted,
@@ -166,6 +178,13 @@ impl Document {
         self.commit_parameter_edits("Remove parameter sample", |commands| {
             for row in &plan.rows {
                 if let Some((kind, id)) = &row.independent {
+                    if *kind == crate::ParameterGridKind::Steps {
+                        commands.edit_function(zipzi_core::function::FunctionEdit::RemoveStep {
+                            id: id.clone(),
+                            key: row.sample.clone(),
+                        })?;
+                        continue;
+                    }
                     if matches!(kind, crate::ParameterGridKind::Appearance(_)) {
                         commands.edit_function(
                             zipzi_core::function::FunctionEdit::DeleteScalarSample {

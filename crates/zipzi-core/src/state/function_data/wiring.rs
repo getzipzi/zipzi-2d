@@ -86,6 +86,7 @@ impl FunctionWiring {
                             Some(
                                 FunctionDef::Composite(_)
                                     | FunctionDef::ScalarOp(_)
+                                    | FunctionDef::Steps(_)
                                     | FunctionDef::DeformGrid(_)
                                     | FunctionDef::ScalarGrid(_)
                                     | FunctionDef::Curve(_)
@@ -442,6 +443,7 @@ impl DocumentState {
                     &**d,
                     FunctionDef::Composite(_)
                         | FunctionDef::ScalarOp(_)
+                        | FunctionDef::Steps(_)
                         | FunctionDef::DeformGrid(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
@@ -492,7 +494,25 @@ impl DocumentState {
         }
         let program = self.compile_data(data)?;
         let mut discrete = BTreeMap::new();
+        let mut priorities = std::collections::HashSet::new();
         for app in self.function_applications(CHARACTER_INSTANCE) {
+            if let Target::Steps { property } = &app.target {
+                let address = property.object();
+                let conflict = match property {
+                    StepTarget::Sequence { mesh } => {
+                        if self.sequence_source(mesh)?.0 != mesh {
+                            return Err(Status::error("INVALID_SEQUENCE_SOURCE", mesh));
+                        }
+                        discrete.insert(address, &app.id).is_some()
+                    }
+                    StepTarget::Attachment { .. } => discrete.insert(address, &app.id).is_some(),
+                    _ => !priorities.insert(address),
+                };
+                if conflict {
+                    return Err(Status::error("BINDING_CONFLICT", address));
+                }
+                continue;
+            }
             if let Target::Timeline {
                 channel:
                     channel @ (TimelineTarget::Sequence { .. } | TimelineTarget::Attachment { .. }),

@@ -535,6 +535,25 @@ class FunctionEditExportOutput(FunctionEdit):
     output: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetStep(FunctionEdit):
+    """Insert or replace a single parameter selection, retaining an existing key ID.
+    """
+    _variant = 'set_step'
+    id: str
+    property: StepTarget
+    axis: str
+    coordinate: float
+    value: StepValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveStep(FunctionEdit):
+    """Remove one key. Disconnect the application explicitly to remove the last key.
+    """
+    _variant = 'remove_step'
+    id: str
+    key: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditSetSlotColor(FunctionEdit):
     """One component of the slot multiplier before motion and ordered sliders.
     """
@@ -1049,6 +1068,65 @@ class Status(Value):
     code: str
     message: str
 
+class StepTarget(Value):
+    """A sparse selection in parameter space. No time, playback mode or event cursor.
+    """
+    _type = 'StepTarget'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetAttachment(StepTarget):
+    """Attachment variant of StepTarget.
+    """
+    _variant = 'attachment'
+    slot: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetSequence(StepTarget):
+    """Sequence variant of StepTarget.
+    """
+    _variant = 'sequence'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetSlotOrder(StepTarget):
+    """SlotOrder variant of StepTarget.
+    """
+    _variant = 'slot_order'
+    slot: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetMeshOrder(StepTarget):
+    """MeshOrder variant of StepTarget.
+    """
+    _variant = 'mesh_order'
+    mesh: str
+
+class StepValue(Value):
+    """StepValue variants; inspect subclasses for constructors.
+    """
+    _type = 'StepValue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueAttachment(StepValue):
+    """Attachment variant of StepValue.
+    """
+    _variant = 'attachment'
+    placeholder_id: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueSequence(StepValue):
+    """Sequence variant of StepValue.
+    """
+    _variant = 'sequence'
+    frame: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueOrder(StepValue):
+    """Order variant of StepValue.
+    """
+    _variant = 'order'
+    value: int
+
 class Unit(StrEnum):
     """The unit travels with a value, including constants. A sampled weight is
     a single normalized scalar, distinct from a sparse vector of sample weights.
@@ -1111,22 +1189,25 @@ __all__ = [
     'FunctionEditInsertScalarSample', 'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample',
     'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
     'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
-    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput',
-    'FunctionEditApplyControl', 'FunctionEditApplyBone', 'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance',
-    'FunctionEditRemoveDiscrete', 'FunctionEditRemoveBone', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
-    'FunctionEditBoneKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression',
-    'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue',
-    'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath',
-    'InfluenceReport', 'Input', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBone', 'PropertyAddressMeshAppearance',
-    'PropertyAddressApplicationWeight', 'PropertyAddressSlotColor', 'PropertyAddressConstraint', 'PropertyAddressParameter',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'SolverSource',
-    'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetStep', 'FunctionEditRemoveStep',
+    'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditApplyBone',
+    'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveBone',
+    'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditBoneKey', 'FunctionEditMoveKey',
+    'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics',
+    'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve',
+    'FunctionOutput', 'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant',
+    'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'Input',
+    'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
+    'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument',
+    'PropertyAddressBone', 'PropertyAddressMeshAppearance', 'PropertyAddressApplicationWeight', 'PropertyAddressSlotColor',
+    'PropertyAddressConstraint', 'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished',
+    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
+    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
+    'SolverSourceConstant', 'Status', 'StepTarget', 'StepTargetAttachment',
+    'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue',
+    'StepValueAttachment', 'StepValueSequence', 'StepValueOrder', 'Unit',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
+    'ConstraintKindFunction', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

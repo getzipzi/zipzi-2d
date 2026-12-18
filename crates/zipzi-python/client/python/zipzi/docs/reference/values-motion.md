@@ -50,6 +50,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
 - [zipzi.values.MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey)
+- [zipzi.values.MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder)
 - [zipzi.values.MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment)
 - [zipzi.values.MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
@@ -733,7 +734,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey), [MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -835,6 +836,25 @@ Use clip-local seconds for key times. [Workflow](../frame-animation.md)
 | `key` | `SequenceKey` | Required | Playback mode, offset and timing in clip-local seconds. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+
+<a id="zipzi-values-motioncurveeditwritedraworder"></a>
+
+## zipzi.values.MotionCurveEditWriteDrawOrder
+
+```python
+class MotionCurveEditWriteDrawOrder(MotionCurveEdit)
+```
+
+Change one slot or independent mesh in the shared order key.
+New keys copy the preceding record. None clears just this priority.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `member` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `value` | `int \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 
 <a id="zipzi-values-motioncurveeditwriteslotattachment"></a>
 

@@ -1,6 +1,6 @@
 //! Commands use definition IDs for owners and locally stable IDs for calls.
 //! All coordinates are in the declared units. Only the UI converts frames.
-use super::{Argument, ControlDomain, Input, ScalarOp, Unit};
+use super::{Argument, ControlDomain, Input, ScalarOp, StepTarget, StepValue, Unit};
 use serde::{Deserialize, Serialize};
 use zipzi_api_derive::ApiShape;
 
@@ -298,6 +298,19 @@ pub enum FunctionEdit {
         id: String,
         call: String,
         output: String,
+    },
+    /// Insert or replace a single parameter selection, retaining an existing key ID.
+    SetStep {
+        id: String,
+        property: StepTarget,
+        axis: String,
+        coordinate: f32,
+        value: StepValue,
+    },
+    /// Remove one key. Disconnect the application explicitly to remove the last key.
+    RemoveStep {
+        id: String,
+        key: String,
     },
     /// One component of the slot multiplier before motion and ordered sliders.
     SetSlotColor {

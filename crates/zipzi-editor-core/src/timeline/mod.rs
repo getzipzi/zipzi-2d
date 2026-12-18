@@ -8,7 +8,9 @@ pub use remap::*;
 mod editor;
 pub use editor::*;
 mod parameter_properties;
+mod steps;
 pub use parameter_properties::*;
+pub(crate) use steps::step_label;
 mod function_view;
 pub use function_view::*;
 mod projection;
@@ -44,6 +46,7 @@ pub enum TimelineChannelId {
         bone_id: String,
         channel: zipzi_core::skeleton::BoneChannel,
     },
+    Steps(zipzi_core::function::StepTarget),
     SlotColor {
         slot: String,
         channel: zipzi_core::skeleton::SlotColorChannel,
@@ -74,6 +77,7 @@ impl TimelineChannelId {
         use crate::ObjectKind as K;
         let (kind, id) = match self {
             Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
+            Self::Steps(t) => return Some(steps::object(t)),
             Self::SlotColor { slot, .. } => (K::Slot, slot),
             Self::Bone { bone_id, .. } => (K::Bone, bone_id),
             Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
@@ -88,7 +92,8 @@ impl TimelineChannelId {
     pub fn has_scalar_value(&self) -> bool {
         !matches!(
             self,
-            Self::Skeletal(_)
+            Self::Steps(_)
+                | Self::Skeletal(_)
                 | Self::ObjectTrack { .. }
                 | Self::MeshDeform(_)
                 | Self::PhysicsReset(_)
@@ -115,6 +120,7 @@ impl TimelineChannelId {
             | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
             | Self::MeshDeform(_)
+            | Self::Steps(_)
             | Self::SlotColor { .. }
             | Self::Constraint { .. }
             | Self::PhysicsReset(_) => return None,

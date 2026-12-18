@@ -99,6 +99,10 @@ pub enum TimelineCommand {
         selected_keys: [Option<TimelineKeyRef>; 2],
         values: [Option<f32>; 2],
     },
+    WriteDrawOrder {
+        member: String,
+        value: Option<i32>,
+    },
     WriteSlotColor {
         slot: String,
         color: [f32; 4],
@@ -197,6 +201,7 @@ enum TimelineEditTarget<'a> {
         Option<&'a TimelineKeyRef>,
     ),
     BoneTranslation(&'a str, &'a [Option<TimelineKeyRef>; 2]),
+    DrawOrder(&'a str),
     SlotColor(&'a str),
     SlotDarkColor(&'a str),
     Sequence(&'a str, Option<&'a TimelineKeyRef>),
@@ -243,6 +248,7 @@ impl TimelineCommand {
                 selected_keys,
                 ..
             } => T::BoneTranslation(bone, selected_keys),
+            Self::WriteDrawOrder { member, .. } => T::DrawOrder(member),
             Self::WriteSlotColor { slot, .. } => T::SlotColor(slot),
             Self::WriteSlotDarkColor { slot, .. } => T::SlotDarkColor(slot),
             Self::WriteSequence {
@@ -478,6 +484,14 @@ impl TimelineEdit {
                         )?;
                     }
                 }
+            }
+            TimelineCommand::WriteDrawOrder { member, value } => {
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                curves.push(MotionCurveEdit::WriteDrawOrder {
+                    member: member.clone(),
+                    time,
+                    value: *value,
+                });
             }
             TimelineCommand::WriteSlotColor { slot, color } => {
                 use zipzi_core::skeleton::SlotColorChannel as C;
@@ -1800,6 +1814,7 @@ impl Editor {
                 TimelineCommand::WriteValue { .. }
                     | TimelineCommand::WriteSelection(_)
                     | TimelineCommand::WriteBoneTranslation { .. }
+                    | TimelineCommand::WriteDrawOrder { .. }
                     | TimelineCommand::WriteSlotColor { .. }
                     | TimelineCommand::WriteSlotDarkColor { .. }
                     | TimelineCommand::WriteSequence { .. }

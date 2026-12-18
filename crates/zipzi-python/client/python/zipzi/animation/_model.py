@@ -263,6 +263,8 @@ class Application(Ref):
     @property
     def sequence_mesh_id(self) -> str | None:
         """Timeline source mesh ID for a sequence output, otherwise None."""
+        if self.target["kind"] == "steps" and self.target["property"]["kind"] == "sequence":
+            return self.target["property"]["mesh"]
         channel = self.target.get("channel")
         if isinstance(channel, Mapping) and "sequence" in channel:
             return cast(WireMap, channel)["sequence"]["attachment"]

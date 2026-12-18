@@ -135,6 +135,61 @@ pub(super) fn set_bone_handle(
 }
 
 impl CurveWorkspace {
+    pub(crate) fn write_draw_order(
+        &mut self,
+        document: &DocumentBuilder,
+        member: &str,
+        time: f32,
+        value: Option<i32>,
+    ) -> Result<(), Status> {
+        use zipzi_core::skeleton::DrawOrderKey;
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            let slot = document.slot(member).is_some();
+            if !slot && (document.mesh(member).is_none() || document.slot_member(member).is_some())
+            {
+                return Err(error("INVALID_DRAW_ORDER", member));
+            }
+            document.authoring_unlocked(member)?;
+            let track = &mut authored_channels(document, &clip.id, &mut clip.skeletal).draw_order;
+            let fresh = || uuid::Uuid::new_v4().to_string();
+            if track.id.is_empty() {
+                track.id = fresh()
+            }
+            document.authoring_unlocked(&track.id)?;
+            let i = track.keys.partition_point(|k| k.time < time);
+            if track.keys.get(i + 1).is_some_and(|k| k.time == time) {
+                return Err(collision(
+                    &track.id,
+                    &track.keys[i].id,
+                    &track.keys[i + 1].id,
+                ));
+            }
+            if track.keys.get(i).is_none_or(|k| k.time != time) {
+                let prev = i.checked_sub(1).map(|p| &track.keys[p]);
+                let key = DrawOrderKey {
+                    id: fresh(),
+                    time,
+                    values: prev.map(|k| k.values.clone()).unwrap_or_default(),
+                    mesh_values: prev.map(|k| k.mesh_values.clone()).unwrap_or_default(),
+                };
+                track.keys.insert(i, key);
+            }
+            let key = &mut track.keys[i];
+            document.authoring_unlocked(&key.id)?;
+            let members = if slot {
+                &mut key.values
+            } else {
+                &mut key.mesh_values
+            };
+            if let Some(v) = value {
+                members.insert(member.into(), v);
+            } else if members.remove(member).is_none() {
+                return Err(error("MISSING_DRAW_ORDER_MEMBER", member));
+            }
+            Ok(())
+        })
+    }
     pub(crate) fn write_sequence_key(
         &mut self,
         document: &DocumentBuilder,

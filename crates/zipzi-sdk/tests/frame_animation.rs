@@ -895,10 +895,13 @@ fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Re
         assert_eq!(pose.slot_placeholders[i].is_none(), clear);
         assert_eq!(pose.sequences[&mesh], 1);
         assert_eq!(pose.slot_members[i].is_none(), clear);
-        assert!(trace
-            .discrete
-            .values()
-            .any(|d| matches!(d.value, DiscreteValue::Sequence { frame: 1 }) && d.key_time == 0.5));
+        assert!(trace.discrete.values().any(|d| matches!(
+            d.value,
+            DiscreteValue::Sequence { frame: 1 }
+        ) && matches!(
+            d.position,
+            zipzi_core::skeleton::DiscretePosition::Time { key_time: 0.5, .. }
+        )));
         let trace = preview.seek_with_trace(0., &slot, |_, _| true).unwrap();
         assert_eq!(
             trace.discrete.values().any(|d| matches!(
@@ -1159,5 +1162,192 @@ fn eight_frames_at_twelve_fps_match_with_and_without_slot_and_after_transfer() -
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Result<(), Status> {
+    use StepTarget as T;
+    use StepValue as V;
+    let (mut session, clip, mesh) = session();
+    let original = session.snapshot().document();
+    let slot = original.slot_member(&mesh).unwrap().0.clone();
+    let index = original
+        .slot_order()
+        .iter()
+        .position(|s| *s == slot.id)
+        .unwrap();
+    let peer = original
+        .slot_order()
+        .iter()
+        .find(|s| **s != slot.id)
+        .unwrap()
+        .clone();
+    let key = |id: &str, coordinate, property, value| FunctionEdit::SetStep {
+        id: id.into(),
+        axis: PHASE.into(),
+        coordinate,
+        property,
+        value,
+    };
+    let attachment = T::Attachment {
+        slot: slot.id.clone(),
+    };
+    let sequence = T::Sequence { mesh: mesh.clone() };
+    let order = T::SlotOrder {
+        slot: slot.id.clone(),
+    };
+    session.edit("Add parameter", |c| {
+        c.create_parameter(zipzi_core::Parameter {
+            id: PHASE.into(),
+            name: "Pose".into(),
+            minimum: -1.,
+            maximum: 1.,
+            ..Default::default()
+        })
+    })?;
+    session.edit("Author sparse keys", |c| {
+        c.edit_function_batch(vec![
+            key(
+                "hide",
+                -0.5,
+                attachment.clone(),
+                V::Attachment {
+                    placeholder_id: None,
+                },
+            ),
+            key(
+                "hide",
+                0.5,
+                attachment.clone(),
+                V::Attachment {
+                    placeholder_id: Some(slot.placeholders[0].id.clone()),
+                },
+            ),
+            key("phase", 0., sequence.clone(), V::Sequence { frame: 1 }),
+            key("priority", 0., order.clone(), V::Order { value: 9 }),
+        ])
+    })?;
+    for edit in [
+        key(
+            "invalid",
+            0.,
+            attachment.clone(),
+            V::Attachment {
+                placeholder_id: None,
+            },
+        ),
+        key(
+            "hide",
+            0.,
+            attachment,
+            V::Attachment {
+                placeholder_id: Some("missing".into()),
+            },
+        ),
+        key("phase", 0., sequence, V::Sequence { frame: 999 }),
+        key(
+            "member",
+            0.,
+            T::MeshOrder { mesh: mesh.clone() },
+            V::Order { value: 2 },
+        ),
+    ] {
+        assert!(session.edit("reject", |c| c.edit_function(edit)).is_err());
+    }
+    let write = |member: &str, time, value| MotionCurveEdit::WriteDrawOrder {
+        member: member.into(),
+        time,
+        value,
+    };
+    session.edit("Layer order", |c| {
+        c.edit_motion_curve(&clip, write(&peer, 0., Some(-5)))?;
+        c.edit_motion_curve(&clip, write(&slot.id, 0., Some(3)))?;
+        c.edit_motion_curve(&clip, write(&slot.id, 0.25, Some(7)))?;
+        Ok(())
+    })?;
+    let read = |doc: &DocumentState, x: f32| {
+        let mut frame = zipzi_core::DrawableFrame::default();
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            doc,
+            &[(PHASE.into(), x)].into(),
+            RigPoseInput::default(),
+            &mut frame,
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        (
+            frame.slot_members[index].is_some(),
+            pose.sequences.get(&mesh).copied(),
+            frame.slot_draw_orders[index],
+        )
+    };
+    let saved = super::support::roundtrip(session.snapshot());
+    let doc = saved.document();
+    let keys = &doc
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .draw_order
+        .keys;
+    for k in &keys[..2] {
+        assert_eq!(k.values[&peer], -5);
+    }
+    assert_eq!(keys[1].values[&slot.id], 7);
+    let first = keys[0].id.clone();
+    assert_eq!(read(doc, -1.).0, true);
+    assert_eq!(read(doc, -0.5).0, false);
+    assert_eq!(read(doc, 0.), (false, Some(1), 9));
+    assert_eq!(read(doc, 0.5), (true, Some(1), 9));
+    assert!(doc.check_flat_export(Some(CHARACTER_INSTANCE)).is_err());
+    let mut preview = zipzi_animation::MotionPreview::new(doc);
+    preview.set_base_parameter(PHASE, 0.5).unwrap();
+    let trace = preview.seek_with_trace(0., &slot.id, |_, _| true).unwrap();
+    assert!(trace.discrete.values().any(|w| w.application == "hide"
+        && matches!(
+            w.position,
+            DiscretePosition::Parameter {
+                coordinate: 0.5,
+                key_coordinate: 0.5
+            }
+        )));
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&clip, 0.5).unwrap();
+    let trace = preview.seek_with_trace(0.8, &slot.id, |_, _| true).unwrap();
+    assert!(trace
+        .discrete
+        .values()
+        .any(|w| matches!(w.value, DiscreteValue::SlotOrder { value: 7 }) && !w.overridden));
+    assert!(trace
+        .discrete
+        .values()
+        .any(|w| w.application == "priority" && w.overridden));
+    assert_eq!(
+        preview.evaluate_drawables().unwrap().slot_draw_orders[index],
+        7
+    );
+    session.edit("Release one priority", |c| {
+        c.edit_motion_curve(&clip, write(&slot.id, 0., None))
+    })?;
+    let key = &session
+        .snapshot()
+        .document()
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .draw_order
+        .keys[0];
+    assert_eq!(key.id, first);
+    assert_eq!(key.values[&peer], -5);
+    assert!(!key.values.contains_key(&slot.id));
+    session.edit("Reorder", |c| c.edit_mesh_sequence(&mesh, reorder(&[1, 0])))?;
+    assert_eq!(read(session.snapshot().document(), 0.5).1, Some(0));
     Ok(())
 }

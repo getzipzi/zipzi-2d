@@ -42,14 +42,36 @@ pub struct SlotColorWrite {
 pub enum DiscreteValue {
     Attachment { placeholder_id: Option<String> },
     Sequence { frame: usize },
+    SlotOrder { value: i32 },
+    MeshOrder { value: i32 },
+}
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum DiscretePosition {
+    Time {
+        seconds: f32,
+        key_time: f32,
+    },
+    Parameter {
+        coordinate: f32,
+        key_coordinate: f32,
+    },
+}
+impl DiscretePosition {
+    pub fn seconds(&self) -> Option<f32> {
+        match self {
+            Self::Time { seconds, .. } => Some(*seconds),
+            _ => None,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DiscreteWrite {
     pub application: String,
     pub target: String,
-    pub seconds: f32,
+    #[serde(flatten)]
+    pub position: DiscretePosition,
     pub key: String,
-    pub key_time: f32,
     pub value: DiscreteValue,
     pub overridden: bool,
 }
@@ -59,9 +81,11 @@ impl DiscreteWrite {
         Self {
             application: app.into(),
             target: slot.into(),
-            seconds,
+            position: DiscretePosition::Time {
+                seconds,
+                key_time: key.time,
+            },
             key: key.id.clone(),
-            key_time: key.time,
             value: DiscreteValue::Attachment {
                 placeholder_id: key.placeholder_id.clone(),
             },
@@ -79,9 +103,11 @@ impl DiscreteWrite {
         Self {
             application: app.into(),
             target: mesh.into(),
-            seconds,
+            position: DiscretePosition::Time {
+                seconds,
+                key_time: key.time,
+            },
             key: key.id.clone(),
-            key_time: key.time,
             value: DiscreteValue::Sequence { frame },
             overridden: false,
         }

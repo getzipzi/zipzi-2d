@@ -11143,6 +11143,87 @@
           "rust_name": "ExportOutput"
         },
         {
+          "doc": "Insert or replace a single parameter selection, retaining an existing key ID.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "property",
+              "rust_name": "property",
+              "shape": {
+                "kind": "ref",
+                "name": "StepTarget"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axis",
+              "rust_name": "axis",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "ref",
+                "name": "StepValue"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_step",
+          "rust_name": "SetStep"
+        },
+        {
+          "doc": "Remove one key. Disconnect the application explicitly to remove the last key.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_step",
+          "rust_name": "RemoveStep"
+        },
+        {
           "doc": "One component of the slot multiplier before motion and ordered sliders.",
           "fields": [
             {
@@ -15363,6 +15444,45 @@
           "form": "record",
           "name": "write_sequence_key",
           "rust_name": "WriteSequenceKey"
+        },
+        {
+          "doc": "Change one slot or independent mesh in the shared order key.\nNew keys copy the preceding record. None clears just this priority.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "member",
+              "rust_name": "member",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "item": {
+                  "kind": "i32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_draw_order",
+          "rust_name": "WriteDrawOrder"
         },
         {
           "doc": "Select a Slot placeholder at clip-local seconds. None writes a hide key.\nAn existing key at this time keeps its ID. Omitted IDs are allocated on creation.",
@@ -34432,6 +34552,139 @@
       "name": "zipzi_contract::model::Status",
       "transparent": false,
       "tuple": false
+    },
+    "StepTarget": {
+      "content": null,
+      "doc": "A sparse selection in parameter space. No time, playback mode or event cursor.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::StepTarget",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "attachment",
+          "rust_name": "Attachment"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "sequence",
+          "rust_name": "Sequence"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "slot_order",
+          "rust_name": "SlotOrder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_order",
+          "rust_name": "MeshOrder"
+        }
+      ]
+    },
+    "StepValue": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::StepValue",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "placeholder_id",
+              "rust_name": "placeholder_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "attachment",
+          "rust_name": "Attachment"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "frame",
+              "rust_name": "frame",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "sequence",
+          "rust_name": "Sequence"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "i32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "order",
+          "rust_name": "Order"
+        }
+      ]
     },
     "TopologyOverlay": {
       "doc": "Explicit diagnostic drawing options; overlays ignore masks and occlusion.",

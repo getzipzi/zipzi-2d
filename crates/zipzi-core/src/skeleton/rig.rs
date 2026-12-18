@@ -12,6 +12,8 @@ pub struct CharacterInputs {
     pub slot_colors: HashMap<String, SlotInputs>,
     /// Sparse Character writes, below the already blended motion.
     pub slots: HashMap<String, Option<String>>,
+    pub slot_order: std::collections::BTreeMap<String, i32>,
+    pub mesh_order: std::collections::BTreeMap<String, i32>,
     pub sequences: HashMap<String, usize>,
 }
 
@@ -1469,13 +1471,20 @@ impl PreparedRig {
 
     pub(crate) fn sample_slot_orders(
         &self,
+        driven: Option<&CharacterInputs>,
         channels: Option<&RigPoseChannels>,
         out: &mut Vec<i32>,
     ) -> Result<(), Status> {
         out.clear();
         out.extend(self.slot_setup.iter().map(|slot| slot.draw_order));
-        if let Some(channels) = channels {
-            for (id, value) in &channels.draw_order {
+        for orders in [
+            driven.map(|d| &d.slot_order),
+            channels.map(|c| &c.draw_order),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for (id, value) in orders {
                 let slot = self
                     .layout
                     .slot_indices

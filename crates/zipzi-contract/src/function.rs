@@ -259,6 +259,7 @@ pub enum FunctionDef {
     PoseGroup(std::sync::Arc<PoseGroupDef>),
     Curve(Curve),
     Timeline(Timeline),
+    Steps(StepTrack),
     MeshGrid(MeshGrid),
     DeformGrid(OrdinaryGrid<DeformCell>),
     PartGrid(OrdinaryGrid<PartKeyform>),
@@ -634,6 +635,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Steps {
+        property: StepTarget,
+    },
     Rig {
         binding: Box<RigBinding>,
     },
@@ -758,5 +762,64 @@ impl Application {
     pub fn rotation_bone(&self) -> Option<&str> {
         self.bone_channel()
             .and_then(|(id, c)| (c == crate::skeleton::BoneChannel::Rotation).then_some(id))
+    }
+}
+
+/// A sparse selection in parameter space. No time, playback mode or event cursor.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StepTarget {
+    Attachment { slot: String },
+    Sequence { mesh: String },
+    SlotOrder { slot: String },
+    MeshOrder { mesh: String },
+}
+impl StepTarget {
+    pub fn object(&self) -> &str {
+        match self {
+            Self::Attachment { slot } | Self::SlotOrder { slot } => slot,
+            Self::Sequence { mesh } | Self::MeshOrder { mesh } => mesh,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StepValue {
+    Attachment { placeholder_id: Option<String> },
+    Sequence { frame: usize },
+    Order { value: i32 },
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepKey {
+    pub id: String,
+    pub coordinate: f32,
+    pub value: StepValue,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepTrack {
+    pub keys: Vec<StepKey>,
+}
+impl StepTrack {
+    pub const INPUT: &'static str = "x";
+    pub const OUTPUT: &'static str = "selection";
+    pub fn sample(&self, x: f32) -> Option<&StepKey> {
+        let index = self
+            .keys
+            .partition_point(|k| k.coordinate <= x)
+            .checked_sub(1)?;
+        self.keys.get(index)
     }
 }

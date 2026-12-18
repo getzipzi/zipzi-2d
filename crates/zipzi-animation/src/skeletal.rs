@@ -554,6 +554,7 @@ impl SkeletalClip {
         let discrete_start = observation
             .as_ref()
             .map_or(0, |(t, ..)| t.contributions.len());
+        let tracing = observation.is_some();
         let mut record = |make: &dyn Fn() -> DiscreteWrite| {
             if let Some((t, slot, weight)) = &mut observation {
                 t.discrete_write(
@@ -578,8 +579,44 @@ impl SkeletalClip {
                 })
             })
             .collect();
+        let record_order = |record: &mut dyn FnMut(&dyn Fn() -> DiscreteWrite),
+                            app: &str,
+                            seconds: f32,
+                            key: &zipzi_core::skeleton::DrawOrderKey| {
+            use zipzi_core::skeleton::{DiscretePosition, DiscreteValue};
+            if !tracing {
+                return;
+            }
+            for (target, value) in key
+                .values
+                .iter()
+                .map(|(id, &value)| (id, DiscreteValue::SlotOrder { value }))
+                .chain(
+                    key.mesh_values
+                        .iter()
+                        .map(|(id, &value)| (id, DiscreteValue::MeshOrder { value })),
+                )
+            {
+                record(&|| DiscreteWrite {
+                    application: app.into(),
+                    target: target.clone(),
+                    position: DiscretePosition::Time {
+                        seconds,
+                        key_time: key.time,
+                    },
+                    key: key.id.clone(),
+                    value: value.clone(),
+                    overridden: false,
+                });
+            }
+        };
         let order = &data.draw_order.keys;
-        if let Some(i) = at(order, time, |k| k.time) {
+        if let Some(i) = at(order, time, |k| k.time).filter(|_| {
+            self.filter
+                .as_ref()
+                .is_none_or(|f| f.includes_track(&data.draw_order.id))
+        }) {
+            record_order(&mut record, &data.draw_order.id, time, &order[i]);
             channels.draw_order.clone_from(&order[i].values);
             channels.mesh_draw_order.clone_from(&order[i].mesh_values);
         }
@@ -640,6 +677,7 @@ impl SkeletalClip {
                 }
                 (T::DrawOrder, Timeline::DrawOrder(keys)) => {
                     if let Some(i) = at(keys, t, |k| k.time) {
+                        record_order(&mut record, &a.id, t, &keys[i]);
                         channels.draw_order.clone_from(&keys[i].values);
                         channels.mesh_draw_order.clone_from(&keys[i].mesh_values);
                     }

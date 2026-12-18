@@ -501,6 +501,12 @@ fn evaluate_into(
         }
         for write in &mut t.discrete {
             write.overridden = match write.value {
+                crate::skeleton::DiscreteValue::SlotOrder { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.draw_order.contains_key(&write.target)),
+                crate::skeleton::DiscreteValue::MeshOrder { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.mesh_draw_order.contains_key(&write.target)),
                 crate::skeleton::DiscreteValue::Sequence { .. } => pose
                     .channels
                     .is_some_and(|m| m.sequences.contains_key(&write.target)),
@@ -556,17 +562,23 @@ fn evaluate_into(
     }
     record_stage!(transforms);
     state.frame.mesh_draw_orders.clear();
-    if let Some(channels) = pose.channels {
-        if !channels.mesh_draw_order.is_empty() {
+    if prepared.rig.is_none() && pose.channels.is_some_and(|c| !c.draw_order.is_empty()) {
+        return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
+    }
+    for orders in [
+        pose.character_inputs.map(|d| &d.mesh_order),
+        pose.channels.map(|c| &c.mesh_draw_order),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !orders.is_empty() {
             state
                 .frame
                 .mesh_draw_orders
                 .resize(layout.meshes.len(), None);
         }
-        if prepared.rig.is_none() && !channels.draw_order.is_empty() {
-            return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
-        }
-        for (id, order) in &channels.mesh_draw_order {
+        for (id, order) in orders {
             let Some(&index) = layout.meshes.get(id) else {
                 return Status::error("INVALID_DRAW_ORDER", id);
             };
@@ -583,8 +595,11 @@ fn evaluate_into(
     state.frame.slot_members.clear();
     state.frame.slot_draw_orders.clear();
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.sample_slot_orders(pose.channels, &mut state.frame.slot_draw_orders)
-        {
+        if let Err(error) = rig.sample_slot_orders(
+            pose.character_inputs,
+            pose.channels,
+            &mut state.frame.slot_draw_orders,
+        ) {
             return error;
         }
     }

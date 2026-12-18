@@ -12,6 +12,7 @@ use std::collections::{BTreeSet, VecDeque};
 pub enum SourceKind {
     ConstraintInput,
     SlotColor,
+    DrawOrder,
     Sequence,
     Attachment,
     Bone,
@@ -315,6 +316,11 @@ impl Index {
                 };
                 let kind = if id == CHARACTER_INSTANCE {
                     match &app.target {
+                        Target::Steps { property } => match property {
+                            StepTarget::Attachment { .. } => SourceKind::Attachment,
+                            StepTarget::Sequence { .. } => SourceKind::Sequence,
+                            _ => SourceKind::DrawOrder,
+                        },
                         Target::Control { .. } => SourceKind::Control,
                         Target::Motion {
                             channel: MotionTrackTarget::MeshAppearance { .. },
@@ -377,7 +383,10 @@ impl Index {
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
                 row.mesh_channel = app.mesh_appearance().map(|(_, c)| c);
-                if let Target::Timeline {
+                if let Target::Steps {
+                    property: StepTarget::Sequence { mesh: attachment },
+                }
+                | Target::Timeline {
                     channel: TimelineTarget::Sequence { attachment },
                 } = &app.target
                 {
@@ -472,6 +481,29 @@ impl Index {
                         }
                     }
                     row.inputs = inputs.into_iter().collect();
+                }
+                if matches!(
+                    app.target,
+                    Target::Timeline {
+                        channel: TimelineTarget::DrawOrder
+                    }
+                ) {
+                    if let Some(FunctionDef::Timeline(Timeline::DrawOrder(keys))) = row
+                        .definition
+                        .as_deref()
+                        .and_then(|leaf| program.definition(leaf))
+                    {
+                        let members = keys
+                            .iter()
+                            .flat_map(|k| k.values.keys().chain(k.mesh_values.keys()))
+                            .collect::<BTreeSet<_>>();
+                        for member in members {
+                            let mut entry = row.clone();
+                            entry.target = Some(member.clone());
+                            self.push(entry);
+                        }
+                        continue;
+                    }
                 }
                 self.push(row);
             }
@@ -672,6 +704,7 @@ fn target_id(target: &Target) -> Option<&str> {
     use MotionTrackTarget as M;
     use TimelineTarget as T;
     Some(match target {
+        Target::Steps { property } => property.object(),
         Target::Cursor { parameter: id }
         | Target::Breath { parameter: id }
         | Target::Control { input_id: id, .. }

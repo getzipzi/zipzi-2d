@@ -279,6 +279,35 @@ class AnimationCases:
             s.undo()
             self.assertFalse(s.model.motions)
 
+    def test_parameter_steps(self):
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            m = scene(s)
+            slot = m.slots["Eyes"]
+            edit = m.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                name="Look", runtime_id="Look", minimum=-1, maximum=1, default_value=0
+            ))["Look"]
+            switch = edit.attachment(slot, p, {-1: None, 0.5: slot.placeholders["shut"]})
+            order = edit.draw_order(slot, p, {-0.5: 3, 0.75: 9})
+            edit.motion("Front", fps=30, end_frame=30).draw_order(slot, {0: 1, 15: 5})
+            with s.draft() as draft:
+                edit.apply(draft)
+            for app in (switch, order):
+                self.assertEqual(s.model.applications.by_id(app.id).target["kind"], "steps")
+            other = runtime.sessions.create()
+            m = linked_sequence(other, animated=True)
+            edit = m.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                name="Pick", runtime_id="Pick", minimum=-1, maximum=1, default_value=0
+            ))["Pick"]
+            mesh = m.meshes["copy"]
+            seq = edit.sequence_frames(mesh, p, {-1: 0, 0: 1})
+            with other.draft() as draft:
+                edit.apply(draft)
+            app = other.model.applications.by_id(seq.id)
+            self.assertEqual(app.sequence_mesh_id, mesh.sequence_source_id)
+
     def test_function_slot_color(self):
         from zipzi import animation as a
         with self.factory() as runtime:

@@ -98,7 +98,7 @@ pub struct ParameterKey {
 
 #[derive(Clone, Debug, PartialEq)]
 struct ParameterGridSource {
-    binding: Arc<crate::ObjectRef>,
+    binding: Arc<(Option<crate::ObjectKind>, String)>,
     target: Arc<str>,
     selected: bool,
     selection_size: usize,

@@ -253,6 +253,7 @@ impl FunctionTrace {
                 s.kind,
                 K::Slider
                     | K::RigConstraint
+                    | K::DrawOrder
                     | K::SlotColor
                     | K::ConstraintInput
                     | K::Bone
@@ -279,17 +280,23 @@ impl FunctionTrace {
         weight: f32,
     ) {
         let index = self.contributions.len();
-        self.write(
-            kind,
-            owner,
-            &write.application,
-            Contribution {
-                activation,
-                weight: Some(weight),
-                elapsed: Some(write.seconds),
-                ..Default::default()
-            },
-        );
+        let Some(&source) = self.addresses.get(&write.application).and_then(|ids| {
+            ids.iter().find(|&&i| {
+                let row = &self.sources[i];
+                row.kind == kind
+                    && row.owner == owner
+                    && row.target.as_deref() == Some(write.target.as_str())
+            })
+        }) else {
+            return;
+        };
+        self.push(Contribution {
+            source,
+            activation,
+            weight: Some(weight),
+            elapsed: write.position.seconds(),
+            ..Default::default()
+        });
         if let Some(c) = self.contributions.get(index) {
             if write.overridden || weight < 0.5 {
                 self.participation[c.source] = Participation::Overridden;
@@ -313,6 +320,8 @@ impl FunctionTrace {
     pub(crate) fn rig_writes(&mut self, mut trace: zipzi_core::skeleton::RigFunctionTrace) {
         for write in std::mem::take(&mut trace.discrete) {
             let kind = match write.value {
+                zipzi_core::skeleton::DiscreteValue::SlotOrder { .. }
+                | zipzi_core::skeleton::DiscreteValue::MeshOrder { .. } => K::DrawOrder,
                 zipzi_core::skeleton::DiscreteValue::Sequence { .. } => K::Sequence,
                 zipzi_core::skeleton::DiscreteValue::Attachment { .. } => K::Attachment,
             };
@@ -413,7 +422,10 @@ impl FunctionTrace {
             let step = &trace.sliders[write.step];
             if let Some(sample) = trace.slider_frames.remove(&i) {
                 for (&index, prior) in &mut self.discrete {
-                    if prior.target == sample.target {
+                    if prior.target == sample.target
+                        && std::mem::discriminant(&prior.value)
+                            == std::mem::discriminant(&sample.value)
+                    {
                         prior.overridden = true;
                         self.participation[self.contributions[index].source] =
                             Participation::Overridden;
@@ -426,7 +438,7 @@ impl FunctionTrace {
                     &write.application,
                     Contribution {
                         weight: Some(step.mix),
-                        elapsed: Some(sample.seconds),
+                        elapsed: sample.position.seconds(),
                         ..Default::default()
                     },
                 );

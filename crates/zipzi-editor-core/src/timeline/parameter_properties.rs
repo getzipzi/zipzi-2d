@@ -540,6 +540,35 @@ impl Editor {
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing parameter axis"))?;
         ensure!(source == view.source(), "The parameter selection changed");
+        if let TimelineChannelId::Steps(property) = channel {
+            ensure!(
+                doc.parameter_step_candidates()
+                    .iter()
+                    .any(|(_, c)| c == channel),
+                "Property already driven or unavailable"
+            );
+            let id = uuid::Uuid::new_v4().to_string();
+            let plan = doc.plan_function(FunctionEdit::SetStep {
+                id: id.clone(),
+                property: property.clone(),
+                axis: view.context.axis.id,
+                coordinate: view.cursor,
+                value: super::steps::setup(&doc.model(), property)
+                    .ok_or_else(|| anyhow!("Missing setup value"))?,
+            })?;
+            self.execute_function(document, &plan)?;
+            let view = self
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            return self.select_parameter_row(
+                document,
+                view.source(),
+                ParameterRowId::Grid(id),
+                false,
+            );
+        }
         if let TimelineChannelId::MeshDeform(mesh) = channel {
             use zipzi_core::{BindingAxis, BindingAxisEditing, document::GridOperation};
             ensure!(!view.linked_preview, "Choose the source axis");

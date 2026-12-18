@@ -1178,6 +1178,18 @@ impl Retained for crate::function::FunctionDef {
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
             Self::ScalarGrid(v) => v.retained(cost),
+            Self::Steps(track) => {
+                cost.add(track.keys.capacity() * std::mem::size_of::<crate::function::StepKey>());
+                for k in &track.keys {
+                    k.id.retained(cost);
+                    if let crate::function::StepValue::Attachment {
+                        placeholder_id: Some(id),
+                    } = &k.value
+                    {
+                        id.retained(cost)
+                    }
+                }
+            }
             Self::DeformGrid(v) => v.retained(cost),
             Self::MeshGrid(v) => v.retained(cost),
             Self::PartGrid(v) => v.retained(cost),
@@ -1217,6 +1229,7 @@ impl Retained for crate::function::Target {
     fn retained(&self, cost: &mut Footprint) {
         use crate::function::Target;
         match self {
+            Target::Steps { property } => cost.add(property.object().len()),
             Target::Timeline { channel } => {
                 use crate::function::TimelineTarget::*;
                 match channel {

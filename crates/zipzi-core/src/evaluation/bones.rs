@@ -29,9 +29,10 @@ fn character_input(a: &crate::function::Application) -> bool {
         || a.slot_color().is_some()
         || matches!(
             a.target,
-            Target::Timeline {
-                channel: TimelineTarget::Attachment { .. } | TimelineTarget::Sequence { .. }
-            }
+            Target::Steps { .. }
+                | Target::Timeline {
+                    channel: TimelineTarget::Attachment { .. } | TimelineTarget::Sequence { .. }
+                }
         )
 }
 
@@ -138,6 +139,54 @@ fn resolve_character_inputs(
         }
         let Some((target, ch)) = constraint_input(app) else {
             use crate::function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget};
+            if let Target::Steps { property } = &app.target {
+                use crate::function::{StepTarget as T, StepTrack, StepValue as V};
+                use crate::skeleton::{DiscretePosition, DiscreteValue as D, DiscreteWrite};
+                if sample.value == SampleValue::Inactive {
+                    continue;
+                }
+                let Some(FunctionDef::Steps(track)) = state.function_definition(&sample.definition)
+                else {
+                    return Err(Status::error("MISSING_STEP_TRACK", &app.id));
+                };
+                let x = sample.arguments[StepTrack::INPUT];
+                let Some(key) = track.sample(x) else { continue };
+                let value = match (property, &key.value) {
+                    (T::Attachment { slot }, V::Attachment { placeholder_id }) => {
+                        inputs.slots.insert(slot.clone(), placeholder_id.clone());
+                        D::Attachment {
+                            placeholder_id: placeholder_id.clone(),
+                        }
+                    }
+                    (T::Sequence { mesh }, V::Sequence { frame }) => {
+                        inputs.sequences.insert(mesh.clone(), *frame);
+                        D::Sequence { frame: *frame }
+                    }
+                    (T::MeshOrder { mesh }, V::Order { value }) => {
+                        inputs.mesh_order.insert(mesh.clone(), *value);
+                        D::MeshOrder { value: *value }
+                    }
+                    (T::SlotOrder { slot }, V::Order { value }) => {
+                        inputs.slot_order.insert(slot.clone(), *value);
+                        D::SlotOrder { value: *value }
+                    }
+                    _ => return Err(Status::error("INVALID_STEP_TARGET", property.object())),
+                };
+                if let Some(t) = trace.as_deref_mut() {
+                    t.discrete.push(DiscreteWrite {
+                        application: app.id.clone(),
+                        target: property.object().into(),
+                        key: key.id.clone(),
+                        position: DiscretePosition::Parameter {
+                            coordinate: x,
+                            key_coordinate: key.coordinate,
+                        },
+                        value,
+                        overridden: false,
+                    });
+                }
+                continue;
+            }
             let Target::Timeline { channel } = &app.target else {
                 unreachable!()
             };
@@ -210,6 +259,8 @@ fn resolve_character_inputs(
     Ok((!inputs.channels.is_empty()
         || !inputs.parameters.is_empty()
         || !inputs.slot_colors.is_empty()
+        || !inputs.slot_order.is_empty()
+        || !inputs.mesh_order.is_empty()
         || !inputs.slots.is_empty()
         || !inputs.sequences.is_empty())
     .then_some(inputs))

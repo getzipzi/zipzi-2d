@@ -2152,3 +2152,84 @@ fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::R
     assert_eq!((view(&e).rows[0].size, view(&e).rows[1].size), (9, 9));
     Ok(())
 }
+
+#[test]
+fn parameter_order_steps_keep_grid_and_motion_ownership() -> anyhow::Result<()> {
+    use zipzi_core::function::{FunctionEdit, StepTarget, StepValue};
+    let (doc, _) = open("face")?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = view(&e).rows[0].target.id.clone();
+    let target = StepTarget::MeshOrder { mesh: mesh.clone() };
+    let c = TimelineChannelId::Steps(target.clone());
+    e.locate_function_input(id, 0.)?;
+    e.add_parameter_property(id, view(&e).source(), &c)?;
+    let v = view(&e);
+    assert_eq!(v.rows[1].kind, ParameterGridKind::Steps);
+    assert!(
+        e.document().unwrap().parameter_visuals()[X]
+            .keys
+            .iter()
+            .any(|k| k.value == 0. && k.properties.iter().any(|p| p.contains("Draw Order")))
+    );
+    let app = v.rows[1].binding.clone();
+    let p = e.document().unwrap().plan_function(FunctionEdit::SetStep {
+        id: app.clone(),
+        property: target,
+        axis: X.into(),
+        coordinate: 0.,
+        value: StepValue::Order { value: 42 },
+    })?;
+    e.execute_function(id, &p)?;
+    assert_eq!(
+        e.preview()?.scene.runtime_frame.mesh_draw_orders[0],
+        Some(42)
+    );
+    e.locate_function_input(id, 15.)?;
+    e.select_parameter_row(
+        id,
+        view(&e).source(),
+        ParameterRowId::Grid(app.clone()),
+        false,
+    )?;
+    e.key_function_selection(id)?;
+    let v = view(&e);
+    assert_eq!((v.rows[0].size, v.rows[1].size), (9, 2));
+    let removal = v.removal_at_cursor().unwrap();
+    e.remove_grid_sample(id, &removal)?;
+    assert_eq!(view(&e).rows[1].size, 1);
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(view(&e).rows[1].size, 2);
+    let plan = e
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::RemoveDiscrete { id: app })?;
+    e.execute_function(id, &plan)?;
+    assert_eq!(view(&e).rows.len(), 1);
+    e.set_workspace(LayoutTemplate::Animation)?;
+    let clip = e.create_timeline_motion(id)?;
+    e.execute_timeline(
+        id,
+        TimelineCommand::WriteDrawOrder {
+            member: mesh.clone(),
+            value: Some(12),
+        },
+    )?;
+    let model = e.document().unwrap().skeletal_document();
+    assert_eq!(
+        model
+            .motion(&clip)
+            .unwrap()
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .draw_order
+            .keys[0]
+            .mesh_values[&mesh],
+        12
+    );
+    Ok(())
+}

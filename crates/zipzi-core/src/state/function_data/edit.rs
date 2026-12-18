@@ -28,12 +28,35 @@ pub(in crate::state) fn deform_mut<'a>(
     graph: &'a mut FunctionGraph,
     id: &str,
 ) -> Result<(&'a mut Call, &'a mut OrdinaryGrid<DeformCell>), Status> {
-    let missing = || Status::error("MISSING_DEFORM_GRID", id);
+    let (call, FunctionDef::DeformGrid(grid)) = owned_property(
+        graph,
+        id,
+        |a| a.mesh_deform().is_some(),
+        "MISSING_DEFORM_GRID",
+    )?
+    else {
+        return Err(Status::error("MISSING_DEFORM_GRID", id));
+    };
+    Ok((call, grid))
+}
+fn owned_property<'a>(
+    graph: &'a mut FunctionGraph,
+    id: &str,
+    accept: impl Fn(&Application) -> bool,
+    code: &'static str,
+) -> Result<(&'a mut Call, &'a mut FunctionDef), Status> {
+    let missing = || Status::error(code, id);
     let (apps, exports) = character_links(graph)?;
     let app = apps
         .iter()
-        .find(|a| a.id == id && a.mesh_deform().is_some())
+        .find(|a| a.id == id && accept(a))
         .ok_or_else(missing)?;
+    if apps
+        .iter()
+        .any(|a| a.id != id && a.output_id == app.output_id)
+    {
+        return Err(Status::error("SHARED_FUNCTION_SOURCE", id));
+    }
     let export = exports
         .iter()
         .find(|e| e.id == app.output_id)
@@ -73,8 +96,7 @@ pub(in crate::state) fn deform_mut<'a>(
     let (_, a) = entries.next().ok_or_else(missing)?;
     let (_, b) = entries.next().ok_or_else(missing)?;
     let (root, grid) = match (a, b) {
-        (FunctionDef::Composite(c), FunctionDef::DeformGrid(g))
-        | (FunctionDef::DeformGrid(g), FunctionDef::Composite(c)) => (c, g),
+        (FunctionDef::Composite(c), g) | (g, FunctionDef::Composite(c)) => (c, g),
         _ => return Err(missing()),
     };
     Ok((
@@ -237,6 +259,10 @@ impl BatchWrites {
                     unused.remove(input);
                 }
                 if unused.contains(&call.id)
+                    && !matches!(
+                        graph.functions.get(&call.function_id),
+                        Some(FunctionDef::Steps(_))
+                    )
                     && !matches!(
                         graph.functions.get(&call.function_id),
                         Some(FunctionDef::Curve(curve)) if curve.signature.is_some()
@@ -921,6 +947,86 @@ fn apply(
                 None,
             )?;
         }
+        SetStep {
+            id: app,
+            property,
+            axis,
+            coordinate,
+            value,
+        } => {
+            let key = StepKey {
+                id: id(),
+                coordinate,
+                value,
+            };
+            if character_links(graph)?.0.iter().any(|a| a.id == app) {
+                let (call, FunctionDef::Steps(track)) = owned_property(
+                    graph,
+                    &app,
+                    |a| matches!(&a.target,Target::Steps{property:p} if *p==property),
+                    "MISSING_STEP_TRACK",
+                )?
+                else {
+                    return Err(Status::error("MISSING_STEP_TRACK", &app));
+                };
+                if call
+                    .arguments
+                    .get(StepTrack::INPUT)
+                    .and_then(Argument::input)
+                    != Some(&axis)
+                {
+                    return Err(Status::error("STALE_FUNCTION_SOURCE", &app));
+                }
+                let i = track.keys.partition_point(|k| k.coordinate < coordinate);
+                if let Some(prev) = track.keys.get_mut(i).filter(|k| k.coordinate == coordinate) {
+                    prev.value = key.value;
+                } else {
+                    track.keys.insert(i, key);
+                }
+            } else {
+                let call = id();
+                let function = id();
+                insert(
+                    graph,
+                    function.clone(),
+                    FunctionDef::Steps(StepTrack { keys: vec![key] }),
+                )?;
+                definition_mut(graph, CHARACTER_INSTANCE)?
+                    .calls
+                    .push(curve_call(call.clone(), function, axis));
+                apply_character(
+                    update,
+                    graph,
+                    writes,
+                    app,
+                    call,
+                    StepTrack::OUTPUT.into(),
+                    Target::Steps { property },
+                    None,
+                    None,
+                )?;
+            }
+        }
+        RemoveStep { id, key } => {
+            let (_, FunctionDef::Steps(track)) = owned_property(
+                graph,
+                &id,
+                |a| matches!(a.target, Target::Steps { .. }),
+                "MISSING_STEP_TRACK",
+            )?
+            else {
+                return Err(Status::error("MISSING_STEP_TRACK", &id));
+            };
+            let index = track
+                .keys
+                .iter()
+                .position(|k| k.id == key)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_KEY", &key))?;
+            if track.keys.len() == 1 {
+                return Err(Status::error("LAST_FUNCTION_KEY", &key));
+            }
+            track.keys.remove(index);
+        }
         AddDeformGrid {
             id: app,
             mesh,
@@ -1290,10 +1396,11 @@ fn remove_character(
                 a.id == id
                     && matches!(
                         a.target,
-                        Target::Timeline {
-                            channel: TimelineTarget::Sequence { .. }
-                                | TimelineTarget::Attachment { .. }
-                        }
+                        Target::Steps { .. }
+                            | Target::Timeline {
+                                channel: TimelineTarget::Sequence { .. }
+                                    | TimelineTarget::Attachment { .. }
+                            }
                     )
             })
             .ok_or_else(|| Status::error("MISSING_DISCRETE_APPLICATION", &id))?,

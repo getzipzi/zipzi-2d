@@ -238,6 +238,7 @@ impl Editor {
                     S::Control
                     | S::Shape
                     | S::ConstraintInput
+                    | S::DrawOrder
                     | S::SlotColor
                     | S::Bone
                     | S::Sequence
@@ -250,6 +251,7 @@ impl Editor {
                     }
                     S::Control
                     | S::ConstraintInput
+                    | S::DrawOrder
                     | S::SlotColor
                     | S::Bone
                     | S::Sequence
@@ -491,16 +493,31 @@ impl Editor {
                 self.enter_setup(doc)?;
                 self.inspect_authoring_object(doc, object)?;
             }
-            S::ConstraintInput | S::SlotColor | S::Bone | S::Sequence | S::Attachment
+            S::ConstraintInput
+            | S::DrawOrder
+            | S::SlotColor
+            | S::Bone
+            | S::Sequence
+            | S::Attachment
                 if route.input.is_none() =>
             {
-                let kind = match source.kind {
-                    S::SlotColor => K::Slot,
-                    S::ConstraintInput => K::RigConstraint,
-                    S::Sequence => K::Mesh,
-                    S::Attachment => K::Slot,
-                    _ => K::Bone,
-                };
+                let kind =
+                    match source.kind {
+                        S::DrawOrder => {
+                            if source.target.as_deref().is_some_and(|id| {
+                                self.document().unwrap().model().slot(id).is_some()
+                            }) {
+                                K::Slot
+                            } else {
+                                K::Mesh
+                            }
+                        }
+                        S::SlotColor => K::Slot,
+                        S::ConstraintInput => K::RigConstraint,
+                        S::Sequence => K::Mesh,
+                        S::Attachment => K::Slot,
+                        _ => K::Bone,
+                    };
                 let target = source
                     .target
                     .as_ref()
@@ -511,6 +528,7 @@ impl Editor {
             S::Shape
             | S::Control
             | S::ConstraintInput
+            | S::DrawOrder
             | S::SlotColor
             | S::Bone
             | S::Sequence

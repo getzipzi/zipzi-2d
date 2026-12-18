@@ -29,6 +29,7 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
             S::Sequence => t!("sequence.title"),
             S::Attachment => t!("skeletal.slot"),
+            S::DrawOrder => t!("properties.draw_order"),
             S::SlotColor => t!("skeletal.slot"),
             S::Bone => t!("skeletal.bone"),
             S::ConstraintInput | S::RigConstraint => t!("timeline.source_constraint"),
@@ -44,16 +45,30 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         if let Some(write) = &route.discrete {
             use zipzi_core::skeleton::DiscreteValue;
             let value = match &write.value {
+                DiscreteValue::SlotOrder { value } | DiscreteValue::MeshOrder { value } => {
+                    value.to_string()
+                }
                 DiscreteValue::Sequence { frame } => format!("#{frame}"),
                 DiscreteValue::Attachment { placeholder_id } => {
                     placeholder_id.clone().unwrap_or_else(|| "∅".into())
                 }
             };
-            label.push_str(&format!(
-                "  {} s → ◆ {} s → {value}",
-                number(write.seconds),
-                number(write.key_time)
-            ));
+            use zipzi_core::skeleton::DiscretePosition;
+            label.push_str(&match write.position {
+                DiscretePosition::Time { seconds, key_time } => format!(
+                    "  {} s → ◆ {} s → {value}",
+                    number(seconds),
+                    number(key_time)
+                ),
+                DiscretePosition::Parameter {
+                    coordinate,
+                    key_coordinate,
+                } => format!(
+                    "  {} → ◆ {} → {value}",
+                    number(coordinate),
+                    number(key_coordinate)
+                ),
+            });
         }
         if let Some(position) = route.solver_position {
             label.push_str(&format!(

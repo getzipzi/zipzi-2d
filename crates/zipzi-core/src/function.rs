@@ -282,6 +282,19 @@ fn routes<'a>(
                 curves.insert(id.as_str(), (curve, schedule::curve_limits(id, curve)?));
             }
             FunctionDef::Timeline(body) => validate_timeline(body)?,
+            FunctionDef::Steps(track) => {
+                unique(track.keys.iter().map(|k| k.id.as_str()))?;
+                if track.keys.is_empty()
+                    || track.keys.len() > 100_000
+                    || track.keys.iter().any(|k| !k.coordinate.is_finite())
+                    || track
+                        .keys
+                        .windows(2)
+                        .any(|p| p[0].coordinate >= p[1].coordinate)
+                {
+                    return Err(Status::error("INVALID_KEYS", id));
+                }
+            }
             FunctionDef::DeformGrid(grid) => deform::validate(id, grid)?,
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
             FunctionDef::SampleWeights(t) => {
@@ -565,6 +578,20 @@ fn link<'a>(
                 }
                 1
             }
+            FunctionDef::Steps(track) => {
+                let input = direct(call, StepTrack::INPUT)
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", &call.id))?;
+                if id != CHARACTER_INSTANCE
+                    || !matches!(input.domain, Domain::Control(_))
+                    || track
+                        .keys
+                        .iter()
+                        .any(|k| !input.domain.contains(k.coordinate))
+                {
+                    return Err(Status::error("INVALID_FUNCTION_COORDINATE", &call.id));
+                }
+                1
+            }
             FunctionDef::ScalarGrid(ScalarGrid {
                 table: Grid { axes, .. },
                 ..
@@ -723,6 +750,12 @@ fn link<'a>(
                 weights: None,
                 source_id: target,
                 inputs: direct(call, Timeline::INPUT).into_iter().collect(),
+            },
+            FunctionDef::Steps(_) if output == StepTrack::OUTPUT => Route {
+                computed,
+                weights: None,
+                source_id: target,
+                inputs: direct(call, StepTrack::INPUT).into_iter().collect(),
             },
             FunctionDef::Curve(curve) if output == curve.output_id => Route {
                 computed,
@@ -1012,6 +1045,55 @@ impl<'a> FunctionPlan<'a> {
                     }
                 }
                 let output = match (leaf, &app.target) {
+                    (FunctionDef::Steps(track), Target::Steps { property })
+                        if id == CHARACTER_INSTANCE && id == character =>
+                    {
+                        let invalid = || Status::error("INVALID_STEP_TARGET", property.object());
+                        match property {
+                            StepTarget::Attachment { slot } | StepTarget::SlotOrder { slot } => {
+                                let s = rig
+                                    .and_then(|r| r.slots.iter().find(|s| s.id == *slot))
+                                    .ok_or_else(invalid)?;
+                                let placeholders = s
+                                    .placeholders
+                                    .iter()
+                                    .map(|p| p.id.as_str())
+                                    .collect::<HashSet<_>>();
+                                for k in &track.keys {
+                                    match (property, &k.value) {
+                                        (
+                                            StepTarget::Attachment { .. },
+                                            StepValue::Attachment { placeholder_id },
+                                        ) if placeholder_id
+                                            .as_ref()
+                                            .is_none_or(|p| placeholders.contains(p.as_str())) => {}
+                                        (StepTarget::SlotOrder { .. }, StepValue::Order { .. }) => {
+                                        }
+                                        _ => return Err(invalid()),
+                                    }
+                                }
+                            }
+                            StepTarget::Sequence { mesh } => {
+                                let table = scene
+                                    .get(mesh.as_str())
+                                    .and_then(|(_, m)| m.sequence.as_ref())
+                                    .ok_or_else(invalid)?;
+                                if track.keys.iter().any(|k|!matches!(k.value,StepValue::Sequence{frame} if frame<table.frames.len())){return Err(invalid())}
+                            }
+                            StepTarget::MeshOrder { mesh } => {
+                                if !scene.contains_key(mesh.as_str())
+                                    || rig.is_some_and(|r| r.slot_member(mesh).is_some())
+                                    || track
+                                        .keys
+                                        .iter()
+                                        .any(|k| !matches!(k.value, StepValue::Order { .. }))
+                                {
+                                    return Err(invalid());
+                                }
+                            }
+                        }
+                        BoundOutput::Computed
+                    }
                     (
                         FunctionDef::ScalarOp(_)
                         | FunctionDef::ScalarGrid(_)

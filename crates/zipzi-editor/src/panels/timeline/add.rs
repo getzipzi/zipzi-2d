@@ -41,6 +41,11 @@ pub(super) enum Preset {
 #[derive(Clone)]
 pub(super) enum Action {
     Track(TimelineChannelId),
+    DrawOrder {
+        member: String,
+        name: String,
+        value: i32,
+    },
     Property(TimelineChannelId),
     Joint(TimelineChannelId, String),
     Mapping(Rc<zipzi_editor_core::MotionMapping>, bool),
@@ -84,6 +89,31 @@ impl Action {
                     };
                     o.complete_edit(result, cx);
                 });
+            }
+            Self::DrawOrder {
+                member,
+                name,
+                value,
+            } => {
+                let member = member.clone();
+                calls::confirm_action(
+                    owner.clone(),
+                    address.clone(),
+                    name.clone(),
+                    t!("properties.draw_order").into_owned(),
+                    calls::Field::Name(value.to_string()),
+                    move |editor, document, text| {
+                        editor.execute_timeline(
+                            document,
+                            zipzi_editor_core::TimelineCommand::WriteDrawOrder {
+                                member: member.clone(),
+                                value: Some(text.trim().parse()?),
+                            },
+                        )
+                    },
+                    w,
+                    cx,
+                )
             }
             Self::Track(channel) => {
                 let _ = owner.update(cx, |o, cx| {
@@ -295,6 +325,14 @@ impl FunctionEditor {
                     action: Action::Property(TimelineChannelId::MeshDeform(id.clone())),
                 }));
             }
+            for (i, (name, id)) in doc.parameter_step_candidates().into_iter().enumerate() {
+                groups[1].choices.push(Rc::new(Choice {
+                    id: ("add-step", i).into(),
+                    name,
+                    detail: id.object().unwrap().id,
+                    action: Action::Property(id),
+                }));
+            }
             groups[1].choices.extend(joint_choices);
             let mut choices = vec![];
             for mapping in view.mapping_choices(&model) {
@@ -324,6 +362,54 @@ impl FunctionEditor {
             choices
         } else {
             let projection = editor.timeline_projection()?;
+            let order = model
+                .motion(&projection.clip_id)
+                .and_then(|m| m.skeletal.as_ref())
+                .and_then(|s| {
+                    s.channels
+                        .draw_order
+                        .keys
+                        .iter()
+                        .rev()
+                        .find(|k| k.time <= address.at)
+                });
+            for id in model.slot_order().iter().chain(model.mesh_order()) {
+                let (name, value) = if let Some(slot) = model.slot(id) {
+                    (
+                        &slot.name,
+                        order
+                            .and_then(|k| k.values.get(id))
+                            .copied()
+                            .unwrap_or(slot.draw_order),
+                    )
+                } else if let Some(mesh) =
+                    model.mesh(id).filter(|_| model.slot_for_mesh(id).is_none())
+                {
+                    (
+                        &mesh.name,
+                        order
+                            .and_then(|k| k.mesh_values.get(id))
+                            .copied()
+                            .unwrap_or_else(|| mesh.draw_order.unwrap_or_default().round() as i32),
+                    )
+                } else {
+                    continue;
+                };
+                if model.editor_state().get(id).locked {
+                    continue;
+                }
+                let name = format!("{} · {}", name, t!("properties.draw_order"));
+                groups[1].choices.push(Rc::new(Choice {
+                    id: SharedString::from(format!("add-order-{id}")).into(),
+                    name: name.clone(),
+                    detail: value.to_string(),
+                    action: Action::DrawOrder {
+                        member: id.clone(),
+                        name,
+                        value,
+                    },
+                }));
+            }
             for ch in projection.channels.iter() {
                 if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
                     continue;

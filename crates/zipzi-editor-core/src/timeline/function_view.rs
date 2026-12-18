@@ -41,6 +41,7 @@ struct GridRows {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterGridKind {
     Ordinary,
+    Steps,
     Deform,
     Appearance(zipzi_core::document::MeshAppearanceChannel),
 }
@@ -64,6 +65,7 @@ impl GridRow {
         use zipzi_core::function::FunctionEdit as E;
         let id = self.binding.clone();
         match self.kind {
+            ParameterGridKind::Steps => Some(E::RemoveDiscrete { id }),
             ParameterGridKind::Ordinary => None,
             ParameterGridKind::Deform => Some(E::RemoveDeformGrid { id }),
             ParameterGridKind::Appearance(_) => Some(E::RemoveMeshAppearance { id }),
@@ -517,6 +519,21 @@ impl Document {
             if let Some(program) = model.function_program() {
                 use zipzi_core::function::FunctionDef;
                 for app in model.function_applications(CHARACTER_INSTANCE) {
+                    if let zipzi_core::function::Target::Steps { property } = &app.target {
+                        let path = program
+                            .output_path(CHARACTER_INSTANCE, &app.output_id)
+                            .ok()?;
+                        let [id] = path.as_slice() else { continue };
+                        let call = model
+                            .function_calls(CHARACTER_INSTANCE)
+                            .find(|c| c.id == *id)?;
+                        if let Some(row) =
+                            super::steps::row(&model, property, &app.id, call, &session.parameter)
+                        {
+                            rows.push(row);
+                        }
+                        continue;
+                    }
                     let Some(mesh) = app
                         .mesh_deform()
                         .or_else(|| app.mesh_appearance().map(|(mesh, _)| mesh))
@@ -769,7 +786,9 @@ impl ParameterTimeline {
                     binding: row.binding_ref(),
                     independent: match row.kind {
                         ParameterGridKind::Ordinary => None,
-                        ParameterGridKind::Deform => Some((row.kind, row.binding.clone())),
+                        ParameterGridKind::Steps | ParameterGridKind::Deform => {
+                            Some((row.kind, row.binding.clone()))
+                        }
                         ParameterGridKind::Appearance(_) => {
                             Some((row.kind, row.definition.clone()))
                         }

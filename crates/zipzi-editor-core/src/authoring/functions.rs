@@ -28,6 +28,22 @@ impl Document {
         };
         for edit in &edits {
             match edit {
+                FunctionEdit::SetStep { property, .. } => {
+                    self.ensure_editable(&[crate::TimelineChannelId::Steps(property.clone())
+                        .object()
+                        .unwrap()])?
+                }
+                FunctionEdit::RemoveStep { id, .. } | FunctionEdit::RemoveDiscrete { id } => {
+                    if let Some(zipzi_core::function::Target::Steps { property }) = model
+                        .function_applications(CHARACTER_INSTANCE)
+                        .find(|a| a.id == *id)
+                        .map(|a| &a.target)
+                    {
+                        self.ensure_editable(&[crate::TimelineChannelId::Steps(property.clone())
+                            .object()
+                            .unwrap()])?
+                    }
+                }
                 FunctionEdit::SetSlotColor { slot, .. }
                 | FunctionEdit::SetProperty {
                     address: PropertyAddress::SlotColor { slot, .. },
