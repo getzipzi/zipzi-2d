@@ -27,11 +27,3 @@ pub struct ScalarGrid {
 impl ScalarGrid {
     pub const OUTPUT: &'static str = "value";
 }
-
-/// Sparse mesh-local deltas. An empty cell is neutral even on a skinned mesh.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeformCell {
-    pub samples: Vec<String>,
-    pub offsets: Vec<crate::skeleton::MeshVertexOffset>,
-}

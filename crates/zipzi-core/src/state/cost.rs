@@ -1114,7 +1114,6 @@ fields! {
     crate::function::ControlMix => [weight];
 
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
-    crate::function::DeformCell => [samples,offsets];
     MeshFunction => [call,application,definition,ports];
     crate::function::SampleTable => [axes,outputs];
     crate::function::ScalarGrid => [table];
@@ -1193,7 +1192,6 @@ impl Retained for crate::function::FunctionDef {
                     }
                 }
             }
-            Self::DeformGrid(v) => v.retained(cost),
 
             Self::PartGrid(v) => v.retained(cost),
             Self::GlueGrid(v) => v.retained(cost),

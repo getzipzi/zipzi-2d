@@ -715,13 +715,18 @@ impl Document {
                                     label.to_string(),
                                 )
                             }
-                            (Some(FunctionDef::DeformGrid(g)), None) => (
-                                &g.table.axes,
-                                ParameterGridKind::Deform,
-                                g.output_id.as_str(),
-                                g.table.rows.len(),
-                                "Deform".to_string(),
-                            ),
+                            (Some(FunctionDef::Table(g)), None) => {
+                                let (_, _, port) = program
+                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
+                                    .ok()?;
+                                (
+                                    &*g.axes,
+                                    ParameterGridKind::Deform,
+                                    port,
+                                    g.offsets(port)?.len(),
+                                    "Deform".to_string(),
+                                )
+                            }
                             (Some(FunctionDef::ScalarGrid(g)), Some((_, c))) => (
                                 &g.table.axes,
                                 ParameterGridKind::Appearance(c),

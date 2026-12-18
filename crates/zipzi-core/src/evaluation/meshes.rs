@@ -96,11 +96,16 @@ pub(super) fn evaluate(
                     offsets.entry(mesh).or_default()[channel as usize] = Some(value);
                 }
                 if let (Some(mesh), SampleValue::Shape) = (a.mesh_deform(), &sample.value) {
-                    if let Some(crate::function::FunctionDef::DeformGrid(grid)) = model
-                        .function_program()
-                        .and_then(|p| p.definition(&sample.definition))
+                    let program = model.function_program().unwrap();
+                    let (_, _, port) = match program.output_source(CHARACTER_INSTANCE, &a.output_id)
                     {
-                        deforms.insert(mesh, (&a.id, grid, sample.arguments));
+                        Ok(route) => route,
+                        Err(e) => return e,
+                    };
+                    if let (Some(FunctionDef::Table(grid)), Some(sel)) =
+                        (program.definition(&sample.definition), sample.selection)
+                    {
+                        deforms.insert(mesh, (&a.id, grid, port, sel));
                     }
                     continue;
                 }
@@ -268,17 +273,20 @@ pub(super) fn evaluate(
                         .sum();
                 }
             }
-            if let Some((application, grid, args)) = deforms.get(id.as_str()) {
-                let sel = super::function_grid::deform_selection(grid, args);
+            if let Some((application, grid, port, sel)) = deforms.get(id.as_str()) {
                 if sel.enabled {
-                    if let Err(e) = apply_deform(mesh, grid, &sel, &mut d.positions) {
+                    if let Err(e) =
+                        apply_deform(mesh, grid.offsets(port).unwrap(), sel, &mut d.positions)
+                    {
                         return e;
                     }
                     for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
-                        let row = &grid.table.rows[index];
                         if let Some(t) = trace.as_deref_mut() {
-                            if let Err(e) = t.form("parameter_deform", application, &row.samples, w)
-                            {
+                            let samples = crate::function::GridLayout::new(&grid.axes)
+                                .coordinates_at(index)
+                                .map(|(_, s)| s.id.clone())
+                                .collect::<Vec<_>>();
+                            if let Err(e) = t.form("parameter_deform", application, &samples, w) {
                                 return e;
                             }
                         }
@@ -457,7 +465,7 @@ pub(super) fn evaluate(
 
 pub(super) fn apply_deform(
     mesh: &crate::Mesh,
-    grid: &crate::function::OrdinaryGrid<crate::function::DeformCell>,
+    rows: &[std::sync::Arc<Vec<crate::skeleton::MeshVertexOffset>>],
     sel: &super::selection::Selection,
     positions: &mut [Vec2],
 ) -> Result<(), Status> {
@@ -469,8 +477,7 @@ pub(super) fn apply_deform(
         .map(|(i, v)| (v, i))
         .collect::<std::collections::HashMap<_, _>>();
     for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
-        let row = &grid.table.rows[index];
-        for o in &row.offsets {
+        for o in rows[index].iter() {
             let slot = vertices
                 .get(&o.vertex_id)
                 .ok_or_else(|| Status::error("MISSING_VERTEX", &mesh.id))?;

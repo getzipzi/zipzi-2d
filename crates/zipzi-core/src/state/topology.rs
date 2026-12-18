@@ -248,14 +248,11 @@ impl DocumentBuilder {
                 .map(|a| a.id.clone());
             if let Some(app) = app {
                 self.edit_functions(|graph, _| {
-                    let (_, grid) = super::function_data::deform_mut(graph, &app)?;
-                    for cell in &mut grid.table.rows {
-                        cell.offsets = crate::model_validation::mesh_topology::transfer_offsets(
-                            &app,
-                            &cell.offsets,
-                            &transfer,
-                            remove,
-                        )?;
+                    let (_, grid, port) = super::function_data::deform_mut(graph, &app)?;
+                    for cell in grid.offsets_mut(&port).unwrap() {
+                        *cell = Arc::new(crate::model_validation::mesh_topology::transfer_offsets(
+                            &app, cell, &transfer, remove,
+                        )?);
                     }
                     Ok(())
                 })?;

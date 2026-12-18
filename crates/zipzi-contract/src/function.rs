@@ -264,7 +264,6 @@ pub enum FunctionDef {
     Curve(Curve),
     Timeline(Timeline),
     Steps(StepTrack),
-    DeformGrid(OrdinaryGrid<DeformCell>),
     PartGrid(OrdinaryGrid<PartKeyform>),
     GlueGrid(OrdinaryGrid<GlueKeyform>),
     WarpGrid(OrdinaryGrid<WarpKeyform>),

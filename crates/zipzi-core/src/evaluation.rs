@@ -203,17 +203,16 @@ pub fn authoring_mesh_positions(
         let matches = |a: &crate::function::Application| a.mesh_deform() == Some(id);
         if model.function_applications(CHARACTER_INSTANCE).any(matches) {
             let args = values.iter().map(|(k, v)| (k.clone(), *v)).collect();
-            for (_, sample) in
+            for (app, sample) in
                 model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, None, matches)?
             {
                 if matches!(sample.value, SampleValue::Shape) {
-                    if let Some(FunctionDef::DeformGrid(grid)) =
-                        model.function_definition(&sample.definition)
+                    let program = model.function_program().unwrap();
+                    let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                    if let (Some(FunctionDef::Table(grid)), Some(sel)) =
+                        (program.definition(&sample.definition), sample.selection)
                     {
-                        let sel = function_grid::deform_selection(grid, &sample.arguments);
-                        if sel.enabled {
-                            meshes::apply_deform(m, grid, &sel, &mut positions)?;
-                        }
+                        meshes::apply_deform(m, grid.offsets(port).unwrap(), &sel, &mut positions)?;
                     }
                 }
             }

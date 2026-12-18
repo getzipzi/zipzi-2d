@@ -56,4 +56,18 @@ impl Column {
 impl SampleTable {
     /// Derived from the selection shared by the outputs of an ordinary table.
     pub const DOMAIN: &'static str = "$domain";
+    pub const OFFSETS: &'static str = "offsets";
+
+    pub fn offsets(&self, port: &str) -> Option<&[Arc<Vec<MeshVertexOffset>>]> {
+        match self.outputs.get(port)? {
+            Column::VertexOffsets { values } => Some(values),
+            _ => None,
+        }
+    }
+    pub fn offsets_mut(&mut self, port: &str) -> Option<&mut [Arc<Vec<MeshVertexOffset>>]> {
+        match self.outputs.get_mut(port)? {
+            Column::VertexOffsets { values } => Some(Arc::make_mut(values).as_mut_slice()),
+            _ => None,
+        }
+    }
 }

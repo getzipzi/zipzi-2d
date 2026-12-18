@@ -191,6 +191,7 @@ pub(crate) enum EditOriginal {
     Deform {
         application: String,
         definition: String,
+        output: String,
         samples: std::collections::BTreeMap<String, String>,
         offsets: Vec<zipzi_core::skeleton::MeshVertexOffset>,
     },
@@ -239,18 +240,22 @@ impl EditOriginal {
         match self {
             Self::Deform {
                 definition,
+                output,
                 samples,
                 offsets,
                 ..
             } => {
-                let Some(zipzi_core::function::FunctionDef::DeformGrid(g)) =
+                let Some(zipzi_core::function::FunctionDef::Table(g)) =
                     doc.function_definition(definition)
                 else {
                     return false;
                 };
-                zipzi_core::function::GridLayout::new(&g.table.axes)
-                    .resolve(samples, &g.table.rows)
-                    .is_ok_and(|i| g.table.rows[i].offsets == *offsets)
+                let Some(values) = g.offsets(output) else {
+                    return false;
+                };
+                zipzi_core::function::GridLayout::new(&g.axes)
+                    .resolve_address(samples, values.len())
+                    .is_ok_and(|i| *values[i] == *offsets)
             }
             Self::Mesh(v) => doc.mesh(&v.id) == Some(v),
             Self::Transform(v) => doc.transform(&v.id) == Some(v),
@@ -364,18 +369,22 @@ fn resolve_target<'a>(
                     .iter()
                     .map(|c| (c.axis.clone(), c.sample.clone()))
                     .collect();
-                let Some(zipzi_core::function::FunctionDef::DeformGrid(grid)) =
+                let Some(zipzi_core::function::FunctionDef::Table(grid)) =
                     doc.function_definition(&row.definition)
                 else {
                     bail!("Missing Deform grid")
                 };
-                let index = zipzi_core::function::GridLayout::new(&grid.table.axes)
-                    .resolve(&samples, &grid.table.rows)?;
+                let values = grid
+                    .offsets(&row.output)
+                    .ok_or_else(|| anyhow::anyhow!("Missing deformation output"))?;
+                let index = zipzi_core::function::GridLayout::new(&grid.axes)
+                    .resolve_address(&samples, values.len())?;
                 MeshSource::Deform(EditOriginal::Deform {
                     application: row.binding.clone(),
                     definition: row.definition.clone(),
                     samples,
-                    offsets: grid.table.rows[index].offsets.clone(),
+                    output: row.output.clone(),
+                    offsets: (*values[index]).clone(),
                 })
             } else if let Some((binding, index, weight)) =
                 blend_edit_target(document, doc, scene.parameter_values(), object)?

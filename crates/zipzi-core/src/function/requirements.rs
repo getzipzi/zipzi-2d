@@ -49,7 +49,6 @@ impl<'a> Leaf<'a> {
             FunctionDef::PoseGroup(_) => Self::Pose,
             FunctionDef::Table(_)
             | FunctionDef::Steps(_)
-            | FunctionDef::DeformGrid(_)
             | FunctionDef::WarpGrid(_)
             | FunctionDef::RotationGrid(_)
             | FunctionDef::BoneGrid(_)

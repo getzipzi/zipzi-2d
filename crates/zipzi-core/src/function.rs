@@ -302,7 +302,6 @@ fn routes<'a>(
                     return Err(Status::error("INVALID_KEYS", id));
                 }
             }
-            FunctionDef::DeformGrid(grid) => deform::validate(id, grid)?,
             FunctionDef::SampleWeights(t) => {
                 weights::validate_domain(
                     id,
@@ -636,10 +635,6 @@ fn link<'a>(
                 table: Grid { axes, .. },
                 ..
             })
-            | FunctionDef::DeformGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                ..
-            })
             | FunctionDef::WarpGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
@@ -799,11 +794,7 @@ fn link<'a>(
                 port: output,
                 inputs: Vec::new(),
             },
-            FunctionDef::DeformGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                output_id,
-            })
-            | FunctionDef::WarpGrid(OrdinaryGrid {
+            FunctionDef::WarpGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 output_id,
                 ..
@@ -1473,7 +1464,7 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Offscreen(mapping)
                     }
                     (
-                        FunctionDef::DeformGrid(grid),
+                        FunctionDef::Table(grid),
                         Target::Timeline {
                             channel: TimelineTarget::MeshDeform { mesh },
                         },
@@ -1485,11 +1476,12 @@ impl<'a> FunctionPlan<'a> {
                             .get(mesh.as_str())
                             .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
                         let ids = target.vertex_ids.iter().copied().collect::<HashSet<_>>();
-                        if grid
-                            .table
-                            .rows
+                        let values = grid.offsets(route.port).ok_or_else(|| {
+                            Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id)
+                        })?;
+                        if values
                             .iter()
-                            .flat_map(|r| &r.offsets)
+                            .flat_map(|r| r.iter())
                             .any(|o| !ids.contains(&o.vertex_id))
                         {
                             return Err(Status::error("MISSING_VERTEX", mesh));

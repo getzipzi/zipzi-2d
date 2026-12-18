@@ -91,7 +91,6 @@ impl FunctionWiring {
                                     | FunctionDef::Table(_)
                                     | FunctionDef::ScalarOp(_)
                                     | FunctionDef::Steps(_)
-                                    | FunctionDef::DeformGrid(_)
                                     | FunctionDef::ScalarGrid(_)
                                     | FunctionDef::Curve(_)
                                     | FunctionDef::Timeline(_)
@@ -484,7 +483,7 @@ impl DocumentState {
                     FunctionDef::Composite(_)
                         | FunctionDef::ScalarOp(_)
                         | FunctionDef::Steps(_)
-                        | FunctionDef::DeformGrid(_)
+                        | FunctionDef::Table(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_),

@@ -611,8 +611,8 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                     }
                     continue;
                 }
-                (Some(FunctionDef::DeformGrid(g)), _) if app.mesh_deform().is_some() => {
-                    (app.mesh_deform().unwrap(), &g.table.axes, "Deform".into())
+                (Some(FunctionDef::Table(g)), _) if app.mesh_deform().is_some() => {
+                    (app.mesh_deform().unwrap(), &*g.axes, "Deform".into())
                 }
                 (Some(FunctionDef::ScalarGrid(g)), _) if app.mesh_appearance().is_some() => {
                     let (mesh, c) = app.mesh_appearance().unwrap();

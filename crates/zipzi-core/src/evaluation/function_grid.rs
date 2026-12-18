@@ -36,7 +36,6 @@ impl GridPoint {
                 GridLayout::new(&t.axes).resolve_address(&self.samples, c.cells())
             }
             Some(FunctionDef::ScalarGrid(grid)) => self.slot(ScalarGrid::OUTPUT, &grid.table),
-            Some(FunctionDef::DeformGrid(grid)) => resolve!(grid),
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
             Some(FunctionDef::WarpGrid(grid)) => resolve!(grid),
@@ -118,21 +117,6 @@ pub(super) fn exact_segment<T>(
             needs_check: false,
         },
     )
-}
-
-pub(super) fn deform_selection(
-    grid: &crate::function::OrdinaryGrid<crate::function::DeformCell>,
-    args: &crate::function::Arguments,
-) -> GridScratch {
-    let mut sel = GridScratch::default();
-    selection::expand_grid(
-        grid.table
-            .axes
-            .iter()
-            .map(|a| exact_segment(&a.samples, args[&a.id], |s| s.value)),
-        &mut sel,
-    );
-    sel
 }
 
 #[derive(Debug)]

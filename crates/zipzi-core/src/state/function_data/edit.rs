@@ -28,8 +28,8 @@ fn argument(value: FunctionValue) -> Argument {
 pub(in crate::state) fn deform_mut<'a>(
     graph: &'a mut FunctionGraph,
     id: &str,
-) -> Result<(&'a mut Call, &'a mut OrdinaryGrid<DeformCell>), Status> {
-    let (call, FunctionDef::DeformGrid(grid)) = owned_property(
+) -> Result<(&'a mut Call, &'a mut SampleTable, String), Status> {
+    let (call, FunctionDef::Table(grid), port) = owned_property(
         graph,
         id,
         |a| a.mesh_deform().is_some(),
@@ -38,14 +38,17 @@ pub(in crate::state) fn deform_mut<'a>(
     else {
         return Err(Status::error("MISSING_DEFORM_GRID", id));
     };
-    Ok((call, grid))
+    if grid.offsets(&port).is_none() {
+        return Err(Status::error("MISSING_DEFORM_GRID", id));
+    }
+    Ok((call, grid, port))
 }
 fn owned_property<'a>(
     graph: &'a mut FunctionGraph,
     id: &str,
     accept: impl Fn(&Application) -> bool,
     code: &'static str,
-) -> Result<(&'a mut Call, &'a mut FunctionDef), Status> {
+) -> Result<(&'a mut Call, &'a mut FunctionDef, String), Status> {
     let missing = || Status::error(code, id);
     let (apps, exports) = character_links(graph)?;
     let app = apps
@@ -62,6 +65,7 @@ fn owned_property<'a>(
         .iter()
         .find(|e| e.id == app.output_id)
         .ok_or_else(missing)?;
+    let port = export.output_id.clone();
     let call_id = export.call_id.clone();
     let root = definition(graph, CHARACTER_INSTANCE)?;
     let function = root
@@ -103,6 +107,7 @@ fn owned_property<'a>(
     Ok((
         root.calls.iter_mut().find(|c| c.id == call_id).unwrap(),
         grid,
+        port,
     ))
 }
 
@@ -264,7 +269,7 @@ impl BatchWrites {
                         graph.functions.get(&call.function_id),
                         Some(
                             FunctionDef::Steps(_)
-                                | FunctionDef::DeformGrid(_)
+                                | FunctionDef::Table(_)
                                 | FunctionDef::ScalarGrid(_)
                         )
                     )
@@ -968,7 +973,7 @@ fn apply(
                 value,
             };
             if character_links(graph)?.0.iter().any(|a| a.id == app) {
-                let (call, FunctionDef::Steps(track)) = owned_property(
+                let (call, FunctionDef::Steps(track), _) = owned_property(
                     graph,
                     &app,
                     |a| matches!(&a.target,Target::Steps{property:p} if *p==property),
@@ -1016,7 +1021,7 @@ fn apply(
             }
         }
         RemoveStep { id, key } => {
-            let (_, FunctionDef::Steps(track)) = owned_property(
+            let (_, FunctionDef::Steps(track), _) = owned_property(
                 graph,
                 &id,
                 |a| matches!(a.target, Target::Steps { .. }),
@@ -1043,7 +1048,7 @@ fn apply(
             let call = id();
             let function = id();
             let (grid, arguments) = crate::function::deform::create(&function, axes)?;
-            insert(graph, function.clone(), FunctionDef::DeformGrid(grid))?;
+            insert(graph, function.clone(), FunctionDef::Table(grid))?;
             definition_mut(graph, CHARACTER_INSTANCE)?.calls.push(Call {
                 id: call.clone(),
                 function_id: function,
@@ -1065,7 +1070,7 @@ fn apply(
             )?;
         }
         EditDeformGrid { id, operation } => {
-            let (call, grid) = deform_mut(graph, &id)?;
+            let (call, grid, _) = deform_mut(graph, &id)?;
             crate::function::deform::edit(control, call, grid, operation)?;
         }
         SetDeformCell {
@@ -1074,10 +1079,11 @@ fn apply(
             mut offsets,
         } => {
             offsets.sort_unstable_by_key(|o| o.vertex_id);
-            let (_, grid) = deform_mut(graph, &id)?;
-            let slot = GridLayout::new(&grid.table.axes).resolve(&samples, &grid.table.rows)?;
-            grid.table.rows[slot].offsets = offsets;
-            crate::function::deform::validate(&id, grid)?;
+            let (_, grid, port) = deform_mut(graph, &id)?;
+            let slot = GridLayout::new(&grid.axes)
+                .resolve_address(&samples, grid.outputs[&port].cells())?;
+            grid.offsets_mut(&port).unwrap()[slot] = Arc::new(offsets);
+            validate_table(&id, grid)?;
         }
         RemoveDeformGrid { id } => remove_character(graph, writes, id, CharacterTarget::Deform)?,
         ApplyMeshAppearance {
