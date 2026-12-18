@@ -282,6 +282,20 @@ class FunctionEditIsolateColumn(FunctionEdit):
     application: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRejoinColumn(FunctionEdit):
+    """Return a column to its mesh group only when the layout and input mapping match.
+    """
+    _variant = 'rejoin_column'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDisconnectColumn(FunctionEdit):
+    """Remove one absolute application. Other readers and the group domain survive.
+    """
+    _variant = 'disconnect_column'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditEditColumnLayout(FunctionEdit):
     """Reconfigure a private column's existing layout. An ordinary group requires a group edit.
     """
@@ -1331,35 +1345,36 @@ __all__ = [
     'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
     'DraftSource', 'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress',
     'FunctionCallAddressLocal', 'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditIsolateColumn',
-    'FunctionEditEditColumnLayout', 'FunctionEditSetSharedScalar', 'FunctionEditEditSharedLayout', 'FunctionEditSetShapeScalar',
-    'FunctionEditSetColumnScalar', 'FunctionEditAddDeformGrid', 'FunctionEditEditDeformGrid', 'FunctionEditSetDeformCell',
-    'FunctionEditRemoveDeformGrid', 'FunctionEditSetProperty', 'FunctionEditMapProperty', 'FunctionEditExtractPure',
-    'FunctionEditCreate', 'FunctionEditCreateComposite', 'FunctionEditEditInputs', 'FunctionEditAddScalarOp',
-    'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell', 'FunctionEditInsertScalarSample', 'FunctionEditReorderScalarAxes',
-    'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample', 'FunctionEditSetArguments', 'FunctionEditRenameOutput',
-    'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall', 'FunctionEditApplyPreset',
-    'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey', 'FunctionEditExportOutput',
-    'FunctionEditSetStep', 'FunctionEditRemoveStep', 'FunctionEditSetSceneScalar', 'FunctionEditSetSlotColor',
-    'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditApplyBone', 'FunctionEditApplyMeshAppearance',
-    'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveBone', 'FunctionEditMoveControl',
-    'FunctionEditRemoveControl', 'FunctionEditBoneKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes',
-    'FunctionEditIndependentKey', 'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics',
-    'FunctionEditBindExpression', 'FunctionEditDisconnectExpression', 'FunctionEditExpressionCurve', 'FunctionOutput',
-    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressApplicationWeight',
-    'PropertyAddressState', 'PropertyKey', 'PropertyKeyPartOrder', 'PropertyKeyGlueIntensity',
-    'PropertyKeyDeformerAppearance', 'PropertyKeyRotation', 'PropertyKeyWarpPoints', 'PropertyKeyParameter',
-    'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder', 'PropertyKeyMeshGeometry', 'PropertyKeyBone',
-    'PropertyKeySlotColor', 'PropertyKeyConstraint', 'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity',
-    'PropertyKeySelection', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant',
-    'Status', 'StepTarget', 'StepTargetAttachment', 'StepTargetSequence',
-    'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue', 'StepValueAttachment',
-    'StepValueSequence', 'StepValueOrder', 'Unit', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'FunctionEditRejoinColumn', 'FunctionEditDisconnectColumn', 'FunctionEditEditColumnLayout', 'FunctionEditSetSharedScalar',
+    'FunctionEditEditSharedLayout', 'FunctionEditSetShapeScalar', 'FunctionEditSetColumnScalar', 'FunctionEditAddDeformGrid',
+    'FunctionEditEditDeformGrid', 'FunctionEditSetDeformCell', 'FunctionEditRemoveDeformGrid', 'FunctionEditSetProperty',
+    'FunctionEditMapProperty', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
+    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
+    'FunctionEditInsertScalarSample', 'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetStep', 'FunctionEditRemoveStep',
+    'FunctionEditSetSceneScalar', 'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditApplyBone', 'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete',
+    'FunctionEditRemoveBone', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditBoneKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression',
+    'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue', 'FunctionValueInput',
+    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
+    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress',
+    'PropertyAddressArgument', 'PropertyAddressApplicationWeight', 'PropertyAddressState', 'PropertyKey',
+    'PropertyKeyPartOrder', 'PropertyKeyGlueIntensity', 'PropertyKeyDeformerAppearance', 'PropertyKeyRotation',
+    'PropertyKeyWarpPoints', 'PropertyKeyParameter', 'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder',
+    'PropertyKeyMeshGeometry', 'PropertyKeyBone', 'PropertyKeySlotColor', 'PropertyKeyConstraint',
+    'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity', 'PropertyKeySelection', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
+    'SliderSourceBone', 'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation',
+    'SolverSourceParameter', 'SolverSourceConstant', 'Status', 'StepTarget',
+    'StepTargetAttachment', 'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder',
+    'StepValue', 'StepValueAttachment', 'StepValueSequence', 'StepValueOrder',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

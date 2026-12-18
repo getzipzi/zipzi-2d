@@ -559,6 +559,8 @@ fn apply(
     use FunctionEdit::*;
     match edit {
         IsolateColumn { .. }
+        | RejoinColumn { .. }
+        | DisconnectColumn { .. }
         | EditColumnLayout { .. }
         | SetColumnScalar { .. }
         | SetSharedScalar { .. }
@@ -1742,7 +1744,11 @@ impl DocumentBuilder {
             let (columns, ordinary): (Vec<_>, Vec<_>) = ordinary.into_iter().partition(|e| {
                 matches!(
                     e,
-                    IsolateColumn { .. } | EditColumnLayout { .. } | SetColumnScalar { .. }
+                    IsolateColumn { .. }
+                        | RejoinColumn { .. }
+                        | DisconnectColumn { .. }
+                        | EditColumnLayout { .. }
+                        | SetColumnScalar { .. }
                 )
             });
             let (shared, ordinary): (Vec<_>, Vec<_>) = ordinary

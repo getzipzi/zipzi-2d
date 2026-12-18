@@ -461,7 +461,11 @@ the real parameter behind a Part opacity alias.
 
 A mesh's `absolute_application` identifies its ordinary or detached column.
 `FunctionEditIsolateColumn(application=app_id)` keeps that ID and copies
-the selected column's sampling layout. `FunctionEditSetColumnScalar`
+the selected column's sampling layout. Use `FunctionEditRejoinColumn`
+when its axes, samples, sampling rule and input mapping still match the
+group. A changed layout fails with `INCOMPATIBLE_COLUMN_LAYOUT`.
+`FunctionEditDisconnectColumn` releases one absolute application while
+keeping the shape domain and other readers. `FunctionEditSetColumnScalar`
 takes a mapping from axis IDs to sample IDs. `FunctionEditSetShapeScalar`
 uses the same coordinates plus a binding ID and property key to edit an
 existing Part, Glue or deformer field. Neither value edit adds a sample.

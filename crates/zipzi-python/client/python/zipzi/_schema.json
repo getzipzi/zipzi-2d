@@ -9991,6 +9991,40 @@
           "rust_name": "IsolateColumn"
         },
         {
+          "doc": "Return a column to its mesh group only when the layout and input mapping match.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rejoin_column",
+          "rust_name": "RejoinColumn"
+        },
+        {
+          "doc": "Remove one absolute application. Other readers and the group domain survive.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "disconnect_column",
+          "rust_name": "DisconnectColumn"
+        },
+        {
           "doc": "Reconfigure a private column's existing layout. An ordinary group requires a group edit.",
           "fields": [
             {

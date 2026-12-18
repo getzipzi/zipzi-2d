@@ -109,6 +109,14 @@ pub enum FunctionEdit {
     IsolateColumn {
         application: String,
     },
+    /// Return a column to its mesh group only when the layout and input mapping match.
+    RejoinColumn {
+        application: String,
+    },
+    /// Remove one absolute application. Other readers and the group domain survive.
+    DisconnectColumn {
+        application: String,
+    },
     /// Reconfigure a private column's existing layout. An ordinary group requires a group edit.
     EditColumnLayout {
         application: String,

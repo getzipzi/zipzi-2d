@@ -370,6 +370,20 @@ fn face_isolate_absolute_opacity_edit_and_two_reopens() {
             application: application.clone(),
         })
     });
+    let join = || Edit::RejoinColumn {
+        application: application.clone(),
+    };
+    let rejoined = prepare(&split, |b| b.edit_function(join()));
+    assert_eq!(rejoined.mesh_shape(id).unwrap(), group);
+    assert_eq!(at(&rejoined, 15., 15.), at(&doc, 15., 15.));
+    let unbound = prepare(&split, |b| {
+        b.edit_function(Edit::DisconnectColumn {
+            application: application.clone(),
+        })
+    });
+    let restored = load_native(&upgrade(&unbound, &base.resources)).unwrap();
+    assert_eq!(restored.mesh_shape(id).unwrap().ports.0.len(), 8);
+    assert_eq!(at(&restored, 15., 15.).opacity, 1.);
     let graph = split.function_data().unwrap();
     assert_eq!(
         graph.function_graph.instances["character"].applications,
@@ -399,6 +413,12 @@ fn face_isolate_absolute_opacity_edit_and_two_reopens() {
     }
     let keyed = prepare(&split, |b| b.edit_function_batch(edits));
     assert_eq!(at(&keyed, 15., 15.), at(&doc, 15., 15.));
+    let mut lossy = keyed.builder();
+    assert_eq!(
+        lossy.edit_function(join()).unwrap_err().code,
+        "INCOMPATIBLE_COLUMN_LAYOUT"
+    );
+    assert!(lossy.freeze().is_err());
     let edited = prepare(&keyed, |b| {
         b.edit_function(Edit::SetColumnScalar {
             application: application.clone(),
