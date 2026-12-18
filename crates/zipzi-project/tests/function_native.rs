@@ -564,3 +564,89 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
         );
     }
 }
+
+#[test]
+fn nested_shape_axis_removal_preserves_local_port_names_and_call_ids() {
+    use zipzi_core::{
+        document::{AxisReduction, BindingGridEdit, GridOperation},
+        function::*,
+    };
+    let mut archive = project_json(samples::FACE);
+    let defs = &mut archive["document"]["function_graph"]["functions"];
+    let FunctionDef::Composite(mut child) =
+        serde_json::from_value(defs["character"].clone()).unwrap()
+    else {
+        panic!()
+    };
+    let original = child.calls[0].id.clone();
+    child.calls[0].id = "leaf".into();
+    for out in &mut child.outputs {
+        if out.call_id == original {
+            out.call_id = "leaf".into();
+        }
+    }
+    for (scope, call_id) in [("inner", "a"), ("middle", "b")] {
+        let mut parent = child.clone();
+        let mut args = std::collections::BTreeMap::new();
+        for (i, input) in child.inputs.iter_mut().enumerate() {
+            let old = input.id.clone();
+            input.id = format!("{scope}-{i}");
+            args.insert(input.id.clone(), Argument::Input(old.clone()));
+            for arg in child
+                .calls
+                .iter_mut()
+                .flat_map(|c| c.arguments.values_mut())
+            {
+                if arg.input() == Some(old.as_str()) {
+                    *arg = Argument::Input(input.id.clone());
+                }
+            }
+        }
+        parent.calls = vec![Call {
+            id: call_id.into(),
+            function_id: scope.into(),
+            arguments: args,
+            weights: None,
+        }];
+        for e in &mut parent.outputs {
+            e.call_id = call_id.into();
+            e.output_id = e.id.clone();
+        }
+        defs[scope] = json!(FunctionDef::Composite(child));
+        child = parent;
+    }
+    defs["character"] = json!(FunctionDef::Composite(child));
+    let loaded =
+        load_native_with_resources(&replace_project_json(samples::FACE, &archive)).unwrap();
+    let doc = loaded.document;
+    let binding = &doc.binding_order()[0];
+    let axis = doc.binding(binding).unwrap().axes[1].id.clone();
+    let edited = prepare(&doc, |b| {
+        b.edit_binding_grid(
+            BindingGridEdit::Edit {
+                owner: binding.clone(),
+                operation: GridOperation::RemoveAxis {
+                    axis_id: axis.clone(),
+                    reduction: Some(AxisReduction::Slice(0.)),
+                    keep_pending: false,
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    });
+    let reopened = load_native_with_resources(&upgrade(&edited, &loaded.resources))
+        .unwrap()
+        .document;
+    let FunctionDef::Composite(inner) = reopened.function_definition("inner").unwrap() else {
+        panic!()
+    };
+    assert_eq!(inner.calls[0].id, "leaf");
+    assert_eq!(inner.calls[0].arguments.len(), 1);
+    assert_eq!(
+        inner.calls[0].arguments.values().next().unwrap().input(),
+        Some("inner-0")
+    );
+    assert_eq!(reopened.binding(binding).unwrap().axes.len(), 1);
+}

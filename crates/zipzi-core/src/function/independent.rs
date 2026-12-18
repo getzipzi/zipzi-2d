@@ -10,8 +10,8 @@ pub struct IndependentColumn {
     pub port: String,
 }
 
-/// Only the selected export path changes. Shared intermediate composites are
-/// edited through their source entry, never through a projected row.
+/// Copy the shared suffix of the selected call path before rewiring exports.
+/// Keep local call IDs so unrelated ports and argument references stay intact.
 pub fn isolate_column(
     graph: &mut FunctionGraph,
     instance: &str,
@@ -30,7 +30,6 @@ pub fn isolate_column(
     let mut export_id = &app.output_id;
     let mut owner = &root.function_id;
     let missing = || Status::error("MISSING_FUNCTION_OUTPUT", application);
-    let shared = || Status::error("SHARED_FUNCTION_SOURCE", application);
     let mut path = Vec::new();
     let (producer, port, table) = loop {
         if path.len() >= MAX_CALL_DEPTH {
@@ -71,9 +70,7 @@ pub fn isolate_column(
     for i in graph.instances.values() {
         *uses.entry(&i.function_id).or_default() += 1;
     }
-    if path.iter().any(|(id, _, _)| uses[id.as_str()] != 1) {
-        return Err(shared());
-    }
+    let first_shared = path.iter().position(|(id, _, _)| uses[id.as_str()] != 1);
     let mut exclusive = root
         .applications
         .iter()
@@ -112,7 +109,8 @@ pub fn isolate_column(
         sampling: table.sampling,
         outputs: BTreeMap::from([(port.clone(), column.clone())]),
     };
-    let remove = exclusive
+    let remove = first_shared.is_none()
+        && exclusive
         && uses[original.as_str()] == 1
         && (table.outputs.len() > 1
             || matches!(
@@ -124,6 +122,29 @@ pub fn isolate_column(
             ));
     if graph.functions.contains_key(&definition) {
         return Err(Status::error("DUPLICATE_ID", definition));
+    }
+    if let Some(start) = first_shared {
+        // Retarget the actual inbound call. A child used once by a shared
+        // definition is shared as well, even with only one incoming edge.
+        for i in start..route.len() {
+            let copy = uuid();
+            let composite = graph.functions[&route[i].0].clone();
+            graph.functions.insert(copy.clone(), composite);
+            if i == 0 {
+                graph.instances.get_mut(instance).unwrap().function_id = copy.clone();
+            } else {
+                let (owner, e, _) = &route[i - 1];
+                let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(owner) else {
+                    unreachable!()
+                };
+                c.calls
+                    .iter_mut()
+                    .find(|c| c.id == e.call_id)
+                    .unwrap()
+                    .function_id = copy.clone();
+            }
+            route[i].0 = copy;
+        }
     }
     graph
         .functions

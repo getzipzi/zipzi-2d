@@ -207,11 +207,30 @@ fn isolate_only_the_selected_nested_reader() {
 }
 
 #[test]
-fn isolate_moves_an_exclusive_column_and_rejects_shared_parents_atomically() {
+fn isolate_forks_shared_parents_and_preserves_the_other_call_and_its_arguments() {
     let mut g = selected_graph(true);
-    let old = g.clone();
-    assert!(isolate_column(&mut g, "actor", "nose").is_err());
-    assert_eq!(g, old);
+    let before = compile(g.clone());
+    let nested = g.functions["nested"].clone();
+    let split = isolate_column(&mut g, "actor", "nose").unwrap();
+    assert_eq!(g.functions["nested"], nested);
+    let export = &g.instances["actor"].applications[0].output_id;
+    let after = compile(g.clone());
+    for v in [0., 0.25, 0.75, 1., 2.] {
+        let old = before.sample("outer", &x(v)).unwrap();
+        let new = after.sample("outer", &x(v)).unwrap();
+        assert_eq!(new[export].value, old["alpha"].value);
+        assert_eq!(new[export].definition, split.definition);
+        for port in ["alpha", "second", "angle"] {
+            assert_eq!(old[port], new[port]);
+        }
+    }
+    assert!(after
+        .output_readers()
+        .private_to(&split.definition, &split.port, "actor", "nose"));
+}
+
+#[test]
+fn isolate_moves_an_exclusive_column() {
     let mut g = selected_graph(false);
     g.instances.get_mut("actor").unwrap().applications.pop();
     let before = compile(g.clone());

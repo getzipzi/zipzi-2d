@@ -146,18 +146,47 @@ impl Content {
             call.arguments.clone_from(&grid.call.arguments);
             return Ok(true);
         }
-        // A projected axis names a port of the extracted composite. An
-        // ordinary rebind cannot invent ports or overwrite explicit mappings.
+        let program = base.function_program().ok_or_else(invalid)?;
+        let instance = &program.instances()[CHARACTER_INSTANCE];
+        let (path, leaf, _) =
+            program.output_source(&instance.function_id, &application.output_id)?;
+        if leaf != grid.call.function_id || path.len() < 2 {
+            return Err(invalid());
+        }
+        let mut parent = owner;
+        let mut ancestors = Vec::new();
+        for step in &path[1..] {
+            ancestors.push(parent);
+            let Some(FunctionDef::Composite(c)) = program.definition(&parent.function_id) else {
+                return Err(invalid());
+            };
+            parent = c
+                .calls
+                .iter()
+                .find(|call| call.id == *step)
+                .ok_or_else(invalid)?;
+        }
+        let mut arguments = BTreeMap::new();
         for (axis, arg) in &grid.call.arguments {
-            if before.call.arguments.get(axis) != Some(arg) {
-                let port = arg.input().ok_or_else(invalid)?;
-                if owner.arguments.get(port).and_then(Argument::input) != Some(port) {
-                    return Err(invalid());
+            // Preserve explicit local aliases. For a new axis, invert the
+            // projection one edge at a time, requiring an unambiguous input.
+            let mut local = arg.clone();
+            if before.call.arguments.get(axis) == Some(arg) {
+                local = parent.arguments.get(axis).ok_or_else(invalid)?.clone();
+            } else {
+                for call in &ancestors {
+                    let mut ports = call.arguments.iter().filter(|(_, v)| **v == local);
+                    let (port, _) = ports.next().ok_or_else(invalid)?;
+                    if ports.next().is_some() || local.input().is_none() {
+                        return Err(invalid());
+                    }
+                    local = Argument::Input(port.clone());
                 }
             }
+            arguments.insert(axis.clone(), local);
         }
         let body = Arc::make_mut(&mut self.function_library)
-            .get_mut(&owner.function_id)
+            .get_mut(&ancestors.last().unwrap().function_id)
             .ok_or_else(invalid)?;
         let FunctionDef::Composite(child) = Arc::make_mut(body) else {
             return Err(invalid());
@@ -165,9 +194,9 @@ impl Content {
         let call = child
             .calls
             .iter_mut()
-            .find(|c| c.id == id && c.function_id == grid.call.function_id)
+            .find(|c| c.id == parent.id && c.function_id == leaf)
             .ok_or_else(invalid)?;
-        call.arguments.clone_from(&grid.call.arguments);
+        call.arguments = arguments;
         Ok(true)
     }
 
