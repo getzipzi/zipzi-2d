@@ -32,6 +32,12 @@ impl EditorView {
 }
 
 pub(super) enum ParameterReview {
+    Table {
+        source: zipzi_editor_core::ParameterTimelineSource,
+        search: String,
+        summary: String,
+        plan: zipzi_editor_core::EditPreview<zipzi_editor_core::FunctionTarget>,
+    },
     Shared {
         summary: String,
         plan: zipzi_editor_core::SamplePlan,
@@ -188,6 +194,9 @@ impl FunctionEditor {
             .parameter_review
             .as_deref()
             .is_some_and(|review| match review {
+                ParameterReview::Table { source, search, .. } => {
+                    *source != view.source() || self.view.search != *search
+                }
                 ParameterReview::Shared { plan, .. } => plan.source != view.source(),
                 ParameterReview::Sampling(s) => s.source != view.source(),
                 ParameterReview::Grid(plan) => Some(plan) != removal.as_ref(),
@@ -963,6 +972,23 @@ impl FunctionEditor {
                     view = selected;
                 }
             }
+            match owner.editor.review_shared_keys(&view) {
+                Ok(Some((summary, plan))) => {
+                    self.parameter_review = Some(Rc::new(ParameterReview::Table {
+                        source: view.source(),
+                        search: self.view.search.clone(),
+                        summary,
+                        plan,
+                    }));
+                    cx.notify();
+                    return;
+                }
+                Err(error) => {
+                    owner.complete_edit(Err(error), cx);
+                    return;
+                }
+                Ok(None) => {}
+            }
             let result = owner.editor.key_parameter_rows(document, view.source());
             owner.complete_edit(result, cx);
         });
@@ -990,6 +1016,10 @@ impl FunctionEditor {
             ParameterReview::Sampling(s) => {
                 return Some(self.sampling_strip(s, &plan, document, cx));
             }
+            ParameterReview::Table { summary, .. } => (
+                format!("{} · {}", t!("timeline.shared_grid"), summary),
+                t!("timeline.apply_change"),
+            ),
             ParameterReview::Shared { summary, .. } => {
                 (summary.clone(), t!("timeline.apply_change"))
             }
@@ -1042,6 +1072,23 @@ impl FunctionEditor {
                             this.dismiss_parameter_review(w, cx);
                             let _ = this.owner.update(cx, |owner, cx| {
                                 let result = match plan.as_ref() {
+                                    ParameterReview::Table {
+                                        source,
+                                        search,
+                                        plan,
+                                        ..
+                                    } => {
+                                        if owner
+                                            .editor
+                                            .document()
+                                            .and_then(|d| d.parameter_timeline())
+                                            .is_none_or(|v| v.source() != *source)
+                                            || *search != this.view.search
+                                        {
+                                            return;
+                                        }
+                                        owner.editor.execute_function(document, plan).map(|_| ())
+                                    }
                                     ParameterReview::Shared { plan, .. } => {
                                         owner.editor.execute_parameter_sample(document, plan)
                                     }

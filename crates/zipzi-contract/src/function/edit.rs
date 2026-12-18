@@ -114,6 +114,20 @@ pub enum FunctionEdit {
         application: String,
         operation: crate::document::GridOperation,
     },
+    /// Edit a shared scalar source after reviewing every reading application.
+    SetSharedScalar {
+        binding: String,
+        output: String,
+        applications: Vec<String>,
+        samples: std::collections::BTreeMap<String, String>,
+        value: f32,
+    },
+    /// Resample an existing shared layout with an explicit set of readers.
+    EditSharedLayout {
+        binding: String,
+        applications: Vec<String>,
+        operation: crate::document::GridOperation,
+    },
     /// Change one existing field of a scene shape without inserting samples.
     SetShapeScalar {
         binding: String,

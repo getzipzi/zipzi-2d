@@ -6,6 +6,7 @@ mod extract;
 #[cfg(test)]
 mod insertion_tests;
 mod shape;
+mod shared;
 use crate::document::{GridInsertion, MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
 use crate::state::ConversionControl;
@@ -560,6 +561,8 @@ fn apply(
         IsolateColumn { .. }
         | EditColumnLayout { .. }
         | SetColumnScalar { .. }
+        | SetSharedScalar { .. }
+        | EditSharedLayout { .. }
         | SetShapeScalar { .. }
         | MapProperty { .. }
         | SetProperty { .. }
@@ -1742,6 +1745,20 @@ impl DocumentBuilder {
                     IsolateColumn { .. } | EditColumnLayout { .. } | SetColumnScalar { .. }
                 )
             });
+            let (shared, ordinary): (Vec<_>, Vec<_>) = ordinary
+                .into_iter()
+                .partition(|e| matches!(e, SetSharedScalar { .. } | EditSharedLayout { .. }));
+            if !shared.is_empty()
+                && (!columns.is_empty() || !ordinary.is_empty() || !stages.is_empty())
+            {
+                return Err(Status::error(
+                    "CONFLICTING_FUNCTION_EDIT",
+                    "Review shared sources separately",
+                ));
+            }
+            for edit in shared {
+                this.edit_shared_table(edit, control)?;
+            }
             this.edit_columns(columns, control)?;
             let (shapes, ordinary): (Vec<_>, Vec<_>) = ordinary
                 .into_iter()

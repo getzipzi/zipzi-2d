@@ -8,6 +8,7 @@
 | [shared](shared-v53.zipzi) | New Motion 和 Happy 的轨道引用 `curve/52011fd9-93bd-4e7b-8f53-43ba4bbb47dd`，各有本地键 ID。内容相同但未引用的旧定义 `curve/ef5c3417-5f5c-4028-bbc5-528af14cf994` 也要保留 |
 | [cat](cat-v53.zipzi) | 小猫演示。Idle 和 Happy 在 0.8、1、1.2 秒的 EyeOpen 均为 1、0、1。Happy 有独立表情轨。34 个 Mesh 共用一份纹理 |
 | [face](face-v53.zipzi) | Nose 的 X、Y 各有 −30、0、30 三个样本。两个输入 ID 分别以 0001、0002 结尾。右上角透明，其余点不透明。两个输入都为 +15 时透明度为 0.75 |
+| [face-shared](face-shared-v53.zipzi) | Face 的 Opacity 与 Multiply R 共读同一列，供整组补键确认、取消与撤销测试使用。 |
 
 ## 迁移前的对照
 

@@ -5484,3 +5484,45 @@ fn face_shape_expansion_isolates_and_keys_only_opacity(cx: &mut TestAppContext) 
         assert_eq!(axis(cx).rows, before.rows);
     });
 }
+
+#[gpui_kit::test]
+fn face_shared_layout_reviews_all_members_before_joint_key(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/face-shared-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])
+        .unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_parameter_axis(v.editor.active_id().unwrap(), X, w, cx)
+        });
+        w.render_frame(cx);
+        let axis = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
+        let before = axis(cx);
+        let row = &before.rows[0];
+        assert_eq!(row.members.iter().filter(|m| m.shared).count(), 2);
+        for button in ["grid-remove-cancel", "grid-remove-confirm"] {
+            w.click(format!("axis-key-{}", row.binding), cx);
+            w.render_frame(cx);
+            assert_eq!(axis(cx).rows[0].size, 9);
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            w.click(button, cx);
+            w.render_frame(cx);
+        }
+        assert_eq!(axis(cx).rows[0].size, 16);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(axis(cx).rows, before.rows);
+    });
+}

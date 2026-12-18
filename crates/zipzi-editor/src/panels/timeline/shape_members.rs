@@ -123,6 +123,29 @@ impl FunctionEditor {
                         }
                         _ => Field::Number(value as f32, 0., 1.),
                     };
+                    let shared = member.shared && !scene;
+                    let output = member.output.clone();
+                    let readers = if shared {
+                        model.mesh_table_readers(&binding, Some(&output)).ok()?
+                    } else {
+                        vec![]
+                    };
+                    let description = if shared {
+                        let affected = readers
+                            .iter()
+                            .map(|a| {
+                                row.members
+                                    .iter()
+                                    .find(|m| m.application == a.id)
+                                    .map(|m| format!("{} · {}", row.label, m.label))
+                                    .unwrap_or_else(|| format!("{} · {:?}", a.id, a.target))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("{} · {}", t!("timeline.shared_grid"), affected)
+                    } else {
+                        t!("timeline.with_shape").into_owned()
+                    };
                     let id = if scene {
                         format!("{binding}-{}", member.label)
                     } else {
@@ -133,19 +156,32 @@ impl FunctionEditor {
                             .ghost()
                             .xsmall()
                             .label(format!("{value:.3}"))
-                            .disabled(locked || member.shared || view.linked_preview)
+                            .tooltip(description.clone())
+                            .disabled(locked || (member.shared && scene) || view.linked_preview)
                             .on_click(move |_, w, cx| {
                                 let application = application.clone();
                                 let samples = samples.clone();
                                 let property = property.clone();
                                 let binding = binding.clone();
+                                let output = output.clone();
+                                let applications: Vec<_> =
+                                    readers.iter().map(|a| a.id.clone()).collect();
                                 confirm(
                                     owner.clone(),
                                     address.clone(),
                                     title.clone(),
-                                    t!("timeline.with_shape").into_owned(),
+                                    description.clone(),
                                     field.clone(),
                                     move |s| {
+                                        if shared {
+                                            return Ok(FunctionEdit::SetSharedScalar {
+                                                binding: binding.clone(),
+                                                output: output.clone(),
+                                                applications: applications.clone(),
+                                                samples: samples.clone(),
+                                                value: s.parse()?,
+                                            });
+                                        }
                                         if scene {
                                             return Ok(FunctionEdit::SetShapeScalar {
                                                 binding: binding.clone(),

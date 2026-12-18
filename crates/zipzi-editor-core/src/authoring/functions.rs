@@ -9,6 +9,9 @@ use zipzi_core::function::PropertyKey as StateProperty;
 pub struct FunctionTarget(u64, Option<String>, bool);
 
 impl Document {
+    pub(super) fn parameter_function_target(&self) -> FunctionTarget {
+        FunctionTarget(self.tabs.generation, None, false)
+    }
     pub fn plan_function(&self, edit: FunctionEdit) -> Result<EditPreview<FunctionTarget>> {
         self.plan_functions(vec![edit])
     }

@@ -269,6 +269,24 @@ impl Document {
                     })?;
                     continue;
                 }
+                if row.shared_layout {
+                    let applications = commands
+                        .read_document()?
+                        .mesh_table_readers(&row.binding.id, None)?
+                        .into_iter()
+                        .map(|a| a.id)
+                        .collect();
+                    commands.edit_function(
+                        zipzi_core::function::FunctionEdit::EditSharedLayout {
+                            binding: row.binding.id.clone(),
+                            applications,
+                            operation: zipzi_core::document::GridOperation::DeleteSample {
+                                sample_id: row.sample.clone(),
+                            },
+                        },
+                    )?;
+                    continue;
+                }
                 commands.edit_binding_grid(
                     BindingGridEdit::Edit {
                         owner: row.binding.id.clone(),
@@ -343,6 +361,21 @@ impl crate::Editor {
             !view.linked_preview && view.source() == source,
             "The parameter axis or selection changed"
         );
+        let (plans, edits) = self.parameter_key_edits(&view)?;
+        if plans.is_empty() && edits.is_empty() {
+            return Ok(());
+        }
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|doc| doc.write_parameter_rows(&plans, None, edits))
+            .map(|_| ())
+    }
+
+    fn parameter_key_edits(
+        &self,
+        view: &crate::ParameterTimeline,
+    ) -> Result<(Vec<GridCellEdit>, Vec<zipzi_core::function::FunctionEdit>)> {
+        let doc = self.document().unwrap();
         let search = self
             .function_view_state()
             .map_or("", |v| v.search.trim())
@@ -370,13 +403,101 @@ impl crate::Editor {
                 edits.push(edit);
             }
         }
-        if plans.is_empty() && edits.is_empty() {
-            return Ok(());
+        Ok((plans, edits))
+    }
+
+    /// Keep the prepared mixed selection in a single draft until the user
+    /// confirms the complete set of consumers. No commands run at Apply.
+    pub fn review_shared_keys(
+        &self,
+        view: &crate::ParameterTimeline,
+    ) -> Result<Option<(String, EditPreview<FunctionTarget>)>> {
+        use zipzi_core::{
+            document::{GridInsertion, GridOperation},
+            function::FunctionEdit,
+        };
+        if !view
+            .missing_selected_rows()
+            .any(|i| view.rows[i].shared_layout())
+        {
+            return Ok(None);
         }
-        self.active_session_mut()
-            .unwrap()
-            .execute_authoring(|doc| doc.write_parameter_rows(&plans, None, edits))
-            .map(|_| ())
+        let doc = self.document().unwrap();
+        ensure!(
+            doc.parameter_timeline_source() == Some(view.source())
+                && !doc.linked_preview()
+                && !doc.has_pending_edit(),
+            "Parameter selection changed"
+        );
+        let (plans, edits) = self.parameter_key_edits(view)?;
+        if !plans.iter().any(|p| p.row.shared_layout()) {
+            return Ok(None);
+        }
+        let source = doc.session.capture_authoring();
+        let model = source.captured.snapshot.document();
+        for cell in &plans {
+            let row = cell.row();
+            doc.ensure_editable(&[row.target.clone(), row.binding_ref()])?;
+        }
+        let mut draft = source.begin_draft("Key shared layouts")?;
+        let mut changes = Vec::new();
+        draft.apply(|c| {
+            if !edits.is_empty() {
+                c.edit_function_batch(edits)?;
+            }
+            for cell in plans {
+                let row = cell.row();
+                changes.push(format!(
+                    "{}  {} → {} · {}",
+                    row.label,
+                    row.size,
+                    cell.new_size(),
+                    row.member_names()
+                ));
+                if !row.shared_layout() {
+                    cell.apply(c, None)?;
+                    continue;
+                }
+                let readers = model.mesh_table_readers(&row.binding, None)?;
+                for a in &readers {
+                    if a.id != row.binding && !row.members.iter().any(|m| m.application == a.id) {
+                        changes.push(format!("{} · {:?}", a.id, a.target));
+                    }
+                }
+                let table = &model.mesh_shape(&row.binding).unwrap().definition;
+                changes.push(format!(
+                    "{} × {} → {} × {}",
+                    table.outputs.len(),
+                    row.size,
+                    table.outputs.len(),
+                    cell.new_size()
+                ));
+                let samples = cell
+                    .coordinates()
+                    .iter()
+                    .filter(|s| s.insert)
+                    .map(|s| GridInsertion {
+                        axis_id: s.axis.clone(),
+                        sample: zipzi_core::BindingSample {
+                            id: s.sample.clone(),
+                            value: s.value,
+                        },
+                    })
+                    .collect();
+                c.edit_function(FunctionEdit::EditSharedLayout {
+                    binding: row.binding.clone(),
+                    applications: readers.into_iter().map(|a| a.id).collect(),
+                    operation: GridOperation::InsertSamples { samples },
+                })?;
+            }
+            Ok(())
+        })?;
+        let preview = EditPreview::from_candidate(
+            draft,
+            source.captured.snapshot.clone(),
+            doc.parameter_function_target(),
+        )?;
+        Ok(Some((changes.join(" · "), preview)))
     }
 
     pub fn write_grid_cell(

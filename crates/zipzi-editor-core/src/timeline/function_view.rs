@@ -73,6 +73,16 @@ pub struct GridRow {
 }
 
 impl GridRow {
+    pub fn shared_layout(&self) -> bool {
+        self.target.kind == ObjectKind::Mesh && self.members.iter().any(|m| m.shared)
+    }
+    pub fn member_names(&self) -> String {
+        self.members
+            .iter()
+            .map(|m| m.label.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
     pub fn disconnect(&self) -> Option<zipzi_core::function::FunctionEdit> {
         use zipzi_core::function::FunctionEdit as E;
         let id = self.binding.clone();
@@ -602,8 +612,14 @@ impl Document {
                                 application: a.id,
                                 label: label.into(),
                                 property: key,
+                                shared: shape
+                                    .ports
+                                    .0
+                                    .values()
+                                    .filter(|v| **v == e.output_id)
+                                    .count()
+                                    > 1,
                                 output: e.output_id,
-                                shared: false,
                             });
                         }
                     }
@@ -951,6 +967,7 @@ pub struct GridSampleChange {
     pub(crate) target: ObjectRef,
     pub(crate) binding: ObjectRef,
     pub(crate) independent: Option<(ParameterGridKind, String)>,
+    pub(crate) shared_layout: bool,
     pub(crate) sample: String,
     pub label: String,
     pub before: usize,
@@ -996,8 +1013,13 @@ impl ParameterTimeline {
                             Some((row.kind, row.definition.clone()))
                         }
                     },
+                    shared_layout: row.shared_layout(),
                     sample: sample.id.clone(),
-                    label: row.label.clone(),
+                    label: if row.shared_layout() {
+                        format!("{} · {}", row.label, row.member_names())
+                    } else {
+                        row.label.clone()
+                    },
                     before: row.size,
                     after: row.size - row.size / axis.samples.len(),
                 })

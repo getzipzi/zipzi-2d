@@ -618,6 +618,41 @@ fn ordinary_cell_writes_respect_readers_and_draft_membership() {
             .unwrap_err();
         assert_eq!(err.code, "SHARED_FUNCTION_SOURCE");
     }
+    let readers = doc.mesh_table_readers(id, Some("opacity")).unwrap();
+    assert_eq!(readers.len(), 2);
+    let change = |applications| FunctionEdit::SetSharedScalar {
+        binding: id.clone(),
+        output: "opacity".into(),
+        applications,
+        samples: GridLayout::new(&b.axes).address(8).unwrap(),
+        value: 0.5,
+    };
+    let mut invalid = doc.builder();
+    assert_eq!(
+        invalid
+            .edit_function(change(vec![readers[0].id.clone()]))
+            .unwrap_err()
+            .code,
+        "SHARED_FUNCTION_SOURCE"
+    );
+    assert!(invalid.freeze().is_err());
+    let approved = prepare(&doc, |builder| {
+        builder.edit_function(change(readers.iter().map(|a| a.id.clone()).collect()))
+    });
+    let reopened = load_native(&upgrade(&approved, &opened.resources)).unwrap();
+    let next = reopened.binding(id).unwrap();
+    let a = next.columns.appearance(8, Default::default());
+    assert_eq!((a.opacity, a.multiply[0]), (0.5, 0.5));
+    assert!(Arc::ptr_eq(
+        b.columns.positions.as_ref().unwrap(),
+        approved
+            .binding(id)
+            .unwrap()
+            .columns
+            .positions
+            .as_ref()
+            .unwrap()
+    ));
     let mut d = doc.builder();
     let application = format!("{id}/opacity");
     d.edit_function(FunctionEdit::IsolateColumn {

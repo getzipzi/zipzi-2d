@@ -10018,6 +10018,104 @@
           "rust_name": "EditColumnLayout"
         },
         {
+          "doc": "Edit a shared scalar source after reviewing every reading application.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "applications",
+              "rust_name": "applications",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "string"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_shared_scalar",
+          "rust_name": "SetSharedScalar"
+        },
+        {
+          "doc": "Resample an existing shared layout with an explicit set of readers.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "applications",
+              "rust_name": "applications",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "operation",
+              "rust_name": "operation",
+              "shape": {
+                "kind": "ref",
+                "name": "GridOperation"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_shared_layout",
+          "rust_name": "EditSharedLayout"
+        },
+        {
           "doc": "Change one existing field of a scene shape without inserting samples.",
           "fields": [
             {

@@ -65,6 +65,7 @@ impl Content {
         &mut self,
         base: &DocumentState,
         writes: &mut WriteSet,
+        admitted: &HashMap<String, Arc<MeshFunction>>,
     ) -> Result<(), Status> {
         if self.function_wiring.roots.is_empty() {
             return Ok(());
@@ -85,7 +86,10 @@ impl Content {
                         self.bindings.get(id).and_then(FunctionRecord::source),
                     ) {
                         let index = readers.get_or_insert_with(|| program.output_readers());
-                        check_group_writes(program, index, old, new)?;
+                        // Application-scoped edits already checked their readers
+                        // against the candidate. Only recheck subsequent grid writes.
+                        let checked = admitted.get(id).map_or(old, Arc::as_ref);
+                        check_group_writes(program, index, checked, new)?;
                     }
                     self.sync_projected_grid(base, id)?
                 }

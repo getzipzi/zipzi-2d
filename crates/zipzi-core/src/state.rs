@@ -598,7 +598,8 @@ impl DocumentBuilder {
         self.prepare_contribution_curves()?;
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes, &self.base);
-        self.content.sync_function_inputs(&self.base, &mut writes)?;
+        self.content
+            .sync_function_inputs(&self.base, &mut writes, &self.edited_mesh_sources)?;
         self.content.retain_unbound(&self.base, &writes);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,
