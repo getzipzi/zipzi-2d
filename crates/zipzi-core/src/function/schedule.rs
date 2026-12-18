@@ -161,15 +161,27 @@ pub(super) fn output_unit(
     callee: &str,
     output: &str,
 ) -> Result<Unit, Status> {
-    let (source, leaf, exported) = match &graph.functions[callee] {
+    let (source, leaf, exported, port) = match &graph.functions[callee] {
         FunctionDef::Composite(_) => {
             let route = routes
                 .get(&(callee, output))
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", output))?;
-            (route.source_id, &graph.functions[route.source_id], true)
+            (
+                route.source_id,
+                &graph.functions[route.source_id],
+                true,
+                route.port,
+            )
         }
-        leaf => (callee, leaf, false),
+        leaf => (callee, leaf, false, output),
     };
+    if let FunctionDef::Table(t) = leaf {
+        return match t.outputs.get(port) {
+            Some(Column::Scalar { unit, .. }) => Ok(*unit),
+            Some(_) => Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", output)),
+            None => Err(Status::error("MISSING_FUNCTION_OUTPUT", output)),
+        };
+    }
     match Leaf::of(leaf, units.get(source).copied()).scalar() {
         Some((port, unit)) if exported || port == output => Ok(unit),
         Some(_) => Err(Status::error("MISSING_FUNCTION_OUTPUT", output)),

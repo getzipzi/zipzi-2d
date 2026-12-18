@@ -20,6 +20,7 @@ pub(crate) mod function_grid;
 mod glue;
 mod glue_controls;
 mod meshes;
+pub(crate) mod table;
 mod vertex_trace;
 pub use vertex_trace::VertexTrace;
 pub(crate) mod parameters;

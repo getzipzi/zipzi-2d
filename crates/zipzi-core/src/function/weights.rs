@@ -135,6 +135,7 @@ pub(super) fn link<'a>(
     Ok(Route {
         computed: false,
         source_id: &delta.function_id,
+        port: &grid.output_id,
         inputs: ports,
         weights: Some(BoundWeights {
             table,

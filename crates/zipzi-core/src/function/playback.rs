@@ -13,12 +13,13 @@ enum Operand {
     Output(usize),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Node {
     owner: String,
     call: usize,
     parent: Option<usize>,
     args: Range<usize>,
+    table_ports: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -158,6 +159,7 @@ impl Layout {
             call: i,
             parent,
             args: start..start + call.arguments.len(),
+            table_ports: vec![],
         });
         // Preserve map order for inactive prefixes and retained argument traces.
         // Resolve the numerical signature only once, outside the playback loop.
@@ -178,6 +180,17 @@ impl Layout {
                     .values()
                     .map(|a| (operand(a, inputs, ports), domain)),
             );
+            if matches!(def, FunctionDef::Table(_)) {
+                // Adjacent slots retain distinct results but share the same
+                // occurrence, argument range, path and grid expansion.
+                let end = index + requested.len();
+                if end > MAX_EXPANDED_CALLS || requested.is_empty() {
+                    return None;
+                }
+                self.nodes.resize(end, self.nodes[index].clone());
+                self.nodes[index].table_ports = requested.iter().map(|s| (*s).to_owned()).collect();
+                return Some((index..end).collect());
+            }
             return Some(vec![index; requested.len()]);
         };
         let schedule = &p.schedules[id];
@@ -430,7 +443,9 @@ impl ControlWorkspace {
                         let entry = results.slots[parent];
                         if entry.origin != parent || entry.filled != layout.nodes[parent].args.len()
                         {
-                            results.slots.push(entry);
+                            results
+                                .slots
+                                .extend(std::iter::repeat_n(entry, node.table_ports.len().max(1)));
                             continue;
                         }
                     }
@@ -478,6 +493,28 @@ impl ControlWorkspace {
                         let def = p.definition(&call.function_id).unwrap();
                         if !matches!(def, FunctionDef::Composite(_)) {
                             let args = &results.args[node.args.clone()];
+                            if let FunctionDef::Table(t) = def {
+                                p.tables[&call.function_id].select(
+                                    t,
+                                    scope,
+                                    call,
+                                    &mut self.grid,
+                                    |port| {
+                                        let index = call
+                                            .arguments
+                                            .keys()
+                                            .position(|id| id == port)
+                                            .unwrap();
+                                        args[index].unwrap()
+                                    },
+                                );
+                                for port in &node.table_ports {
+                                    result.value = sample_port(t, port, &self.grid)?;
+                                    result.contribution = result.value.scalar();
+                                    results.slots.push(result);
+                                }
+                                continue;
+                            }
                             result.value = if let FunctionDef::ScalarOp(op) = def {
                                 scalar::sample(&call.id, *op, |i| {
                                     args[usize::from(slots[i])].unwrap()
@@ -499,7 +536,9 @@ impl ControlWorkspace {
                             }
                         }
                     }
-                    results.slots.push(result);
+                    results
+                        .slots
+                        .extend(std::iter::repeat_n(result, node.table_ports.len().max(1)));
                 }
                 Operation::Apply {
                     app,

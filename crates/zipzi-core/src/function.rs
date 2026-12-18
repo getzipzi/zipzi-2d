@@ -134,6 +134,7 @@ pub struct FunctionPlan<'a> {
 
 #[derive(Clone)]
 struct Route<'a> {
+    port: &'a str,
     computed: bool,
     weights: Option<BoundWeights<'a>>,
     source_id: &'a str,
@@ -271,6 +272,7 @@ fn routes<'a>(
                 return Err(Status::error("INVALID_BREATH_PRESET", id))
             }
             FunctionDef::Mapping(_) => {}
+            FunctionDef::Table(grid) => validate_table(id, grid)?,
             FunctionDef::ScalarGrid(grid) => {
                 crate::evaluation::function_grid::validate_scalar_grid(id, grid)?
             }
@@ -477,6 +479,39 @@ fn link<'a>(
         if call.weights.is_some() && !matches!(def, FunctionDef::Delta(_)) {
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
         }
+        let validate_axes = |axes: &[GridAxis]| -> Result<usize, Status> {
+            for axis in GridLayout::new(axes).active() {
+                check_argument(call, &axis.id, Unit::Control, None)?;
+                let Some(input) = direct(call, &axis.id) else {
+                    if let Some(Argument::Constant { value, .. }) = call.arguments.get(&axis.id) {
+                        if *value < axis.samples[0].value
+                            || *value > axis.samples.last().unwrap().value
+                        {
+                            return Err(Status::error(
+                                "INVALID_FUNCTION_CONSTANT",
+                                format!("{}/{}", call.id, axis.id),
+                            ));
+                        }
+                    }
+                    continue;
+                };
+                if matches!(def, FunctionDef::ScalarGrid(_) | FunctionDef::Table(_))
+                    && !input.domain.is_axis()
+                {
+                    continue;
+                }
+                let Domain::Control(ControlDomain {
+                    minimum, maximum, ..
+                }) = input.domain
+                else {
+                    return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
+                };
+                if axis.samples[0].value < minimum || axis.samples.last().unwrap().value > maximum {
+                    return Err(Status::error("INVALID_KEYS", &axis.id));
+                }
+            }
+            Ok(GridLayout::new(axes).active().count())
+        };
         let arity = match def {
             FunctionDef::ScalarOp(op) => {
                 for (port, unit) in op.ports() {
@@ -594,6 +629,7 @@ fn link<'a>(
                 }
                 1
             }
+            FunctionDef::Table(table) => validate_axes(&table.axes)?,
             FunctionDef::ScalarGrid(ScalarGrid {
                 table: Grid { axes, .. },
                 ..
@@ -625,40 +661,7 @@ fn link<'a>(
             | FunctionDef::PartGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
-            }) => {
-                for axis in GridLayout::new(axes).active() {
-                    check_argument(call, &axis.id, Unit::Control, None)?;
-                    let Some(input) = direct(call, &axis.id) else {
-                        if let Some(Argument::Constant { value, .. }) = call.arguments.get(&axis.id)
-                        {
-                            if *value < axis.samples[0].value
-                                || *value > axis.samples.last().unwrap().value
-                            {
-                                return Err(Status::error(
-                                    "INVALID_FUNCTION_CONSTANT",
-                                    format!("{}/{}", call.id, axis.id),
-                                ));
-                            }
-                        }
-                        continue;
-                    };
-                    if matches!(def, FunctionDef::ScalarGrid(_)) && !input.domain.is_axis() {
-                        continue;
-                    }
-                    let Domain::Control(ControlDomain {
-                        minimum, maximum, ..
-                    }) = input.domain
-                    else {
-                        return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
-                    };
-                    if axis.samples[0].value < minimum
-                        || axis.samples.last().unwrap().value > maximum
-                    {
-                        return Err(Status::error("INVALID_KEYS", &axis.id));
-                    }
-                }
-                GridLayout::new(axes).active().count()
-            }
+            }) => validate_axes(axes)?,
             FunctionDef::RigSolver(_)
             | FunctionDef::AutoEyeBlink(_)
             | FunctionDef::Constant(_)
@@ -687,12 +690,14 @@ fn link<'a>(
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: Default::default(),
             },
             FunctionDef::AutoEyeBlink(_) if output == Constant::OUTPUT => Route {
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: Default::default(),
             },
             FunctionDef::PoseGroup(group) if group.entries.iter().any(|e| e.id == output) => {
@@ -700,6 +705,7 @@ fn link<'a>(
                     computed: true,
                     weights: None,
                     source_id: target,
+                    port: output,
                     inputs: group
                         .entries
                         .iter()
@@ -711,16 +717,28 @@ fn link<'a>(
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: rig
                     .inputs
                     .iter()
                     .filter_map(|p| direct(call, &p.id))
                     .collect(),
             },
+            FunctionDef::Table(table) if table.outputs.contains_key(output) => Route {
+                computed,
+                weights: None,
+                source_id: target,
+                port: output,
+                inputs: GridLayout::new(&table.axes)
+                    .active()
+                    .filter_map(|a| direct(call, &a.id))
+                    .collect(),
+            },
             FunctionDef::ScalarGrid(grid) if output == ScalarGrid::OUTPUT => Route {
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: GridLayout::new(&grid.table.axes)
                     .active()
                     .filter_map(|a| direct(call, &a.id))
@@ -730,18 +748,21 @@ fn link<'a>(
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: op.ports().filter_map(|(p, _)| direct(call, p)).collect(),
             },
             FunctionDef::Mapping(m) if output == Constant::OUTPUT => Route {
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: m.inputs().iter().filter_map(|p| direct(call, p)).collect(),
             },
             FunctionDef::Constant(_) if output == Constant::OUTPUT => Route {
                 computed: true,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: Vec::new(),
             },
             FunctionDef::Delta(grid) if output == grid.output_id => {
@@ -751,24 +772,28 @@ fn link<'a>(
                 computed,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: direct(call, Timeline::INPUT).into_iter().collect(),
             },
             FunctionDef::Steps(_) if output == StepTrack::OUTPUT => Route {
                 computed,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: direct(call, StepTrack::INPUT).into_iter().collect(),
             },
             FunctionDef::Curve(curve) if output == curve.output_id => Route {
                 computed,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: direct(call, &curve.input_id).into_iter().collect(),
             },
             FunctionDef::MappedAppearance(mapping) if output == mapping.output_id => Route {
                 computed,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: Vec::new(),
             },
             FunctionDef::MeshGrid(MeshGrid {
@@ -808,6 +833,7 @@ fn link<'a>(
                 computed,
                 weights: None,
                 source_id: target,
+                port: output,
                 inputs: GridLayout::new(axes)
                     .active()
                     .filter_map(|a| direct(call, &a.id))
@@ -822,6 +848,7 @@ fn link<'a>(
                     computed: child.computed || computed,
                     weights: child.weights.clone(),
                     source_id: child.source_id,
+                    port: child.port,
                     inputs: child
                         .inputs
                         .iter()
@@ -1098,6 +1125,7 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::ScalarOp(_)
+                        | FunctionDef::Table(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..
@@ -1190,6 +1218,7 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::ScalarOp(_)
+                        | FunctionDef::Table(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..
@@ -1253,7 +1282,9 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Timeline(body)
                     }
                     (
-                        FunctionDef::ScalarOp(_) | FunctionDef::ScalarGrid(_),
+                        FunctionDef::ScalarOp(_)
+                        | FunctionDef::Table(_)
+                        | FunctionDef::ScalarGrid(_),
                         Target::Control {
                             instance_id,
                             input_id,
@@ -1270,6 +1301,7 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::ScalarOp(_)
+                        | FunctionDef::Table(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..

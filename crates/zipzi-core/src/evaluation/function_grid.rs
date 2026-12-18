@@ -31,6 +31,13 @@ impl GridPoint {
             };
         }
         match graph.functions.get(&self.function_id) {
+            Some(FunctionDef::Table(t)) => {
+                let c = t
+                    .outputs
+                    .get(&self.output_id)
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &self.output_id))?;
+                GridLayout::new(&t.axes).resolve_address(&self.samples, c.cells())
+            }
             Some(FunctionDef::ScalarGrid(grid)) => self.slot(ScalarGrid::OUTPUT, &grid.table),
             Some(FunctionDef::DeformGrid(grid)) => resolve!(grid),
             Some(FunctionDef::MeshGrid(grid)) => resolve!(grid),
@@ -86,7 +93,7 @@ pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), St
     Ok(())
 }
 
-fn exact_segment<T>(
+pub(super) fn exact_segment<T>(
     keys: &[T],
     value: f32,
     key: impl Fn(&T) -> f32,

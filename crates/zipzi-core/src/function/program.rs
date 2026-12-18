@@ -4,6 +4,7 @@
 use super::*;
 use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
 use crate::evaluation::function_grid::{GridScratch, ScalarSelection};
+use crate::evaluation::table::{sample_port, TableAxes};
 use std::sync::Arc;
 mod connections;
 mod properties;
@@ -69,6 +70,7 @@ pub struct FunctionProgram {
     callers: Arc<HashMap<String, usize>>,
     curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>>,
     grids: Arc<HashMap<String, ScalarSelection>>,
+    tables: Arc<HashMap<String, TableAxes>>,
     units: Arc<HashMap<String, Unit>>,
 }
 
@@ -207,6 +209,16 @@ impl FunctionProgram {
             .collect();
         Ok(Self {
             grids: Arc::new(grids),
+            tables: Arc::new(
+                graph
+                    .functions
+                    .iter()
+                    .filter_map(|(id, d)| match d {
+                        FunctionDef::Table(t) => Some((id.clone(), TableAxes::new(t))),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
             graph,
             controls: Arc::new(controls),
             schedules: Arc::new(schedules),
@@ -281,6 +293,7 @@ impl FunctionProgram {
                 }
                 Some(
                     FunctionDef::Curve(_)
+                    | FunctionDef::Table(_)
                     | FunctionDef::ScalarGrid(_)
                     | FunctionDef::ScalarOp(_)
                     | FunctionDef::Constant(_)
@@ -301,11 +314,23 @@ impl FunctionProgram {
                 .outputs
                 .iter()
                 .filter_map(|e| {
-                    let path = self.output_path(id, &e.id).ok()?;
-                    Some((
-                        e.id.as_str(),
-                        scalar(self.definition_at(id, &path).ok()?)?.1,
-                    ))
+                    let (_, leaf, port) = self.output_source(id, &e.id).ok()?;
+                    let unit = match self.definition(leaf)? {
+                        FunctionDef::Table(t) => match t.outputs.get(port)? {
+                            Column::Scalar { unit, .. } => *unit,
+                            _ => return None,
+                        },
+                        _ => scalar(leaf)?.1,
+                    };
+                    Some((e.id.as_str(), unit))
+                })
+                .collect(),
+            Some(FunctionDef::Table(t)) => t
+                .outputs
+                .iter()
+                .filter_map(|(id, c)| match c {
+                    Column::Scalar { unit, .. } => Some((id.as_str(), *unit)),
+                    _ => None,
                 })
                 .collect(),
             _ => scalar(id).into_iter().collect(),
@@ -370,6 +395,7 @@ impl FunctionProgram {
             callers: self.callers.clone(),
             curves,
             grids: self.grids.clone(),
+            tables: self.tables.clone(),
             units: self.units.clone(),
         })
     }
@@ -802,14 +828,20 @@ impl FunctionProgram {
                 path.pop();
                 return Ok(sampled);
             }
-            let value = if active {
+            let mut scratch = GridScratch::default();
+            let value = if !active {
+                SampleValue::Inactive
+            } else if let FunctionDef::Table(t) = def {
+                self.tables[callee].select(t, c, call, &mut scratch, |port| args[port]);
+                SampleValue::Shape
+            } else {
                 if let FunctionDef::Curve(curve) = def {
                     if let Some(sig) = curve.signature {
                         let x = args.get_mut(&curve.input_id).unwrap();
                         *x = coordinate(sig.domain, *x);
                     }
                 }
-                self.leaf(c, call, def, &mut GridScratch::default(), |port| args[port])
+                self.leaf(c, call, def, &mut scratch, |port| args[port])
                     .map_err(|error| {
                         if matches!(def, FunctionDef::ScalarOp(_)) {
                             scalar::at(error, path)
@@ -817,10 +849,12 @@ impl FunctionProgram {
                             error
                         }
                     })?
-            } else {
-                SampleValue::Inactive
             };
             for &port in ports {
+                let value = match def {
+                    FunctionDef::Table(t) if active => sample_port(t, port, &scratch)?,
+                    _ => value,
+                };
                 sampled.insert(
                     port.to_owned(),
                     FunctionSample {

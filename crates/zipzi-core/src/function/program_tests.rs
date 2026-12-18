@@ -955,3 +955,4 @@ fn ports_follow_nested_forwarding_and_count_distinct_consumers() {
         uses.consumers("Blink", Some("lid"))
     );
 }
+mod tables;

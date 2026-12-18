@@ -255,6 +255,8 @@ pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
     ScalarOp(ScalarOp),
+    #[serde(skip)]
+    Table(SampleTable),
     ScalarGrid(ScalarGrid),
     Mapping(ScalarMapping),
     AutoEyeBlink(AutoEyeBlinkDef),

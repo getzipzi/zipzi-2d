@@ -1115,6 +1115,7 @@ fields! {
     crate::function::MeshGrid => [output_id, vertex_ids, table];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     crate::function::DeformCell => [samples,offsets];
+    crate::function::SampleTable => [axes,outputs];
     crate::function::ScalarGrid => [table];
     crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
@@ -1177,6 +1178,7 @@ impl Retained for crate::function::FunctionDef {
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
+            Self::Table(v) => v.retained(cost),
             Self::ScalarGrid(v) => v.retained(cost),
             Self::Steps(track) => {
                 cost.add(track.keys.capacity() * std::mem::size_of::<crate::function::StepKey>());
@@ -1312,5 +1314,19 @@ impl<F: Retained> Retained for ShapeFunction<F> {
         self.call.retained(cost);
         self.application.retained(cost);
         self.definition.retained(cost);
+    }
+}
+
+impl Retained for crate::function::Column {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Scalar { values, .. } => values.retained(cost),
+            Self::OptionalOrder { values } => values.retained(cost),
+            Self::Positions { vertex_ids, values } => {
+                vertex_ids.retained(cost);
+                values.retained(cost);
+            }
+            Self::VertexOffsets { values } => values.retained(cost),
+        }
     }
 }
