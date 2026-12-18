@@ -10018,6 +10018,54 @@
           "rust_name": "EditColumnLayout"
         },
         {
+          "doc": "Change one existing field of a scene shape without inserting samples.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyKey"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "string"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_shape_scalar",
+          "rust_name": "SetShapeScalar"
+        },
+        {
           "doc": "Write a scalar column at stable sample IDs without copying unrelated buffers.",
           "fields": [
             {

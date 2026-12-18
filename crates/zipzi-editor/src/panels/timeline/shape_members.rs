@@ -67,19 +67,29 @@ impl FunctionEditor {
                     let host = self.owner.upgrade()?;
                     let editor = &host.read(cx).editor;
                     let model = editor.document()?.skeletal_document();
-                    let table = &model.mesh_shape(&row.binding)?.definition;
-                    let Column::Scalar { values, .. } = table.outputs.get(&member.output)? else {
-                        return None;
-                    };
                     let samples = view
                         .cell(n)?
                         .coordinates()
                         .iter()
                         .map(|c| (c.axis.clone(), c.sample.clone()))
                         .collect();
-                    let value = values[GridLayout::new(&table.axes)
-                        .resolve_address(&samples, values.len())
-                        .ok()?];
+                    let scene = member.property.scene_scalar().is_some();
+                    let value = if scene {
+                        model
+                            .shape_scalar(&row.binding, &member.property, &samples)
+                            .ok()?
+                    } else {
+                        let table = &model.mesh_shape(&row.binding)?.definition;
+                        let Column::Scalar { values, .. } = table.outputs.get(&member.output)?
+                        else {
+                            return None;
+                        };
+                        values[GridLayout::new(&table.axes)
+                            .resolve_address(&samples, values.len())
+                            .ok()?] as f64
+                    };
+                    let property = member.property.clone();
+                    let binding = row.binding.clone();
                     let address = Address {
                         parameter_source: Some(source),
                         target: editor.inspection_context_token()?,
@@ -91,19 +101,35 @@ impl FunctionEditor {
                     let owner = self.owner.clone();
                     let application = member.application.clone();
                     let title = member.label.clone();
-                    let max = if matches!(
-                        member.property,
-                        zipzi_core::function::PropertyKey::MeshAppearance {
-                            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                    use zipzi_core::document::MeshAppearanceChannel as C;
+                    use zipzi_core::function::PropertyKey as K;
+                    let field = match &property {
+                        K::MeshAppearance {
+                            channel: C::Opacity,
                             ..
                         }
-                    ) {
-                        f32::MAX
+                        | K::DeformerAppearance {
+                            channel: C::Opacity,
+                            ..
+                        } => Field::Number(value as f32, 0., f32::MAX),
+                        K::Rotation {
+                            channel:
+                                zipzi_core::function::RotationChannel::OriginX
+                                | zipzi_core::function::RotationChannel::OriginY,
+                            ..
+                        } => Field::Name(value.to_string()),
+                        K::Rotation { .. } | K::PartOrder { .. } if !property.is_reflection() => {
+                            Field::Number(value as f32, f32::MIN, f32::MAX)
+                        }
+                        _ => Field::Number(value as f32, 0., 1.),
+                    };
+                    let id = if scene {
+                        format!("{binding}-{}", member.label)
                     } else {
-                        1.
+                        application.clone()
                     };
                     Some(
-                        Button::new(SharedString::from(format!("shape-value-{application}")))
+                        Button::new(SharedString::from(format!("shape-value-{id}")))
                             .ghost()
                             .xsmall()
                             .label(format!("{value:.3}"))
@@ -111,13 +137,23 @@ impl FunctionEditor {
                             .on_click(move |_, w, cx| {
                                 let application = application.clone();
                                 let samples = samples.clone();
+                                let property = property.clone();
+                                let binding = binding.clone();
                                 confirm(
                                     owner.clone(),
                                     address.clone(),
                                     title.clone(),
                                     t!("timeline.with_shape").into_owned(),
-                                    Field::Number(value, 0., max),
+                                    field.clone(),
                                     move |s| {
+                                        if scene {
+                                            return Ok(FunctionEdit::SetShapeScalar {
+                                                binding: binding.clone(),
+                                                key: property.clone(),
+                                                samples: samples.clone(),
+                                                value: s.parse()?,
+                                            });
+                                        }
                                         Ok(FunctionEdit::SetColumnScalar {
                                             application: application.clone(),
                                             samples: samples.clone(),

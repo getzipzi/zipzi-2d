@@ -114,6 +114,13 @@ pub enum FunctionEdit {
         application: String,
         operation: crate::document::GridOperation,
     },
+    /// Change one existing field of a scene shape without inserting samples.
+    SetShapeScalar {
+        binding: String,
+        key: super::PropertyKey,
+        samples: std::collections::BTreeMap<String, String>,
+        value: f64,
+    },
     /// Write a scalar column at stable sample IDs without copying unrelated buffers.
     SetColumnScalar {
         application: String,

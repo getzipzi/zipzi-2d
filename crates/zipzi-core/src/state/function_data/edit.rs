@@ -5,6 +5,7 @@ mod columns;
 mod extract;
 #[cfg(test)]
 mod insertion_tests;
+mod shape;
 use crate::document::{GridInsertion, MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
 use crate::state::ConversionControl;
@@ -559,6 +560,7 @@ fn apply(
         IsolateColumn { .. }
         | EditColumnLayout { .. }
         | SetColumnScalar { .. }
+        | SetShapeScalar { .. }
         | MapProperty { .. }
         | SetProperty { .. }
         | SharePhysics { .. }
@@ -1741,6 +1743,10 @@ impl DocumentBuilder {
                 )
             });
             this.edit_columns(columns, control)?;
+            let (shapes, ordinary): (Vec<_>, Vec<_>) = ordinary
+                .into_iter()
+                .partition(|e| matches!(e, SetShapeScalar { .. }));
+            this.edit_shape_fields(shapes, control)?;
             this.apply_ordinary_edits(ordinary, control)?;
             control.check()?;
             this.apply_stage_edits(stages)?;

@@ -824,3 +824,95 @@ fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
         assert!((axis.y.abs() - std::f32::consts::SQRT_2).abs() < 1e-5);
     }
 }
+
+#[test]
+fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
+    use zipzi_core::{
+        document::MeshAppearanceChannel,
+        function::{FunctionEdit, PropertyKey as K, RotationChannel as R},
+        BindingAxis, BindingSample, RotationKeyform, SceneBinding, SceneTrack, Transform,
+    };
+    let base = load_native_with_resources(FACE).unwrap();
+    let next = || uuid::Uuid::new_v4().to_string();
+    let deformer = next();
+    let id = next();
+    let axis = next();
+    let samples = [next(), next()];
+    let state = prepare(&base.document, |b| {
+        b.create_transform(Transform {
+            id: deformer.clone(),
+            runtime_id: "Precision".into(),
+            ..Default::default()
+        })?;
+        b.create_scene_binding(SceneBinding {
+            id: id.clone(),
+            axes: vec![BindingAxis {
+                id: axis.clone(),
+                parameter_id: base.document.parameter_order()[0].clone(),
+                samples: samples
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| BindingSample {
+                        id: id.clone(),
+                        value: i as f32,
+                    })
+                    .collect(),
+                ..Default::default()
+            }],
+            track: SceneTrack::Rotation {
+                target_id: deformer.clone().into(),
+                keyforms: samples
+                    .iter()
+                    .map(|s| RotationKeyform {
+                        samples: vec![s.clone()],
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+    });
+    let rotation = |channel| K::Rotation {
+        deformer: deformer.clone(),
+        channel,
+    };
+    let address = |i: usize| std::collections::BTreeMap::from([(axis.clone(), samples[i].clone())]);
+    let write = |key, value| FunctionEdit::SetShapeScalar {
+        binding: id.clone(),
+        key,
+        samples: address(0),
+        value,
+    };
+    let opacity = K::DeformerAppearance {
+        deformer: deformer.clone(),
+        channel: MeshAppearanceChannel::Opacity,
+    };
+    let x = 10.0000000000123;
+    let edited = prepare(&state, |b| {
+        b.edit_function_batch(vec![
+            write(rotation(R::OriginX), x),
+            write(rotation(R::ReflectX), 1.),
+            write(opacity.clone(), 0.25),
+        ])
+    });
+    let saved = load_native_with_resources(&upgrade(&edited, &base.resources))
+        .unwrap()
+        .document;
+    for doc in [&edited, &saved] {
+        assert_eq!(
+            doc.shape_scalar(&id, &rotation(R::OriginX), &address(0))
+                .unwrap(),
+            x
+        );
+        assert_eq!(
+            doc.shape_scalar(&id, &rotation(R::ReflectX), &address(0))
+                .unwrap(),
+            1.
+        );
+        assert_eq!(doc.shape_scalar(&id, &opacity, &address(0)).unwrap(), 0.25);
+        assert_eq!(doc.shape_scalar(&id, &opacity, &address(1)).unwrap(), 1.);
+        assert_eq!(
+            doc.scene_binding(&id).unwrap().axes,
+            state.scene_binding(&id).unwrap().axes
+        );
+    }
+}
