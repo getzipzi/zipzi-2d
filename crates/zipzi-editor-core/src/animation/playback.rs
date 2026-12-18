@@ -672,6 +672,9 @@ impl Editor {
             })?;
         let workspace_revision = self.workspace_revision();
         let metrics = self.viewport_metrics(binding.viewport)?;
+        let onion_skin = self
+            .viewport_state(document, binding.viewport)
+            .is_some_and(|state| state.display.onion_skin);
         let viewport_id = binding.viewport;
         let session = self.active_session_mut()?;
         session.fit_default_view(viewport_id, metrics).ok()?;
@@ -714,6 +717,7 @@ impl Editor {
         Some(AnimationRequest {
             capture_pose: true,
             capture_meshes: true,
+            onion_skin,
             physics: animation.physics_preview.clone(),
             motion_fades: animation.motion_fades_enabled,
             eye_blink_seed: animation.mode.cursor().map(|cursor| cursor.eye_blink_seed),

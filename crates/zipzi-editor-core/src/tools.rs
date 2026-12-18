@@ -38,9 +38,9 @@ use zipzi_core::state::DocumentState;
 pub use overlay::{
     BoneHandleRestrictions, BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation,
     GluePointState, OverlayBone, OverlayDeformer, OverlayGeometry, OverlayGlue, OverlayGluePoint,
-    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlayRotationBone,
-    OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot, OverlayVertex,
-    OverlayVertexKind,
+    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlayOnionEdge,
+    OverlayRotationBone, OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot,
+    OverlayVertex, OverlayVertexKind,
 };
 
 pub(crate) const SELECTION_DRAG_DISTANCE: f32 = 3.;

@@ -115,6 +115,7 @@ impl ToolController {
                 active_gesture: gesture.map(Gesture::kind),
                 ..Default::default()
             },
+            ..Default::default()
         };
         self.add_overlay_bones(&view, weight_controls.as_ref(), create_bones, &mut out);
         self.add_glue_feedback_and_weights(&view, &mut out);

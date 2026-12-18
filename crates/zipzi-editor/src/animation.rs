@@ -8,9 +8,9 @@ use std::sync::{
 #[cfg(test)]
 use std::time::Duration;
 use std::time::Instant;
-use zipzi_core::SceneTrackEvaluation;
 use zipzi_editor_core::{
-    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest, WorkspaceKind,
+    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationOnionSkin,
+    AnimationRequest, WorkspaceKind,
 };
 
 enum Work {
@@ -22,6 +22,35 @@ struct Inbox {
     latest: Option<Work>,
     closed: bool,
 }
+
+fn onion_skin_times(request: &AnimationRequest) -> Vec<f32> {
+    if !request.onion_skin || !request.capture_meshes {
+        return Vec::new();
+    }
+    let Some(motion) = &request.motion else {
+        return Vec::new();
+    };
+    let Some(clip) = request.source.document().motion(&motion.clip_id) else {
+        return Vec::new();
+    };
+    if !clip.fps.is_finite() || clip.fps <= 0. {
+        return Vec::new();
+    }
+    let step = 1. / clip.fps;
+    let time = request.identity.time;
+    let period = clip.playback_period();
+    let mut samples = Vec::with_capacity(2);
+    if time.is_finite() && time > step {
+        samples.push(time - step);
+    } else if time.is_finite() && clip.looping && period > 0. {
+        samples.push((period - (step - time)).max(0.));
+    }
+    if time.is_finite() && (clip.looping || time + step <= clip.duration) {
+        samples.push(time + step);
+    }
+    samples
+}
+
 #[derive(Default)]
 pub struct AnimationWorker {
     shared: Arc<(Mutex<Inbox>, Condvar)>,
@@ -76,9 +105,25 @@ impl AnimationWorker {
                     let identity = request.identity;
                     frame_trace::emit(trace_id, "animation_evaluate_begin", &[]);
                     let cpu_start = worker::cpu_time(trace_id);
-                    let result = evaluator.evaluate(&request, |_, _| {
+                    let mut result = evaluator.evaluate(&request, |_, _| {
                         cancellation.load(Ordering::Acquire) == version
                     });
+                    if request.onion_skin
+                        && let Ok(current) = &mut result
+                    {
+                        let mut skins = Vec::with_capacity(2);
+                        for time in onion_skin_times(&request) {
+                            let mut sample = request.clone();
+                            sample.identity.time = time;
+                            if let Ok(frame) = evaluator.evaluate(&sample, |_, _| {
+                                cancellation.load(Ordering::Acquire) == version
+                            }) && let Some(geometry) = frame.geometry
+                            {
+                                skins.push(AnimationOnionSkin { time, geometry });
+                            }
+                        }
+                        current.onion_skins = skins.into();
+                    }
                     frame_trace::emit(
                         trace_id,
                         "animation_evaluate_end",
@@ -205,6 +250,7 @@ pub struct Presentation {
     pub drawable_frame: Arc<zipzi_core::DrawableFrame>,
     pub transform: zipzi_editor_core::ViewportTransform,
     pub geometry: Option<Arc<zipzi_editor_core::AnimationCanvasGeometry>>,
+    pub onion_skin: Arc<[zipzi_editor_core::OverlayOnionEdge]>,
 }
 #[derive(Clone)]
 pub struct Presented {
@@ -272,6 +318,28 @@ impl EditorView {
             let Some((width, height)) = transform.metrics.physical_size() else {
                 continue;
             };
+            const ONION_EDGE_LIMIT: usize = 40_000;
+            let mut onion_skin = Vec::with_capacity(4_096);
+            if let Some(current_geometry) = evaluated.geometry.as_deref() {
+                for sample in evaluated.onion_skins.iter() {
+                    let (color, opacity) = if sample.time < evaluated.identity.time {
+                        ([32, 192, 255], 0.9)
+                    } else {
+                        ([255, 160, 72], 0.9)
+                    };
+                    let remaining = ONION_EDGE_LIMIT.saturating_sub(onion_skin.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    onion_skin.extend(sample.geometry.onion_skin_edges(
+                        current_geometry,
+                        transform,
+                        color,
+                        opacity,
+                        remaining,
+                    ));
+                }
+            }
             let state = Presentation {
                 identity: evaluated.identity,
                 viewport,
@@ -280,6 +348,7 @@ impl EditorView {
                 drawable_frame: evaluated.scene.runtime_frame.clone(),
                 transform,
                 geometry: evaluated.geometry.clone(),
+                onion_skin: onion_skin.into(),
             };
             self.send_viewport_request(preview::Request {
                 binding,

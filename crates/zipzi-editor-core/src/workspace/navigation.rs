@@ -37,12 +37,13 @@ impl Editor {
         display: crate::ViewportDisplayOptions,
     ) {
         if self.viewport_binding_valid(binding) {
-            self.active_session_mut()
-                .unwrap()
-                .views
-                .entry(binding.viewport)
-                .or_default()
-                .display = display;
+            let session = self.active_session_mut().unwrap();
+            let state = session.views.entry(binding.viewport).or_default();
+            let onion_skin_changed = state.display.onion_skin != display.onion_skin;
+            state.display = display;
+            if binding.kind == crate::ViewportKind::Animation && onion_skin_changed {
+                session.animation.playback.refresh_target();
+            }
         }
     }
     pub fn ensure_viewport_navigable(&self, binding: crate::ViewportBinding) -> Result<()> {
