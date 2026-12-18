@@ -12282,6 +12282,34 @@
       "transparent": false,
       "tuple": false
     },
+    "GridInsertion": {
+      "doc": "One new stable sample on an existing axis.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "axis_id",
+          "rust_name": "axis_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "sample",
+          "rust_name": "sample",
+          "shape": {
+            "kind": "ref",
+            "name": "BindingSample"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::document::GridInsertion",
+      "transparent": false,
+      "tuple": false
+    },
     "GridOperation": {
       "content": null,
       "doc": "Edit an ordinary binding grid using stable axis and sample identities.",
@@ -12437,6 +12465,27 @@
           "form": "record",
           "name": "InsertSample",
           "rust_name": "InsertSample"
+        },
+        {
+          "doc": "Insert several samples using the same source grid for all intersections.",
+          "fields": [
+            {
+              "doc": "Axis ID and new sample, ordered as submitted. Every ID must be unique.",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "GridInsertion"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "InsertSamples",
+          "rust_name": "InsertSamples"
         },
         {
           "doc": "Change the coordinate of an existing stable sample.",

@@ -124,17 +124,28 @@ pub(crate) fn edit_scalar_grid(
         return Err(Status::error("MISSING_SCALAR_GRID", id));
     }
     let layout = GridLayout::new(&grid.axes);
+    let validate_insert = |axis_id: &str, value: f32| -> Result<(), Status> {
+        let a = layout
+            .active()
+            .find(|a| a.id == axis_id)
+            .ok_or_else(|| Status::error("MISSING_AXIS", axis_id))?;
+        if value <= a.samples[0].value
+            || value >= a.samples.last().unwrap().value
+            || a.samples.iter().any(|s| s.value == value)
+        {
+            return Err(Status::error("INVALID_KEYS", axis_id));
+        }
+        Ok(())
+    };
     match &op {
-        GridOperation::InsertSample { axis_id, value, .. } => {
-            let a = layout
-                .active()
-                .find(|a| a.id == *axis_id)
-                .ok_or_else(|| Status::error("MISSING_AXIS", axis_id))?;
-            if *value <= a.samples[0].value
-                || *value >= a.samples.last().unwrap().value
-                || a.samples.iter().any(|s| s.value == *value)
+        GridOperation::InsertSample { axis_id, value, .. } => validate_insert(axis_id, *value)?,
+        GridOperation::InsertSamples { samples } => {
+            for crate::document::GridInsertion {
+                axis_id: axis,
+                sample,
+            } in samples
             {
-                return Err(Status::error("INVALID_KEYS", axis_id));
+                validate_insert(axis, sample.value)?;
             }
         }
         GridOperation::DeleteSample { sample_id } | GridOperation::MoveSample { sample_id, .. } => {

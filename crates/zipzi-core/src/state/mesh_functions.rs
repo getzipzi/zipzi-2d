@@ -63,7 +63,7 @@ impl MeshFunction {
         }
         if was_active || active {
             self.definition.outputs =
-                resample_columns(&self.definition, plan, None, base_order, control)?;
+                resample_columns(&self.definition, plan, false, base_order, control)?;
         }
         let base = if was_active && !active {
             let mut next = mesh.clone();

@@ -185,6 +185,21 @@ pub enum GridGuarantee {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
+/// One new stable sample on an existing axis.
+pub struct GridInsertion {
+    pub axis_id: String,
+    pub sample: BindingSample,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 /// Edit an ordinary binding grid using stable axis and sample identities.
 pub enum GridOperation {
     /// Add an axis and convert the existing grid for that dimension.
@@ -225,6 +240,11 @@ pub enum GridOperation {
         id: String,
         /// Scalar value in the referenced parameter domain.
         value: f32,
+    },
+    /// Insert several samples using the same source grid for all intersections.
+    InsertSamples {
+        /// Axis ID and new sample, ordered as submitted. Every ID must be unique.
+        samples: Vec<GridInsertion>,
     },
     /// Change the coordinate of an existing stable sample.
     MoveSample {

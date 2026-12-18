@@ -176,6 +176,14 @@ class GridAxis(Value):
     id: str
     samples: tuple[BindingSample, ...]
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class GridInsertion(Value):
+    """One new stable sample on an existing axis.
+    """
+    _type = 'GridInsertion'
+    axis_id: str
+    sample: BindingSample
+
 class GridOperation(Value):
     """Edit an ordinary binding grid using stable axis and sample identities.
     """
@@ -244,6 +252,16 @@ class GridOperationInsertSample(GridOperation):
     axis_id: str
     id: str
     value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class GridOperationInsertSamples(GridOperation):
+    """Insert several samples using the same source grid for all intersections.
+
+    Fields:
+    samples: Axis ID and new sample, ordered as submitted. Every ID must be unique.
+    """
+    _variant = 'InsertSamples'
+    samples: tuple[GridInsertion, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class GridOperationMoveSample(GridOperation):
@@ -689,17 +707,17 @@ __all__ = [
     'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
     'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
     'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridAxis',
-    'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter',
-    'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample',
-    'GridOperationRemoveAxis', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
-    'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights', 'MeshBindingEditAuto',
-    'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate', 'MeshCellEdit',
-    'MeshCellValue', 'MeshCellValuePositions', 'MeshCellValueScalar', 'MeshCellValueOrder',
-    'MeshConstraint', 'MeshConstraintKind', 'MeshSamples', 'OffscreenKeyform',
-    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
-    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
-    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
-    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
-    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
-    'WarpKeyform',
+    'GridInsertion', 'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter',
+    'GridOperationSetParameter', 'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples',
+    'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec',
+    'MeshBindingCreateSpec', 'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain',
+    'MeshBindingEditTransferWeights', 'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune',
+    'MeshBindingEditUpdate', 'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions',
+    'MeshCellValueScalar', 'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind',
+    'MeshSamples', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
+    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding',
+    'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart',
+    'SceneKeyformBone', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
+    'SceneTrackPart', 'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase',
+    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'WarpKeyform',
 ]

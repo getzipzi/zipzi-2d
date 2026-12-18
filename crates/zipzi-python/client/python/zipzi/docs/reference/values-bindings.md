@@ -24,12 +24,14 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform)
 - [zipzi.values.ConversionDomain](values-bindings.md#zipzi-values-conversiondomain)
 - [zipzi.values.GridAxis](values-bindings.md#zipzi-values-gridaxis)
+- [zipzi.values.GridInsertion](values-bindings.md#zipzi-values-gridinsertion)
 - [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
 - [zipzi.values.GridOperationAddAxis](values-bindings.md#zipzi-values-gridoperationaddaxis)
 - [zipzi.values.GridOperationRemapParameter](values-bindings.md#zipzi-values-gridoperationremapparameter)
 - [zipzi.values.GridOperationSetParameter](values-bindings.md#zipzi-values-gridoperationsetparameter)
 - [zipzi.values.GridOperationReorderAxes](values-bindings.md#zipzi-values-gridoperationreorderaxes)
 - [zipzi.values.GridOperationInsertSample](values-bindings.md#zipzi-values-gridoperationinsertsample)
+- [zipzi.values.GridOperationInsertSamples](values-bindings.md#zipzi-values-gridoperationinsertsamples)
 - [zipzi.values.GridOperationMoveSample](values-bindings.md#zipzi-values-gridoperationmovesample)
 - [zipzi.values.GridOperationDeleteSample](values-bindings.md#zipzi-values-gridoperationdeletesample)
 - [zipzi.values.GridOperationRemoveAxis](values-bindings.md#zipzi-values-gridoperationremoveaxis)
@@ -324,6 +326,23 @@ GridAxis contract value.
 
 Related: [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
 
+<a id="zipzi-values-gridinsertion"></a>
+
+## zipzi.values.GridInsertion
+
+```python
+class GridInsertion(Value)
+```
+
+One new stable sample on an existing axis.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `axis_id` | `str` | Required |  |
+| `sample` | `BindingSample` | Required |  |
+
+Related: [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
+
 <a id="zipzi-values-gridoperation"></a>
 
 ## zipzi.values.GridOperation
@@ -334,7 +353,7 @@ class GridOperation(Value)
 
 Edit an ordinary binding grid using stable axis and sample identities.
 
-Variants: [GridOperationAddAxis](values-bindings.md#zipzi-values-gridoperationaddaxis), [GridOperationRemapParameter](values-bindings.md#zipzi-values-gridoperationremapparameter), [GridOperationSetParameter](values-bindings.md#zipzi-values-gridoperationsetparameter), [GridOperationReorderAxes](values-bindings.md#zipzi-values-gridoperationreorderaxes), [GridOperationInsertSample](values-bindings.md#zipzi-values-gridoperationinsertsample), [GridOperationMoveSample](values-bindings.md#zipzi-values-gridoperationmovesample), [GridOperationDeleteSample](values-bindings.md#zipzi-values-gridoperationdeletesample), [GridOperationRemoveAxis](values-bindings.md#zipzi-values-gridoperationremoveaxis)
+Variants: [GridOperationAddAxis](values-bindings.md#zipzi-values-gridoperationaddaxis), [GridOperationRemapParameter](values-bindings.md#zipzi-values-gridoperationremapparameter), [GridOperationSetParameter](values-bindings.md#zipzi-values-gridoperationsetparameter), [GridOperationReorderAxes](values-bindings.md#zipzi-values-gridoperationreorderaxes), [GridOperationInsertSample](values-bindings.md#zipzi-values-gridoperationinsertsample), [GridOperationInsertSamples](values-bindings.md#zipzi-values-gridoperationinsertsamples), [GridOperationMoveSample](values-bindings.md#zipzi-values-gridoperationmovesample), [GridOperationDeleteSample](values-bindings.md#zipzi-values-gridoperationdeletesample), [GridOperationRemoveAxis](values-bindings.md#zipzi-values-gridoperationremoveaxis)
 
 <a id="zipzi-values-gridoperationaddaxis"></a>
 
@@ -421,6 +440,22 @@ Insert a new sample with the supplied identity and coordinate.
 | `value` | `float` | Required | Scalar value in the referenced parameter domain. |
 
 Related: [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
+
+<a id="zipzi-values-gridoperationinsertsamples"></a>
+
+## zipzi.values.GridOperationInsertSamples
+
+```python
+class GridOperationInsertSamples(GridOperation)
+```
+
+Insert several samples using the same source grid for all intersections.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `samples` | `tuple[GridInsertion, ...]` | Required | Axis ID and new sample, ordered as submitted. Every ID must be unique. |
+
+Related: [zipzi.values.GridInsertion](values-bindings.md#zipzi-values-gridinsertion), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
 
 <a id="zipzi-values-gridoperationmovesample"></a>
 

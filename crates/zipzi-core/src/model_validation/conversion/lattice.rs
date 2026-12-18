@@ -137,7 +137,7 @@ impl BindingConversion {
             }
             shared => {
                 guarantee = match edit_axes(&mut axes, shared)? {
-                    Change::Reorder => GridGuarantee::PreservedOnDomain,
+                    Change::Reorder | Change::InsertMany => GridGuarantee::PreservedOnDomain,
                     Change::Move => GridGuarantee::ParameterPlacementChanged,
                     Change::Insert(i, value) => GridGuarantee::InterpolantPreserved {
                         parameter_id: axes[i].parameter_id.clone(),

@@ -109,7 +109,8 @@ impl DocumentBuilder {
             );
         }
         self.edit_graph(&groups, |graph, _| {
-            for edit in edits {
+            let mut edits = edits.into_iter().peekable();
+            while let Some(edit) = edits.next() {
                 control.check()?;
                 match edit {
                     IsolateColumn { application } => {
@@ -138,6 +139,18 @@ impl DocumentBuilder {
                             graph.functions.get_mut(&source.definition)
                         else {
                             unreachable!()
+                        };
+                        let operation = match operation {
+                            crate::document::GridOperation::InsertSample { axis_id, id, value } => {
+                                collect_insertions(axis_id, id, value, &mut edits, |e| match e {
+                                    EditColumnLayout {
+                                        application: key,
+                                        operation,
+                                    } if *key == application => Some(operation),
+                                    _ => None,
+                                })
+                            }
+                            other => other,
                         };
                         *t = edit_table(
                             t,

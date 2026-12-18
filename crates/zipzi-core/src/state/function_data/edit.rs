@@ -5,7 +5,7 @@ mod columns;
 mod extract;
 #[cfg(test)]
 mod insertion_tests;
-use crate::document::{MotionCurve, MotionKey, MotionSegment};
+use crate::document::{GridInsertion, MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
 use crate::state::ConversionControl;
 use std::collections::HashSet;
@@ -109,6 +109,35 @@ fn owned_property<'a>(
         grid,
         port,
     ))
+}
+
+/// Combine the insertions of one gesture without moving any value write
+/// or source change across a structural edit.
+fn collect_insertions(
+    axis: String,
+    id: String,
+    value: f32,
+    edits: &mut std::iter::Peekable<impl Iterator<Item = FunctionEdit>>,
+    operation: impl Fn(&FunctionEdit) -> Option<&crate::document::GridOperation>,
+) -> crate::document::GridOperation {
+    use crate::document::GridOperation;
+    let mut samples = vec![GridInsertion {
+        axis_id: axis,
+        sample: crate::BindingSample { id, value },
+    }];
+    while let Some(GridOperation::InsertSample { axis_id, id, value }) =
+        edits.peek().and_then(&operation)
+    {
+        samples.push(GridInsertion {
+            axis_id: axis_id.clone(),
+            sample: crate::BindingSample {
+                id: id.clone(),
+                value: *value,
+            },
+        });
+        edits.next();
+    }
+    GridOperation::InsertSamples { samples }
 }
 
 fn edit_scalar(
@@ -1698,8 +1727,58 @@ impl DocumentBuilder {
         }
         self.edit_functions(|graph, catalog| {
             let mut writes = BatchWrites::default();
-            for edit in edits {
+            let mut edits = edits.into_iter().peekable();
+            while let Some(edit) = edits.next() {
                 control.check()?;
+                use crate::document::GridOperation;
+                match edit {
+                    InsertScalarSample {
+                        function,
+                        axis,
+                        sample,
+                    } => {
+                        let mut samples = vec![GridInsertion {
+                            axis_id: axis,
+                            sample,
+                        }];
+                        while let Some(InsertScalarSample { axis, sample, .. }) = edits.next_if(
+                            |e| matches!(e,InsertScalarSample{function:f,..} if *f==function),
+                        ) {
+                            samples.push(GridInsertion {
+                                axis_id: axis,
+                                sample,
+                            });
+                        }
+                        edit_scalar(
+                            control,
+                            graph,
+                            function,
+                            GridOperation::InsertSamples { samples },
+                        )?;
+                        continue;
+                    }
+                    EditDeformGrid {
+                        id,
+                        operation:
+                            GridOperation::InsertSample {
+                                axis_id,
+                                id: sample,
+                                value,
+                            },
+                    } => {
+                        let operation =
+                            collect_insertions(axis_id, sample, value, &mut edits, |e| match e {
+                                EditDeformGrid { id: key, operation } if *key == id => {
+                                    Some(operation)
+                                }
+                                _ => None,
+                            });
+                        let (call, grid, _) = deform_mut(graph, &id)?;
+                        crate::function::deform::edit(control, call, grid, operation)?;
+                        continue;
+                    }
+                    _ => {}
+                }
                 let (address, plan) = match edit {
                     MapProperty {
                         address,

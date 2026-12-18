@@ -101,7 +101,20 @@ impl GridCellEdit {
             }
             return Ok(());
         }
-        for operation in self.coordinates.iter().filter_map(|c| c.insertion()) {
+        let samples: Vec<_> = self
+            .coordinates
+            .iter()
+            .filter(|c| c.insert)
+            .map(|c| zipzi_core::document::GridInsertion {
+                axis_id: c.axis.clone(),
+                sample: zipzi_core::BindingSample {
+                    id: c.sample.clone(),
+                    value: c.value,
+                },
+            })
+            .collect();
+        if !samples.is_empty() {
+            let operation = zipzi_core::document::GridOperation::InsertSamples { samples };
             commands.edit_binding_grid(
                 BindingGridEdit::Edit {
                     owner: id.clone(),

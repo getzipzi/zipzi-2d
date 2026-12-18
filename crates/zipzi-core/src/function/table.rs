@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     document::{validate_draw_order, AxisReduction, GridOperation},
     model_validation::conversion::{
-        grid_plan::{edit_axes, Change, GridEditPlan, Source},
+        grid_plan::{edit_axes, Change, GridEditPlan},
         lattice::points,
     },
     skeleton::MeshVertexOffset,
@@ -142,7 +142,7 @@ pub fn edit_table(
     validate_table("table", table)?;
     let mut axes = table.axes.as_ref().clone();
     let mut removed = None;
-    let mut neutral_slice = None;
+    let mut neutral_slice = false;
     match op {
         GridOperation::RemoveAxis {
             axis_id,
@@ -172,14 +172,10 @@ pub fn edit_table(
             samples: axis.samples,
         }),
         other => {
-            if let Change::Insert(i, v) = edit_axes(&mut axes, other)? {
-                let previous = &table.axes[i].samples;
-                if previous.first().is_some_and(|s| v < s.value)
-                    || previous.last().is_some_and(|s| v > s.value)
-                {
-                    neutral_slice = Some(i);
-                }
-            }
+            neutral_slice = matches!(
+                edit_axes(&mut axes, other)?,
+                Change::Insert(..) | Change::InsertMany
+            );
         }
     }
     let old = GridLayout::new(&table.axes).row_count()?;
@@ -195,6 +191,7 @@ pub fn edit_table(
     if (old == 0) != (count == 0) {
         return Err(Status::error("FUNCTION_SOURCE_REQUIRED", "Base value"));
     }
+    let plan = GridEditPlan::new(&table.axes, axes, removed, count)?;
     let mut bytes = 0usize;
     for c in table.outputs.values() {
         let width = match c {
@@ -205,15 +202,18 @@ pub fn edit_table(
             }
             Column::VertexOffsets { values } => {
                 size_of::<Vec<MeshVertexOffset>>()
-                    + values.iter().map(|cell| cell.len()).max().unwrap_or(0)
-                        * 2
-                        * size_of::<MeshVertexOffset>()
+                    + values
+                        .iter()
+                        .map(|cell| cell.len())
+                        .max()
+                        .unwrap_or(0)
+                        .saturating_mul(plan.max_contributors())
+                        .saturating_mul(size_of::<MeshVertexOffset>())
             }
         };
         bytes = bytes.saturating_add(width);
     }
     limits.check_conversion(count, bytes.saturating_mul(count.max(old)))?;
-    let plan = GridEditPlan::new(&table.axes, axes, removed, count)?;
     let outputs = resample_columns(table, &plan, neutral_slice, base_order, control)?;
     let result = SampleTable {
         axes: Arc::new(plan.axes),
@@ -228,7 +228,7 @@ pub fn edit_table(
 pub(crate) fn resample_columns(
     table: &SampleTable,
     plan: &GridEditPlan<impl GridDimension>,
-    neutral_slice: Option<usize>,
+    neutral_slice: bool,
     base_order: f32,
     control: &ConversionControl,
 ) -> Result<BTreeMap<String, Column>, Status> {
@@ -240,16 +240,7 @@ pub(crate) fn resample_columns(
                 let mut next = Vec::with_capacity(count);
                 for source in plan.sources() {
                     control.checkpoint()?;
-                    next.push(match source {
-                        Source::Copy(i) => values[i],
-                        Source::Between(lo, hi, r) => {
-                            let t = (f64::from(r.value) - f64::from(r.lo))
-                                / (f64::from(r.hi) - f64::from(r.lo));
-                            let v = f64::from(values[lo]);
-                            (v + (f64::from(values[hi]) - v) * t) as f32
-                        }
-                        Source::Base => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", id)),
-                    });
+                    next.push(source.scalar(values));
                 }
                 Column::Scalar {
                     unit: *unit,
@@ -279,15 +270,27 @@ pub(crate) fn resample_columns(
             },
             Column::VertexOffsets { values } => {
                 let mut cells = remap(plan, values, control, |w| Ok(offsets(values, w)))?;
-                if let Some(i) = neutral_slice {
-                    let old = &table.axes[i].samples;
-                    let samples = plan.axes[i].samples();
-                    let stride = GridLayout::new(&plan.axes[..i]).row_count()?.max(1);
-                    for (slot, cell) in Arc::make_mut(&mut cells).iter_mut().enumerate() {
-                        let value = samples[(slot / stride) % samples.len()].value;
-                        if value < old[0].value || value > old.last().unwrap().value {
-                            *cell = Arc::default();
+                if neutral_slice {
+                    let mut stride = 1;
+                    for (old, axis) in table.axes.iter().zip(&plan.axes) {
+                        if !axis.assigned() {
+                            continue;
                         }
+                        let samples = axis.samples();
+                        if samples.len() > old.samples.len() {
+                            let lo = old.samples[0].value;
+                            let hi = old.samples.last().unwrap().value;
+                            if samples[0].value < lo || samples.last().unwrap().value > hi {
+                                for (slot, cell) in Arc::make_mut(&mut cells).iter_mut().enumerate()
+                                {
+                                    let v = samples[(slot / stride) % samples.len()].value;
+                                    if v < lo || v > hi {
+                                        *cell = Arc::default();
+                                    }
+                                }
+                            }
+                        }
+                        stride *= samples.len();
                     }
                 }
                 Column::VertexOffsets { values: cells }
@@ -304,6 +307,77 @@ mod tests {
     use crate::BindingSample;
     fn id(n: u128) -> String {
         uuid::Uuid::from_u128(n).to_string()
+    }
+
+    #[test]
+    fn joint_samples_round_once_and_keep_sparse_exterior_slices_neutral() {
+        use crate::document::GridInsertion;
+        let axis = |n| GridAxis {
+            id: id(n),
+            unassigned: false,
+            samples: vec![
+                BindingSample {
+                    id: id(n + 1),
+                    value: 0.,
+                },
+                BindingSample {
+                    id: id(n + 2),
+                    value: 1.,
+                },
+            ],
+        };
+        let column = Column::Scalar {
+            unit: Unit::Ratio,
+            values: Arc::new(vec![
+                1.,
+                1. + f32::EPSILON,
+                1. + f32::EPSILON,
+                1. + f32::EPSILON,
+            ]),
+        };
+        let offsets = Column::VertexOffsets {
+            values: Arc::new(
+                (1..=4)
+                    .map(|vertex_id| {
+                        Arc::new(vec![MeshVertexOffset {
+                            vertex_id,
+                            offset: Vec2::new(4., 0.),
+                        }])
+                    })
+                    .collect(),
+            ),
+        };
+        let table = SampleTable {
+            axes: Arc::new(vec![axis(10), axis(20)]),
+            sampling: Sampling::Exact,
+            outputs: BTreeMap::from([("scalar".into(), column), ("deform".into(), offsets)]),
+        };
+        let samples = [(10, 13, 0.5), (20, 23, 0.5), (10, 14, 2.), (20, 24, -1.)]
+            .into_iter()
+            .map(|(a, s, value)| GridInsertion {
+                axis_id: id(a),
+                sample: BindingSample { id: id(s), value },
+            })
+            .collect();
+        let edited = edit_table(
+            &table,
+            GridOperation::InsertSamples { samples },
+            0.,
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        // If the x midpoint were first rounded to f32, the central result
+        // would be 1.0. All four corners must contribute before rounding.
+        assert_eq!(edited.scalar("scalar").unwrap().1[9], 1. + f32::EPSILON);
+        let Column::VertexOffsets { values } = &edited.outputs["deform"] else {
+            unreachable!()
+        };
+        assert_eq!(values[9].len(), 4);
+        assert!(values[9].iter().all(|o| o.offset == Vec2::new(1., 0.)));
+        assert!((0..16)
+            .filter(|i| *i < 4 || *i % 4 == 3)
+            .all(|i| values[i].is_empty()));
     }
 
     #[test]

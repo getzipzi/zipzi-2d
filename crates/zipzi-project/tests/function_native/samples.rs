@@ -634,3 +634,73 @@ fn ordinary_cell_writes_respect_readers_and_draft_membership() {
     );
     assert_eq!(saved.binding(id), Some(result));
 }
+
+#[test]
+fn face_joint_insert_uses_four_original_corners_and_checks_the_final_budget() {
+    use zipzi_core::{
+        document::{BindingGridEdit, GridInsertion, GridOperation},
+        state::ConversionLimits,
+        BindingSample,
+    };
+    let doc = load_native(FACE).unwrap();
+    let id = &doc.binding_order()[0];
+    let binding = doc.binding(id).unwrap();
+    let samples: Vec<_> = binding
+        .axes
+        .iter()
+        .map(|a| GridInsertion {
+            axis_id: a.id.clone(),
+            sample: BindingSample {
+                id: uuid::Uuid::new_v4().to_string(),
+                value: 15.,
+            },
+        })
+        .collect();
+    let operation = |samples| BindingGridEdit::Edit {
+        owner: id.clone(),
+        operation: GridOperation::InsertSamples { samples },
+    };
+    let mut rejected = doc.builder();
+    let limits = ConversionLimits {
+        max_sample_combinations: 12,
+        ..Default::default()
+    };
+    assert_eq!(
+        rejected
+            .edit_binding_grid(operation(samples.clone()), limits, &Default::default())
+            .unwrap_err()
+            .code,
+        "AUTHORING_GRID_LIMIT"
+    );
+    assert!(rejected.freeze().is_err());
+    let mut previous = None;
+    for order in [samples.clone(), samples.into_iter().rev().collect()] {
+        let mut builder = doc.builder();
+        let outcome = builder
+            .edit_binding_grid(operation(order), Default::default(), &Default::default())
+            .unwrap();
+        assert_eq!(outcome.work.sample_combinations, 16);
+        let mut intersections = outcome
+            .report
+            .reconstructed
+            .iter()
+            .filter(|row| row.sources.len() == 4);
+        let row = intersections.next().unwrap();
+        assert!(intersections.next().is_none());
+        assert!(row
+            .sources
+            .iter()
+            .all(|(a, w)| a.owner == *id && *w == 0.25));
+        let frozen = builder.freeze().unwrap().state;
+        let cells = &frozen.binding(id).unwrap().columns;
+        assert_eq!(cells.appearance(10, Default::default()).opacity, 0.75);
+        assert_eq!(
+            cells.positions(10).unwrap()[0],
+            zipzi_core::Vec2::new(135.5, 31.5)
+        );
+        if let Some(old) = previous {
+            assert_eq!(&old, cells);
+        }
+        previous = Some(cells.clone());
+    }
+}

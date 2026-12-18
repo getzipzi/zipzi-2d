@@ -1,4 +1,4 @@
-//! Structural operations change one sampled dimension or permute all of them.
+//! Each destination coordinate resolves directly against the previous grid.
 //! Store offsets per axis, never a Cartesian product of coordinates or weights.
 use super::{ConversionLimits, ConversionWork};
 use crate::{
@@ -25,6 +25,7 @@ impl EditableAxis for BindingAxis {
 pub(crate) enum Change {
     Reorder,
     Insert(usize, f32),
+    InsertMany,
     Move,
     Delete(usize, f32),
 }
@@ -61,6 +62,22 @@ pub(crate) fn edit_axes<A: EditableAxis>(
                 axes.swap(i, j);
             }
             Ok(Change::Reorder)
+        }
+        InsertSamples { samples } => {
+            if samples.is_empty() {
+                return Err(Status::error("INVALID_KEYS", "No samples"));
+            }
+            for crate::document::GridInsertion { axis_id, sample } in samples {
+                edit_axes(
+                    axes,
+                    InsertSample {
+                        axis_id,
+                        id: sample.id,
+                        value: sample.value,
+                    },
+                )?;
+            }
+            Ok(Change::InsertMany)
         }
         InsertSample { axis_id, id, value } => {
             let i = axes
@@ -142,13 +159,62 @@ pub(super) fn segment(samples: &[BindingSample], value: f32) -> Result<Source, S
     ))
 }
 
-pub(crate) struct Weights {
-    entries: [(usize, f32); 2],
-    len: usize,
+pub(crate) enum Weights {
+    Single([(usize, f32); 1]),
+    Pair([(usize, f32); 2]),
+    Product(Vec<(usize, f32)>),
 }
 impl Weights {
     pub(crate) fn slice(&self) -> &[(usize, f32)] {
-        &self.entries[..self.len]
+        match self {
+            Self::Single(v) => v,
+            Self::Pair(v) => v,
+            Self::Product(v) => v,
+        }
+    }
+}
+
+/// The common one-dimensional operation does not allocate per sample.
+/// Extra intervals occur only at intersections of new slices.
+pub(crate) struct Cell {
+    first: Source,
+    extra: Vec<Source>,
+}
+impl Cell {
+    pub(crate) fn weights(self) -> Weights {
+        let first = self.first.weights();
+        if self.extra.is_empty() {
+            return first;
+        }
+        let mut product = first.slice().to_vec();
+        for axis in self.extra {
+            let weights = axis.weights();
+            let old = product;
+            product = Vec::with_capacity(old.len() * weights.slice().len());
+            for &(offset, k) in weights.slice() {
+                product.extend(old.iter().map(|&(i, w)| (i + offset, w * k)));
+            }
+        }
+        Weights::Product(product)
+    }
+    pub(crate) fn scalar(&self, values: &[f32]) -> f32 {
+        fn sample(values: &[f32], base: usize, first: Source, extra: &[Source]) -> f64 {
+            let at = |i: usize| match extra.split_last() {
+                Some((&axis, rest)) => sample(values, base + i, axis, rest),
+                None => f64::from(values[base + i]),
+            };
+            match first {
+                Source::Copy(i) => at(i),
+                Source::Base => at(0),
+                Source::Between(lo, hi, r) => {
+                    let t = (f64::from(r.value) - f64::from(r.lo))
+                        / (f64::from(r.hi) - f64::from(r.lo));
+                    let a = at(lo);
+                    a + (at(hi) - a) * t
+                }
+            }
+        }
+        sample(values, 0, self.first, &self.extra) as f32
     }
 }
 impl Source {
@@ -160,10 +226,7 @@ impl Source {
         }
     }
     pub(crate) fn weights(self) -> Weights {
-        let single = |i| Weights {
-            entries: [(i, 1.), (0, 0.)],
-            len: 1,
-        };
+        let single = |i| Weights::Single([(i, 1.)]);
         match self {
             Self::Base => single(0),
             Self::Copy(i) => single(i),
@@ -172,10 +235,7 @@ impl Source {
                 if t == 0. {
                     single(i)
                 } else {
-                    Weights {
-                        entries: [(i, 1. - t), (j, t)],
-                        len: 2,
-                    }
+                    Weights::Pair([(i, 1. - t), (j, t)])
                 }
             }
         }
@@ -210,8 +270,32 @@ impl<A: GridDimension> GridEditPlan<A> {
             .active()
             .map(|a| a.samples().len())
             .collect();
-        // Inventories/provenance coexist with old and new coordinates. Each edit
-        // changes at most one sampled dimension, hence at most two source slots.
+        // The provenance report retains all contributors. Count new interior
+        // coordinates per dimension before allocating any Cartesian payload.
+        let mut contributors = 1usize;
+        for axis in GridLayout::new(&axes).active() {
+            let n = axis.samples().len();
+            let interpolated = if let Some(a) =
+                GridLayout::new(old).active().find(|a| a.id() == axis.id())
+            {
+                if a.samples().len() >= n {
+                    0
+                } else {
+                    let known: std::collections::HashSet<_> =
+                        a.samples().iter().map(|s| &s.id).collect();
+                    axis.samples()
+                        .iter()
+                        .filter(|s| {
+                            !known.contains(&s.id)
+                                && matches!(segment(a.samples(), s.value), Ok(Source::Between(..)))
+                        })
+                        .count()
+                }
+            } else {
+                0
+            };
+            contributors = contributors.saturating_mul(n.saturating_add(interpolated));
+        }
         let address_bytes = old
             .len()
             .max(axes.len())
@@ -222,7 +306,15 @@ impl<A: GridDimension> GridEditPlan<A> {
         let bytes_per_form = bytes_per_form
             .checked_add(address_bytes)
             .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", "Conversion payload"))?;
-        let cost = limits.check_grid(&dims, bytes_per_form)?;
+        let mut cost = limits.check_grid(&dims, bytes_per_form)?;
+        let additional = contributors.saturating_sub(2 * cost.sample_combinations);
+        if additional > 0 {
+            cost = limits.check_conversion(
+                cost.sample_combinations,
+                cost.payload_bytes
+                    .saturating_add(additional.saturating_mul(address_bytes / 8)),
+            )?;
+        }
         GridLayout::new(&axes).validate("Binding grid")?;
         let plan = Self::new(old, axes, removed, cost.sample_combinations)?;
         Ok((plan, cost))
@@ -295,25 +387,38 @@ impl<A: GridDimension> GridEditPlan<A> {
         })
     }
 
+    pub(crate) fn max_contributors(&self) -> usize {
+        let count = self
+            .maps
+            .iter()
+            .filter(|m| m.offsets.iter().any(|s| matches!(s, Source::Between(..))))
+            .count()
+            + usize::from(matches!(self.origin, Source::Between(..)));
+        1usize << count
+    }
+
     /// Offset sums fit because each is bounded by the checked old product.
-    pub(crate) fn sources(&self) -> impl ExactSizeIterator<Item = Source> + '_ {
+    pub(crate) fn sources(&self) -> impl ExactSizeIterator<Item = Cell> + '_ {
         (0..self.count).map(|mut slot| {
             let mut offset = 0;
             let mut source = self.origin;
+            let mut extra = Vec::new();
             for map in &self.maps {
                 let index = slot % map.len;
                 slot /= map.len;
                 match map.offsets.get(index) {
                     None => offset += index * map.stride,
                     Some(Source::Copy(i)) => offset += i,
+                    Some(&other) if matches!(source, Source::Between(..)) => extra.push(other),
                     Some(&other) => source = other,
                 }
             }
-            match source {
+            let first = match source {
                 Source::Base => Source::Base,
                 Source::Copy(i) => Source::Copy(offset + i),
                 Source::Between(i, j, t) => Source::Between(offset + i, offset + j, t),
-            }
+            };
+            Cell { first, extra }
         })
     }
 
