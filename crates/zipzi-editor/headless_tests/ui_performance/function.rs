@@ -5170,7 +5170,9 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
         include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
     )
     .unwrap();
-    let doc = Document::open(&path).unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])
+        .unwrap();
     let mesh = doc.skeletal_document().mesh_order()[0].clone();
     let axis = doc.parameters()[0].id.clone();
     let h = super::super::setup_function_document(cx, doc, dir);
@@ -5192,6 +5194,25 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
             w.render_frame(cx);
             if query=="Opacity"{w.click(("add-property",i),cx);}else{w.click(format!("add-deform-{mesh}"),cx);}
             w.render_frame(cx);
+            if query=="Opacity"{
+                let v = view(cx);
+                let property = &v.properties[0];
+                w.click(format!("property-result-{}", property.application),cx);
+                w.render_frame(cx);
+                w.click("function-value", cx);
+                w.press("cmd-a", cx);
+                w.input("0.25", cx);
+                w.click("function-submit", cx);
+                w.render_frame(cx);
+                let state = h.document(cx).skeletal_document();
+                let Some(zipzi_core::function::FunctionDef::Curve(c)) =
+                    state.function_definition(&property.source) else {panic!()};
+                assert_eq!((c.initial.time,c.initial.value),(15.,-0.5));
+                assert_eq!(view(cx).rows[0].size,9);
+                let frame=h.view.read(cx).editor.evaluated_frame().unwrap();
+                let local=&frame.local_appearance[&mesh];
+                assert_eq!((local.ordinary.opacity,local.character.opacity),(0.75,0.25));
+            }
         }
         let v=view(cx);
         assert_eq!(v.properties.len(),1);
@@ -5203,6 +5224,26 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
         w.click("grid-remove-confirm",cx);
         w.render_frame(cx);
         assert_eq!(view(cx).rows.len(),1);
+        assert_eq!(view(cx).properties.len(),1);
+        let property=&v.properties[0];
+        let history=h.document(cx).history_lengths();
+        for button in ["grid-remove-cancel","grid-remove-confirm"]{
+            w.click(format!("property-key-{}", property.application),cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths(),history);
+            w.click(button,cx);
+            w.render_frame(cx);
+        }
+        assert!(view(cx).properties.is_empty());
+        let opacity=|cx:&gpui_kit::App|h.view.read(cx).editor.evaluated_frame().unwrap()
+            .drawables.iter().find(|d|d.id==mesh).unwrap().opacity;
+        assert_eq!(opacity(cx),0.75);
+        h.view.update(cx,|v,cx|{
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(opacity(cx),0.25);
         assert_eq!(view(cx).properties.len(),1);
     });
 }

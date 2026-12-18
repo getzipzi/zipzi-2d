@@ -37,9 +37,10 @@ impl FunctionEditor {
                 && doc
                     .ensure_editable(std::slice::from_ref(&row.property.target))
                     .is_ok();
-            let stored = std::iter::once(&curve.initial)
+            let current_key = std::iter::once(&curve.initial)
                 .chain(curve.segments.iter().map(|s| &s.end))
-                .any(|k| k.time == view.cursor);
+                .find(|k| k.time == view.cursor);
+            let stored = current_key.is_some();
             let last = stored && curve.segments.is_empty();
             let hint = if last {
                 t!("timeline.last_property_key")
@@ -135,11 +136,58 @@ impl FunctionEditor {
             {
                 host.read(cx).editor.evaluated_frame().and_then(|frame| {
                     frame.local_appearance.get(mesh_id).and_then(|local| {
+                        use super::calls::{Field, confirm};
+                        let offset = local.offsets[*channel as usize]?;
                         let result = channel.get(local.character);
-                        Some(format!(
-                            "{:+.3} → {:.3}",
-                            local.offsets[*channel as usize]?, result
-                        ))
+                        let ordinary = channel.get(local.ordinary);
+                        let upper = if matches!(
+                            channel,
+                            zipzi_core::document::MeshAppearanceChannel::Opacity
+                        ) {
+                            f32::MAX
+                        } else {
+                            1.
+                        };
+                        let owner = self.owner.clone();
+                        let address = at.clone();
+                        let title = name.clone();
+                        let definition = row.source.clone();
+                        let key = current_key.map(|k| k.id.clone());
+                        let coordinate = view.cursor;
+                        Some(
+                            Button::new(SharedString::from(format!(
+                                "property-result-{}",
+                                row.application
+                            )))
+                            .ghost()
+                            .xsmall()
+                            .label(format!("{offset:+.3} → {result:.3}"))
+                            .tooltip(t!("timeline.local_result_scope"))
+                            .disabled(!writable || key.is_none())
+                            .on_click(move |_, w, cx| {
+                                let Some(key) = key.clone() else {
+                                    return;
+                                };
+                                let definition = definition.clone();
+                                confirm(
+                                    owner.clone(),
+                                    address.clone(),
+                                    title.clone(),
+                                    t!("timeline.local_result_scope").into_owned(),
+                                    Field::Number(result, 0., upper),
+                                    move |text| {
+                                        Ok(zipzi_core::function::FunctionEdit::MoveKey {
+                                            definition: definition.clone(),
+                                            key: key.clone(),
+                                            coordinate,
+                                            value: text.parse::<f32>()? - ordinary,
+                                        })
+                                    },
+                                    w,
+                                    cx,
+                                );
+                            }),
+                        )
                     })
                 })
             } else {
@@ -217,7 +265,7 @@ impl FunctionEditor {
                             });
                         }),
                 )
-                .children(local.map(|s| div().text_xs().child(s)))
+                .children(local)
                 .when(!writable, |line| {
                     line.child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
                 })
