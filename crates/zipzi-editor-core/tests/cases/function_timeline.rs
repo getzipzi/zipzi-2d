@@ -2365,3 +2365,40 @@ fn locked_mesh_rejects_step_creation_changes_and_removal() -> anyhow::Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn disconnecting_deform_releases_its_parameter() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open("face")?;
+    let axis = doc.create_parameter(ParameterDraft::default())?;
+    let mesh = doc.skeletal_document().mesh_order()[0].clone();
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, &axis)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    e.add_parameter_property(id, view(&e).source(), &TimelineChannelId::MeshDeform(mesh))?;
+    let row = view(&e).rows[0].clone();
+    let plan = e
+        .document()
+        .unwrap()
+        .plan_function(row.disconnect().unwrap())?;
+    e.execute_function(id, &plan)?;
+    e.enter_setup(id)?;
+    let doc = e.document().unwrap();
+    assert!(
+        !doc.skeletal_document()
+            .function_calls(zipzi_core::function::CHARACTER_INSTANCE)
+            .any(|call| call.id == row.call)
+    );
+    e.execute(EditorCommand::DeleteParameter {
+        id: axis.clone(),
+        expected_version: doc.parameter_model_revision(),
+    })?;
+    assert!(
+        e.document()
+            .unwrap()
+            .skeletal_document()
+            .parameter(&axis)
+            .is_none()
+    );
+    Ok(())
+}

@@ -249,7 +249,7 @@ impl BatchWrites {
     }
 
     // A later edit in the same batch can reconnect a producer or explicitly
-    // remove it. Only prune local curve calls that have no final reader or
+    // remove it. Only prune property calls that have no final reader or
     // export. Their reusable definitions stay in the library.
     fn finish(self, graph: &mut FunctionGraph) -> Result<(), Status> {
         for (owner, mut unused) in self.released {
@@ -261,7 +261,11 @@ impl BatchWrites {
                 if unused.contains(&call.id)
                     && !matches!(
                         graph.functions.get(&call.function_id),
-                        Some(FunctionDef::Steps(_))
+                        Some(
+                            FunctionDef::Steps(_)
+                                | FunctionDef::DeformGrid(_)
+                                | FunctionDef::ScalarGrid(_)
+                        )
                     )
                     && !matches!(
                         graph.functions.get(&call.function_id),
