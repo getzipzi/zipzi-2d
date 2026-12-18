@@ -176,8 +176,8 @@ mod tests {
         };
         MotionTrack {
             id: uuid::Uuid::new_v4().to_string(),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: key(0., 0.),
             segments: std::sync::Arc::new(vec![
@@ -383,7 +383,13 @@ impl Settings {
         budget: &mut usize,
     ) -> Result<()> {
         let mut steps = &self.global;
-        if let MotionTrackTarget::Parameter { parameter_id } = &track.target {
+        if let MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } = &track.target
+        {
             let group = document
                 .display_info()
                 .parameters

@@ -66,8 +66,8 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let mut clip = imported.document.motion(&motion_id).unwrap().clone();
     clip.tracks.push(MotionTrack {
         id: id(8),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: id(2),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
         },
         initial: MotionKey {
             id: id(10),

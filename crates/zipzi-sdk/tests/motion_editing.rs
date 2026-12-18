@@ -52,8 +52,8 @@ fn session() -> AuthoringSession {
             tracks: (0..2)
                 .map(|index| MotionTrack {
                     id: id(10 + index),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(2),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                     },
                     initial: key(100 + index * 10, 0., 0.),
                     segments: Arc::new(
@@ -951,8 +951,8 @@ fn single_key_track_is_constant_without_an_implicit_zero_key_and_opacity_is_boun
         let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
         clip.tracks.push(MotionTrack {
             id: id(12),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: key(120, 0.6137, 0.4),
             segments: Arc::new(vec![]),

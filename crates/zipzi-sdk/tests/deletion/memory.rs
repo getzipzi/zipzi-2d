@@ -101,8 +101,8 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
             tracks: vec![
                 MotionTrack {
                     id: id(81),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(3),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },
                     },
                     initial: MotionKey {
                         id: id(82),
@@ -129,7 +129,9 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
                 },
                 MotionTrack {
                     id: id(83),
-                    target: MotionTrackTarget::PartOpacity { part_id: id(4) },
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },
+                    },
                     initial: MotionKey {
                         id: id(84),
                         time: 0.,

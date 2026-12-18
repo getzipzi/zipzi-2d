@@ -115,14 +115,24 @@ fn transfer(
 
 fn target(document: &DocumentState, target: &MotionTrackTarget) -> String {
     match target {
-        MotionTrackTarget::Parameter { parameter_id } => format!(
+        MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } => format!(
             "parameter/{}",
             document.parameter(parameter_id).unwrap().runtime_id
         ),
-        MotionTrackTarget::PartOpacity { part_id } => {
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+        } => {
             format!("part/{}", document.part(part_id).unwrap().runtime_id)
         }
         MotionTrackTarget::Model { runtime_id } => format!("model/{runtime_id}"),
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::ModelOpacity,
+        } => "model/Opacity".into(),
         _ => format!("unresolved/{target:?}"),
     }
 }

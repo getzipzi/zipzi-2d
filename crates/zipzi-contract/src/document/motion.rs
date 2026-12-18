@@ -107,16 +107,8 @@ pub enum MotionTrackTarget {
         /// Imported/exported runtime label, distinct from the document object UUID.
         runtime_id: String,
     },
-    /// Target a stable document parameter.
-    Parameter {
-        /// Stable document parameter UUID; evaluation uses its declared range and default.
-        parameter_id: String,
-    },
-    /// Target a stable Part opacity channel.
-    PartOpacity {
-        /// Stable document Part UUID whose opacity channel is driven.
-        part_id: String,
-    },
+    /// A state property in the document. The curve stores local seconds.
+    Property { key: crate::function::PropertyKey },
     /// Preserve a source category and runtime ID that did not resolve.
     Unresolved {
         /// Imported motion target category retained with the unresolved runtime ID.
@@ -124,11 +116,35 @@ pub enum MotionTrackTarget {
         /// Imported/exported runtime label, distinct from the document object UUID.
         runtime_id: String,
     },
-    /// Signed offset from a mesh's local appearance, before blend shapes.
-    MeshAppearance {
-        mesh_id: String,
-        channel: MeshAppearanceChannel,
-    },
+}
+
+impl MotionTrackTarget {
+    pub fn property(&self) -> Option<&crate::function::PropertyKey> {
+        match self {
+            Self::Property { key } => Some(key),
+            _ => None,
+        }
+    }
+
+    pub fn model(runtime_id: String) -> Self {
+        if runtime_id == "Opacity" {
+            Self::Property {
+                key: crate::function::PropertyKey::ModelOpacity,
+            }
+        } else {
+            Self::Model { runtime_id }
+        }
+    }
+
+    pub fn model_channel(&self) -> Option<&str> {
+        match self {
+            Self::Model { runtime_id } => Some(runtime_id),
+            Self::Property {
+                key: crate::function::PropertyKey::ModelOpacity,
+            } => Some("Opacity"),
+            _ => None,
+        }
+    }
 }
 
 pub const MOTION_EFFECT_GROUPS: [&str; 2] = ["EyeBlink", "LipSync"];

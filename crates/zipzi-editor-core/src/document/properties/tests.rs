@@ -24,8 +24,8 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         let mut clip = edit.read_document()?.motion(&motion.id).unwrap().clone();
         clip.tracks.push(MotionTrack {
             id: track.id.clone(),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: MotionKey {
                 id: Uuid::new_v4().to_string(),

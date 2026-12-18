@@ -43,7 +43,12 @@ impl ClipFilter {
     pub fn supports_track(t: MotionTrackView<'_>) -> bool {
         match t {
             MotionTrackView::Curve(c) => {
-                matches!(c.target, MotionTrackTarget::Parameter { .. })
+                matches!(
+                    c.target,
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { .. }
+                    }
+                )
             }
             MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
             MotionTrackView::Attachment(_) | MotionTrackView::Sequence(..) => true,

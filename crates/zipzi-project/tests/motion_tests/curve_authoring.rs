@@ -20,8 +20,10 @@ fn key(time: f32, value: f32) -> MotionKey {
 fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClip {
     let track = MotionTrack {
         id: uuid::Uuid::new_v4().to_string(),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(initial[0], initial[1]),
         segments: Arc::new(

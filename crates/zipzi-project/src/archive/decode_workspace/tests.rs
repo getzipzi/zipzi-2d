@@ -92,8 +92,8 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
             tracks: (0..tracks)
                 .map(|_| MotionTrack {
                     id: identity(),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(2),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                     },
                     initial: MotionKey {
                         id: identity(),

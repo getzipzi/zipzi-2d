@@ -61,9 +61,7 @@ fn validate(document: &DocumentBuilder, clip: &MotionClip) -> Result<(), Status>
 
 fn editable(track: &MotionTrack) -> Result<(), Status> {
     match &track.target {
-        MotionTrackTarget::MeshAppearance { .. }
-        | MotionTrackTarget::Parameter { .. }
-        | MotionTrackTarget::PartOpacity { .. } => Ok(()),
+        MotionTrackTarget::Property { key } if key.motion_contribution().is_some() => Ok(()),
         MotionTrackTarget::Model { runtime_id } if supported_model_motion_channel(runtime_id) => {
             Ok(())
         }
@@ -120,7 +118,12 @@ fn value_in_track(
     value: f32,
 ) -> Result<(), Status> {
     let (min, max) = match &track.target {
-        MotionTrackTarget::Parameter { parameter_id } => {
+        MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } => {
             let parameter = document
                 .parameter(parameter_id)
                 .ok_or_else(|| error("MISSING_PARAMETER", parameter_id))?;

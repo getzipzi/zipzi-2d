@@ -2778,7 +2778,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                 id=expression, name='Source pose', duration=0.25, fps=32,
                 looping=False, restricted_beziers=True, track_order=(track,),
                 tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
+                    id=track, target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter)),
                     initial=v.MotionKey(id=key, time=0, value=0.5), segments=(), extensions={},
                 ),), events=(), extensions={'VendorLayout': {'row': 2}}, meta_extensions={},
             )
@@ -2827,7 +2827,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                 id=clip, name='Cropped motion', duration=1, fps=30, looping=False,
                 restricted_beziers=True, track_order=(track,), events=(), extensions={},
                 tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
+                    id=track, target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter)),
                     initial=v.MotionKey(id=start, time=-0.25, value=0),
                     segments=(v.MotionSegment(
                         end=v.MotionKey(id=end, time=1.5, value=1), curve=v.MotionCurveLinear(),

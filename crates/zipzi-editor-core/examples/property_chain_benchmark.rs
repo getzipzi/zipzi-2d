@@ -361,7 +361,12 @@ fn timeline_case(samples: &mut Samples, editor: &mut Editor, clip_id: &str) -> R
         .tracks
         .iter()
         .find_map(|track| {
-            let zipzi_core::document::MotionTrackTarget::Parameter { parameter_id } = &track.target
+            let zipzi_core::document::MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::Parameter {
+                        parameter: parameter_id,
+                    },
+            } = &track.target
             else {
                 return None;
             };

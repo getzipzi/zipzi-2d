@@ -61,6 +61,7 @@ impl TryFrom<Value> for V22Motion {
             .ok_or_else(|| Self::Error::custom("v22 motion requires a tracks array"))?;
         let mut converted = Vec::with_capacity(tracks.len());
         for track in tracks {
+            super::legacy_motion::upgrade(track)?;
             let segments = track
                 .get_mut("segments")
                 .ok_or_else(|| Self::Error::missing_field("segments"))?;

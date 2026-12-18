@@ -395,7 +395,14 @@ fn expression_clip(
     clip.tracks.extend(
         source_tracks
             .iter()
-            .filter(|track| !matches!(track.target, MotionTrackTarget::Parameter { .. }))
+            .filter(|track| {
+                !matches!(
+                    track.target,
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { .. }
+                    }
+                )
+            })
             .cloned(),
     );
     if asset.has_extensions() {
@@ -447,8 +454,10 @@ fn expression_clip(
             );
             continue;
         }
-        let target = MotionTrackTarget::Parameter {
-            parameter_id: parameter_id.clone(),
+        let target = MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: parameter_id.clone(),
+            },
         };
         let mut track = source_tracks
             .iter()
@@ -618,7 +627,14 @@ fn prepare(
         }
         let mut targets = BTreeSet::new();
         for track in &clip.tracks {
-            if let MotionTrackTarget::MeshAppearance { mesh_id, channel } = &track.target {
+            if let MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::MeshAppearance {
+                        mesh: mesh_id,
+                        channel,
+                    },
+            } = &track.target
+            {
                 loss(
                     &mut report,
                     &track.id,
@@ -632,9 +648,17 @@ fn prepare(
             }
             if !matches!(
                 &track.target,
-                MotionTrackTarget::Parameter { .. } | MotionTrackTarget::PartOpacity { .. }
-            ) && !matches!(&track.target, MotionTrackTarget::Model { runtime_id } if runtime_id == "Opacity")
-            {
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { .. }
+                } | MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { .. }
+                }
+            ) && !matches!(
+                &track.target,
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity
+                }
+            ) {
                 loss(
                     &mut report,
                     &track.id,
@@ -668,10 +692,15 @@ fn prepare(
                 );
             }
             let target_key = match &track.target {
-                MotionTrackTarget::Parameter { parameter_id } => {
-                    ("parameter", parameter_id.clone())
-                }
-                MotionTrackTarget::PartOpacity { part_id } => (
+                MotionTrackTarget::Property {
+                    key:
+                        zipzi_core::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                } => ("parameter", parameter_id.clone()),
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+                } => (
                     "part",
                     scene::part_key(&doc.part(part_id).unwrap().runtime_id),
                 ),

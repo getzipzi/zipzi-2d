@@ -733,12 +733,12 @@ fn parameter_cleanup_removes_expression_entries_metadata_and_shared_constraints(
     let exp = s.snapshot().document().expression(&id(120)).unwrap();
     assert_eq!(exp.entries.len(), 1);
     assert_eq!(exp.entries[0].id, id(235));
-    assert!(exp
-        .source_scene()
-        .unwrap()
-        .tracks
-        .iter()
-        .all(|t| !matches!(t.target, MotionTrackTarget::Parameter { .. })));
+    assert!(exp.source_scene().unwrap().tracks.iter().all(|t| !matches!(
+        t.target,
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter { .. }
+        }
+    )));
     assert!(s
         .snapshot()
         .document()

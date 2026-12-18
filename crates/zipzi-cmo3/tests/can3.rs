@@ -57,8 +57,10 @@ fn automatic_time_grid_preserves_millisecond_rounded_beziers_at_sixty_fps() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., 0.),
         segments: Arc::new(vec![
@@ -152,8 +154,10 @@ fn automatic_grid_keeps_unrestricted_bezier_time_handles() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0.017, 0.),
         segments: Arc::new(vec![MotionSegment::new(
@@ -209,8 +213,10 @@ fn automatic_time_grid_repairs_only_inverse_step_boundaries() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., 0.),
         segments: Arc::new(vec![
@@ -294,8 +300,10 @@ fn unsupported_precision_uses_only_explicit_baking_fallback() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., 0.),
         segments: Arc::new(vec![MotionSegment::new(
@@ -378,8 +386,10 @@ fn fixture_motion() -> (zipzi_core::state::DocumentState, Vec<u8>) {
     let mut clip = make_clip();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., -1.),
         segments: Arc::new(vec![
@@ -406,11 +416,16 @@ fn fixture_motion() -> (zipzi_core::state::DocumentState, Vec<u8>) {
         extensions: Default::default(),
     });
     for (n, target) in [
-        (20, MotionTrackTarget::PartOpacity { part_id: uuid(1) }),
+        (
+            20,
+            MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::PartOpacity { part: uuid(1) },
+            },
+        ),
         (
             30,
-            MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
         ),
     ] {
@@ -681,8 +696,10 @@ fn quantization_and_collisions_are_reported_before_asset_io() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., 0.),
         segments: Arc::new(vec![MotionSegment::new(
@@ -764,14 +781,14 @@ fn unsupported_effects_registrations_and_duplicate_tracks_are_explicit() {
         ),
         (
             30,
-            MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
         ),
         (
             40,
-            MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
         ),
     ] {
@@ -874,8 +891,10 @@ fn delayed_bezier_tracks_retain_absolute_frames() {
     clip.looping = false;
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0.5, 0.),
         segments: Arc::new(vec![MotionSegment::new(
@@ -1049,8 +1068,10 @@ fn baked_expression_blends_keep_default_model_poses_and_source_data() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(600),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(601, 0., 0.8),
         segments: Arc::new(vec![MotionSegment::new(
@@ -1093,8 +1114,10 @@ fn baking_retains_frame_samples_when_keys_collide_and_inverse_steps_jump() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., -0.5),
         segments: Arc::new(vec![
@@ -1161,8 +1184,10 @@ fn baking_keeps_exact_curves_and_still_rejects_unsupported_targets() {
     clip.events.clear();
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., -0.5),
         segments: Arc::new(vec![MotionSegment::new(

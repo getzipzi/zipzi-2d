@@ -1418,8 +1418,8 @@ fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
         track_order: vec![],
         tracks: vec![MotionTrack {
             id: id(31),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: MotionKey {
                 id: id(32),
@@ -1883,8 +1883,8 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 track_order: vec![],
                 tracks: vec![MotionTrack {
                     id: id(31),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(2),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                     },
                     initial: MotionKey {
                         id: id(32),

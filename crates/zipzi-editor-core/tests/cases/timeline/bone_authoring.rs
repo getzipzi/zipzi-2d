@@ -831,8 +831,8 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
             })?;
             edit.edit_motion(MotionEdit::SetTrackTarget {
                 id: id(16),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(4),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(4) },
                 },
             })?;
             edit.edit_motion_curve(

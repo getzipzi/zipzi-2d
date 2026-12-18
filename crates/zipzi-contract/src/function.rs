@@ -774,6 +774,7 @@ impl Application {
     Serialize,
     Deserialize,
     zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StepTarget {

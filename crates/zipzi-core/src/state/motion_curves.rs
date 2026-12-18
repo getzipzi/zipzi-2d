@@ -98,11 +98,15 @@ impl MotionCurveUse {
     }
 
     fn project(&self) -> MotionTrack {
-        let target = self
-            .application
-            .target
-            .motion_channel()
-            .expect("validated continuous channel");
+        // Draft curves are projected before admission. Preserve even invalid
+        // property keys so that channel validation can report the track ID.
+        let target = match &self.application.target {
+            Target::Property { key, .. } => MotionTrackTarget::Property { key: key.clone() },
+            Target::ModelEffect { runtime_id } => MotionTrackTarget::Model {
+                runtime_id: runtime_id.clone(),
+            },
+            t => t.motion_channel().expect("continuous channel"),
+        };
         let mut track = MotionTrack {
             id: self.application.id.clone(),
             target,

@@ -415,15 +415,18 @@ impl IndexBuilder {
         for track in tracks {
             self.checkpoint(control)?;
             let target = match &track.target {
-                MotionTrackTarget::Parameter { parameter_id } => {
-                    scope.parameters.contains(parameter_id.as_str())
-                }
-                MotionTrackTarget::MeshAppearance { mesh_id, .. } => {
-                    scope.meshes.contains(mesh_id.as_str())
-                }
-                MotionTrackTarget::PartOpacity { part_id } => {
-                    scope.parts.contains(part_id.as_str())
-                }
+                MotionTrackTarget::Property {
+                    key:
+                        crate::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                } => scope.parameters.contains(parameter_id.as_str()),
+                MotionTrackTarget::Property {
+                    key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+                } => scope.meshes.contains(mesh_id.as_str()),
+                MotionTrackTarget::Property {
+                    key: crate::function::PropertyKey::PartOpacity { part: part_id },
+                } => scope.parts.contains(part_id.as_str()),
                 _ => false,
             };
             if !all && !target && !scope.tracks.contains(&(expression, track.id.as_str())) {

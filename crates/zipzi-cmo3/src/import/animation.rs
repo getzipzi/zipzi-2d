@@ -212,17 +212,27 @@ pub fn read_with_budget(
                         {
                             continue;
                         }
-                        MotionTrackTarget::Parameter { parameter_id: guid }
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::Parameter { parameter: guid },
+                        }
                     } else {
                         if document.part(&guid).is_none() {
                             return Err(invalid(format!(
                                 "CAN3 Part identity does not match CMO3: {guid}"
                             )));
                         }
-                        MotionTrackTarget::PartOpacity { part_id: guid }
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::PartOpacity { part: guid },
+                        }
                     };
                     if let Some(operation) = operation {
-                        let MotionTrackTarget::Parameter { parameter_id } = &target else {
+                        let MotionTrackTarget::Property {
+                            key:
+                                zipzi_core::function::PropertyKey::Parameter {
+                                    parameter: parameter_id,
+                                },
+                        } = &target
+                        else {
                             return Err(invalid(
                                 "Expression operation is attached to a non-parameter channel",
                             ));
@@ -275,8 +285,8 @@ pub fn read_with_budget(
                         let t = track(
                             &g,
                             attr,
-                            MotionTrackTarget::Model {
-                                runtime_id: "Opacity".into(),
+                            MotionTrackTarget::Property {
+                                key: zipzi_core::function::PropertyKey::ModelOpacity,
                             },
                             fps,
                         )?;
@@ -359,9 +369,22 @@ pub fn read_with_budget(
                 entries: clip
                     .tracks
                     .iter()
-                    .filter(|track| matches!(track.target, MotionTrackTarget::Parameter { .. }))
+                    .filter(|track| {
+                        matches!(
+                            track.target,
+                            MotionTrackTarget::Property {
+                                key: zipzi_core::function::PropertyKey::Parameter { .. }
+                            }
+                        )
+                    })
                     .map(|track| {
-                        let MotionTrackTarget::Parameter { parameter_id } = &track.target else {
+                        let MotionTrackTarget::Property {
+                            key:
+                                zipzi_core::function::PropertyKey::Parameter {
+                                    parameter: parameter_id,
+                                },
+                        } = &track.target
+                        else {
                             unreachable!();
                         };
                         let default = candidate.parameter(parameter_id).unwrap().default_value;
@@ -466,10 +489,14 @@ fn motion_groups(g: &Graph<'_>, root: Node<'_>) -> Result<Vec<MotionGroup>> {
 fn is_expression_scene(clip: &MotionClip, explicitly_marked: bool) -> bool {
     clip.events.is_empty()
         && (explicitly_marked
-            || clip
-                .tracks
-                .iter()
-                .any(|track| matches!(track.target, MotionTrackTarget::Parameter { .. })))
+            || clip.tracks.iter().any(|track| {
+                matches!(
+                    track.target,
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { .. }
+                    }
+                )
+            }))
         && clip
             .tracks
             .iter()
@@ -743,8 +770,8 @@ mod tests {
             assert_eq!(tracks.len(), 1);
             assert_eq!(
                 tracks[0].target,
-                MotionTrackTarget::Model {
-                    runtime_id: "Opacity".into()
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity
                 }
             );
             assert_eq!(tracks[0].initial.value, 0.25);
@@ -794,8 +821,10 @@ mod tests {
                 .iter()
                 .find(|t| {
                     t.target
-                        == MotionTrackTarget::PartOpacity {
-                            part_id: part.clone(),
+                        == MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::PartOpacity {
+                                part: part.clone(),
+                            },
                         }
                 })
                 .unwrap();

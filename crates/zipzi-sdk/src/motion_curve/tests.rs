@@ -37,8 +37,8 @@ fn session() -> DocumentBuilder {
         tracks: (0..2)
             .map(|index| MotionTrack {
                 id: id(10 + index),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(2),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                 },
                 initial: key(100 + index * 10, 0., 0.),
                 segments: Arc::new(

@@ -172,7 +172,12 @@ impl Animation<'_> {
         let mut part_attrs = Vec::new();
         for track in &scene.tracks {
             match &track.target {
-                MotionTrackTarget::Parameter { parameter_id } => {
+                MotionTrackTarget::Property {
+                    key:
+                        zipzi_core::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                } => {
                     let parameter = self.doc.parameter(parameter_id).unwrap();
                     let id = format!("{PARAM}{}", parameter.runtime_id);
                     let mut attr = Attribute::new(&id, &parameter.name);
@@ -205,7 +210,9 @@ impl Animation<'_> {
                     );
                     param_attrs.push((id, r));
                 }
-                MotionTrackTarget::PartOpacity { part_id } => {
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+                } => {
                     let part = self.doc.part(part_id).unwrap();
                     let mut attr = Attribute::new(format!("{PART}{}", part.runtime_id), &part.name);
                     attr.guid = N::new("CPartGuid")
@@ -301,9 +308,14 @@ impl Animation<'_> {
                 self.static_float(ctx, id, name, value, UNBOUNDED),
             ));
         }
-        let opacity_track = scene.tracks.iter().find(
-            |t| matches!(&t.target,MotionTrackTarget::Model{runtime_id} if runtime_id=="Opacity"),
-        );
+        let opacity_track = scene.tracks.iter().find(|t| {
+            matches!(
+                &t.target,
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity
+                }
+            )
+        });
         let mut attr = Attribute::new("opacity", "Opacity");
         if let Some(track) = opacity_track {
             attr.options = fades(track);

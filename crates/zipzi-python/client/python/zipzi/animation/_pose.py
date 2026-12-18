@@ -313,7 +313,8 @@ class Pose:
             if isinstance(item, Track):
                 if not (
                     isinstance(item.channel, v.ChannelBone)
-                    or isinstance(item.curve_target, v.MotionTrackTargetParameter)
+                    or (isinstance(item.curve_target, v.MotionTrackTargetProperty)
+                        and isinstance(item.curve_target.key, v.PropertyKeyParameter))
                     or item.kind in (v.MotionTrackKind.ATTACHMENT, v.MotionTrackKind.SEQUENCE)
                 ):
                     raise ValueError(f"Unsupported track {item.id}")

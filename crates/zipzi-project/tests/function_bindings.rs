@@ -675,8 +675,10 @@ fn motion_targets_distinguish_unresolved_imports_from_broken_internal_links() {
     let mut doc = doc.roundtrip();
     set_channel(
         &mut doc,
-        MotionTrackTarget::PartOpacity {
-            part_id: "missing".into(),
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::PartOpacity {
+                part: "missing".into(),
+            },
         },
     );
     assert_eq!(error(&doc), "MISSING_PART");

@@ -58,9 +58,9 @@ pub(crate) fn motion_issue(
             };
             (code, runtime_id.as_str())
         }
-        MotionTrackTarget::PartOpacity { part_id } if d.pose().is_none() => {
-            (Code::PartOpacityWithoutPose, part_id.as_str())
-        }
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+        } if d.pose().is_none() => (Code::PartOpacityWithoutPose, part_id.as_str()),
         _ => return None,
     };
     Some(issue(code, &c.id, &t.id, value))

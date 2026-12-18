@@ -174,12 +174,18 @@ impl MotionWorkspace<'_, '_> {
 
 fn compatible(t: &MotionTrack, dest: &MotionTrack) -> Result<(), Status> {
     let compatible = match (&t.target, &dest.target) {
-        (
-            MotionTrackTarget::MeshAppearance { channel: a, .. },
-            MotionTrackTarget::MeshAppearance { channel: b, .. },
-        ) => a == b,
-        (MotionTrackTarget::Parameter { .. }, MotionTrackTarget::Parameter { .. })
-        | (MotionTrackTarget::PartOpacity { .. }, MotionTrackTarget::PartOpacity { .. }) => true,
+        (MotionTrackTarget::Property { key: a }, MotionTrackTarget::Property { key: b }) => {
+            use crate::function::PropertyKey as K;
+            match (a, b) {
+                (K::Parameter { .. }, K::Parameter { .. })
+                | (K::PartOpacity { .. }, K::PartOpacity { .. })
+                | (K::ModelOpacity, K::ModelOpacity) => true,
+                (K::MeshAppearance { channel: a, .. }, K::MeshAppearance { channel: b, .. }) => {
+                    a == b
+                }
+                _ => false,
+            }
+        }
         (
             MotionTrackTarget::Model { runtime_id: from },
             MotionTrackTarget::Model { runtime_id: to },

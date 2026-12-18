@@ -28,19 +28,22 @@ impl ObjectClipboard {
                     return Err(Status::error("MOTION_CURVE_MODE", &dest.name));
                 }
                 match &t.target {
-                    MotionTrackTarget::Parameter { parameter_id }
-                        if builder.parameter(parameter_id).is_none() =>
-                    {
+                    MotionTrackTarget::Property {
+                        key:
+                            crate::function::PropertyKey::Parameter {
+                                parameter: parameter_id,
+                            },
+                    } if builder.parameter(parameter_id).is_none() => {
                         return Err(Status::error("MISSING_PARAMETER", parameter_id))
                     }
-                    MotionTrackTarget::PartOpacity { part_id }
-                        if builder.part(part_id).is_none() =>
-                    {
+                    MotionTrackTarget::Property {
+                        key: crate::function::PropertyKey::PartOpacity { part: part_id },
+                    } if builder.part(part_id).is_none() => {
                         return Err(Status::error("MISSING_PART", part_id))
                     }
-                    MotionTrackTarget::MeshAppearance { mesh_id, .. }
-                        if builder.mesh(mesh_id).is_none() =>
-                    {
+                    MotionTrackTarget::Property {
+                        key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+                    } if builder.mesh(mesh_id).is_none() => {
                         return Err(Status::error("MISSING_MESH", mesh_id))
                     }
                     MotionTrackTarget::Unresolved { .. } => {

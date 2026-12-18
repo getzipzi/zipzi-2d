@@ -29,8 +29,10 @@ fn initial_scene(n: u32, frames: f32) -> MotionClip {
         fade_out: Some(0.5),
         tracks: vec![MotionTrack {
             id: uuid(n + 1),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: PARAM.into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter {
+                    parameter: PARAM.into(),
+                },
             },
             initial: MotionKey {
                 id: uuid(n + 2),
@@ -234,7 +236,9 @@ fn expression_engineering_roundtrip_preserves_setup_and_uses_current_entries() {
     setup.id = uuid(110);
     setup.initial.id = uuid(111);
     setup.initial.value = 0.;
-    setup.target = MotionTrackTarget::PartOpacity { part_id: part };
+    setup.target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::PartOpacity { part: part },
+    };
     scene.tracks.push(setup);
     let original_scene = scene.clone();
     let model = encode_cmo3(
@@ -390,8 +394,8 @@ fn opacity_curve_roundtrip_preserves_initial_keys_and_bezier_controls() {
     // Arbitrary handle times are effective only in unrestricted curves.
     clip.restricted_beziers = false;
     let track = &mut clip.tracks[0];
-    track.target = MotionTrackTarget::Model {
-        runtime_id: "Opacity".into(),
+    track.target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::ModelOpacity,
     };
     track.initial.value = 1.;
     track.segments = vec![
@@ -598,14 +602,16 @@ fn expression_source_scene_targets_block_deletion_until_detached() {
         })
     });
     let mut scene = initial_scene(100, 8.);
-    scene.tracks[0].target = MotionTrackTarget::Parameter {
-        parameter_id: parameter.clone(),
+    scene.tracks[0].target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::Parameter {
+            parameter: parameter.clone(),
+        },
     };
     let mut setup = scene.tracks[0].clone();
     setup.id = uuid(110);
     setup.initial.id = uuid(111);
-    setup.target = MotionTrackTarget::PartOpacity {
-        part_id: part.clone(),
+    setup.target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::PartOpacity { part: part.clone() },
     };
     scene.tracks.push(setup);
     let mut imported = source.clone();

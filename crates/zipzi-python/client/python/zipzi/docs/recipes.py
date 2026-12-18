@@ -491,7 +491,7 @@ def create_linear_motion(session: zipzi.Session, parameter_id: str) -> str:
     clip_id, track_id, first_key, last_key = (str(uuid4()) for _ in range(4))
     track = v.MotionTrack(
         id=track_id,
-        target=v.MotionTrackTargetParameter(parameter_id=parameter_id),
+        target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter_id)),
         initial=v.MotionKey(id=first_key, time=0, value=-20),
         segments=(
             v.MotionSegment(end=v.MotionKey(id=last_key, time=1, value=20),

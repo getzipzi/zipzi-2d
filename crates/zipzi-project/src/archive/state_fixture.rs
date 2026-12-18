@@ -44,8 +44,8 @@ fn clip() -> MotionClip {
         track_order: vec![],
         tracks: vec![MotionTrack {
             id: id(31),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(4),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(4) },
             },
             initial: MotionKey {
                 id: id(32),

@@ -24,19 +24,27 @@ impl CurveWorkspace {
             let mut track = match existing {
                 Some(i) if clip.tracks[i].target == target => clip.tracks[i].clone(),
                 Some(_) => return Err(error("INCOMPATIBLE_MOTION_TARGET", &track_id)),
-                None if matches!(target, MotionTrackTarget::Parameter { .. }) => MotionTrack {
-                    id: track_id.clone(),
+                None if matches!(
                     target,
-                    initial: MotionKey {
-                        id: captured[0].id.clone(),
-                        time: shifted(captured[0].point.time),
-                        value: captured[0].point.value,
-                    },
-                    segments: Default::default(),
-                    fade_in: None,
-                    fade_out: None,
-                    extensions: Default::default(),
-                },
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { .. }
+                    }
+                ) =>
+                {
+                    MotionTrack {
+                        id: track_id.clone(),
+                        target,
+                        initial: MotionKey {
+                            id: captured[0].id.clone(),
+                            time: shifted(captured[0].point.time),
+                            value: captured[0].point.value,
+                        },
+                        segments: Default::default(),
+                        fade_in: None,
+                        fade_out: None,
+                        extensions: Default::default(),
+                    }
+                }
                 None => return Err(error("MISSING_MOTION_TRACK", &track_id)),
             };
             editable(&track)?;

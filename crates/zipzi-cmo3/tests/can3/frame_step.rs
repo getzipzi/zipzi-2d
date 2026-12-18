@@ -9,8 +9,10 @@ fn motion(curve: MotionCurve, frames: u32, fps: f32) -> MotionClip {
     clip.fps = fps;
     clip.tracks.push(MotionTrack {
         id: uuid(10),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(11, 0., 0.),
         segments: Arc::new(vec![MotionSegment {
@@ -117,8 +119,8 @@ fn independent_grids_and_off_intervals_lower_locally_without_retiming_other_trac
     clip.duration = 2.;
     clip.tracks.push(MotionTrack {
         id: uuid(20),
-        target: MotionTrackTarget::Model {
-            runtime_id: "Opacity".into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::ModelOpacity,
         },
         initial: key(21, 0., 0.2),
         segments: Arc::new(vec![MotionSegment {
@@ -386,8 +388,8 @@ fn expansion_is_bounded_before_allocating_and_both_paths_leave_source_unchanged(
     Arc::make_mut(&mut clip.tracks[0].segments)[0].end.time = clip.duration;
     let mut other = clip.tracks[0].clone();
     other.id = uuid(20);
-    other.target = MotionTrackTarget::Model {
-        runtime_id: "Opacity".into(),
+    other.target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::ModelOpacity,
     };
     other.initial.id = uuid(21);
     let segment = &mut Arc::make_mut(&mut other.segments)[0];

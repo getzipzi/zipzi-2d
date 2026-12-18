@@ -697,8 +697,10 @@ fn slider_with_a_direct_control_and_nested_lid_uses_only_the_nested_lid() {
     track.id = "55000000-0000-4000-8000-000000000100".into();
     track.initial.id = "55000000-0000-4000-8000-000000000101".into();
     track.segments = Default::default();
-    track.target = zipzi_core::document::MotionTrackTarget::Parameter {
-        parameter_id: base.parameter_order()[1].clone(),
+    track.target = zipzi_core::document::MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::Parameter {
+            parameter: base.parameter_order()[1].clone(),
+        },
     };
     clip.tracks.push(track);
     clip.track_order.clear();

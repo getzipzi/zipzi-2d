@@ -1299,7 +1299,9 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     use zipzi_core::document::{MotionKey, MotionTrack, MotionTrackTarget};
     motion.tracks.push(MotionTrack {
         id: track.id,
-        target: MotionTrackTarget::PartOpacity { part_id: id(2) },
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::PartOpacity { part: id(2) },
+        },
         initial: MotionKey {
             id: track.initial_key_id,
             time: 0.,

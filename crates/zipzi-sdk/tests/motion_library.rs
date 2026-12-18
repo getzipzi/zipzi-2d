@@ -1,8 +1,7 @@
 use zipzi_core::document::AllocateModelMetadata;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{
-    AttachmentEdit as A, AttachmentRef, MotionContainer as C, MotionEdit as E,
-    MotionTrackTarget as T,
+    AttachmentEdit as A, AttachmentRef, MotionContainer as C, MotionEdit as E, MotionTrackTarget,
 };
 use zipzi_core::state::{RecordDomain, RootDomain};
 use zipzi_core::{Canvas, Parameter, Vec2};
@@ -636,8 +635,8 @@ fn track_display_order_does_not_change_duplicate_target_execution() {
             &mut s,
             E::SetTrackTarget {
                 id: id(t),
-                target: T::Parameter {
-                    parameter_id: id(50),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(50) },
                 },
             },
         );
@@ -988,8 +987,8 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
             &mut s,
             E::SetTrackTarget {
                 id: id(t),
-                target: T::Model {
-                    runtime_id: "Opacity".into(),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity,
                 },
             },
         );
@@ -1221,8 +1220,8 @@ fn library_planning_shares_curves_in_a_large_library() {
                 let base = 100000 + n * 256 + t * 8;
                 clip.tracks.push(MotionTrack {
                     id: id(base),
-                    target: T::Model {
-                        runtime_id: "Opacity".into(),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::ModelOpacity,
                     },
                     initial: MotionKey {
                         id: id(base + 1),

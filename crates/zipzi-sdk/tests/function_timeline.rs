@@ -56,8 +56,10 @@ fn blink(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
     clip.duration = 10. / 30.;
     clip.tracks = vec![MotionTrack {
         id: id(4),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: model.parameter_order()[0].clone(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: model.parameter_order()[0].clone(),
+            },
         },
         initial: MotionKey {
             id: id(5),

@@ -252,12 +252,22 @@ impl Relations<'_> {
                 self.edge(node(K::Motion, id), R::Contains, track.clone());
                 if let MotionTrackView::Curve(c) = t {
                     let target = match &c.target {
-                        MotionTrackTarget::Parameter { parameter_id } => {
-                            node(K::Parameter, parameter_id)
-                        }
-                        MotionTrackTarget::MeshAppearance { mesh_id, .. } => node(K::Mesh, mesh_id),
-                        MotionTrackTarget::PartOpacity { part_id } => node(K::Part, part_id),
-                        MotionTrackTarget::Model { .. } => {
+                        MotionTrackTarget::Property {
+                            key:
+                                zipzi_core::function::PropertyKey::Parameter {
+                                    parameter: parameter_id,
+                                },
+                        } => node(K::Parameter, parameter_id),
+                        MotionTrackTarget::Property {
+                            key:
+                                zipzi_core::function::PropertyKey::MeshAppearance {
+                                    mesh: mesh_id, ..
+                                },
+                        } => node(K::Mesh, mesh_id),
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+                        } => node(K::Part, part_id),
+                        MotionTrackTarget::Model { .. } | MotionTrackTarget::Property { .. } => {
                             DependencyNode::special(DependencySpecial::Document, d.id())
                         }
                         MotionTrackTarget::Unresolved {
@@ -273,6 +283,9 @@ impl Relations<'_> {
                         }
                     };
                     let detail = match &c.target {
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::ModelOpacity,
+                        } => DependencyDetail::ModelChannel("Opacity"),
                         MotionTrackTarget::Model { runtime_id } => {
                             DependencyDetail::ModelChannel(runtime_id)
                         }

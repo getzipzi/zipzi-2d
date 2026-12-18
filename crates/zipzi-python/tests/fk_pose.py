@@ -12,7 +12,7 @@ from zipzi.docs.recipes import read_all
 def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     clip_id = str(uuid4())
     track = v.MotionTrack(id=str(uuid4()), initial=v.MotionKey(id=str(uuid4()), time=0, value=0.5),
-                          target=v.MotionTrackTargetParameter(parameter_id=bend), segments=(), extensions={})
+                          target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=bend)), segments=(), extensions={})
     clip = v.MotionClip(id=clip_id, name='Lift sword', duration=1, fps=30, looping=False,
                         restricted_beziers=False, tracks=(track,), track_order=(), events=(),
                         extensions={}, meta_extensions={})

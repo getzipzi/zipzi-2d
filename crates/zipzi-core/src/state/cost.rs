@@ -605,14 +605,10 @@ impl Retained for MotionTrackTarget {
                 category.retained(cost);
                 runtime_id.retained(cost);
             }
-            Self::Parameter { parameter_id } => {
-                parameter_id.retained(cost);
-            }
-            Self::MeshAppearance {
-                mesh_id: part_id, ..
-            }
-            | Self::PartOpacity { part_id } => {
-                part_id.retained(cost);
+            Self::Property { key } => {
+                if let Some(id) = key.object() {
+                    cost.add(id.len())
+                }
             }
         }
     }

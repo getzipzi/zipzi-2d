@@ -144,15 +144,18 @@ enum TrackTarget<'a> {
 impl TrackTarget<'_> {
     fn exists(&self, document: &DocumentState) -> bool {
         match self {
-            Self::Motion(MotionTrackTarget::Parameter { parameter_id }) => {
-                document.parameter(parameter_id).is_some()
-            }
-            Self::Motion(MotionTrackTarget::PartOpacity { part_id }) => {
-                document.part(part_id).is_some()
-            }
-            Self::Motion(MotionTrackTarget::MeshAppearance { mesh_id, .. }) => {
-                document.mesh(mesh_id).is_some()
-            }
+            Self::Motion(MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::Parameter {
+                        parameter: parameter_id,
+                    },
+            }) => document.parameter(parameter_id).is_some(),
+            Self::Motion(MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+            }) => document.part(part_id).is_some(),
+            Self::Motion(MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+            }) => document.mesh(mesh_id).is_some(),
             Self::Motion(_) => true,
             Self::Scalar(id, Channel::Bone(_)) => document.bone(id).is_some(),
             Self::Scalar(id, Channel::Constraint(_)) | Self::PhysicsReset(id) => {

@@ -87,7 +87,7 @@ pub(crate) fn apply_motion_tracks(
         }
     };
     for track in tracks() {
-        if let MotionTrackTarget::Model { runtime_id } = &track.target {
+        if let Some(runtime_id) = track.target.model_channel() {
             model(&track.id, runtime_id, sample(track));
         }
     }
@@ -193,7 +193,12 @@ pub(crate) fn apply_motion_tracks(
             snapshot.diagnostics.push(issue);
         }
         match &track.target {
-            MotionTrackTarget::Parameter { parameter_id } => {
+            MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::Parameter {
+                        parameter: parameter_id,
+                    },
+            } => {
                 parameter_value(
                     &mut trace,
                     snapshot,
@@ -203,7 +208,13 @@ pub(crate) fn apply_motion_tracks(
                     track_weight(track),
                 );
             }
-            MotionTrackTarget::MeshAppearance { mesh_id, channel } => mesh_offset(
+            MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::MeshAppearance {
+                        mesh: mesh_id,
+                        channel,
+                    },
+            } => mesh_offset(
                 &mut trace,
                 snapshot,
                 &track.id,
@@ -212,7 +223,9 @@ pub(crate) fn apply_motion_tracks(
                 sample(track),
                 track_weight(track),
             ),
-            MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
+            MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+            } if !has_effects => {
                 apply_part_opacity(
                     document,
                     part_id,
@@ -223,7 +236,7 @@ pub(crate) fn apply_motion_tracks(
                     &mut trace,
                 );
             }
-            MotionTrackTarget::Model { .. } | MotionTrackTarget::PartOpacity { .. } => {}
+            MotionTrackTarget::Model { .. } | MotionTrackTarget::Property { .. } => {}
             MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
         }
     }
@@ -273,7 +286,7 @@ pub(crate) fn apply_motion_tracks(
             if let (Some(group), Some(value)) = (group, effect) {
                 for (row, id) in group.members() {
                     let keyed = tracks().any(|track| {
-                        matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
+                        matches!(track.target.property(), Some(K::Parameter{parameter}) if parameter==id)
                     }) || called().any(|(target, _)| target.control_id().is_some_and(|parameter|parameter==id));
                     if !keyed {
                         let parameter = document.parameter(id).expect("resolved effect member");
@@ -299,7 +312,10 @@ pub(crate) fn apply_motion_tracks(
             }
         }
         for track in tracks() {
-            if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
+            if let MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+            } = &track.target
+            {
                 apply_part_opacity(
                     document,
                     part_id,

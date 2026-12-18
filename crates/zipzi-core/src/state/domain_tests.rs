@@ -42,8 +42,8 @@ fn clip() -> MotionClip {
         track_order: vec![],
         tracks: vec![MotionTrack {
             id: id(31),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(4),
+            target: MotionTrackTarget::Property {
+                key: crate::function::PropertyKey::Parameter { parameter: id(4) },
             },
             initial: MotionKey {
                 id: id(32),
@@ -1222,7 +1222,9 @@ fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_
     second.id = id(71);
     second.initial.id = id(72);
     Arc::make_mut(&mut second.segments)[0].end.id = id(73);
-    second.target = MotionTrackTarget::PartOpacity { part_id: id(2) };
+    second.target = MotionTrackTarget::Property {
+        key: crate::function::PropertyKey::PartOpacity { part: id(2) },
+    };
     clip.push_curve_track(second);
     let state = DocumentState::from_owned(input).unwrap();
     let before = &state.motion_source(&id(30)).unwrap().curves;

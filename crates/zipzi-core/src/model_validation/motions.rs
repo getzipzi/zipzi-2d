@@ -368,14 +368,24 @@ pub(crate) fn channel_error(
 ) -> Option<&'static str> {
     let invalid_id = |id: &str| id.is_empty() || id.contains('\0');
     match target {
-        MotionTrackTarget::Parameter { parameter_id } if !parameter_exists(parameter_id) => {
-            Some("MISSING_PARAMETER")
+        MotionTrackTarget::Property {
+            key:
+                crate::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } if !parameter_exists(parameter_id) => Some("MISSING_PARAMETER"),
+        MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+        } if !mesh_exists(mesh_id) => Some("MISSING_MESH"),
+        MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::PartOpacity { part: part_id },
+        } if !part_exists(part_id) => Some("MISSING_PART"),
+        MotionTrackTarget::Property { key } if key.motion_contribution().is_none() => {
+            Some("INVALID_MOTION_TARGET")
         }
-        MotionTrackTarget::MeshAppearance { mesh_id, .. } if !mesh_exists(mesh_id) => {
-            Some("MISSING_MESH")
-        }
-        MotionTrackTarget::PartOpacity { part_id } if !part_exists(part_id) => Some("MISSING_PART"),
-        MotionTrackTarget::Model { runtime_id } if invalid_id(runtime_id) => {
+        MotionTrackTarget::Model { runtime_id }
+            if invalid_id(runtime_id) || runtime_id == "Opacity" =>
+        {
             Some("INVALID_MOTION_TARGET")
         }
         MotionTrackTarget::Unresolved {

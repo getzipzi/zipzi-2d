@@ -934,8 +934,8 @@ class AnimationCases:
                     f.bones[head.id].local_before_constraints.rotation, angle, 4
                 )
                 self.assertEqual(f.slots[eyes.id].placeholder_id == closed, shut)
-                self.assertAlmostEqual(f.parameters[t.curve_target.parameter_id], x, 4)
-                self.assertAlmostEqual(f.parameters[a.curve_target.parameter_id], y, 4)
+                self.assertAlmostEqual(f.parameters[t.curve_target.key.parameter], x, 4)
+                self.assertAlmostEqual(f.parameters[a.curve_target.key.parameter], y, 4)
                 (trace,) = p.explain(head)
                 self.assertEqual(trace.result, f.bones[head.id])
                 self.assertEqual(trace.stamp, f.stamp)

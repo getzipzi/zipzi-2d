@@ -452,8 +452,10 @@ pub fn animation_document_with_sound_bytes(
         fade_out: Some(0.),
         tracks: vec![MotionTrack {
             id: Uuid::new_v4().to_string(),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: parameter_id.clone(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id.clone(),
+                },
             },
             initial: MotionKey {
                 id: Uuid::new_v4().to_string(),
@@ -963,7 +965,11 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
                 }
                 MotionTrack {
                     id: id(),
-                    target: MotionTrackTarget::Parameter { parameter_id },
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                    },
                     initial: key(24., 0.),
                     segments: Arc::new(vec![
                         first,

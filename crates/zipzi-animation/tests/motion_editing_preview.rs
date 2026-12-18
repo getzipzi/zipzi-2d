@@ -207,10 +207,10 @@ fn excluding_a_parameter_keeps_other_channels_and_rejects_invalid_paths() {
     use zipzi_contract::kernel_tasks::{
         ClipSelection, ClipSelectionItem as Item, ClipSelectionMode,
     };
-    use zipzi_core::document::MotionTrackTarget;
+    use zipzi_core::function::PropertyKey;
     let doc = document();
     let clip = doc.motion(&id(6)).unwrap();
-    let track = clip.tracks.iter().find(|t| matches!(&t.target, MotionTrackTarget::Parameter {parameter_id} if parameter_id==&id(2))).unwrap();
+    let track = clip.tracks.iter().find(|t| matches!(t.target.property(), Some(PropertyKey::Parameter { parameter }) if parameter == &id(2))).unwrap();
     let item = Item::Track {
         track: track.id.clone(),
     };

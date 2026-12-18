@@ -74,8 +74,8 @@ pub(super) fn fixture(
         edit.replace_display_info(info)?;
         let track = MotionTrack {
             id: id(8),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(2),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
             },
             initial: MotionKey {
                 id: id(10),

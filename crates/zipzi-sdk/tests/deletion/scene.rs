@@ -71,7 +71,9 @@ fn clip() -> MotionClip {
         tracks: vec![
             MotionTrack {
                 id: id(101),
-                target: MotionTrackTarget::PartOpacity { part_id: id(4) },
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },
+                },
                 initial: MotionKey {
                     id: id(102),
                     time: 0.,
@@ -91,8 +93,8 @@ fn clip() -> MotionClip {
             },
             MotionTrack {
                 id: id(103),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(3),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },
                 },
                 initial: MotionKey {
                     id: id(104),

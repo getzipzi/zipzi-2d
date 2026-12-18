@@ -334,8 +334,8 @@ fn draft_and_preview_routes_publish_identical_domain_results() {
     parity!(
         MotionEdit::SetTrackTarget {
             id: id(53),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(21)
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(21) }
             }
         },
         edit_motion

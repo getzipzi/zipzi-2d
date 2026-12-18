@@ -98,33 +98,15 @@ impl TimelineChannelId {
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
         use zipzi_core::document::MotionTrackTarget as T;
         Some(match self {
-            Self::Property(StateProperty::Parameter { parameter: id }) => T::Parameter {
-                parameter_id: id.clone(),
-            },
-            Self::Property(StateProperty::ModelOpacity) => T::Model {
-                runtime_id: "Opacity".into(),
-            },
+            Self::Property(key) if key.motion_contribution().is_some() => {
+                T::Property { key: key.clone() }
+            }
             Self::Model(id) => T::Model {
                 runtime_id: id.clone(),
             },
-            Self::Property(StateProperty::MeshAppearance {
-                mesh: mesh_id,
-                channel,
-            }) => T::MeshAppearance {
-                mesh_id: mesh_id.clone(),
-                channel: *channel,
-            },
-            Self::Property(StateProperty::PartOpacity { part: id }) => T::PartOpacity {
-                part_id: id.clone(),
-            },
-            Self::Property(StateProperty::MeshOrder { .. })
-            | Self::Property(StateProperty::Bone { .. })
+            Self::Property(_)
             | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
-            | Self::Property(StateProperty::MeshGeometry { .. })
-            | Self::Property(StateProperty::Selection { .. })
-            | Self::Property(StateProperty::SlotColor { .. })
-            | Self::Property(StateProperty::Constraint { .. })
             | Self::PhysicsReset(_) => return None,
             Self::Unresolved {
                 category,
@@ -142,22 +124,8 @@ impl TimelineChannelId {
                 category: "NeedsConfiguration".into(),
                 runtime_id: String::new(),
             },
-            T::Parameter { parameter_id } => Self::Property(StateProperty::Parameter {
-                parameter: parameter_id.clone(),
-            }),
-            T::Model { runtime_id } if runtime_id == "Opacity" => {
-                Self::Property(StateProperty::ModelOpacity)
-            }
+            T::Property { key } => Self::Property(key.clone()),
             T::Model { runtime_id } => Self::Model(runtime_id.clone()),
-            T::MeshAppearance { mesh_id, channel } => {
-                Self::Property(StateProperty::MeshAppearance {
-                    mesh: mesh_id.clone(),
-                    channel: *channel,
-                })
-            }
-            T::PartOpacity { part_id } => Self::Property(StateProperty::PartOpacity {
-                part: part_id.clone(),
-            }),
             T::Unresolved {
                 category,
                 runtime_id,

@@ -355,17 +355,24 @@ fn local_v3a9_cubism_export_retains_expression_poses_and_playback_frames() -> an
             }
             use zipzi_core::document::MotionTrackTarget;
             let attribute = match &track.target {
-                MotionTrackTarget::Parameter { parameter_id } => format!(
+                MotionTrackTarget::Property {
+                    key:
+                        zipzi_core::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                } => format!(
                     "live2dParam_{}",
                     original.parameter(parameter_id).unwrap().runtime_id
                 ),
-                MotionTrackTarget::PartOpacity { part_id } => format!(
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+                } => format!(
                     "live2DPartsOpacity_{}",
                     original.part(part_id).unwrap().runtime_id
                 ),
-                MotionTrackTarget::Model { runtime_id } if runtime_id == "Opacity" => {
-                    "opacity".into()
-                }
+                MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity,
+                } => "opacity".into(),
                 _ => panic!("unsupported fixture channel"),
             };
             reference_tracks
@@ -640,7 +647,11 @@ fn cubism_export_with_allow_loss_handles_display_metadata() -> anyhow::Result<()
         let path = temp.path().join("model");
 
         let strict_err = snapshot
-            .publish(TransferFormat::Cubism, &path, TransferPublishOptions { allow_loss: false })
+            .publish(
+                TransferFormat::Cubism,
+                &path,
+                TransferPublishOptions { allow_loss: false },
+            )
             .unwrap_err()
             .downcast::<zipzi_sdk::Status>()?;
         assert_eq!(strict_err.code, "CUBISM_TRANSFER");

@@ -313,7 +313,7 @@ fn content_hash_with<'a, S: serde::Serialize>(
         .map(|track| {
             (
                 &track.id,
-                &track.target,
+                crate::codec::legacy_motion::Destination::fingerprint(&track.target),
                 track.initial.point(),
                 segments(track),
                 track.fade_in,
@@ -408,13 +408,13 @@ pub(crate) fn decode_motion_clip(
         .enumerate()
         .map(|(index, curve)| {
             let target = match curve.target {
-                MotionTarget::Model => MotionTrackTarget::Model {
-                    runtime_id: curve.id,
-                },
+                MotionTarget::Model => MotionTrackTarget::model(curve.id),
                 MotionTarget::Parameter => {
                     if let Some(id) = parameters.get(curve.id.as_str()) {
-                        MotionTrackTarget::Parameter {
-                            parameter_id: (*id).into(),
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::Parameter {
+                                parameter: (*id).into(),
+                            },
                         }
                     } else {
                         diagnostics.push(MotionDiagnostic {
@@ -430,8 +430,10 @@ pub(crate) fn decode_motion_clip(
                 }
                 MotionTarget::PartOpacity => {
                     if let Some(id) = parts.get(curve.id.as_str()) {
-                        MotionTrackTarget::PartOpacity {
-                            part_id: (*id).into(),
+                        MotionTrackTarget::Property {
+                            key: zipzi_core::function::PropertyKey::PartOpacity {
+                                part: (*id).into(),
+                            },
                         }
                     } else {
                         diagnostics.push(MotionDiagnostic {
@@ -565,7 +567,15 @@ fn resolved_target<'a>(
             })
         }
         MotionTrackTarget::Model { runtime_id } => (MotionTarget::Model, runtime_id.as_str()),
-        MotionTrackTarget::Parameter { parameter_id } => (
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::ModelOpacity,
+        } => (MotionTarget::Model, "Opacity"),
+        MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } => (
             MotionTarget::Parameter,
             document
                 .parameter(parameter_id)
@@ -573,7 +583,13 @@ fn resolved_target<'a>(
                 .runtime_id
                 .as_str(),
         ),
-        MotionTrackTarget::MeshAppearance { mesh_id, channel } => {
+        MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::MeshAppearance {
+                    mesh: mesh_id,
+                    channel,
+                },
+        } => {
             return Err(error(
                 "UNSUPPORTED_MESH_APPEARANCE",
                 &track.id,
@@ -583,7 +599,9 @@ fn resolved_target<'a>(
                 ),
             ))
         }
-        MotionTrackTarget::PartOpacity { part_id } => (
+        MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+        } => (
             MotionTarget::PartOpacity,
             document
                 .part(part_id)
@@ -591,6 +609,13 @@ fn resolved_target<'a>(
                 .runtime_id
                 .as_str(),
         ),
+        MotionTrackTarget::Property { key } => {
+            return Err(error(
+                "UNSUPPORTED_MOTION_TARGET",
+                &track.id,
+                format!("motion3 cannot represent {key:?}"),
+            ))
+        }
         MotionTrackTarget::Unresolved {
             category,
             runtime_id,
@@ -802,8 +827,8 @@ mod source_range_tests {
     fn track(segment: MotionSegment) -> MotionTrack {
         MotionTrack {
             id: "track".into(),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: MotionKey {
                 id: "first".into(),

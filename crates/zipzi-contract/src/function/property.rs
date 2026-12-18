@@ -14,6 +14,7 @@ use crate::skeleton::{BoneChannel, Channel, ConstraintChannel, SlotColorChannel}
     Serialize,
     Deserialize,
     zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyKey {
@@ -182,7 +183,6 @@ impl Target {
 
     pub fn from_motion(channel: MotionTrackTarget) -> Self {
         use MotionTrackTarget as M;
-        use PropertyKey as K;
         match channel {
             M::Unspecified => Self::Unspecified,
             M::Unresolved {
@@ -192,34 +192,16 @@ impl Target {
                 category,
                 runtime_id,
             },
-            M::Model { runtime_id } if runtime_id == "Opacity" => Self::Property {
-                key: K::ModelOpacity,
-                contribution: Contribution::Absolute,
-            },
             M::Model { runtime_id } => Self::ModelEffect { runtime_id },
-            M::Parameter { parameter_id } => Self::Property {
-                key: K::Parameter {
-                    parameter: parameter_id,
-                },
-                contribution: Contribution::Absolute,
-            },
-            M::PartOpacity { part_id } => Self::Property {
-                key: K::PartOpacity { part: part_id },
-                contribution: Contribution::Absolute,
-            },
-            M::MeshAppearance { mesh_id, channel } => Self::Property {
-                key: K::MeshAppearance {
-                    mesh: mesh_id,
-                    channel,
-                },
-                contribution: Contribution::Offset,
+            M::Property { key } => Self::Property {
+                contribution: key.motion_contribution().unwrap_or(Contribution::Absolute),
+                key,
             },
         }
     }
 
     pub fn motion_channel(&self) -> Option<MotionTrackTarget> {
         use MotionTrackTarget as M;
-        use PropertyKey as K;
         Some(match self {
             Self::Unspecified => M::Unspecified,
             Self::Unresolved {
@@ -232,33 +214,27 @@ impl Target {
             Self::ModelEffect { runtime_id } if runtime_id != "Opacity" => M::Model {
                 runtime_id: runtime_id.clone(),
             },
-            Self::Property {
-                key: K::ModelOpacity,
-                contribution: Contribution::Absolute,
-            } => M::Model {
-                runtime_id: "Opacity".into(),
-            },
-            Self::Property {
-                key: K::Parameter { parameter },
-                contribution: Contribution::Absolute,
-            } => M::Parameter {
-                parameter_id: parameter.clone(),
-            },
-            Self::Property {
-                key: K::PartOpacity { part },
-                contribution: Contribution::Absolute,
-            } => M::PartOpacity {
-                part_id: part.clone(),
-            },
-            Self::Property {
-                key: K::MeshAppearance { mesh, channel },
-                contribution: Contribution::Offset,
-            } => M::MeshAppearance {
-                mesh_id: mesh.clone(),
-                channel: *channel,
-            },
+            Self::Property { key, contribution }
+                if key.motion_contribution() == Some(*contribution) =>
+            {
+                M::Property { key: key.clone() }
+            }
             _ => return None,
         })
+    }
+}
+
+impl PropertyKey {
+    /// Only properties using a scalar motion curve. Skeletal, selection and
+    /// geometry properties keep their own dedicated key payloads.
+    pub fn motion_contribution(&self) -> Option<Contribution> {
+        match self {
+            Self::ModelOpacity | Self::Parameter { .. } | Self::PartOpacity { .. } => {
+                Some(Contribution::Absolute)
+            }
+            Self::MeshAppearance { .. } => Some(Contribution::Offset),
+            _ => None,
+        }
     }
 }
 

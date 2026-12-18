@@ -165,14 +165,20 @@ impl IndexBuilder {
             },
             &track.id,
         );
-        if let MotionTrackTarget::MeshAppearance { mesh_id, .. } = &track.target {
+        if let MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+        } = &track.target
+        {
             self.edge(
                 owner.clone(),
                 DeletionField::MotionMesh,
                 object(DeletionKind::Mesh, mesh_id),
             );
         }
-        if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
+        if let MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::PartOpacity { part: part_id },
+        } = &track.target
+        {
             self.edge(
                 owner.clone(),
                 if expression.is_some() {
@@ -183,7 +189,13 @@ impl IndexBuilder {
                 object(DeletionKind::Part, part_id),
             );
         }
-        if let MotionTrackTarget::Parameter { parameter_id } = &track.target {
+        if let MotionTrackTarget::Property {
+            key:
+                crate::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } = &track.target
+        {
             self.edge(
                 owner.clone(),
                 if expression.is_some() {

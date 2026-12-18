@@ -5,6 +5,8 @@
 use serde_json::Value;
 #[path = "v48/encode.rs"]
 mod encode;
+#[path = "../../src/codec/legacy_motion.rs"]
+mod legacy_motion;
 #[path = "../../src/codec/motion_tracks.rs"]
 mod motion_tracks;
 #[path = "../../src/codec/sequence.rs"]

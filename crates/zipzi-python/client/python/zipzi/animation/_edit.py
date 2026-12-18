@@ -436,7 +436,7 @@ class MotionBuilder:
         ]
         id = _id()
         self._reserve(("parameter", parameter.id))
-        return self._curve_track(id, v.MotionTrackTargetParameter(parameter_id=parameter.id), first, rest)
+        return self._curve_track(id, v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter.id)), first, rest)
 
     def mesh_appearance(
         self, mesh: Mesh, channel: v.MeshAppearanceChannel, keys: Mapping[float, float]
@@ -451,7 +451,7 @@ class MotionBuilder:
         self._reserve(("mesh_appearance", mesh.id, channel.value))
         self._edit._uses_mesh_properties = True
         return self._curve_track(
-            _id(), v.MotionTrackTargetMeshAppearance(mesh_id=mesh.id, channel=channel), first, rest
+            _id(), v.MotionTrackTargetProperty(key=v.PropertyKeyMeshAppearance(mesh=mesh.id, channel=channel)), first, rest
         )
 
     def _curve_track(
@@ -1232,9 +1232,9 @@ class Edit(_Graph):
         """Move one existing bone or parameter key. Opt in to splitting a shared parameter curve."""
         self._check(key, Key)
         t = key.track
-        if isinstance(t.curve_target, v.MotionTrackTargetParameter):
+        if isinstance(t.curve_target, v.MotionTrackTargetProperty) and isinstance(t.curve_target.key, v.PropertyKeyParameter):
             parameters = yield lambda: self._model.parameters
-            p = parameters.by_id(t.curve_target.parameter_id)
+            p = parameters.by_id(t.curve_target.key.parameter)
             value = _range(value, p.minimum, p.maximum)
         elif not isinstance(t.channel, v.ChannelBone) or make_independent:
             raise ValueError(

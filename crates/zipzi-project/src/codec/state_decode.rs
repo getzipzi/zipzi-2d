@@ -33,9 +33,9 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let decoded = match version {
         super::CURRENT_DOCUMENT_VERSION => super::functions::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
-        23..=38 => super::legacy_layout::decode::<MotionClip>(text),
+        23..=38 => super::legacy_layout::decode::<super::legacy_motion::Clip>(text),
         39 | 41..=42 => decode_wire(
-            serde_json::from_str::<ProjectWire<DocumentWire<MotionClip>>>(text)
+            serde_json::from_str::<ProjectWire<DocumentWire<super::legacy_motion::Clip>>>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),
         43..=super::LAST_LEGACY_DOCUMENT_VERSION => decode_wire(

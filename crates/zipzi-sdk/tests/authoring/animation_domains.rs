@@ -321,7 +321,9 @@ fn motion_track_transfers_preserve_owned_flags_and_copies_remap_keys() {
         })?;
         c.edit_motion(MotionEdit::SetTrackTarget {
             id: id(32),
-            target: MotionTrackTarget::PartOpacity { part_id: id(2) },
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::PartOpacity { part: id(2) },
+            },
         })
     });
     let mut editor = s.snapshot().document().editor_state().clone();

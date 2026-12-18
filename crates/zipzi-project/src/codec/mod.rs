@@ -9,6 +9,7 @@ mod decode;
 mod functions;
 pub(crate) use functions::encode as encode_functions;
 mod legacy_layout;
+pub(crate) mod legacy_motion;
 mod legacy_skeleton;
 mod motion_tracks;
 mod types;

@@ -126,8 +126,8 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     visibility.id = uuid::Uuid::new_v4().to_string();
     visibility.initial.id = uuid::Uuid::new_v4().to_string();
     visibility.initial.value = 0.5;
-    visibility.target = zipzi_core::document::MotionTrackTarget::PartOpacity {
-        part_id: PART.into(),
+    visibility.target = zipzi_core::document::MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::PartOpacity { part: PART.into() },
     };
     scene.tracks.push(visibility);
     let mut expression = state.expression(EXPRESSION).unwrap().clone();

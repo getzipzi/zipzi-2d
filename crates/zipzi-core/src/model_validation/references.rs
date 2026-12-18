@@ -212,9 +212,7 @@ impl Model<'_> {
                     refs.push(expression.id.clone());
                 }
                 for (index, track) in scene.tracks.iter().enumerate() {
-                    if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                        || matches!(&track.target, MotionTrackTarget::MeshAppearance{mesh_id:part_id,..}|MotionTrackTarget::PartOpacity { part_id } if part_id == id)
-                    {
+                    if track.target.property().and_then(|key| key.object()) == Some(id) {
                         refs.push(format!(
                             "expression {} source scene track {index}",
                             expression.id
@@ -228,9 +226,7 @@ impl Model<'_> {
                 refs.push(motion.id.clone());
             }
             for (index, track) in motion.tracks.iter().enumerate() {
-                if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                    || matches!(&track.target, MotionTrackTarget::MeshAppearance{mesh_id:part_id,..}|MotionTrackTarget::PartOpacity { part_id } if part_id == id)
-                {
+                if track.target.property().and_then(|key| key.object()) == Some(id) {
                     refs.push(format!("motion {} track {index}", motion.id));
                 }
             }

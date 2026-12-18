@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
-    document::{ExpressionAsset, MotionClip, MotionEvent, MotionMetadata, MotionTrack},
+    document::{ExpressionAsset, MotionClip, MotionEvent, MotionMetadata},
     skeleton::{
         AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
         SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
@@ -40,7 +40,7 @@ pub(super) struct MotionWire {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum TrackWire {
-    Curve(MotionTrack),
+    Curve(super::legacy_motion::Curve),
     Scalar(ScalarTrack),
     Attachment(AttachmentTrack),
     DrawOrder(SkeletalKeyTrack<DrawOrderKey>),
@@ -90,7 +90,7 @@ impl From<&MotionClip> for MotionWire {
         let tracks = clip
             .all_tracks()
             .map(|track| match track {
-                MotionTrackView::Curve(t) => TrackWire::Curve(t.clone()),
+                MotionTrackView::Curve(t) => TrackWire::Curve(t.clone().into()),
                 MotionTrackView::Scalar(t) => TrackWire::Scalar(t.clone()),
                 MotionTrackView::Attachment(t) => TrackWire::Attachment(t.clone()),
                 MotionTrackView::DrawOrder(t) => TrackWire::DrawOrder(t.clone()),
@@ -138,7 +138,7 @@ impl TryFrom<MotionWire> for MotionClip {
                 return Err("Skeletal motion tracks require a binding_name".into());
             }
             match track {
-                TrackWire::Curve(t) => curves.push(t),
+                TrackWire::Curve(t) => curves.push(zipzi_core::document::MotionTrack::from(t)),
                 TrackWire::Scalar(t) => channels.scalars.push(t),
                 TrackWire::Attachment(t) => channels.attachments.push(t),
                 TrackWire::DrawOrder(t) => {
@@ -187,7 +187,11 @@ pub(super) fn decode_expression(
     version: u64,
 ) -> Result<ExpressionAsset, Status> {
     if version < 43 {
-        return ExpressionAsset::from_authoring_payload(payload);
+        return ExpressionAsset::decode_payload(payload, |id, scene| {
+            super::legacy_motion::Clip::try_from(scene)
+                .map(Into::into)
+                .map_err(|_| Status::error("INVALID_EXPRESSION_SOURCE_SCENE", id))
+        });
     }
     ExpressionAsset::decode_payload(payload, |_, scene| {
         let wire: MotionWire = serde_json::from_value(scene).map_err(invalid)?;

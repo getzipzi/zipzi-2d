@@ -18232,38 +18232,22 @@
           "rust_name": "Model"
         },
         {
-          "doc": "Target a stable document parameter.",
+          "doc": "A state property in the document. The curve stores local seconds.",
           "fields": [
             {
-              "doc": "Stable document parameter UUID; evaluation uses its declared range and default.",
-              "name": "parameter_id",
-              "rust_name": "parameter_id",
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
               "shape": {
-                "kind": "string"
+                "kind": "ref",
+                "name": "PropertyKey"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "parameter",
-          "rust_name": "Parameter"
-        },
-        {
-          "doc": "Target a stable Part opacity channel.",
-          "fields": [
-            {
-              "doc": "Stable document Part UUID whose opacity channel is driven.",
-              "name": "part_id",
-              "rust_name": "part_id",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "part_opacity",
-          "rust_name": "PartOpacity"
+          "name": "property",
+          "rust_name": "Property"
         },
         {
           "doc": "Preserve a source category and runtime ID that did not resolve.",
@@ -18290,33 +18274,6 @@
           "form": "record",
           "name": "unresolved",
           "rust_name": "Unresolved"
-        },
-        {
-          "doc": "Signed offset from a mesh's local appearance, before blend shapes.",
-          "fields": [
-            {
-              "doc": "",
-              "name": "mesh_id",
-              "rust_name": "mesh_id",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "channel",
-              "rust_name": "channel",
-              "shape": {
-                "kind": "ref",
-                "name": "MeshAppearanceChannel"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "mesh_appearance",
-          "rust_name": "MeshAppearance"
         }
       ]
     },
