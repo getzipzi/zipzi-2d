@@ -86,7 +86,10 @@ impl FunctionEditor {
             let Some(c) = model.skeletal_constraint(id) else {
                 continue;
             };
-            for (group, pair) in c.setup_channels().chunks(2).enumerate() {
+            // Keep the commonly mapped inputs visible together in a short inspector.
+            let mut inputs = c.setup_channels();
+            inputs.sort_by_key(|(ch, _)| !matches!(ch, C::Time | C::Mix | C::Wind));
+            for (group, pair) in inputs.chunks(2).enumerate() {
                 let mut row = grid_row(30.).gap_1();
                 let mut visible = false;
                 for &(ch, setup) in pair {

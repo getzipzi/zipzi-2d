@@ -474,34 +474,26 @@ impl Model<'_> {
                         let pair = src.weights();
                         let weights = pair.slice();
                         control.checkpoint()?;
-                        if weights.len() == 1 {
-                            let index = os.keyform_index(
-                                weights[0].0,
-                                if old_driven {
-                                    Some(source.unwrap().track.len())
-                                } else {
-                                    None
-                                },
-                            )?;
-                            mapping.push(index.map_or(-1, |i| i as i32));
+                        // A split inside a constant mapping must preserve the slot
+                        // identity, including the neutral mapping.
+                        let bound = old_driven.then(|| source.unwrap().track.len());
+                        let index = |slot| os.keyform_index(slot, bound);
+                        let first = index(weights[0].0)?;
+                        if weights
+                            .iter()
+                            .skip(1)
+                            .all(|&(i, _)| index(i).is_ok_and(|s| s == first))
+                        {
+                            mapping.push(first.map_or(-1, |i| i as i32));
                         } else {
                             let get = |slot| -> Result<OffscreenKeyform, Status> {
-                                Ok(os
-                                    .keyform_index(
-                                        slot,
-                                        if old_driven {
-                                            Some(source.unwrap().track.len())
-                                        } else {
-                                            None
-                                        },
-                                    )?
-                                    .map_or(
-                                        OffscreenKeyform {
-                                            opacity: 1.,
-                                            ..Default::default()
-                                        },
-                                        |i| os.keyforms[i].clone(),
-                                    ))
+                                Ok(index(slot)?.map_or(
+                                    OffscreenKeyform {
+                                        opacity: 1.,
+                                        ..Default::default()
+                                    },
+                                    |i| os.keyforms[i].clone(),
+                                ))
                             };
                             let mut f = OffscreenKeyform {
                                 opacity: 0.,

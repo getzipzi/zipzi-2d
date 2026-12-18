@@ -294,10 +294,10 @@ pub use authoring::{
     PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
     PathSketch, PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction,
     PoseAuthoringCapabilities, ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities,
-    SamplingAction, SamplingChange, SamplingPlan, SamplingTarget, SceneAuthoringCapabilities,
-    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
-    SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
-    TreeDeletionPlan, TreeDeletionTask, unique_name,
+    SamplePlan, SamplingAction, SamplingChange, SamplingPlan, SamplingTarget,
+    SceneAuthoringCapabilities, SceneContentAuthoringCapabilities, SceneObjectCreationPlan,
+    SceneObjectType, SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation,
+    TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask, unique_name,
 };
 mod weight_binding;
 pub(crate) use weight_binding::WeightBindingEdit;

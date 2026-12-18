@@ -558,3 +558,78 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     assert_eq!(editor.document().unwrap().history_lengths(), (history.0, 1));
     Ok(())
 }
+
+#[test]
+fn offscreen_mapping_keeps_shared_and_neutral_slots_until_explicitly_detached() -> anyhow::Result<()>
+{
+    use zipzi_editor_core::{
+        Editor, EditorCommand, SampleAction as Change, SampleState, SamplingAction,
+    };
+    let (d, dir) = fixture(support::sample_document_with_scene_objects()?)?;
+    let axis = d.parameters()[0].id.clone();
+    let part = support::object(K::Part, 101);
+    let owner = support::object(K::Offscreen, 601);
+    let mut e = support::editor_from_document(d);
+    let doc = e.active_id().unwrap();
+    e.open_character_axis(doc, &axis)?;
+    e.execute(EditorCommand::SelectObject(part.clone()))?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let plan = |e: &Editor, action| {
+        e.document()
+            .unwrap()
+            .plan_parameter_sample(view(e).source(), &owner, action)
+    };
+    let os = |e: &Editor| {
+        e.document()
+            .unwrap()
+            .skeletal_document()
+            .offscreen(&owner.id)
+            .unwrap()
+            .clone()
+    };
+    let create = e.document().unwrap().plan_parameter_sampling(
+        view(&e).source(),
+        &[part],
+        SamplingAction::Endpoints,
+    )?;
+    e.execute_parameter_sampling(doc, &create)?;
+    assert_eq!(view(&e).shared[0].owner, owner);
+    e.locate_function_input(doc, 0.25)?;
+    assert!(plan(&e, Change::MakeLocal).is_err());
+    e.key_parameter_rows(doc, view(&e).source())?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, -1, -1]);
+    assert!(os(&e).keyforms.is_empty());
+    e.execute_parameter_sample(doc, &plan(&e, Change::MakeLocal)?)?;
+    e.execute_parameter_sample(doc, &plan(&e, Change::Opacity(0.6))?)?;
+    let stale = plan(&e, Change::Map(None))?;
+    e.locate_function_input(doc, 1.)?;
+    assert!(e.execute_parameter_sample(doc, &stale).is_err());
+    e.execute_parameter_sample(doc, &plan(&e, Change::Map(Some(0)))?)?;
+    e.locate_function_input(doc, 0.5)?;
+    e.key_parameter_rows(doc, view(&e).source())?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, 0, 0]);
+    let local = plan(&e, Change::MakeLocal)?;
+    assert!(matches!(
+        local.before,
+        SampleState::Offscreen { references: 3, .. }
+    ));
+    e.execute_parameter_sample(doc, &local)?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, 1, 0]);
+    assert_eq!(os(&e).keyforms[1], os(&e).keyforms[0]);
+    e.execute_parameter_sample(doc, &plan(&e, Change::Opacity(0.3))?)?;
+    assert_eq!(os(&e).keyforms[0].opacity, 0.6);
+    e.execute_parameter_sample(doc, &plan(&e, Change::Map(None))?)?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, -1, 0]);
+    e.execute(EditorCommand::Undo)?;
+    let task = e.prepare_save(doc, &dir.path().join("mapped.zipzi"), false)?;
+    let saved = e.finish_save(&mut task.run())?;
+    let reopened = Document::open(&saved.path)?;
+    let expected = os(&e);
+    assert_eq!(expected.part_keyform_indices, [-1, 0, 1, 0]);
+    assert_eq!(expected.keyforms[1].opacity, 0.3);
+    assert_eq!(
+        reopened.skeletal_document().offscreen(&owner.id),
+        Some(&expected)
+    );
+    Ok(())
+}

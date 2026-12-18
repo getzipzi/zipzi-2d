@@ -29,6 +29,7 @@ mod ports;
 mod property_rows;
 mod sampling;
 mod scalar;
+mod shared_samples;
 pub(crate) mod source_picker;
 mod values;
 use lifecycle::Target;

@@ -1,8 +1,8 @@
 # Parameter 与 Motion 的属性行和独立打键
 
-实施中 · 设计基线的现状按 `codex/function` 的 `8a02ccf2c` 及工作区中的面板改动核对。本文的示意图、实施顺序和验收条件描述目标行为。已交付的入口见 [Editor workflows](../../crates/zipzi-editor/WORKFLOWS.md)。
+阶段 0–5 已实施 · 设计基线的现状按 `codex/function` 的 `8a02ccf2c` 及工作区中的面板改动核对。本文的示意图、实施顺序和验收条件描述目标行为。已交付的入口见 [Editor workflows](../../crates/zipzi-editor/WORKFLOWS.md)。
 
-**Parameter 和 Motion 都按「对象 → 属性」组织。作者选择属性，沿当前横轴独立打键。** Motion 的横轴是动作时间，Parameter 的横轴是选中的参数值。Function 已经能存储和求值独立曲线。接下来的工作是把现有来源放进同一棵可编辑的树，补齐各属性的写入目标，并保留整组采样的关键形态。
+**Parameter 和 Motion 都按「对象 → 属性」组织。作者选择属性，沿当前横轴独立打键。** Motion 的横轴是动作时间，Parameter 的横轴是选中的参数值。Function 已经能存储和求值独立曲线。两页共享属性选择器。参数页把独立属性、整组采样和共享表呈现在同一条输入轴上，每一类沿用自己的写入规则。
 
 | 评审时先看这四类差异 | 建议 |
 | --- | --- |
@@ -30,7 +30,15 @@
 
 - **阶段 5a**（`5cd540b20`）两页共用 [约束可用通道](../../crates/zipzi-contract/src/skeleton/constraints.rs)，根据 IK 链长、变换映射、路径单位和 Slider 时钟筛选。IK 开关用 0/1 阶跃键，骨架物理输入在实际子步追踪。Slot 明色 RGBA 与可用的暗色 RGB 可按分量添加，保留 Motion 颜色选择器的成组提交。播放时按分量应用动作权重，再执行有序 Slider。[SDK 验收](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)覆盖同一 Slot 多通道、首键前后、回拖和重开。Python 提供 `drive_slot_color` 与 `slot_color`。
 
-- **阶段 5b** 在参数坐标上直接选择附件、序列帧、Slot 或独立 Mesh 的整数绘制优先级。首键前未激活，∅ 是明确隐藏，序列索引从零开始。按 K 保留当前选项，删除末键需要确认断开。参数键和映射输出共用目标冲突检查。Motion 的排序仍是一条共享记录，改写同一时间的一个成员保留键 ID 和其他成员，新时间的排序继承上一条记录。参数和时间来源分别记录坐标、秒数及其实际命中的键。见[跨入口验收](../../crates/zipzi-sdk/tests/frame_animation.rs)和[编辑测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。Python 能力为 `parameter_steps`。事件、循环和物理重置继续使用动作时钟。
+- **阶段 5b**（`22dabdfae`）在参数坐标上直接选择附件、序列帧、Slot 或独立 Mesh 的整数绘制优先级。首键前未激活，∅ 是明确隐藏，序列索引从零开始。按 K 保留当前选项，删除末键需要确认断开。参数键和映射输出共用目标冲突检查。Motion 的排序仍是一条共享记录，改写同一时间的一个成员保留键 ID 和其他成员，新时间的排序继承上一条记录。参数和时间来源分别记录坐标、秒数及其实际命中的键。见[跨入口验收](../../crates/zipzi-sdk/tests/frame_animation.rs)和[编辑测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。Python 能力为 `parameter_steps`。事件、循环和物理重置继续使用动作时钟。
+
+- **阶段 5c** 在参数页接入 [Glue 强度、Offscreen 映射、BlendShape 共享表与约束权重](../../crates/zipzi-editor-core/src/timeline/shared.rs)。Glue 强度可单独打键，保留顶点对和权重。相同外观槽之间插入 Part 采样仍引用原槽，两端均为中性时维持中性。点击槽号重新映射，点击不透明度修改所有引用该槽的格点，先创建独立槽可只改当前格点。共享表和权重使用[自己的预览与确认](../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)，普通 K 不改这两类表。变更基准点时若约束使原结果无法保留，整次操作拒绝写入。[共享编辑测试](../../crates/zipzi-editor-core/src/property/glue.rs)和[外观槽测试](../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)覆盖取消、过期、撤销及保存重开。
+
+### 保留的边界
+
+- [动作轨道](../../crates/zipzi-animation/src/motion_tracks.rs)负责模型透明度、EyeBlink 和 LipSync。全局透明度留在播放快照，效果组按既有顺序作用于成员。参数页可驱动真实成员参数。无播放器时的全局输出和效果组重复作用规则尚未定义，暂不提供同名组轨。
+- [Pose](../../crates/zipzi-animation/src/pose.rs)先解析 Part 对应的真实参数。存在时可直接为它打键。虚拟通道需要播放宿主处理淡化和缺少 Pose 的情况，参数页保留普通 Part 绘制顺序与 Offscreen 映射。
+- Source Deform 保留导入的附件身份及运动轨道。无可逆映射时不能把 Mesh 的局部位移回写成源附件变形。事件和 Physics Reset 仅随时间推进触发。
 
 ## 操作示例
 
@@ -305,7 +313,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | 2　完成普通形态迁移（已完成） | 将 [普通形态行](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)扩展到其他普通绑定，完成首次绑定、批量预设、降维和影响预览 | 通过[旧工具栏的五项等价检查](#旧工具栏何时退出)后切换入口 |
 | 3　验证同对象独立键（已完成） | 用一根骨骼的 Rotation 和 X 打通首键、移动、删除、断开、追踪、保存和重开。再覆盖 Y、缩放和剪切 | 七个通道各自持有键。分别检查有无 BoneGrid、基础缩放为零、共享源、叠加 Motion 和约束后的结果 |
 | 4　补外观和几何目标（已完成） | 以 Mesh Opacity 为首个两页都缺少的标量目标，先验收独立打键，再增加颜色及几何专用参数表 | 同一 Mesh 的 Opacity、Deform 和普通形态可以拥有三套不同的采样。断开任一独立属性后其他来源不变 |
-| 5　逐类补齐 | 依次扩展约束和 Slot 颜色、直接离散键、排序及特殊形态。Model 效果组和虚拟 Pose 先确定读取位置再开放 | 每类通过目标校验、源追踪、跨入口结果一致、导出预检和重开测试。事件和 Physics Reset 保持时间语义 |
+| 5　逐类补齐（已完成） | 依次扩展约束和 Slot 颜色、直接离散键、排序及特殊形态。Model 效果组和虚拟 Pose 先确定读取位置再开放 | 每类通过目标校验、源追踪、跨入口结果一致、导出预检和重开测试。事件和 Physics Reset 保持时间语义 |
 
 第 1 阶段包含已有曲线插键的区间拆分和回归测试。第 2、3 阶段都建立在第 1 阶段的属性行上，可分别交付。参数面板的切换只依赖前两阶段。骨骼分量用来验证已有通道的独立写入，Mesh 独立透明度则验证新增目标能否贯穿存储和求值过程。
 
@@ -328,7 +336,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 ### 已有测试能证明什么
 
-本次核对运行了 **15 项 Editor Core 集成测试、13 项 SDK 创作测试和 53 项 Function Editor 无窗口 UI 测试**，全部通过。它们覆盖当前路径。新属性目标、统一后的多种行混选及上表中的新合成规则仍需增加用例。
+下表记录设计基线的覆盖范围。新增属性、混选和共享表的验收见[实施记录](#实施记录)。
 
 | 证据 | 已验证范围 |
 | --- | --- |
@@ -340,7 +348,8 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 实施时可从仓库根目录按改动选用以下聚焦命令。新增的属性行用例应从真实 UI 控件进入。若改动工程结构，另执行 [工程编解码与版本覆盖](../../crates/zipzi-project/README.md)中的相关测试。
 
 ```sh
-env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration -- both_slices_share_one_cell_and_one_publication control_axis_writes_only_invertible_source_keys parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope
+env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration -- both_slices_share_one_cell_and_one_publication control_axis_writes_only_invertible_source_keys parameter_row_shortcut_and_sampling_respect_mixed_selection_scope offscreen_mapping_keeps_shared
+env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --lib property::glue::
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration timeline::bone_authoring::
 cargo test --locked -p zipzi-sdk --test authoring -- negative_angle_axis_has_independent_curves_and_no_clock constraint_input_ parameter_property_add_replace_and_remove_are_independent scalar_grid_insertion_preserves_addresses
 ./tools/test-editor.sh ui ui_performance::function::

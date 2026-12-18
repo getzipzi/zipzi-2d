@@ -32,6 +32,10 @@ impl EditorView {
 }
 
 pub(super) enum ParameterReview {
+    Shared {
+        summary: String,
+        plan: zipzi_editor_core::SamplePlan,
+    },
     Sampling(super::sampling::Sampling),
     Grid(zipzi_editor_core::GridSampleRemoval),
     Disconnect {
@@ -180,6 +184,7 @@ impl FunctionEditor {
             .parameter_review
             .as_deref()
             .is_some_and(|review| match review {
+                ParameterReview::Shared { plan, .. } => plan.source != view.source(),
                 ParameterReview::Sampling(s) => s.source != view.source(),
                 ParameterReview::Grid(plan) => Some(plan) != removal.as_ref(),
                 ParameterReview::Disconnect {
@@ -246,6 +251,7 @@ impl FunctionEditor {
         let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
         let cursor = view.cursor;
         self.control_rows(channels, document, view, cx);
+        self.shared_rows(channels, document, view, cx);
         let panel = cx.weak_entity();
         for n in 0..view.rows.len() {
             let row = &view.rows[n];
@@ -576,6 +582,7 @@ impl FunctionEditor {
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
+                                    .children(self.glue_strength(document, view, n, row_locked, cx))
                                     .children(choice)
                                     .children(scalar)
                                     .children(disconnect)
@@ -944,6 +951,9 @@ impl FunctionEditor {
             ParameterReview::Sampling(s) => {
                 return Some(self.sampling_strip(s, &plan, document, cx));
             }
+            ParameterReview::Shared { summary, .. } => {
+                (summary.clone(), t!("timeline.apply_change"))
+            }
             ParameterReview::Grid(plan) => {
                 let changes = plan
                     .changes()
@@ -993,6 +1003,9 @@ impl FunctionEditor {
                             this.dismiss_parameter_review(w, cx);
                             let _ = this.owner.update(cx, |owner, cx| {
                                 let result = match plan.as_ref() {
+                                    ParameterReview::Shared { plan, .. } => {
+                                        owner.editor.execute_parameter_sample(document, plan)
+                                    }
                                     ParameterReview::Sampling(_) => return,
                                     ParameterReview::Grid(grid) => {
                                         owner.editor.remove_grid_sample(document, grid)

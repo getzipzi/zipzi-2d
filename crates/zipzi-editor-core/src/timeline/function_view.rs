@@ -32,6 +32,7 @@ pub(crate) struct ParameterAxis {
 }
 
 struct GridRows {
+    shared: Arc<[super::SharedSampleRow]>,
     properties: Arc<[super::ParameterPropertyRow]>,
     revision: u64,
     rows: Arc<[GridRow]>,
@@ -76,7 +77,9 @@ impl GridRow {
             return self.target.clone();
         }
         ObjectRef::new(
-            if self.target.kind == ObjectKind::Mesh {
+            if self.target.kind == ObjectKind::Glue {
+                ObjectKind::GlueBinding
+            } else if self.target.kind == ObjectKind::Mesh {
                 ObjectKind::MeshBinding
             } else {
                 ObjectKind::SceneBinding
@@ -124,6 +127,15 @@ impl<'a> OrdinaryGridSource<'a> {
         match binding.kind {
             ObjectKind::MeshBinding => {
                 let f = model.mesh_grid(&binding.id)?;
+                from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                )
+            }
+            ObjectKind::GlueBinding => {
+                let f = model.glue_grid(&binding.id)?;
                 from_table(
                     &f.call,
                     &f.definition.output_id,
@@ -210,6 +222,7 @@ impl GridCellEdit {
 
 #[derive(Debug, Clone)]
 pub struct ParameterTimeline {
+    pub shared: Arc<[super::SharedSampleRow]>,
     pub context: FunctionView,
     pub linked_preview: bool,
     pub isolated: bool,
@@ -503,7 +516,11 @@ impl Document {
                         .position(|a| a.parameter_id == session.parameter)?;
                     Some(GridRow {
                         target: binding.target.clone(),
-                        label: index.name(&binding.target).to_owned(),
+                        label: if binding.target.kind == ObjectKind::Glue {
+                            format!("{} · Strength", index.name(&binding.target))
+                        } else {
+                            index.name(&binding.target).to_owned()
+                        },
                         binding: id.clone(),
                         kind: ParameterGridKind::Ordinary,
                         extracted,
@@ -606,6 +623,7 @@ impl Document {
                 by_target.entry(row.target.clone()).or_default().push(index);
             }
             *cache = Some(GridRows {
+                shared: super::shared::rows(model, &index, &rows, &session.parameter).into(),
                 properties: super::parameter_properties::projected_properties(
                     model,
                     Some(&session.parameter),
@@ -644,6 +662,7 @@ impl Document {
             })
             .collect();
         let properties = cached.properties.clone();
+        let shared = cached.shared.clone();
         let mut selected_properties = Vec::new();
         if let Some(selected) = self.tabs.parameter_rows.get(&session.parameter)
             && selected.selection_revision == source.selection_revision
@@ -700,6 +719,7 @@ impl Document {
             );
         }
         Some(ParameterTimeline {
+            shared,
             context: FunctionView {
                 instance: Some(CHARACTER_INSTANCE.into()),
                 path: vec![],

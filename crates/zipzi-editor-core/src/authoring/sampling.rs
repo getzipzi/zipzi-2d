@@ -63,11 +63,23 @@ impl Document {
             .filter(|t| {
                 matches!(
                     t.kind,
-                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone | ObjectKind::Part
+                    ObjectKind::Mesh
+                        | ObjectKind::Deformer
+                        | ObjectKind::Bone
+                        | ObjectKind::Part
+                        | ObjectKind::Glue
                 )
             })
             .map(|t| {
-                let binding = self.ordinary_binding(t);
+                let binding = if t.kind == ObjectKind::Glue {
+                    index
+                        .bindings
+                        .iter()
+                        .find(|b| b.reference.kind == ObjectKind::GlueBinding && b.target == *t)
+                        .cloned()
+                } else {
+                    self.ordinary_binding(t)
+                };
                 SamplingTarget {
                     target: t.clone(),
                     name: index.name(t).to_owned(),
@@ -102,7 +114,9 @@ impl Document {
         );
         self.ensure_editable(targets)?;
         for target in targets {
-            if let Some(binding) = self.ordinary_binding(target) {
+            if target.kind == ObjectKind::Glue && self.model().glue_grid(&target.id).is_some() {
+                self.ensure_editable(&[ObjectRef::new(ObjectKind::GlueBinding, &target.id)])?;
+            } else if let Some(binding) = self.ordinary_binding(target) {
                 self.ensure_editable(&[binding.reference])?;
             }
         }
@@ -243,7 +257,11 @@ impl Document {
             let result = commands.read_document()?;
             for change in &mut changes {
                 let t = &change.row.target;
-                let binding = if t.kind == ObjectKind::Mesh {
+                let binding = if t.kind == ObjectKind::Glue {
+                    result
+                        .glue_grid(&t.id)
+                        .map(|_| ObjectRef::new(ObjectKind::GlueBinding, &t.id))
+                } else if t.kind == ObjectKind::Mesh {
                     result
                         .binding_for_mesh(&t.id)
                         .map(|b| ObjectRef::new(ObjectKind::MeshBinding, &b.id))

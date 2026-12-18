@@ -191,7 +191,7 @@ pub(super) fn inherit_appearance(child: &mut Appearance, parent: &Appearance) {
     }
 }
 
-fn evaluate_constraint(c: &BlendShapeConstraint, val: f32) -> f32 {
+pub fn evaluate_constraint(c: &BlendShapeConstraint, val: f32) -> f32 {
     let n = c.keys.len();
     if n == 0 {
         return 1.0;

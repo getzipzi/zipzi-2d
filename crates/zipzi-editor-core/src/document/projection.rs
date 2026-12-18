@@ -525,6 +525,16 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                     grid.as_ref(),
                     None,
                 );
+                if let Some(os) = model.offscreen_for_part(binding.target_id()) {
+                    add_axis(
+                        &axis.parameter_id,
+                        &axis.keys,
+                        &os.id,
+                        None,
+                        None,
+                        Some("Offscreen"),
+                    );
+                }
             }
         }
     }
@@ -546,6 +556,18 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
     // A key table alone is not an object binding (it can exist unused).
     for id in model.blend_binding_order() {
         if let Some(binding) = model.blend_binding(id) {
+            for id in &binding.constraint_ids {
+                if let Some(c) = model.blend_constraint(id) {
+                    add_axis(
+                        &c.parameter_id,
+                        &c.keys,
+                        &binding.target_id,
+                        None,
+                        None,
+                        Some("BlendShape · Weight"),
+                    );
+                }
+            }
             if let Some(table) = model.blend_key_table(&binding.key_table_id) {
                 add_axis(
                     &table.parameter_id,

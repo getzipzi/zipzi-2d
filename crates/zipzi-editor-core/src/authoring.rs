@@ -11,7 +11,10 @@ pub use functions::FunctionTarget;
 mod grid_cell;
 #[path = "authoring/sampling.rs"]
 mod sampling;
+#[path = "authoring/shared_samples.rs"]
+mod shared_samples;
 pub use sampling::{SamplingAction, SamplingChange, SamplingPlan, SamplingTarget};
+pub use shared_samples::SamplePlan;
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};

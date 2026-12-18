@@ -5189,3 +5189,41 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
         assert_eq!(view(cx).properties.len(),1);
     });
 }
+
+#[gpui_kit::test]
+fn parameter_shared_table_requires_its_own_review(cx: &mut TestAppContext) {
+    let (doc, dir) = super::super::document_fixture::rectangle_document(true).unwrap();
+    let axis = doc
+        .parameters()
+        .into_iter()
+        .find(|p| p.name == "Blend")
+        .unwrap()
+        .id;
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.show_parameter_axis(doc, &axis, w, cx);
+            v.editor.locate_function_input(doc, 0.5).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
+        let table = view(cx).shared[0].owner.id.clone();
+        let initial = h.document(cx).history_lengths();
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(view(cx).shared[0].keys, [0., 1.]);
+        for button in ["grid-remove-cancel", "grid-remove-confirm"] {
+            w.click(format!("shared-{table}-Insert"), cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths(), initial);
+            w.click(button, cx);
+            w.render_frame(cx);
+        }
+        assert_eq!(view(cx).shared[0].keys, [0., 0.5, 1.]);
+        assert_eq!(view(cx).shared[0].base, Some(0.));
+        assert_eq!(h.document(cx).history_lengths().0, initial.0 + 1);
+    });
+}

@@ -39,7 +39,7 @@ pub use glue_controls::{
     evaluated_glue_intensity, evaluated_glue_operations, ordinary_glue_intensity, GlueOperation,
 };
 pub use prepared::PreparedEvaluation;
-pub use selection::{evaluate_blend_binding, stored_keyform_slot};
+pub use selection::{evaluate_blend_binding, evaluate_constraint, stored_keyform_slot};
 pub use types::{
     parent_origin, parent_positions, Drawable, DrawableFrame, EvaluatedDeformer,
     EvaluatedParameter, OffscreenFrame, PolygonClip, PreviewValues, RenderCommand,
