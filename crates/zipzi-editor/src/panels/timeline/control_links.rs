@@ -514,6 +514,7 @@ impl FunctionEditor {
             // argument on the path forwards the very same input. Never draw
             // a remapped source against the caller's ruler.
             if let Some(curve) = curve_on_axis
+                && path.len() > 1
                 && curve.signature.is_some()
                 && drawn.insert(&leaf.function_id)
             {

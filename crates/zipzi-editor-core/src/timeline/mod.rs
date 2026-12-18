@@ -7,6 +7,8 @@ mod remap;
 pub use remap::*;
 mod editor;
 pub use editor::*;
+mod parameter_properties;
+pub use parameter_properties::*;
 mod function_view;
 pub use function_view::*;
 mod projection;

@@ -13,82 +13,40 @@ use zipzi_core::{
 use zipzi_editor_core::{MappedMotion, PanelKind, ParameterTimeline};
 
 impl FunctionEditor {
-    pub(super) fn mapping_menu(
-        &self,
-        model: &DocumentState,
-        view: &ParameterTimeline,
+    pub(super) fn apply_mapping_choice(
+        host: &WeakEntity<EditorView>,
         at: &Address,
-        panel: WeakEntity<Self>,
-    ) -> Option<AnyElement> {
-        let choices = view.mapping_choices(model);
-        if choices.is_empty() {
-            return None;
+        source: &MotionMapping,
+        reverse: bool,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(owner) = host.upgrade() else { return };
+        let state = owner.read(cx);
+        if !at.valid(state) {
+            return;
         }
-        let at = at.clone();
-        let view = view.clone();
-        let host = self.owner.clone();
-        let Domain::Control(_) = view.context.axis.domain else {
-            return None;
+        let Some(view) = state
+            .editor
+            .document()
+            .and_then(|doc| doc.parameter_timeline())
+        else {
+            return;
         };
-        Some(
-            action_button(Button::new("map-motion"), IconName::Film)
-                .label(t!("timeline.call_map"))
-                .dropdown_menu(move |m, _, _| {
-                    let mut m = compact::menu(m);
-                    for source in &choices {
-                        for reverse in [false, true] {
-                            let id = SharedString::from(match &source.control {
-                                Some(parameter) => {
-                                    format!("map-{}-{parameter}-{reverse}", source.clip)
-                                }
-                                None => format!("map-{}-{reverse}", source.clip),
-                            });
-                            let caption = if reverse {
-                                format!("{} · {}", source.name, t!("timeline.call_reverse"))
-                            } else {
-                                source.name.clone()
-                            };
-                            let label = caption.clone();
-                            let source = source.clone();
-                            let timeline = view.clone();
-                            let panel = panel.clone();
-                            let (at, host) = (at.clone(), host.clone());
-                            m = m.item(
-                                PopupMenuItem::element(move |_, _| {
-                                    div().id(id.clone()).test_support().child(label.clone())
-                                })
-                                .on_click(move |_, w, cx| {
-                                    if source.discrete.is_empty() {
-                                        at.apply(
-                                            &host,
-                                            timeline.mapping_edits(&source, reverse),
-                                            w,
-                                            cx,
-                                        );
-                                    } else {
-                                        let _ = panel.update(cx, |this, cx| {
-                                            this.add_panel = None;
-                                            cx.notify();
-                                        });
-                                        MappingDialog::open(
-                                            host.clone(),
-                                            at.clone(),
-                                            timeline.clone(),
-                                            source.clone(),
-                                            reverse,
-                                            None,
-                                            w,
-                                            cx,
-                                        );
-                                    }
-                                }),
-                            );
-                        }
-                    }
-                    m
-                })
-                .into_any_element(),
-        )
+        if source.discrete.is_empty() {
+            at.apply(host, view.mapping_edits(source, reverse), w, cx);
+        } else {
+            MappingDialog::open(
+                host.clone(),
+                at.clone(),
+                view,
+                source.clone(),
+                reverse,
+                None,
+                w,
+                cx,
+            );
+        }
     }
 
     pub(super) fn mapping_rows(

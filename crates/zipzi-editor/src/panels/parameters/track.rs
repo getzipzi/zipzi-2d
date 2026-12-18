@@ -204,14 +204,51 @@ fn track_marks(
                 .top(crate::ui::compact::rem((TRACK_HEIGHT - MARKER_SIZE) / 2.))
                 .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
                 .map(|marker| {
-                    key_marker_style(
-                        marker,
-                        visual.kind,
-                        key.base,
-                        key.selected,
-                        key.partial,
-                        theme,
-                    )
+                    let marker = if key.shape {
+                        key_marker_style(
+                            marker,
+                            visual.kind,
+                            key.base,
+                            key.selected,
+                            key.partial,
+                            theme,
+                        )
+                    } else {
+                        marker.size(crate::ui::compact::rem(MARKER_SIZE))
+                    };
+                    if key.properties.is_empty() {
+                        return marker;
+                    }
+                    let color = if key.partial {
+                        theme.yellow
+                    } else if key.selected {
+                        theme.green
+                    } else {
+                        theme.muted_foreground
+                    };
+                    let hint = format!(
+                        "{} = {} · {} ({}) · {}",
+                        parameter.name,
+                        key.value,
+                        t!("parameter.legend_property_key"),
+                        key.properties.len(),
+                        key.properties.join(", ")
+                    );
+                    marker
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            crate::ui::keyframe_mark::KeyframeMark::AtPlayhead
+                                .icon()
+                                .size(crate::ui::compact::rem(if key.shape { 7. } else { 12. }))
+                                .text_color(if key.shape && key.selected {
+                                    theme.background
+                                } else {
+                                    color
+                                }),
+                        )
+                        .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
                 })
                 .when_some(
                     interaction.as_ref(),
@@ -387,8 +424,7 @@ pub(super) fn parameter_pad_track(
     let snap_panel = panel.clone();
     let snap_top = linked.top_parameter.clone();
     let snap_bottom = linked.bottom_parameter.clone();
-    let snap_top_keys = linked.top_visual.keys.clone();
-    let snap_bottom_keys = linked.bottom_visual.keys.clone();
+    let points = linked.points.clone();
 
     div()
         .w_full()
@@ -407,28 +443,27 @@ pub(super) fn parameter_pad_track(
                     event.position,
                     cx,
                 );
-                let nearest_x = snap_top_keys
-                    .iter()
-                    .min_by(|a, b| (a.value - x_val).abs().total_cmp(&(b.value - x_val).abs()))
-                    .map(|k| k.value);
-                let nearest_y = snap_bottom_keys
-                    .iter()
-                    .min_by(|a, b| (a.value - y_val).abs().total_cmp(&(b.value - y_val).abs()))
-                    .map(|k| k.value);
-                if let Some(id) = document_id {
-                    let mut updates = Vec::new();
-                    if let Some(x) = nearest_x {
-                        updates.push((snap_top.id.clone(), x));
-                    }
-                    if let Some(y) = nearest_y {
-                        updates.push((snap_bottom.id.clone(), y));
-                    }
-                    if !updates.is_empty() {
-                        cx.stop_propagation();
-                        let _ = snap_panel.update(cx, |panel, cx| {
-                            panel.apply_values(id, &updates, window, cx);
-                        });
-                    }
+                let distance = |point: &zipzi_editor_core::ParameterGridPoint| {
+                    ((point.x - x_val) / top_span).powi(2)
+                        + ((point.y - y_val) / bottom_span).powi(2)
+                };
+                if let Some(id) = document_id
+                    && let Some(point) = points
+                        .iter()
+                        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                {
+                    cx.stop_propagation();
+                    let _ = snap_panel.update(cx, |panel, cx| {
+                        panel.apply_values(
+                            id,
+                            &[
+                                (snap_top.id.clone(), point.x),
+                                (snap_bottom.id.clone(), point.y),
+                            ],
+                            window,
+                            cx,
+                        );
+                    });
                 }
             })
         })
@@ -589,54 +624,12 @@ fn pad_marks(
         LinkedRole::Bottom => "parameter-pad-bottom-key",
     };
 
-    let mut intersections: Vec<(f32, f32, bool, bool, bool)> = Vec::new();
-    match (
-        linked.top_visual.keys.is_empty(),
-        linked.bottom_visual.keys.is_empty(),
-    ) {
-        (false, false) => {
-            for kx in &linked.top_visual.keys {
-                for ky in &linked.bottom_visual.keys {
-                    let selected = kx.selected && ky.selected;
-                    let partial =
-                        !selected && (kx.selected || kx.partial || ky.selected || ky.partial);
-                    let base = kx.base && ky.base;
-                    intersections.push((kx.value, ky.value, selected, partial, base));
-                }
-            }
-        }
-        (false, true) => {
-            for kx in &linked.top_visual.keys {
-                intersections.push((
-                    kx.value,
-                    bottom.default_value,
-                    kx.selected,
-                    kx.partial,
-                    kx.base,
-                ));
-            }
-        }
-        (true, false) => {
-            for ky in &linked.bottom_visual.keys {
-                intersections.push((
-                    top.default_value,
-                    ky.value,
-                    ky.selected,
-                    ky.partial,
-                    ky.base,
-                ));
-            }
-        }
-        (true, true) => {}
-    }
-
-    for (vx, vy, selected, partial, base) in &intersections {
-        let px_norm = x_norm(*vx);
-        let py_norm = y_norm(*vy);
+    for point in linked.points.iter() {
+        let (vx, vy) = (point.x, point.y);
+        let px_norm = x_norm(vx);
+        let py_norm = y_norm(vy);
         let top_id = top.id.clone();
         let bottom_id = bottom.id.clone();
-        let vx = *vx;
-        let vy = *vy;
         let kind = if linked.top_visual.kind == zipzi_core::ParameterKind::Normal {
             linked.bottom_visual.kind
         } else {
@@ -653,7 +646,9 @@ fn pad_marks(
                 .top(relative(1. - py_norm))
                 .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
                 .mt(crate::ui::compact::rem(-MARKER_SIZE / 2.))
-                .map(|marker| key_marker_style(marker, kind, *base, *selected, *partial, theme))
+                .map(|marker| {
+                    key_marker_style(marker, kind, false, point.selected, point.partial, theme)
+                })
                 .when_some(interaction.clone(), |this, (_, panel, document_id)| {
                     this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
@@ -681,9 +676,10 @@ fn pad_marks(
         has_keys,
         theme,
     );
-    let at_key = intersections.iter().any(|(vx, vy, _, _, _)| {
-        (*vx - top_value).abs() < 1e-6 && (*vy - bottom_value).abs() < 1e-6
-    });
+    let at_key = linked
+        .points
+        .iter()
+        .any(|point| point.x == top_value && point.y == bottom_value);
     let thumb_id = match linked.role {
         LinkedRole::Top => ("parameter-pad-thumb", 0_u32),
         LinkedRole::Bottom => ("parameter-pad-bottom-thumb", 0_u32),

@@ -22,7 +22,11 @@ Use **… → Layout** to switch, save or restore layouts. Layout is shared by t
 
 ## Parameters panel
 
-In Setup or an editable parameter tab, select scene objects and click a parameter name. Use the panel toolbar to add or remove keyforms for the selection. With a parameter tab active, clicking another parameter name switches to its axis. Selecting mesh rows also selects the corresponding scene objects. Shift-click to toggle rows and press **K** to fill missing shapes in the selected rows in one undo step. A row diamond affects only its own mesh. The panel toolbar also includes selected objects without an existing row. Switch out of linked preview and unlock selected objects before editing keyforms.
+Double-click a parameter to open its axis. Choose **Add** and search for a parameter, bone rotation, constraint input, motion or reusable function. A new parameter contribution starts at zero in Add mode. A new rotation starts at zero offset. Constraint curves start at the setup value. Existing constraint inputs keep their source.
+
+Shift-click property and shape rows, then press **K** to fill missing keys on visible rows in one undo step. A diamond acts on one row. Clicking a filled property diamond removes its key. Removing the last key requires confirmation to disconnect the application. A filled shape diamond represents a complete stored coordinate. **Remove** on the axis previews the entire slice, including the number of shapes before and after removal. Press **Esc** to cancel. Switch out of linked preview and unlock the targets before editing.
+
+The Parameters toolbar still covers first bindings and presets during the ordinary shape migration. The pad shows intersections only when both axes belong to the same grid. On a repeating axis the edit coordinate can differ from the evaluated value at the upper endpoint.
 
 The slider legend and related-object filter work across modes. In Motion, click a model key point to use its exact value at the playhead or drag from it to adjust the value. The row diamond controls motion keys. Model editing tools stay disabled.
 

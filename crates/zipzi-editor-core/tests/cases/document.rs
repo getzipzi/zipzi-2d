@@ -622,3 +622,33 @@ fn draw_order_nudge_respects_selection_locks_bounds_and_document_switch() -> any
     assert!(editor.begin_draw_order_nudge(-10)?.is_none());
     Ok(())
 }
+
+#[test]
+fn active_binding_keeps_partial_coverage_in_multi_selection() -> anyhow::Result<()> {
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+    let (mut doc, _assets) = support::sample_document_with_bound_and_unbound_layers()?;
+    let parameter = doc.parameters().remove(0);
+    let binding = doc.object_index().parameter(&parameter.id).regular[0].clone();
+    doc.open_binding(binding.clone())?;
+    let primary = doc.context().selection.clone().unwrap();
+    let other = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.id != primary.id)
+        .unwrap();
+    let secondary = ObjectRef::new(ObjectKind::Mesh, other.id);
+    doc.select_objects(vec![secondary.clone(), primary.clone()])?;
+    assert_eq!(doc.context().active_binding.as_ref(), Some(&binding));
+    let first = doc.parameter_visuals();
+    assert!(!first[&parameter.id].keys.is_empty());
+    assert!(
+        first[&parameter.id]
+            .keys
+            .iter()
+            .all(|k| k.selected && k.partial)
+    );
+    doc.select_objects(vec![primary, secondary])?;
+    assert_eq!(doc.context().active_binding, None);
+    assert_eq!(first, doc.parameter_visuals());
+    Ok(())
+}

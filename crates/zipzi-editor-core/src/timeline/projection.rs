@@ -2,6 +2,7 @@ mod call_fields;
 pub use call_fields::FunctionContribution;
 mod curves;
 mod skeletal;
+pub(super) use skeletal::skeletal_channel_label;
 
 use super::*;
 use anyhow::{Result, ensure};

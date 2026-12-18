@@ -2020,3 +2020,37 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
         assert_eq!(parameters[1].value, -20.);
     });
 }
+
+#[gpui_kit::test]
+fn parameter_indirect_navigation_in_motion_uses_the_workspace_selection(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, PanelKind};
+    let (mut document, assets, parameter) = indirect_selection_document(true);
+    let mesh = document.context().selection.clone().unwrap();
+    document.select_objects(Vec::new()).unwrap();
+    let harness = setup_with_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        let history = harness.view.update(cx, |view, cx| {
+            let id = view.editor.active_id().unwrap();
+            view.editor.create_timeline_motion(id).unwrap();
+            view.editor
+                .select_workspace_objects(id, vec![mesh])
+                .unwrap();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::Parameters, None, window, cx);
+            view.redraw(cx);
+            view.editor.document().unwrap().history_lengths()
+        });
+        window.render_frame(cx);
+        window.click(format!("parameter-indirect-{parameter}"), cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        let nearest = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(502).to_string());
+        assert_eq!(editor.workspace_selection(), &[nearest]);
+        let doc = editor.document().unwrap();
+        assert!(doc.context().selections.is_empty());
+        assert_eq!(doc.history_lengths(), history);
+    });
+}

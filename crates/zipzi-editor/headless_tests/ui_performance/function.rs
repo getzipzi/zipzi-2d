@@ -261,6 +261,45 @@ fn parameter_toolbar_completes_interpolated_slice_at_existing_axis_key(cx: &mut 
         assert_eq!(w.find(format!("axis-key-{binding}")).disabled(), Some(true));
         assert_eq!(w.find("parameter-add-keyform").disabled(), Some(true));
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        let preview = axis.removal_at_cursor().unwrap();
+        assert_eq!(preview.removed_count(), 4);
+        assert_eq!(preview.changes()[0].after, 8);
+        w.click("grid-remove-sample", cx);
+        w.render_frame(cx);
+        assert!(w.find("grid-remove-confirm").visible());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("grid-remove-confirm").is_none());
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        w.click("grid-remove-sample", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .execute(EditorCommand::SelectObjects(vec![]))
+                .unwrap();
+            let id = v.editor.active_id().unwrap();
+            assert!(v.editor.remove_grid_sample(id, &preview).is_err());
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("grid-remove-confirm").is_none());
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        w.click(format!("axis-row-{binding}"), cx);
+        w.render_frame(cx);
+        w.click("grid-remove-sample", cx);
+        w.render_frame(cx);
+        w.click("grid-remove-confirm", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).parameter_timeline().unwrap().rows[0].size, 8);
+        assert_eq!(h.document(cx).history_lengths(), (2, 0));
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        assert_eq!(
+            h.document(cx).parameter_timeline().unwrap().rows[0].size,
+            12
+        );
     });
 }
 
@@ -990,7 +1029,10 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         let axis_bounds = tools.map(|id| w.find(id).bounds());
         w.click("function-add", cx);
         w.render_frame(cx);
-        w.click("map-motion", cx);
+        w.click("track-add-motion", cx);
+        w.render_frame(cx);
+        w.click("track-search", cx);
+        w.input("blink", cx);
         w.render_frame(cx);
         w.click("map-54000000-0000-4000-8000-000000000003-true", cx);
         w.render_frame(cx);
@@ -1409,7 +1451,10 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click("function-add", cx);
         w.render_frame(cx);
-        w.click("map-motion", cx);
+        w.click("track-add-motion", cx);
+        w.render_frame(cx);
+        w.click("track-search", cx);
+        w.input("blink →", cx);
         w.render_frame(cx);
         w.click(
             format!("map-54000000-0000-4000-8000-000000000003-{eye}-false"),
@@ -4854,7 +4899,10 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
         for apply in [false, true] {
             w.click("function-add", cx);
             w.render_frame(cx);
-            w.click("map-motion", cx);
+            w.click("track-add-motion", cx);
+            w.render_frame(cx);
+            w.click("track-search", cx);
+            w.input("seq", cx);
             w.render_frame(cx);
             w.click(format!("map-{seq}-false"), cx);
             w.render_frame(cx);
@@ -4885,5 +4933,129 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
         h.view
             .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
         assert_eq!(h.document(cx).history_lengths().0, history.0);
+    });
+}
+
+#[gpui_kit::test]
+fn add_parameter_property_and_shift_key_with_grid(cx: &mut TestAppContext) {
+    use zipzi_core::function::FunctionDef;
+    use zipzi_editor_core::ParameterDraft;
+    let (mut doc, dir) = crate::test_fixture::sample_document_with_binding(true).unwrap();
+    let axis = doc.parameters()[0].id.clone();
+    let smile = doc
+        .create_parameter(ParameterDraft {
+            name: "Smile".into(),
+            runtime_id: "ParamSmile".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        assert!(w.find("track-search").visible());
+        w.click("track-add-parameter", cx);
+        w.render_frame(cx);
+        w.click(("add-property", 0usize), cx);
+        w.render_frame(cx);
+        let view = h.document(cx).parameter_timeline().unwrap();
+        assert_eq!(view.properties.len(), 1);
+        let row = &view.properties[0];
+        assert_eq!(
+            row.property.channel,
+            zipzi_editor_core::TimelineChannelId::Parameter(smile)
+        );
+        let property = format!("property-row-{}", row.application);
+        let key = format!("property-key-{}", row.application);
+        assert_eq!(w.find(property.clone()).selected(), Some(true));
+        let key_count = |cx: &gpui_kit::App| {
+            let model = h.document(cx).skeletal_document();
+            let Some(FunctionDef::Curve(c)) =
+                model.function_program().unwrap().definition(&row.source)
+            else {
+                panic!()
+            };
+            1 + c.segments.len()
+        };
+        assert_eq!(key_count(cx), 1);
+        w.click(key.clone(), cx);
+        w.render_frame(cx);
+        w.click("grid-remove-cancel", cx);
+        w.render_frame(cx);
+        assert_eq!(key_count(cx), 1);
+        w.click(key.clone(), cx);
+        w.render_frame(cx);
+        w.click("grid-remove-confirm", cx);
+        w.render_frame(cx);
+        assert!(
+            h.document(cx)
+                .parameter_timeline()
+                .unwrap()
+                .properties
+                .is_empty()
+        );
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click(property.clone(), cx);
+        w.render_frame(cx);
+        let history = h.document(cx).history_lengths();
+        w.click_with_modifiers(
+            format!("axis-row-{}", view.rows[0].binding),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .execute(EditorCommand::SetPreviewParameter {
+                    parameter_id: axis.clone(),
+                    value: 0.5,
+                })
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx)
+                .parameter_timeline()
+                .unwrap()
+                .selected_ids()
+                .len(),
+            2
+        );
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).parameter_timeline().unwrap().has_keyform(0));
+        assert_eq!(key_count(cx), 2);
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), (history.0 + 1, 0));
+        w.click(key.clone(), cx);
+        w.render_frame(cx);
+        assert_eq!(key_count(cx), 1);
+        assert!(h.document(cx).parameter_timeline().unwrap().has_keyform(0));
+        w.click(key, cx);
+        w.render_frame(cx);
+        assert_eq!(key_count(cx), 2);
+        w.click(property, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx).parameter_timeline().unwrap().selected_ids(),
+            [row.id()]
+        );
     });
 }

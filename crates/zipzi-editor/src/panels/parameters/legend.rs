@@ -116,6 +116,10 @@ fn content(window: &Window, cx: &App, space: Pixels, motion: bool) -> impl IntoE
                     key(Normal, false, false, false),
                     t!("parameter.legend_other_targets"),
                 ))
+                .child(entry(
+                    KeyframeMark::AtPlayhead.icon(),
+                    t!("parameter.legend_property_key"),
+                ))
                 .child(entry(blend_shape_keys, t!("parameter.legend_blend_shape")))
                 .when(motion, |legend| {
                     legend

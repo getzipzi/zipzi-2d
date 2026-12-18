@@ -516,7 +516,9 @@ impl TimelineProjection {
     }
 }
 
-fn skeletal_channel_label(channel: zipzi_core::skeleton::Channel) -> String {
+pub(in crate::timeline) fn skeletal_channel_label(
+    channel: zipzi_core::skeleton::Channel,
+) -> String {
     use zipzi_core::skeleton::{BoneChannel as Bone, Channel};
     match channel {
         Channel::Bone(Bone::X) => "Position X".into(),

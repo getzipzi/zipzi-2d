@@ -138,7 +138,7 @@ impl Channels {
         }
     }
 
-    fn matches(&self, label: &str) -> bool {
+    pub(super) fn matches(&self, label: &str) -> bool {
         self.filter.is_empty() || label.to_lowercase().contains(&self.filter)
     }
 

@@ -145,11 +145,6 @@ impl FunctionEditor {
                     }),
             );
         }
-        if let Some(add) = self.mapping_menu(model, view, address, cx.weak_entity()) {
-            bar = bar.child(add);
-        }
-        bar = bar.children(self.template_menu(model, address, true));
-
         Some(bar)
     }
     pub(super) fn control_rows(
@@ -173,6 +168,7 @@ impl FunctionEditor {
             at: view.cursor,
             revision: model.content_id(),
         };
+        self.parameter_property_rows(channels, &model, &address, view, cx);
         self.delta_links(channels, &model, &address);
         self.constraint_rows(channels, &model, &address, cx);
         let axis_id = axis.id.clone();

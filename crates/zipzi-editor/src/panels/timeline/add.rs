@@ -41,6 +41,8 @@ pub(super) enum Preset {
 #[derive(Clone)]
 pub(super) enum Action {
     Track(TimelineChannelId),
+    Property(TimelineChannelId),
+    Mapping(Rc<zipzi_editor_core::MotionMapping>, bool),
     Call {
         function: String,
         arguments: Vec<FunctionArgument>,
@@ -56,6 +58,26 @@ impl Action {
         cx: &mut App,
     ) {
         match self {
+            Self::Mapping(mapping, reverse) => {
+                FunctionEditor::apply_mapping_choice(owner, address, mapping, *reverse, w, cx)
+            }
+            Self::Property(channel) => {
+                let Some(source) = address.parameter_source else {
+                    return;
+                };
+                let _ = owner.update(cx, |o, cx| {
+                    if !address.valid(o)
+                        || !o.prepare_property_inputs(address.document, w, cx)
+                        || !address.valid(o)
+                    {
+                        return;
+                    }
+                    let result = o
+                        .editor
+                        .add_parameter_property(address.document, source, channel);
+                    o.complete_edit(result, cx);
+                });
+            }
             Self::Track(channel) => {
                 let _ = owner.update(cx, |o, cx| {
                     if !address.valid(o)
@@ -137,15 +159,16 @@ impl FunctionEditor {
                 if !address.valid(host.read(cx)) || w.has_active_dialog(cx) {
                     return;
                 }
-                let picker = if this.numeric(cx) {
+                let picker = if this.numeric(cx) && address.parameter_source.is_none() {
                     w.focus(&this.focus, cx);
                     None
                 } else {
-                    let Some(picker) = this.motion_picker(&address, w, cx) else {
+                    let Some(picker) = this.property_picker(&address, w, cx) else {
                         return;
                     };
                     Some(picker)
                 };
+                this.parameter_removal = None;
                 this.call_form = None;
                 this.link_form = None;
                 this.output_form = None;
@@ -158,7 +181,7 @@ impl FunctionEditor {
             .into_any_element()
     }
 
-    fn motion_picker(
+    fn property_picker(
         &self,
         address: &Address,
         w: &mut Window,
@@ -166,8 +189,8 @@ impl FunctionEditor {
     ) -> Option<Picker> {
         let host = self.owner.upgrade()?;
         let editor = &host.read(cx).editor;
-        let model = editor.call_curve_model()?;
-        let projection = editor.timeline_projection()?;
+        let doc = editor.document()?;
+        let model = doc.skeletal_document();
         let mut groups = vec![
             Group {
                 id: "track-add-parameter",
@@ -182,46 +205,91 @@ impl FunctionEditor {
                 choices: vec![],
             },
         ];
-        for ch in projection.channels.iter() {
-            if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
-                continue;
+        let motions = if let Some(source) = address.parameter_source {
+            let view = doc.parameter_timeline()?;
+            if source != view.source() || view.linked_preview {
+                return None;
             }
-            let group = usize::from(!matches!(ch.id, TimelineChannelId::Parameter(_)));
-            let index = groups[group].choices.len();
-            groups[group].choices.push(Rc::new(Choice {
-                id: ("add-track", index).into(),
-                name: ch.name.clone(),
-                detail: if ch.name == ch.runtime_id {
-                    String::new()
-                } else {
-                    ch.runtime_id.clone()
-                },
-                action: Action::Track(ch.id.clone()),
-            }));
-        }
-        let motions = model
-            .motion_order()
-            .iter()
-            .filter(|id| *id != &projection.clip_id)
-            .filter_map(|id| {
-                let m = model.motion_source(id)?;
-                Some(Rc::new(Choice {
-                    id: SharedString::from(format!("function-add-{id}")).into(),
-                    name: m.name.clone(),
-                    detail: calls::motion_outputs(&model, id),
-                    action: Action::Call {
-                        function: m.function_id.clone(),
-                        arguments: vec![FunctionArgument {
-                            port: "time".into(),
-                            value: FunctionValue::Input {
-                                input: address.axis().id.clone(),
-                            },
-                        }],
-                        preset: Some(Preset::Motion(id.clone())),
+            for property in doc.parameter_property_candidates(&view) {
+                let group =
+                    usize::from(!matches!(property.channel, TimelineChannelId::Parameter(_)));
+                let index = groups[group].choices.len();
+                groups[group].choices.push(Rc::new(Choice {
+                    id: ("add-property", index).into(),
+                    name: property.name,
+                    detail: property.runtime_id,
+                    action: Action::Property(property.channel),
+                }));
+            }
+            let mut choices = vec![];
+            for mapping in view.mapping_choices(&model) {
+                let mapping = Rc::new(mapping);
+                for reverse in [false, true] {
+                    let id = match &mapping.control {
+                        Some(parameter) => format!("map-{}-{parameter}-{reverse}", mapping.clip),
+                        None => format!("map-{}-{reverse}", mapping.clip),
+                    };
+                    let detail = if reverse {
+                        format!(
+                            "{} · {}",
+                            mapping.targets.join(", "),
+                            t!("timeline.call_reverse")
+                        )
+                    } else {
+                        mapping.targets.join(", ")
+                    };
+                    choices.push(Rc::new(Choice {
+                        id: SharedString::from(id).into(),
+                        name: mapping.name.clone(),
+                        detail,
+                        action: Action::Mapping(mapping.clone(), reverse),
+                    }));
+                }
+            }
+            choices
+        } else {
+            let projection = editor.timeline_projection()?;
+            for ch in projection.channels.iter() {
+                if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
+                    continue;
+                }
+                let group = usize::from(!matches!(ch.id, TimelineChannelId::Parameter(_)));
+                let index = groups[group].choices.len();
+                groups[group].choices.push(Rc::new(Choice {
+                    id: ("add-track", index).into(),
+                    name: ch.name.clone(),
+                    detail: if ch.name == ch.runtime_id {
+                        String::new()
+                    } else {
+                        ch.runtime_id.clone()
                     },
-                }))
-            })
-            .collect();
+                    action: Action::Track(ch.id.clone()),
+                }));
+            }
+            model
+                .motion_order()
+                .iter()
+                .filter(|id| *id != &projection.clip_id)
+                .filter_map(|id| {
+                    let m = model.motion_source(id)?;
+                    Some(Rc::new(Choice {
+                        id: SharedString::from(format!("function-add-{id}")).into(),
+                        name: m.name.clone(),
+                        detail: calls::motion_outputs(&model, id),
+                        action: Action::Call {
+                            function: m.function_id.clone(),
+                            arguments: vec![FunctionArgument {
+                                port: "time".into(),
+                                value: FunctionValue::Input {
+                                    input: address.axis().id.clone(),
+                                },
+                            }],
+                            preset: Some(Preset::Motion(id.clone())),
+                        },
+                    }))
+                })
+                .collect()
+        };
         groups.push(Group {
             id: "track-add-motion",
             label: t!("editor.motions").into(),
@@ -346,7 +414,15 @@ impl FunctionEditor {
             .cloned()
             .collect();
         let header = header.child(scroll.child(tabs)).child(search).child(close);
-        let strip = strip.child(header);
+        let strip = strip.child(header).when_some(actions, |strip, actions| {
+            strip.child(
+                div()
+                    .id("parameter-add-actions")
+                    .w_full()
+                    .overflow_x_scroll()
+                    .child(actions),
+            )
+        });
         if items.is_empty() {
             return Some(
                 strip
@@ -363,6 +439,7 @@ impl FunctionEditor {
         let owner = self.owner.clone();
         let address = panel.address.clone();
         let focus = self.focus.clone();
+        let panel = cx.weak_entity();
         let rows = uniform_list(
             ("track-options", picker.selected),
             items.len(),
@@ -372,6 +449,7 @@ impl FunctionEditor {
                         let item = items[i].clone();
                         let (owner, address, focus) =
                             (owner.clone(), address.clone(), focus.clone());
+                        let panel = panel.clone();
                         let detail = item.detail.clone();
                         let hint = if detail.is_empty() {
                             item.name.clone()
@@ -409,6 +487,9 @@ impl FunctionEditor {
                             })
                             .on_click(move |_, w, cx| {
                                 w.focus(&focus, cx);
+                                let _ = panel.update(cx, |this, cx| {
+                                    this.dismiss_add(w, cx);
+                                });
                                 item.action.apply(&owner, &address, w, cx);
                             })
                     })

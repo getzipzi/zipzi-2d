@@ -51,6 +51,7 @@ pub(crate) struct FunctionTabs {
     pub(crate) mode: TargetMode,
     setup_values: Arguments,
     character_values: Arguments,
+    pub(super) parameter_rows: std::collections::HashMap<String, super::ParameterRowSelection>,
     pub(crate) preview_cursor: Option<f32>,
 }
 
@@ -383,7 +384,7 @@ impl Editor {
             return None;
         };
         let model = doc.model();
-        Some(doc.authoring_input_value(model.parameter(axis)?))
+        Some(doc.parameter_edit_input(model.parameter(axis)?))
     }
 
     pub fn current_function_name(&self) -> Option<String> {
@@ -582,6 +583,9 @@ impl Editor {
         }
         s.document.open_parameter_timeline(axis)?;
         s.document.tabs.activate_character(axis, &name);
+        if !follow_motion {
+            s.document.restore_parameter_rows(axis)?;
+        }
         s.invalidate_scene();
         Ok(())
     }
@@ -646,6 +650,13 @@ impl Editor {
     /// K fills the selected visible channels in one draft. The diamond button
     /// remains a separate toggle. Resolve the full selection before writing.
     pub fn key_function_selection(&mut self, doc: DocumentId) -> Result<()> {
+        if self.edit_target() == EditTarget::Character && self.call_key_selection().is_none() {
+            let view = self
+                .document()
+                .and_then(crate::Document::parameter_timeline)
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            return self.key_parameter_rows(doc, view.source());
+        }
         if matches!(
             self.edit_target(),
             EditTarget::Character | EditTarget::Definition
@@ -660,14 +671,21 @@ impl Editor {
             .timeline_view()
             .ok_or_else(|| anyhow!("Select a function"))?;
         let rows = self
-            .timeline_rows()
+            .timeline_visible_rows()
             .ok_or_else(|| anyhow!("Select a channel"))?;
         let mut writes = Vec::new();
+        let mut selected = false;
         let mut seen = std::collections::HashSet::new();
         for row in rows.iter().filter(|row| view.channels.contains(&row.id)) {
             let Some(channel) = &row.channel else {
                 continue;
             };
+            selected = true;
+            if self.motion_field_key_at_head_for_track(channel, row.track_id.as_deref())
+                == Some(true)
+            {
+                continue;
+            }
             let write =
                 self.motion_field_command_for_track(channel, row.track_id.as_deref(), None)?;
             let source = match &write {
@@ -678,7 +696,10 @@ impl Editor {
                 writes.push(write);
             }
         }
-        ensure!(!writes.is_empty(), "Select a writable channel");
+        ensure!(selected, "Select a writable channel");
+        if writes.is_empty() {
+            return Ok(());
+        }
         self.execute_timeline(doc, super::TimelineCommand::WriteSelection(writes))
     }
 
@@ -789,6 +810,9 @@ impl Editor {
             .entries
             .retain(|t| t.definition != definition);
         session.document.tabs.recent.retain(|id| id != definition);
+        if let Some(axis) = definition.strip_prefix("parameter/") {
+            session.document.tabs.parameter_rows.remove(axis);
+        }
         session
             .document
             .tabs

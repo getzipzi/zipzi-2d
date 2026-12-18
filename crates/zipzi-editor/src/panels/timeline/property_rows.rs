@@ -1,0 +1,195 @@
+//! Direct scalar applications share the parameter ruler and key selection
+//! with ordinary shapes. A plot retains the existing curve gesture owner.
+use super::{calls::Address, control_functions::grid_row, *};
+use crate::ui::keyframe_mark::KeyframeMark;
+use zipzi_core::{function::FunctionDef, state::DocumentState};
+use zipzi_editor_core::ParameterTimeline;
+
+impl FunctionEditor {
+    pub(super) fn parameter_property_rows(
+        &self,
+        channels: &mut Channels,
+        model: &DocumentState,
+        at: &Address,
+        view: &ParameterTimeline,
+        cx: &Context<Self>,
+    ) {
+        if channels.inspector {
+            return;
+        }
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let Some(doc) = host.read(cx).editor.document() else {
+            return;
+        };
+        let Some(program) = model.function_program() else {
+            return;
+        };
+        for row in view.properties.iter() {
+            let Some(FunctionDef::Curve(curve)) = program.definition(&row.source) else {
+                continue;
+            };
+            let selected = view.property_selected(row);
+            let writable = !view.linked_preview
+                && row.local
+                && row
+                    .property
+                    .channel
+                    .object()
+                    .is_some_and(|o| doc.ensure_editable(&[o]).is_ok());
+            let stored = std::iter::once(&curve.initial)
+                .chain(curve.segments.iter().map(|s| &s.end))
+                .any(|k| k.time == view.cursor);
+            let last = stored && curve.segments.is_empty();
+            let hint = if last {
+                t!("timeline.last_property_key")
+            } else if stored {
+                t!("parameter.delete_keyform")
+            } else {
+                t!("parameter.add_keyform")
+            };
+            let id = row.id();
+            let panel = self.id;
+            let source = view.source();
+            let document = at.document;
+            let focus = self.focus.clone();
+            let owner = self.owner.clone();
+            let disconnect = row.property.address.clone();
+            let label = row.property.name.clone();
+            let widget = cx.weak_entity();
+            let key = Button::new(SharedString::from(format!(
+                "property-key-{}",
+                row.application
+            )))
+            .ghost()
+            .xsmall()
+            .size(compact::rem(compact::NUMBER_CONTROL))
+            .p_0()
+            .icon(KeyframeMark::from(Some(stored)).icon())
+            .accessibility_label(hint.clone().into_owned())
+            .tooltip(hint)
+            .disabled(!writable)
+            .on_click(move |_, w, cx| {
+                w.focus(&focus, cx);
+                if last {
+                    let Ok(Some(plan)) = owner.update(cx, |o, cx| {
+                        if !o.prepare_property_inputs(document, w, cx)
+                            || o.editor.active_id() != Some(document)
+                        {
+                            return None;
+                        }
+                        let doc = o.editor.document()?;
+                        if doc.parameter_timeline()?.source() != source {
+                            return None;
+                        }
+                        match doc.plan_function(zipzi_core::function::FunctionEdit::SetProperty {
+                            address: disconnect.clone(),
+                            source: None,
+                        }) {
+                            Ok(plan) => Some(plan),
+                            Err(e) => {
+                                o.complete_edit(Err(e), cx);
+                                None
+                            }
+                        }
+                    }) else {
+                        return;
+                    };
+                    let _ = widget.update(cx, |this, cx| {
+                        this.dismiss_add(w, cx);
+                        this.parameter_removal =
+                            Some(Rc::new(super::parameter_axis::Removal::Disconnect {
+                                source,
+                                row: id.clone(),
+                                label: label.clone(),
+                                plan,
+                            }));
+                        cx.notify();
+                    });
+                    return;
+                }
+                let _ = owner.update(cx, |o, cx| {
+                    if !o.prepare_property_inputs(document, w, cx) {
+                        return;
+                    }
+                    if let Some(b) = o.editor.timeline_binding(panel) {
+                        o.editor.set_call_key_selection(b, None);
+                    }
+                    let result =
+                        o.editor
+                            .toggle_parameter_property_key(document, source, id.clone());
+                    o.complete_edit(result, cx);
+                });
+            });
+            let id = row.id();
+            let focus = self.focus.clone();
+            let owner = self.owner.clone();
+            let name = &row.property.name;
+            let line = grid_row(ROW)
+                .id(SharedString::from(format!(
+                    "property-row-{}",
+                    row.application
+                )))
+                .test_support()
+                .aria_selected(selected)
+                .w_full()
+                .gap_1()
+                .pr_1()
+                .when(selected, |line| line.bg(cx.theme().primary.opacity(0.16)))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .child(name.clone())
+                        .on_mouse_down(MouseButton::Left, move |event, w, cx| {
+                            w.focus(&focus, cx);
+                            let _ = owner.update(cx, |o, cx| {
+                                if let Some(b) = o.editor.timeline_binding(panel) {
+                                    o.editor.set_call_key_selection(b, None);
+                                }
+                                let result = o.editor.select_parameter_row(
+                                    document,
+                                    source,
+                                    id.clone(),
+                                    event.modifiers.shift,
+                                );
+                                o.complete_edit(result, cx);
+                            });
+                        }),
+                )
+                .when(!writable, |line| {
+                    line.child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
+                })
+                .children(
+                    writable
+                        .then(|| {
+                            function_curve::tools(
+                                self.owner.clone(),
+                                at,
+                                &row.source,
+                                curve,
+                                1.,
+                                true,
+                                cx,
+                            )
+                        })
+                        .flatten(),
+                )
+                .child(key);
+            channels.track(name, line, || {
+                self.curve_track(
+                    at,
+                    &row.source,
+                    curve,
+                    row.property.range,
+                    writable,
+                    None,
+                    &self.view,
+                    cx,
+                )
+            });
+        }
+    }
+}

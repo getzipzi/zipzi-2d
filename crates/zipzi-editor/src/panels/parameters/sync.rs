@@ -31,16 +31,7 @@ impl ParametersPanel {
                 doc.map_or_else(Vec::new, |doc| doc.parameters()),
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
-                doc.map(|doc| {
-                    (
-                        owner.editor.workspace_selection().to_vec(),
-                        if self.animation {
-                            None
-                        } else {
-                            doc.context().active_binding.clone()
-                        },
-                    )
-                }),
+                doc.map(|_| owner.editor.workspace_selection().to_vec()),
             )
         };
         let structure_changed = self.document_id != document_id
@@ -467,10 +458,7 @@ impl ParametersPanel {
     fn refresh_binding_hints(&mut self, owner: &Entity<EditorView>, cx: &mut Context<Self>) {
         if let Some(doc) = owner.read(cx).editor.document() {
             let index = doc.object_index();
-            let selection = self
-                .visual_selection
-                .as_ref()
-                .map_or(&[][..], |(targets, _)| targets.as_slice());
+            let selection = self.visual_selection.as_deref().unwrap_or_default();
             for row in &mut self.rows {
                 let bindings = index.parameter(&row.parameter.id);
                 let summary = format!(

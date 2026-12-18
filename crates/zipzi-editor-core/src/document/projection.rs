@@ -132,13 +132,7 @@ impl Document {
                     minimum: parameter.minimum,
                     maximum: parameter.maximum,
                     default_value: parameter.default_value,
-                    value: self
-                        .session
-                        .preview_values()
-                        .get(id)
-                        .copied()
-                        .unwrap_or(parameter.default_value)
-                        .clamp(parameter.minimum, parameter.maximum),
+                    value: self.parameter_edit_input(parameter),
                     decimal_places: parameter.decimal_places.clamp(0, 9) as usize,
                 })
             })
@@ -305,7 +299,6 @@ impl Document {
                 .iter()
                 .map(|target| target.id.as_str())
                 .collect::<Vec<_>>(),
-            self.context.active_binding.as_ref(),
         )
     }
 
@@ -318,13 +311,12 @@ impl Document {
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>();
-        self.parameter_visuals_for_selection(&targets, None)
+        self.parameter_visuals_for_selection(&targets)
     }
 
     fn parameter_visuals_for_selection(
         &self,
         targets: &[&str],
-        active_binding: Option<&crate::ObjectRef>,
     ) -> Arc<HashMap<String, ParameterVisual>> {
         let view = self.view();
         let model = view.model();
@@ -334,7 +326,7 @@ impl Document {
             cache.base = Arc::new(build_parameter_visuals(model));
             cache.selected = None;
         }
-        if targets.is_empty() && active_binding.is_none() {
+        if targets.is_empty() {
             return cache.base.clone();
         }
         if let Some(selection) = &cache.selected
@@ -343,7 +335,6 @@ impl Document {
                 .iter()
                 .map(String::as_str)
                 .eq(targets.iter().copied())
-            && selection.active_binding.as_ref() == active_binding
         {
             return selection.visuals.clone();
         }
@@ -356,32 +347,17 @@ impl Document {
                     .iter()
                     .filter(|id| selected_targets.contains(id.as_str()))
                     .count();
+                for grid in &mut key.grids {
+                    grid.selected = selected_targets.contains(grid.target.as_ref());
+                    grid.selection_size = selected_targets.len();
+                }
                 key.selected = count > 0;
                 key.partial = count > 0 && count < selected_targets.len();
-            }
-        }
-        let index = active_binding.map(|_| view.object_index());
-        if let Some(b) = active_binding.and_then(|r| index.as_ref()?.binding(r)) {
-            for axis in &b.axes {
-                if let Some(v) = visuals.get_mut(&axis.parameter_id) {
-                    v.keys = axis
-                        .keys
-                        .iter()
-                        .map(|&value| ParameterKey {
-                            value,
-                            selected: true,
-                            partial: false,
-                            targets: vec![b.target.id.clone()],
-                            base: false,
-                        })
-                        .collect();
-                }
             }
         }
         let visuals = Arc::new(visuals);
         cache.selected = Some(SelectedParameterVisuals {
             targets: targets.iter().map(|&target| target.to_owned()).collect(),
-            active_binding: active_binding.cloned(),
             visuals: visuals.clone(),
         });
         visuals
@@ -390,7 +366,6 @@ impl Document {
     pub fn parameter_keyform_availability(
         &self,
         parameter_id: &str,
-        current: f32,
     ) -> ParameterKeyformAvailability {
         use crate::ObjectKind::{Bone, Deformer, Mesh, MeshBinding, Part, SceneBinding};
         use ParameterKeyformAvailability::*;
@@ -413,7 +388,13 @@ impl Document {
         }
 
         let grid = self.keyform_grid_selection(parameter_id);
-        let current = grid.as_ref().map_or(current, |view| view.cursor);
+        let current = if let Some(axis) = &grid {
+            axis.cursor
+        } else if let Ok(value) = self.keyform_coordinate(model, parameter) {
+            value
+        } else {
+            return Unavailable;
+        };
         let content = model.content_id();
         let mut coverage = self.projections.parameter_keyforms.lock().unwrap();
         if coverage.content != Some(content)
@@ -423,6 +404,7 @@ impl Document {
             let index = view.object_index();
             let endpoints = [parameter.minimum, parameter.maximum];
             let midpoint = endpoints[0] + (endpoints[1] - endpoints[0]) / 2.;
+            let mut requires_review = false;
             let axes: Vec<_> = targets
                 .iter()
                 .map(|&target| {
@@ -435,10 +417,12 @@ impl Document {
                                 && &binding.target == target
                         })
                         .and_then(|binding| {
-                            binding
+                            let axis = binding
                                 .axes
                                 .iter()
-                                .find(|axis| axis.parameter_id == parameter_id)
+                                .find(|axis| axis.parameter_id == parameter_id)?;
+                            requires_review |= binding.axes.len() > 1 || axis.keys.len() == 1;
+                            Some(axis)
                         })
                         .map(|axis| axis.keys.clone())
                 })
@@ -447,6 +431,7 @@ impl Document {
                 content: Some(content),
                 parameter: parameter_id.to_owned(),
                 targets: targets.into_iter().cloned().collect(),
+                requires_review,
                 endpoints_present: axes.iter().all(|axis| {
                     axis.as_ref()
                         .is_some_and(|keys| endpoints.iter().all(|key| keys.contains(key)))
@@ -470,10 +455,11 @@ impl Document {
                         || (view.selected_rows.len() < coverage.axes.len()
                             && covered != coverage.axes.len())
                 }),
-            delete_current: covered != 0,
+            delete_current: covered != 0 && !coverage.requires_review,
+            requires_review: coverage.requires_review,
             add_endpoints: !coverage.endpoints_present,
             add_three: !(coverage.endpoints_present && coverage.midpoints_present),
-            delete_all: coverage.axes.iter().any(Option::is_some),
+            delete_all: !coverage.requires_review && coverage.axes.iter().any(Option::is_some),
         }
     }
 
@@ -493,12 +479,14 @@ impl Document {
 }
 
 pub enum ParameterKeyformAvailability {
+    Unavailable,
     SelectParameter,
     NormalOnly,
     SelectTarget,
     Actions {
         add_current: bool,
         delete_current: bool,
+        requires_review: bool,
         add_endpoints: bool,
         add_three: bool,
         delete_all: bool,
@@ -511,6 +499,7 @@ pub(super) struct KeyformCoverage {
     parameter: String,
     targets: Vec<crate::ObjectRef>,
     axes: Vec<Option<Vec<f32>>>,
+    requires_review: bool,
     endpoints_present: bool,
     midpoints_present: bool,
 }
@@ -524,8 +513,50 @@ pub(super) struct ParameterVisualCache {
 
 struct SelectedParameterVisuals {
     targets: Vec<String>,
-    active_binding: Option<crate::ObjectRef>,
     visuals: Arc<HashMap<String, ParameterVisual>>,
+}
+
+impl ParameterVisual {
+    /// Join by binding before combining coordinates. Only actual grid points
+    /// are clickable, even if independent bindings happen to share a target.
+    pub fn joint_keys(&self, vertical: &Self) -> Vec<ParameterGridPoint> {
+        use std::collections::{BTreeMap, HashSet};
+        let mut columns = HashMap::new();
+        for (x, key) in self.keys.iter().enumerate() {
+            for grid in &key.grids {
+                columns
+                    .entry(&grid.binding)
+                    .or_insert_with(Vec::new)
+                    .push(x);
+            }
+        }
+        let mut points = BTreeMap::new();
+        for (y, key) in vertical.keys.iter().enumerate() {
+            for grid in &key.grids {
+                let Some(xs) = columns.get(&grid.binding) else {
+                    continue;
+                };
+                for &x in xs {
+                    let (size, targets) = points
+                        .entry((x, y))
+                        .or_insert_with(|| (grid.selection_size, HashSet::new()));
+                    if grid.selected {
+                        targets.insert(grid.target.as_ref());
+                    }
+                    debug_assert_eq!(*size, grid.selection_size);
+                }
+            }
+        }
+        points
+            .into_iter()
+            .map(|((x, y), (size, targets))| ParameterGridPoint {
+                x: self.keys[x].value,
+                y: vertical.keys[y].value,
+                selected: !targets.is_empty(),
+                partial: !targets.is_empty() && targets.len() < size,
+            })
+            .collect()
+    }
 }
 
 fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVisual> {
@@ -544,7 +575,12 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
             ))
         })
         .collect();
-    let mut add_axis = |parameter_id: &str, values: &[f32], target: &str, base: Option<f32>| {
+    let mut add_axis = |parameter_id: &str,
+                        values: &[f32],
+                        target: &str,
+                        base: Option<f32>,
+                        grid: Option<&ParameterGridSource>,
+                        property: Option<&str>| {
         if let Some(visual) = visuals.get_mut(parameter_id) {
             for &value in values {
                 if let Some(key) = visual.keys.iter_mut().find(|key| key.value == value) {
@@ -552,6 +588,9 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                         key.targets.push(target.to_owned());
                     }
                     key.base |= base == Some(value);
+                    key.grids.extend(grid.cloned());
+                    key.shape |= property.is_none();
+                    key.properties.extend(property.map(str::to_owned));
                 } else {
                     visual.keys.push(ParameterKey {
                         value,
@@ -559,29 +598,74 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                         partial: false,
                         targets: vec![target.to_owned()],
                         base: base == Some(value),
+                        grids: grid.cloned().into_iter().collect(),
+                        shape: property.is_none(),
+                        properties: property.map(str::to_owned).into_iter().collect(),
                     });
                 }
             }
         }
     };
+    let joint = |kind, id: &str, target: &str, dimensions: usize| {
+        (dimensions > 1).then(|| ParameterGridSource {
+            binding: Arc::new(crate::ObjectRef::new(kind, id)),
+            target: target.into(),
+            selected: false,
+            selection_size: 0,
+        })
+    };
     for id in model.binding_order() {
         if let Some(binding) = model.binding(id) {
+            let grid = joint(
+                crate::ObjectKind::MeshBinding,
+                id,
+                &binding.mesh_id,
+                binding.axes.len(),
+            );
             for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, &binding.mesh_id, None);
+                add_axis(
+                    &axis.parameter_id,
+                    &axis.keys,
+                    &binding.mesh_id,
+                    None,
+                    grid.as_ref(),
+                    None,
+                );
             }
         }
     }
     for id in model.scene_binding_order() {
         if let Some(binding) = model.scene_binding(id) {
+            let grid = joint(
+                crate::ObjectKind::SceneBinding,
+                id,
+                binding.target_id(),
+                binding.axes.len(),
+            );
             for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, binding.target_id(), None);
+                add_axis(
+                    &axis.parameter_id,
+                    &axis.keys,
+                    binding.target_id(),
+                    None,
+                    grid.as_ref(),
+                    None,
+                );
             }
         }
     }
     for id in model.glue_order() {
         if let Some(binding) = model.glue(id).and_then(|glue| glue.binding.as_ref()) {
+            let grid = joint(crate::ObjectKind::GlueBinding, id, id, binding.axes.len());
             for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, id, None);
+                add_axis(
+                    &axis.parameter_id,
+                    &axis.keys,
+                    id,
+                    None,
+                    grid.as_ref(),
+                    None,
+                );
             }
         }
     }
@@ -594,8 +678,32 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
                     &table.keys,
                     &binding.target_id,
                     table.keys.get(table.base_key_idx).copied(),
+                    None,
+                    None,
                 );
             }
+        }
+    }
+    if let Some(program) = model.function_program() {
+        for row in crate::timeline::projected_properties(model, None) {
+            let Some(target) = row.property.channel.object() else {
+                continue;
+            };
+            let Some(zipzi_core::function::FunctionDef::Curve(c)) = program.definition(&row.source)
+            else {
+                continue;
+            };
+            let times = std::iter::once(c.initial.time)
+                .chain(c.segments.iter().map(|s| s.end.time))
+                .collect::<Vec<_>>();
+            add_axis(
+                &row.axis,
+                &times,
+                &target.id,
+                None,
+                None,
+                Some(&row.property.name),
+            );
         }
     }
     for visual in visuals.values_mut() {

@@ -37,7 +37,9 @@ impl FunctionEditor {
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.dismiss_add(window, cx) {
+                if event.keystroke.key == "escape"
+                    && (this.dismiss_parameter_removal(window, cx) || this.dismiss_add(window, cx))
+                {
                     cx.stop_propagation();
                     return;
                 }
@@ -96,7 +98,10 @@ impl FunctionEditor {
                         return;
                     }
                     use zipzi_editor_core::CommandId::{CancelProperty, CommitProperty};
-                    if action.id == CancelProperty && this.dismiss_add(window, cx) {
+                    if action.id == CancelProperty
+                        && (this.dismiss_parameter_removal(window, cx)
+                            || this.dismiss_add(window, cx))
+                    {
                         cx.stop_propagation();
                         return;
                     }
@@ -142,7 +147,7 @@ impl FunctionEditor {
             )
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    if this.dismiss_add(window, cx) {
+                    if this.dismiss_parameter_removal(window, cx) || this.dismiss_add(window, cx) {
                         cx.stop_propagation();
                     } else if this.allowed(window, cx) && this.interaction.is_some() {
                         this.cancel(window, cx);
@@ -427,7 +432,11 @@ impl Render for FunctionEditor {
         {
             self.add_panel = None;
         }
+        if self.view.connections || editor.edit_target() != EditTarget::Character {
+            self.parameter_removal = None;
+        }
         let Some(active) = editor.function_projection() else {
+            self.parameter_removal = None;
             self.view.connections = false;
             self.axis = None;
             self.visible_rows = Arc::from([]);
@@ -560,6 +569,7 @@ impl Render for FunctionEditor {
         let toolbar = toolbar.children(self.editing_tools(channels.add, primary, window, cx));
         panel = panel
             .child(toolbar)
+            .children(self.parameter_removal_strip(cx))
             .children(self.add_strip(channels.add_actions, cx))
             .children(self.source_bar(channels.context, cx))
             .children(link)

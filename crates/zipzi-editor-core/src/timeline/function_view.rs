@@ -32,6 +32,7 @@ pub(crate) struct ParameterAxis {
 }
 
 struct GridRows {
+    properties: Arc<[super::ParameterPropertyRow]>,
     revision: u64,
     rows: Arc<[GridRow]>,
     by_mesh: HashMap<String, Vec<usize>>,
@@ -105,9 +106,13 @@ pub struct ParameterTimeline {
     /// Public input and linked result remain independent of the grid cursor.
     pub linked_cursor: f32,
     pub input_cursor: f32,
+    /// Resolved value before restoring the editable endpoint of a repeat axis.
+    pub evaluated_cursor: f32,
     pub controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pub cursor: f32,
     pub rows: Arc<[GridRow]>,
+    pub properties: Arc<[super::ParameterPropertyRow]>,
+    pub(super) selected_properties: Vec<super::ParameterRowId>,
     pub selected: Option<usize>,
     pub(crate) selected_rows: Vec<usize>,
     pub fixed_names: BTreeMap<String, String>,
@@ -123,6 +128,7 @@ pub struct ParameterTimelineSource {
     pub(crate) version: zipzi_sdk::Version,
     preview_revision: u64,
     selection_revision: u64,
+    row_revision: u64,
     linked: bool,
 }
 impl ParameterTimeline {
@@ -291,6 +297,11 @@ impl Document {
             version: self.session.version(),
             preview_revision: self.preview_revision(),
             selection_revision: self.context().selection_revision,
+            row_revision: self
+                .tabs
+                .parameter_rows
+                .get(&session.parameter)
+                .map_or(0, |r| r.revision),
             linked: session.linked_preview,
         })
     }
@@ -312,8 +323,24 @@ impl Document {
         let snapshot = self.view();
         let model = snapshot.model();
         let parameter = model.parameter(&session.parameter)?;
-        let input_cursor = self.authoring_input_value(parameter);
-        let (values, controls) = self.authoring_parameters(model).ok()?;
+        let input_cursor = self.parameter_edit_input(parameter);
+        let (mut values, controls) = self.authoring_parameters(model).ok()?;
+        let evaluated_cursor = values[&session.parameter];
+        // A fixed axis is just as much part of the authored cell address as
+        // the horizontal one. Do not replace a linked result with its input.
+        if !session.linked_preview {
+            for (id, value) in &mut values {
+                let p = model.parameter(id)?;
+                if p.repeat
+                    && !self.shape_slice().contains_key(id)
+                    && !controls
+                        .as_ref()
+                        .is_some_and(|f| f.contributions.iter().any(|c| c.parameter == *id))
+                {
+                    *value = self.parameter_edit_input(p);
+                }
+            }
+        }
         let mut cache = session.rows.lock().ok()?;
         if cache
             .as_ref()
@@ -383,6 +410,11 @@ impl Document {
                 by_mesh.entry(row.mesh.id.clone()).or_default().push(index);
             }
             *cache = Some(GridRows {
+                properties: super::parameter_properties::projected_properties(
+                    model,
+                    Some(&session.parameter),
+                )
+                .into(),
                 revision: source.version.revision,
                 rows: rows.into(),
                 by_mesh,
@@ -408,6 +440,27 @@ impl Document {
                 }
             })
             .collect();
+        let properties = cached.properties.clone();
+        let mut selected_properties = Vec::new();
+        if let Some(selected) = self.tabs.parameter_rows.get(&session.parameter)
+            && selected.selection_revision == source.selection_revision
+        {
+            selected_rows = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| {
+                    selected
+                        .ids
+                        .contains(&super::ParameterRowId::Grid(r.binding.clone()))
+                        .then_some(i)
+                })
+                .collect();
+            selected_properties = properties
+                .iter()
+                .map(|r| r.id())
+                .filter(|id| selected.ids.contains(id))
+                .collect();
+        }
         selected_rows.sort_unstable();
         let selected = selected_rows
             .first()
@@ -452,6 +505,7 @@ impl Document {
                 fixed,
             },
             input_cursor,
+            evaluated_cursor,
             linked_preview: session.linked_preview,
             isolated: self.shape_slice().contains_key(&session.parameter),
             linked_cursor: controls
@@ -469,9 +523,73 @@ impl Document {
             rows,
             selected,
             selected_rows,
+            properties,
+            selected_properties,
             fixed_names,
             source,
             samples,
+        })
+    }
+}
+
+/// A removal is a horizontal axis sample, never the cell under the playhead.
+/// Keep the exact sample IDs and the entire originating selection for review.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GridSampleRemoval {
+    pub(crate) source: ParameterTimelineSource,
+    pub(crate) rows: Vec<GridSampleChange>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GridSampleChange {
+    pub(crate) target: ObjectRef,
+    pub(crate) binding: ObjectRef,
+    pub(crate) sample: String,
+    pub label: String,
+    pub before: usize,
+    pub after: usize,
+}
+
+impl GridSampleRemoval {
+    pub fn changes(&self) -> &[GridSampleChange] {
+        &self.rows
+    }
+
+    pub fn removed_count(&self) -> usize {
+        self.rows.iter().map(|row| row.before - row.after).sum()
+    }
+}
+
+impl ParameterTimeline {
+    pub fn removal_at_cursor(&self) -> Option<GridSampleRemoval> {
+        if self.linked_preview || self.selected_rows.is_empty() {
+            return None;
+        }
+        let rows = self
+            .selected_rows
+            .iter()
+            .map(|&i| {
+                let row = &self.rows[i];
+                let axis = &row.axes[row.horizontal];
+                // Removing the last point changes dimensionality and needs an
+                // explicit reduction choice. Never infer one from a delete click.
+                if row.extracted || axis.samples.len() < 2 {
+                    return None;
+                }
+                let sample = axis.samples.iter().find(|s| s.value == self.cursor)?;
+                Some(GridSampleChange {
+                    target: row.mesh.clone(),
+                    binding: ObjectRef::new(ObjectKind::MeshBinding, &row.binding),
+                    sample: sample.id.clone(),
+                    label: row.label.clone(),
+                    before: row.size,
+                    after: row.size - row.size / axis.samples.len(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(GridSampleRemoval {
+            source: self.source,
+            rows,
         })
     }
 }

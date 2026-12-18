@@ -59,7 +59,7 @@ impl ParametersPanel {
                 return;
             };
             let index = document.object_index();
-            let context = document.context();
+            let selection = owner.editor.workspace_selection();
             // Paths start at the parameter and its binding, followed by the
             // directly bound ancestor and its descendants. Prefer the primary
             // selection's shortest path when several selected objects qualify.
@@ -67,13 +67,8 @@ impl ParametersPanel {
                 .parameter(parameter_id)
                 .indirect
                 .iter()
-                .filter(|path| context.selections.contains(&path.target))
-                .min_by_key(|path| {
-                    (
-                        context.selection.as_ref() != Some(&path.target),
-                        path.path.len(),
-                    )
-                })
+                .filter(|path| selection.contains(&path.target))
+                .min_by_key(|path| (selection.last() != Some(&path.target), path.path.len()))
                 .and_then(|path| {
                     path.path
                         .iter()
@@ -83,7 +78,7 @@ impl ParametersPanel {
             if let Some(target) = target {
                 let result = owner
                     .editor
-                    .execute_for(document_id, EditorCommand::SelectObject(target));
+                    .select_workspace_objects(document_id, vec![target]);
                 owner.complete_edit(result, cx);
             }
         });

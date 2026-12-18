@@ -89,6 +89,27 @@ pub struct ParameterKey {
     /// Direct binding targets; inherited deformer effects are not direct bindings.
     pub targets: Vec<String>,
     pub base: bool,
+    pub shape: bool,
+    pub properties: Vec<String>,
+    // Only joint samples can contribute to the two-axis pad. A target may
+    // have multiple independent bindings, so its ID alone is insufficient.
+    grids: Vec<ParameterGridSource>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ParameterGridSource {
+    binding: Arc<crate::ObjectRef>,
+    target: Arc<str>,
+    selected: bool,
+    selection_size: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParameterGridPoint {
+    pub x: f32,
+    pub y: f32,
+    pub selected: bool,
+    pub partial: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

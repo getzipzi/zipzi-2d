@@ -73,11 +73,41 @@ impl Editor {
             .call_key_selection()
             .ok_or_else(|| anyhow!("Select a curve"))?;
         let source = &selected.source;
+        if self.edit_target() == EditTarget::Character {
+            let doc = self.document().unwrap();
+            let axis = doc
+                .parameter_timeline()
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            ensure!(!axis.linked_preview, "Switch to shape editing first");
+            for row in axis.properties.iter().filter(|r| r.source == *source) {
+                ensure!(row.local, "Open the shared source to edit this property");
+                doc.ensure_editable(&[row
+                    .property
+                    .channel
+                    .object()
+                    .ok_or_else(|| anyhow!("Missing target"))?])?;
+            }
+        }
         let projection = self
             .function_projection()
             .ok_or_else(|| anyhow!("Missing function"))?;
         let view = projection.axis.ok_or_else(|| anyhow!("Missing input"))?;
         let doc = self.document().unwrap();
+        let Some(edit) = self.sample_local_key(&view, source, projection.cursor)? else {
+            return Ok(());
+        };
+        let plan = doc.plan_function(edit)?;
+        self.execute_function(document, &plan)?;
+        Ok(())
+    }
+
+    pub(crate) fn sample_local_key(
+        &self,
+        view: &crate::FunctionView,
+        source: &str,
+        coordinate: f32,
+    ) -> Result<Option<zipzi_core::function::FunctionEdit>> {
+        let doc = self.document().ok_or_else(|| anyhow!("Missing document"))?;
         let model = doc.skeletal_document();
         let program = model
             .function_program()
@@ -97,12 +127,11 @@ impl Editor {
                 == Some(view.axis.id.as_str()),
             "Select the source input"
         );
-        let coordinate = projection.cursor;
         if std::iter::once(&curve.initial)
             .chain(curve.segments.iter().map(|s| &s.end))
             .any(|k| k.time == coordinate)
         {
-            return Ok(());
+            return Ok(None);
         }
         let signature = curve
             .signature
@@ -117,16 +146,14 @@ impl Editor {
         };
         let compiled = CompiledCurve::compile(curve.initial.point(), &curve.segments, fps);
         let value = zipzi_core::curve::sample_motion_curve(&compiled, coordinate, restricted);
-        let plan = doc.plan_function(zipzi_core::function::FunctionEdit::ScalarKey {
-            owner: view.definition,
+        Ok(Some(zipzi_core::function::FunctionEdit::ScalarKey {
+            owner: view.definition.clone(),
             call: edge.id.clone(),
-            axis: view.axis.id,
+            axis: view.axis.id.clone(),
             unit: signature.output,
             coordinate,
             value,
-        })?;
-        self.execute_function(document, &plan)?;
-        Ok(())
+        }))
     }
 
     /// Numeric axes have no clip or TimelineProjection. Use the same document

@@ -414,6 +414,17 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
     let mut doc = Document::open(&path)?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     doc.set_preview_parameter("55000000-0000-4000-8000-000000000001", 1.)?;
+    let model = doc.skeletal_document();
+    let binding = model.binding(&model.binding_order()[0]).unwrap();
+    doc.select_object(ObjectRef::new(ObjectKind::Mesh, &binding.mesh_id))?;
+    assert!(matches!(
+        doc.parameter_keyform_availability(&eye),
+        ParameterKeyformAvailability::Actions {
+            add_current: true,
+            delete_current: false,
+            ..
+        }
+    ));
     doc.open_parameter_timeline(&eye)?;
     let view = doc.parameter_timeline().unwrap();
     assert_eq!((view.input_cursor, view.cursor), (1., 0.6));
@@ -456,6 +467,22 @@ fn an_unlinked_repeat_axis_keeps_its_authored_upper_endpoint() -> anyhow::Result
         .find(|a| a.parameter_id == axis)
         .unwrap();
     assert_eq!(keyed.keys, [1.]);
+    doc.open_parameter_timeline(&axis)?;
+    let view = doc.parameter_timeline().unwrap();
+    assert_eq!(
+        (view.input_cursor, view.cursor, view.evaluated_cursor),
+        (1., 1., 0.)
+    );
+    let row = view.selected.unwrap();
+    assert!(view.has_keyform(row));
+    let cell = view.cell(row).unwrap();
+    let point = cell
+        .coordinates()
+        .iter()
+        .find(|p| p.parameter == axis)
+        .unwrap();
+    assert_eq!(point.value, 1.);
+    assert_eq!(point.sample, keyed.samples[0].id);
     Ok(())
 }
 
@@ -1296,11 +1323,11 @@ fn parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope() -> anyhow:
     let axis = |editor: &Editor| editor.document().unwrap().parameter_timeline().unwrap();
     let before = axis(&editor);
     assert_eq!(before.rows.len(), 1);
-    editor.key_selected_grid_rows(id, &before)?;
+    editor.key_parameter_rows(id, before.source())?;
     let keyed = axis(&editor);
     assert_eq!(keyed.rows.len(), 1);
     assert!(keyed.has_keyform(0));
-    assert!(editor.key_selected_grid_rows(id, &before).is_err());
+    assert!(editor.key_parameter_rows(id, before.source()).is_err());
     editor.execute(EditorCommand::Undo)?;
     assert!(!axis(&editor).has_keyform(0));
 
@@ -1316,5 +1343,205 @@ fn parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope() -> anyhow:
     let restored = axis(&editor);
     assert_eq!(restored.rows.len(), 1);
     assert!(!restored.has_keyform(0));
+    Ok(())
+}
+
+#[test]
+fn pad_keys_follow_real_slices_after_insert_and_undo() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open("face")?;
+    doc.open_parameter_timeline(X)?;
+    let x = doc.parameter_timeline().unwrap();
+    doc.select_object(x.rows[0].mesh.clone())?;
+    let points = |doc: &Document| {
+        let visuals = doc.parameter_visuals();
+        visuals[X].joint_keys(&visuals[Y])
+    };
+    assert_eq!(points(&doc).len(), 9);
+    doc.set_preview_parameters(&[(X.into(), 0.), (Y.into(), 15.)])?;
+    let plan = doc.parameter_timeline().unwrap().cell(0).unwrap();
+    assert_eq!(plan.new_size(), 12);
+    doc.write_grid_cell(&plan, None)?;
+    let updated = points(&doc);
+    assert_eq!(updated.len(), 12);
+    assert_eq!(
+        updated
+            .iter()
+            .filter(|p| p.y == 15. && p.selected && !p.partial)
+            .count(),
+        3
+    );
+    doc.undo()?;
+    assert_eq!(points(&doc).len(), 9);
+    Ok(())
+}
+
+#[test]
+fn independent_property_and_grid_key_in_one_history_step() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open("face")?;
+    let extra = doc.create_parameter(ParameterDraft {
+        runtime_id: "ParamSmile".into(),
+        name: "Smile".into(),
+        ..Default::default()
+    })?;
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let original = axis(&editor);
+    let channel = TimelineChannelId::Parameter(extra);
+    editor.add_parameter_property(id, original.source(), &channel)?;
+    let first = axis(&editor);
+    let row = first
+        .properties
+        .iter()
+        .find(|r| r.property.channel == channel)
+        .unwrap();
+    assert!(first.property_selected(row));
+    let source = row.source.clone();
+    let key_count = |e: &Editor| {
+        let model = e.document().unwrap().skeletal_document();
+        let Some(zipzi_core::function::FunctionDef::Curve(c)) =
+            model.function_program().unwrap().definition(&source)
+        else {
+            panic!()
+        };
+        1 + c.segments.len()
+    };
+    assert_eq!(key_count(&editor), 1);
+    editor.select_parameter_row(
+        id,
+        first.source(),
+        ParameterRowId::Grid(first.rows[0].binding.clone()),
+        true,
+    )?;
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: X.into(),
+        value: 15.,
+    })?;
+    let at = axis(&editor);
+    assert_eq!(at.selected_ids().len(), 2);
+    assert_eq!(at.rows[0].size, 9);
+    let history = editor.document().unwrap().history_lengths();
+    editor.key_function_selection(id)?;
+    assert_eq!(key_count(&editor), 2);
+    assert_eq!(axis(&editor).rows[0].size, 12);
+    editor.key_function_selection(id)?;
+    assert_eq!(
+        editor.document().unwrap().history_lengths(),
+        (history.0 + 1, 0)
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(axis(&editor).rows[0].size, 9);
+    editor.update_function_view(id, |v| v.search = "Smile".into())?;
+    editor.open_character_axis(id, Y)?;
+    let y = axis(&editor);
+    editor.select_parameter_row(
+        id,
+        y.source(),
+        ParameterRowId::Grid(y.rows[0].binding.clone()),
+        false,
+    )?;
+    editor.activate_function_tab(id, &format!("parameter/{X}"))?;
+    assert_eq!(axis(&editor).selected_ids(), at.selected_ids());
+    editor.key_function_selection(id)?;
+    assert_eq!(key_count(&editor), 2);
+    assert_eq!(axis(&editor).rows[0].size, 9);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(key_count(&editor), 1);
+    Ok(())
+}
+
+#[test]
+fn property_picker_resolves_rotation_constraint_and_existing_sources() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::{BoneChannel, ConstraintChannel};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("slider.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )?;
+    let doc = Document::open(&path)?;
+    let state = doc.skeletal_document();
+    let axis = &state.parameter_order()[0];
+    let slider = state.skeletal_constraint_order()[0].clone();
+    let time = TimelineChannelId::Constraint {
+        id: slider.clone(),
+        channel: ConstraintChannel::Time,
+    };
+    let mix = TimelineChannelId::Constraint {
+        id: slider,
+        channel: ConstraintChannel::Mix,
+    };
+    let rotation = TimelineChannelId::Bone {
+        bone_id: state.bone_order()[0].clone(),
+        channel: BoneChannel::Rotation,
+    };
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, axis)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let candidates = |e: &Editor| {
+        e.document()
+            .unwrap()
+            .parameter_property_candidates(&view(e))
+    };
+    assert!(!candidates(&editor).iter().any(|c| c.channel == time));
+    for property in [rotation, mix] {
+        let before = view(&editor);
+        let history = editor.document().unwrap().history_lengths();
+        let available = candidates(&editor);
+        assert!(
+            available.iter().any(|p| p.channel == property),
+            "{available:?}"
+        );
+        editor.add_parameter_property(id, before.source(), &property)?;
+        let current = view(&editor);
+        let row = current
+            .properties
+            .iter()
+            .find(|r| r.property.channel == property)
+            .unwrap();
+        assert!(current.property_selected(row));
+        assert!(row.local);
+        assert!(!candidates(&editor).iter().any(|p| p.channel == property));
+        assert!(
+            editor
+                .add_parameter_property(id, before.source(), &property)
+                .is_err()
+        );
+        assert_eq!(
+            editor.document().unwrap().history_lengths().0,
+            history.0 + 1
+        );
+        let marks = editor.document().unwrap().parameter_visuals();
+        assert!(
+            marks[axis]
+                .keys
+                .iter()
+                .any(|key| key.value == current.cursor
+                    && key.properties.contains(&row.property.name)
+                    && key.selected)
+        );
+        editor.execute(EditorCommand::Undo)?;
+        assert_eq!(view(&editor).properties.len(), before.properties.len());
+    }
+    Ok(())
+}
+
+#[test]
+fn unrelated_axes_have_no_joint_grid_markers() -> anyhow::Result<()> {
+    let (mut doc, _dir) = support::sample_document_with_bound_and_unbound_layers()?;
+    let x = doc.parameters()[0].id.clone();
+    let bound = doc.parameter_visuals()[&x].keys[0].targets[0].clone();
+    let other = doc.layers().into_iter().find(|l| l.id != bound).unwrap().id;
+    let y = doc.create_parameter(ParameterDraft {
+        runtime_id: "SeparateAxis".into(),
+        ..Default::default()
+    })?;
+    doc.select(&other)?;
+    doc.edit_selected_parameter_keyforms(&y, ParameterKeyformAction::AddEndpoints)?;
+    let points = doc.parameter_visuals();
+    assert!(!points[&x].keys.is_empty() && !points[&y].keys.is_empty());
+    assert!(points[&x].joint_keys(&points[&y]).is_empty());
     Ok(())
 }

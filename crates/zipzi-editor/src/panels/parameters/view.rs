@@ -14,6 +14,7 @@ pub(super) struct LinkedPadState {
     pub(super) role: LinkedRole,
     pub(super) top_parameter: ParameterValue,
     pub(super) bottom_parameter: ParameterValue,
+    pub(super) points: Arc<[zipzi_editor_core::ParameterGridPoint]>,
     pub(super) top_visual: ParameterVisual,
     pub(super) bottom_visual: ParameterVisual,
     pub(super) top_slider: Entity<SliderState>,

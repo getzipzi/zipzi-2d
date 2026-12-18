@@ -33,6 +33,16 @@ impl EditorView {
     }
 }
 
+pub(super) enum Removal {
+    Grid(zipzi_editor_core::GridSampleRemoval),
+    Disconnect {
+        source: zipzi_editor_core::ParameterTimelineSource,
+        row: zipzi_editor_core::ParameterRowId,
+        label: String,
+        plan: zipzi_editor_core::EditPreview<zipzi_editor_core::FunctionTarget>,
+    },
+}
+
 pub(super) struct AxisDrag {
     input: Option<ParameterPreviewInput>,
     binding: zipzi_editor_core::TimelineBinding,
@@ -44,22 +54,9 @@ pub(super) struct AxisDrag {
     bounds: Bounds<Pixels>,
 }
 
-fn select_grid(view: &ParameterTimeline, index: usize) -> EditorCommand {
-    let row = &view.rows[index];
-    if view
-        .rows
-        .iter()
-        .any(|other| other.mesh == row.mesh && other.binding != row.binding)
-    {
-        EditorCommand::OpenBinding(ObjectRef::new(ObjectKind::MeshBinding, &row.binding))
-    } else {
-        EditorCommand::SelectObject(row.mesh.clone())
-    }
-}
-
 impl FunctionEditor {
     pub(super) fn character_channels(
-        &self,
+        &mut self,
         channels: &mut Channels,
         document: DocumentId,
         view: &Arc<ParameterTimeline>,
@@ -79,7 +76,16 @@ impl FunctionEditor {
             }
             text
         };
-        let label = if view.linked_preview {
+        let label = if view.evaluated_cursor != view.cursor {
+            format!(
+                "{}   {} {} · {} {}",
+                axis.name,
+                t!("timeline.edit_coordinate"),
+                display(view.cursor),
+                t!("timeline.evaluated_coordinate"),
+                display(view.evaluated_cursor)
+            )
+        } else if view.linked_preview {
             format!(
                 "{}   {} → {}",
                 axis.name,
@@ -98,7 +104,7 @@ impl FunctionEditor {
                 display(view.cursor)
             )
         };
-        let show_grid = !view.rows.is_empty();
+        let show_grid = !view.rows.is_empty() || !view.properties.is_empty();
         let mut bar = super::add::tool_group().child(
             div()
                 .id("function-input-readout")
@@ -166,6 +172,53 @@ impl FunctionEditor {
                     || index.is_locked(&ObjectRef::new(ObjectKind::MeshBinding, &row.binding))
             })
         };
+        let removal = view.removal_at_cursor().filter(|plan| {
+            plan.changes()
+                .iter()
+                .all(|row| channels.matches(&row.label))
+                && !(0..view.rows.len()).any(|i| view.row_selected(i) && locked(i))
+        });
+        if self
+            .parameter_removal
+            .as_deref()
+            .is_some_and(|review| match review {
+                Removal::Grid(plan) => Some(plan) != removal.as_ref(),
+                Removal::Disconnect {
+                    source, row, label, ..
+                } => {
+                    *source != view.source()
+                        || !channels.matches(label)
+                        || view.row_target(row).is_none()
+                }
+            })
+        {
+            self.parameter_removal = None;
+        }
+        if let Some(plan) = removal {
+            let title = format!(
+                "{} {} = {}",
+                t!("timeline.remove_sample"),
+                axis.name,
+                view.cursor
+            );
+            bar = bar.child(
+                compact::header_button(Button::new("grid-remove-sample"))
+                    .label(title.clone())
+                    .tooltip(title)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if !this.allowed(w, cx)
+                            || this.interaction.is_some()
+                            || this.axis_drag.is_some()
+                        {
+                            return;
+                        }
+                        this.dismiss_add(w, cx);
+                        this.parameter_removal = Some(Rc::new(Removal::Grid(plan.clone())));
+                        w.focus(&this.focus, cx);
+                        cx.notify();
+                    })),
+            );
+        }
         if show_grid {
             bar = bar.child(
                 compact::header_button(Button::new("grid-cell-key"))
@@ -173,8 +226,14 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.cell_legend"))
                     .disabled(
                         view.linked_preview
-                            || view.missing_selected_rows().next().is_none()
-                            || view.missing_selected_rows().any(locked),
+                            || (!view.properties.iter().any(|r| {
+                                view.property_selected(r) && channels.matches(&r.property.name)
+                            }) && !view
+                                .missing_selected_rows()
+                                .any(|i| channels.matches(&view.rows[i].label)))
+                            || view
+                                .missing_selected_rows()
+                                .any(|i| channels.matches(&view.rows[i].label) && locked(i)),
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
@@ -203,7 +262,7 @@ impl FunctionEditor {
                 let hollow = view.interpolated_slice(n);
                 let points = view.clone();
                 let click = panel.clone();
-                let target = row.mesh.clone();
+                let target = zipzi_editor_core::ParameterRowId::Grid(row.binding.clone());
                 let samples = view.clone();
                 let stored = view.has_keyform(n);
                 let row_locked = locked(n);
@@ -337,19 +396,15 @@ impl FunctionEditor {
                                 if let Some(b) = owner.editor.timeline_binding(this.id) {
                                     owner.editor.set_call_key_selection(b, None);
                                 }
-                                let select = if event.modifiers.shift {
-                                    let mut list = owner.editor.workspace_selection().to_vec();
-                                    if let Some(i) = list.iter().position(|item| item == &target) {
-                                        list.remove(i);
-                                    } else {
-                                        list.push(target.clone());
-                                    }
-                                    EditorCommand::SelectObjects(list)
-                                } else {
-                                    select_grid(&samples, n)
-                                };
-                                let result =
-                                    owner.editor.execute_for(document, select).and_then(|()| {
+                                let result = owner
+                                    .editor
+                                    .select_parameter_row(
+                                        document,
+                                        samples.source(),
+                                        target.clone(),
+                                        event.modifiers.shift,
+                                    )
+                                    .and_then(|()| {
                                         if let Some(value) = value {
                                             if !samples.linked_preview {
                                                 owner
@@ -587,11 +642,13 @@ impl FunctionEditor {
                     return;
                 }
                 owner.editor.set_call_key_selection(target.binding, None);
-                if view.selected != Some(index) {
-                    if let Err(error) = owner
-                        .editor
-                        .execute_for(document, select_grid(&view, index))
-                    {
+                if view.selected != Some(index) || view.selected_ids().len() != 1 {
+                    if let Err(error) = owner.editor.select_parameter_row(
+                        document,
+                        view.source(),
+                        zipzi_editor_core::ParameterRowId::Grid(view.rows[index].binding.clone()),
+                        false,
+                    ) {
                         owner.complete_edit(Err(error), cx);
                         return;
                     }
@@ -607,8 +664,105 @@ impl FunctionEditor {
                     view = selected;
                 }
             }
-            let result = owner.editor.key_selected_grid_rows(document, &view);
+            let result = owner.editor.key_parameter_rows(document, view.source());
             owner.complete_edit(result, cx);
         });
+    }
+}
+
+impl FunctionEditor {
+    pub(super) fn dismiss_parameter_removal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.parameter_removal.take().is_none() {
+            return false;
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn parameter_removal_strip(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let plan = self.parameter_removal.clone()?;
+        let document = self.target(cx)?.document;
+        let (summary, confirm) = match plan.as_ref() {
+            Removal::Grid(plan) => {
+                let changes = plan
+                    .changes()
+                    .iter()
+                    .map(|row| format!("{}  {} → {}", row.label, row.before, row.after))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let summary = format!(
+                    "{} {} · {}",
+                    t!("timeline.removed_shapes"),
+                    plan.removed_count(),
+                    changes
+                );
+                (summary, t!("timeline.confirm_removal"))
+            }
+            Removal::Disconnect { label, .. } => (
+                format!("{} · {}", label, t!("timeline.last_property_key")),
+                t!("timeline.disconnect_application"),
+            ),
+        };
+        Some(
+            super::add::tool_group()
+                .w_full()
+                .px_2()
+                .h(compact::rem(compact::DOCK_HEADER))
+                .child(div().min_w_0().flex_1().truncate().child(summary.clone()))
+                .child(
+                    compact::header_button(Button::new("grid-remove-cancel"))
+                        .label(t!("timeline.cancel_removal"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.dismiss_parameter_removal(w, cx);
+                        })),
+                )
+                .child(
+                    compact::header_button(Button::new("grid-remove-confirm"))
+                        .label(confirm)
+                        .tooltip(summary)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if !this.allowed(w, cx)
+                                || !this
+                                    .parameter_removal
+                                    .as_ref()
+                                    .is_some_and(|p| Rc::ptr_eq(p, &plan))
+                            {
+                                return;
+                            }
+                            this.dismiss_parameter_removal(w, cx);
+                            let _ = this.owner.update(cx, |owner, cx| {
+                                let result = match plan.as_ref() {
+                                    Removal::Grid(grid) => {
+                                        owner.editor.remove_grid_sample(document, grid)
+                                    }
+                                    Removal::Disconnect {
+                                        source, row, plan, ..
+                                    } => {
+                                        let Some(view) = owner
+                                            .editor
+                                            .document()
+                                            .and_then(|d| d.parameter_timeline())
+                                        else {
+                                            return;
+                                        };
+                                        if *source != view.source()
+                                            || view.row_target(row).is_none()
+                                        {
+                                            return;
+                                        }
+                                        owner.editor.execute_function(document, plan).map(|_| ())
+                                    }
+                                };
+                                owner.complete_edit(result, cx);
+                            });
+                        })),
+                )
+                .into_any_element(),
+        )
     }
 }

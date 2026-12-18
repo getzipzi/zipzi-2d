@@ -2,6 +2,8 @@
 //! never implicitly acquires event cursors or a second constraint solver.
 use super::*;
 mod extract;
+#[cfg(test)]
+mod insertion_tests;
 use crate::document::{MotionCurve, MotionKey, MotionSegment};
 use crate::skeleton::{BoneChannel, Channel};
 use crate::state::ConversionControl;
@@ -1237,11 +1239,47 @@ fn key(
             value,
         };
         writes.record(source, &k.id, time, value)?;
+        let index = segments.partition_point(|s| s.end.time < time);
         if time < curve.initial.time {
-            std::mem::swap(&mut k, &mut curve.initial)
+            std::mem::swap(&mut k, &mut curve.initial);
+            segments.insert(0, MotionSegment::new(k, MotionCurve::Linear {}));
+        } else if index == segments.len() {
+            segments.push(MotionSegment::new(k, MotionCurve::Linear {}));
+        } else {
+            let restricted = matches!(
+                curve.signature.map(|s| s.domain),
+                Some(Domain::Seconds {
+                    restricted_beziers: true,
+                    ..
+                })
+            );
+            if matches!(segments[index].curve, MotionCurve::AutoSmooth {}) {
+                crate::curve::editing::check_auto_insert(
+                    curve.initial.point(),
+                    segments,
+                    index,
+                    &k,
+                    restricted,
+                )?;
+            }
+            let start = index
+                .checked_sub(1)
+                .map_or(curve.initial.point(), |i| segments[i].end.point());
+            let (mut left, mut right) =
+                crate::curve::editing::split(start, &segments[index], k, restricted)?;
+            // A numeric edit can explicitly request a different value than the
+            // sampled split. Translate only the two handles owned by this key.
+            if let (MotionCurve::Bezier { control2, .. }, MotionCurve::Bezier { control1, .. }) =
+                (&mut left.curve, &mut right.curve)
+            {
+                let delta = f64::from(value) - f64::from(left.end.value);
+                for handle in [control2, control1] {
+                    handle.value = (f64::from(handle.value) + delta) as f32;
+                }
+                left.end.value = value;
+            }
+            segments.splice(index..=index, [left, right]);
         }
-        let index = segments.partition_point(|s| s.end.time < k.time);
-        segments.insert(index, MotionSegment::new(k, MotionCurve::Linear {}));
     }
     Ok(())
 }

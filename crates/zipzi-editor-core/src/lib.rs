@@ -58,14 +58,15 @@ pub use document::{
     OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
     PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
     PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterDraft,
-    ParameterExportDiagnostic, ParameterGroupDraft, ParameterGroupOption, ParameterGroupValue,
-    ParameterKey, ParameterKeyformAction, ParameterKeyformAvailability, ParameterManagementError,
-    ParameterValidationError, ParameterValue, ParameterVisual, PathSketch, PathSketchError,
-    PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
-    ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
-    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
-    SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
-    TreeDeletionPlan, TreeDeletionTask, WarpGridPreviewMetrics, unique_name,
+    ParameterExportDiagnostic, ParameterGridPoint, ParameterGroupDraft, ParameterGroupOption,
+    ParameterGroupValue, ParameterKey, ParameterKeyformAction, ParameterKeyformAvailability,
+    ParameterManagementError, ParameterValidationError, ParameterValue, ParameterVisual,
+    PathSketch, PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction,
+    PoseAuthoringCapabilities, ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities,
+    SceneAuthoringCapabilities, SceneContentAuthoringCapabilities, SceneObjectCreationPlan,
+    SceneObjectType, SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation,
+    TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask, WarpGridPreviewMetrics,
+    unique_name,
 };
 pub use document::{OrganizationDestination, ParameterDestination, ReorderPosition};
 pub use editor::{CloseDisposition, EditorCommand, EditorPreview, LoadRequest};

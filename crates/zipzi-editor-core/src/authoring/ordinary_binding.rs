@@ -6,7 +6,6 @@ use zipzi_contract::document::BindingGridEdit;
 use zipzi_contract::document::BindingGridTarget;
 use zipzi_contract::document::GridOperation;
 use zipzi_core::BindingAxisEditing;
-use zipzi_core::function::{CHARACTER_INSTANCE, Target};
 
 #[derive(Clone, Debug)]
 pub enum OrdinaryBindingAction {
@@ -169,20 +168,7 @@ impl Document {
             }
         }
 
-        // An unlinked repeat axis can still be keyed at its upper endpoint.
-        let linked = document.function_applications(CHARACTER_INSTANCE).any(|app| {
-            matches!(&app.target, Target::Control { input_id, .. } if input_id == parameter_id)
-        });
-        let value = if linked {
-            self.property_parameter_values(document)?[parameter_id]
-        } else {
-            self.session
-                .preview_values()
-                .get(parameter_id)
-                .copied()
-                .unwrap_or(parameter.default_value)
-                .clamp(parameter.minimum, parameter.maximum)
-        };
+        let value = self.keyform_coordinate(document, parameter)?;
         let mut edit = source.begin_draft(match action {
             ParameterKeyformAction::AddCurrent => "Add parameter keyform",
             ParameterKeyformAction::DeleteCurrent => "Delete parameter keyform",

@@ -166,7 +166,7 @@ pub struct ParametersPanel {
     document_id: Option<DocumentId>,
     visual_revision: Option<zipzi_core::state::ContentId>,
     link_revision: Option<u64>,
-    visual_selection: Option<(Vec<ObjectRef>, Option<ObjectRef>)>,
+    visual_selection: Option<Vec<ObjectRef>>,
     only_related: bool,
     collapsed_groups: HashSet<Option<String>>,
     layout: ParameterLayout,
@@ -537,11 +537,7 @@ impl ParametersPanel {
                 t!("parameter.keyform_select_parameter").into_owned(),
             );
         };
-        let Some(row) = self
-            .rows
-            .iter()
-            .find(|row| row.parameter.id == parameter_id)
-        else {
+        if !self.rows.iter().any(|row| row.parameter.id == parameter_id) {
             return KeyformToolbarState::unavailable(
                 t!("parameter.keyform_select_parameter").into_owned(),
             );
@@ -567,12 +563,12 @@ impl ParametersPanel {
             return KeyformToolbarState::unavailable(t!("editor.object_locked").into_owned());
         }
         use zipzi_editor_core::ParameterKeyformAvailability::*;
-        let availability =
-            document.parameter_keyform_availability(&parameter_id, row.parameter.value);
+        let availability = document.parameter_keyform_availability(&parameter_id);
         let context = Some((document_id, parameter_id));
         if let Actions {
             add_current,
             delete_current,
+            requires_review,
             add_endpoints,
             add_three,
             delete_all,
@@ -582,18 +578,29 @@ impl ParametersPanel {
                 context,
                 add_current_reason: (!add_current)
                     .then(|| t!("parameter.keyform_add_exists").into_owned()),
-                delete_current_reason: (!delete_current)
-                    .then(|| t!("parameter.keyform_delete_missing").into_owned()),
+                delete_current_reason: (!delete_current).then(|| {
+                    if requires_review {
+                        t!("parameter.keyform_review").into_owned()
+                    } else {
+                        t!("parameter.keyform_delete_missing").into_owned()
+                    }
+                }),
                 add_endpoints_reason: (!add_endpoints)
                     .then(|| t!("parameter.keyform_preset_exists").into_owned()),
                 add_three_reason: (!add_three)
                     .then(|| t!("parameter.keyform_preset_exists").into_owned()),
-                delete_all_reason: (!delete_all)
-                    .then(|| t!("parameter.keyform_delete_all_missing").into_owned()),
+                delete_all_reason: (!delete_all).then(|| {
+                    if requires_review {
+                        t!("parameter.keyform_review").into_owned()
+                    } else {
+                        t!("parameter.keyform_delete_all_missing").into_owned()
+                    }
+                }),
             };
         }
         let mut unavailable = KeyformToolbarState::unavailable(
             match availability {
+                Unavailable => t!("parameter.keyform_unavailable"),
                 SelectParameter => t!("parameter.keyform_select_parameter"),
                 NormalOnly => t!("parameter.keyform_normal_only"),
                 SelectTarget => t!("parameter.keyform_select_target"),
@@ -772,6 +779,7 @@ impl ParametersPanel {
                     },
                     top_parameter: top_row.parameter.clone(),
                     bottom_parameter: bottom_row.parameter.clone(),
+                    points: top_row.visual.joint_keys(&bottom_row.visual).into(),
                     top_visual: top_row.visual.clone(),
                     bottom_visual: bottom_row.visual.clone(),
                     top_slider: top_row.controls.as_ref()?.slider.clone(),

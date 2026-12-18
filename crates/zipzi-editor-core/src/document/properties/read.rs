@@ -2,14 +2,38 @@ use super::*;
 use crate::property::{PropertyAdapter, PropertyDomain};
 
 impl Document {
-    pub(crate) fn authoring_input_value(&self, p: &zipzi_core::Parameter) -> f32 {
-        let requested = self
-            .session
+    pub(crate) fn requested_parameter(&self, p: &zipzi_core::Parameter) -> f32 {
+        self.session
             .preview_values()
             .get(&p.id)
             .copied()
-            .unwrap_or(p.default_value);
-        zipzi_core::evaluation::normalize_authoring_parameter(p, requested)
+            .unwrap_or(p.default_value)
+    }
+
+    pub(crate) fn authoring_input_value(&self, p: &zipzi_core::Parameter) -> f32 {
+        zipzi_core::evaluation::normalize_authoring_parameter(p, self.requested_parameter(p))
+    }
+
+    /// Editing a repeating control at the maximum must address its last
+    /// authored sample. Only the evaluator wraps this input to the minimum.
+    pub(crate) fn parameter_edit_input(&self, p: &zipzi_core::Parameter) -> f32 {
+        self.requested_parameter(p).clamp(p.minimum, p.maximum)
+    }
+
+    pub(crate) fn keyform_coordinate(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        p: &zipzi_core::Parameter,
+    ) -> Result<f32> {
+        use zipzi_core::function::{CHARACTER_INSTANCE, Target};
+        let driven = model.function_applications(CHARACTER_INSTANCE).any(
+            |app| matches!(&app.target, Target::Control { input_id, .. } if input_id == &p.id),
+        );
+        if driven || self.shape_slice().contains_key(&p.id) {
+            Ok(self.property_parameter_values(model)?[&p.id])
+        } else {
+            Ok(self.parameter_edit_input(p))
+        }
     }
 
     /// Property targets and grid cursors use the same resolved coordinates

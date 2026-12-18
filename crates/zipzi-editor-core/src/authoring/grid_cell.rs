@@ -1,7 +1,7 @@
 //! Insert the entire missing slice before changing a field. Every resampling
 //! reads an unmodified surface; only the requested intersection is overwritten.
 use super::*;
-use crate::GridCellEdit;
+use crate::{GridCellEdit, GridSampleRemoval};
 use anyhow::{Result, ensure};
 use zipzi_core::document::BindingGridEdit;
 
@@ -65,17 +65,20 @@ impl Document {
                 && self.context().selection.as_ref() == Some(&plan.row.mesh),
             "The selected mesh changed"
         );
-        self.write_grid_cells(std::slice::from_ref(plan), opacity)
+        self.write_parameter_rows(std::slice::from_ref(plan), opacity, vec![])
     }
 
-    fn write_grid_cells(
+    fn write_parameter_rows(
         &mut self,
         plans: &[GridCellEdit],
         opacity: Option<f32>,
+        edits: Vec<zipzi_core::function::FunctionEdit>,
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
         ensure!(
-            !plans.is_empty() && !self.linked_preview() && !self.has_pending_edit(),
+            (!plans.is_empty() || !edits.is_empty())
+                && !self.linked_preview()
+                && !self.has_pending_edit(),
             "No editable grid selection"
         );
         ensure!(
@@ -95,13 +98,63 @@ impl Document {
                 ObjectRef::new(ObjectKind::MeshBinding, &plan.row.binding),
             ])?;
         }
-        let mut draft = source.begin_draft("Set mesh function key")?;
-        draft.apply(|commands| {
+        self.commit_parameter_edits("Key parameter properties", |commands| {
+            if !edits.is_empty() {
+                commands.edit_function_batch(edits)?;
+            }
             for plan in plans {
                 plan.apply(commands, opacity)?;
             }
             Ok(())
-        })?;
+        })
+    }
+
+    fn remove_grid_sample(&mut self, plan: &GridSampleRemoval) -> Result<OperationResult> {
+        self.ensure_authoring_idle()?;
+        ensure!(
+            !self.has_pending_edit()
+                && self
+                    .parameter_timeline()
+                    .and_then(|v| v.removal_at_cursor())
+                    .as_ref()
+                    == Some(plan),
+            "Axis, selection or grid changed. Review the removal again."
+        );
+        for row in &plan.rows {
+            self.ensure_editable(&[row.target.clone(), row.binding.clone()])?;
+        }
+        self.commit_parameter_edits("Remove parameter sample", |commands| {
+            for row in &plan.rows {
+                commands.edit_binding_grid(
+                    BindingGridEdit::Edit {
+                        owner: row.binding.id.clone(),
+                        operation: zipzi_core::document::GridOperation::DeleteSample {
+                            sample_id: row.sample.clone(),
+                        },
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                let document = commands.read_document()?;
+                ensure!(
+                    document
+                        .binding(&row.binding.id)
+                        .is_some_and(|b| b.keyforms.len() == row.after),
+                    "The resulting grid size differs from the preview"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    fn commit_parameter_edits(
+        &mut self,
+        label: &str,
+        apply: impl FnOnce(&mut zipzi_sdk::Commands<'_>) -> Result<()>,
+    ) -> Result<OperationResult> {
+        let source = self.session.capture_authoring();
+        let mut draft = source.begin_draft(label)?;
+        draft.apply(apply)?;
         let receipt = draft.commit_to(&mut self.session)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
             self.pristine_blank = None;
@@ -113,23 +166,78 @@ impl Document {
 }
 
 impl crate::Editor {
-    pub fn key_selected_grid_rows(
+    pub fn remove_grid_sample(
         &mut self,
         document: crate::DocumentId,
-        view: &crate::ParameterTimeline,
+        plan: &GridSampleRemoval,
     ) -> Result<()> {
         ensure!(
-            self.edit_target() == crate::EditTarget::Character && !view.linked_preview,
+            self.edit_target() == crate::EditTarget::Character,
             "Choose an editable character axis"
         );
         self.ensure_authoring_session(document, "Function")?;
-        let plans = view.selected_cell_edits()?;
-        if plans.is_empty() {
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|doc| doc.remove_grid_sample(plan))
+            .map(|_| ())
+    }
+
+    pub fn key_parameter_rows(
+        &mut self,
+        document: crate::DocumentId,
+        source: crate::ParameterTimelineSource,
+    ) -> Result<()> {
+        ensure!(
+            self.edit_target() == crate::EditTarget::Character,
+            "Choose an editable character axis"
+        );
+        self.ensure_authoring_session(document, "Function")?;
+        let doc = self.document().unwrap();
+        let view = doc
+            .parameter_timeline()
+            .ok_or_else(|| anyhow::anyhow!("Missing parameter axis"))?;
+        ensure!(
+            !view.linked_preview && view.source() == source,
+            "The parameter axis or selection changed"
+        );
+        let search = self
+            .function_view_state()
+            .map_or("", |v| v.search.trim())
+            .to_lowercase();
+        let visible = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
+        let mut plans = vec![];
+        for i in view
+            .missing_selected_rows()
+            .filter(|&i| visible(&view.rows[i].label))
+        {
+            plans.push(
+                view.cell(i)
+                    .ok_or_else(|| anyhow::anyhow!("Invalid grid coordinate"))?,
+            );
+        }
+        let mut edits = vec![];
+        for row in view
+            .properties
+            .iter()
+            .filter(|r| view.property_selected(r) && visible(&r.property.name))
+        {
+            ensure!(row.local, "Open the shared source to edit this property");
+            let object = row
+                .property
+                .channel
+                .object()
+                .ok_or_else(|| anyhow::anyhow!("Missing property target"))?;
+            doc.ensure_editable(&[object])?;
+            if let Some(edit) = self.sample_local_key(&view.context, &row.source, view.cursor)? {
+                edits.push(edit);
+            }
+        }
+        if plans.is_empty() && edits.is_empty() {
             return Ok(());
         }
         self.active_session_mut()
             .unwrap()
-            .execute_authoring(|doc| doc.write_grid_cells(&plans, None))
+            .execute_authoring(|doc| doc.write_parameter_rows(&plans, None, edits))
             .map(|_| ())
     }
 

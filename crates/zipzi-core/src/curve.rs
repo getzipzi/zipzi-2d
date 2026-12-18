@@ -1,6 +1,7 @@
 //! Immutable numeric curves shared by Function sampling and animation playback.
 //! Callers own state, playback clocks, target mixing and publication.
 mod authoring;
+pub mod editing;
 use crate::document::MotionCurve;
 use crate::document::{MotionPoint, MotionSegment, MotionTrack};
 use crate::skeleton::ScalarCurve;
