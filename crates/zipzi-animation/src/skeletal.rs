@@ -204,6 +204,7 @@ fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget
 pub(crate) fn has_rig_calls(document: &DocumentState, motion: &str) -> bool {
     document.function_applications(motion).any(|a| {
         a.target.selection().is_some()
+            || a.target.skeletal_channel().is_some()
             || a.mesh_deform().is_some()
             || matches!(a.target, Target::Timeline { .. })
     })
@@ -270,10 +271,8 @@ impl SkeletalClip {
         let mut meshes: std::collections::HashSet<_> = clip.deforms.keys().collect();
         for a in document.function_applications(&motion.id) {
             match &a.target {
-                Target::Timeline {
-                    channel: TimelineTarget::Scalar { target, channel },
-                } => {
-                    call_targets.insert(a.id.clone(), index(*channel, target)?);
+                t if let Some((target, channel)) = t.skeletal_channel() => {
+                    call_targets.insert(a.id.clone(), index(channel, target)?);
                 }
                 Target::Property {
                     key: PropertyKey::MeshGeometry { mesh },
@@ -546,14 +545,8 @@ impl SkeletalClip {
             Vec::new()
         };
         for (a, s) in &calls {
-            if let (
-                Target::Timeline {
-                    channel: TimelineTarget::Scalar { target, channel },
-                },
-                Some(v),
-            ) = (&a.target, s.scalar())
-            {
-                apply_scalar(&a.id, *channel, target, self.call_targets[&a.id], v);
+            if let (Some((target, channel)), Some(v)) = (a.target.skeletal_channel(), s.scalar()) {
+                apply_scalar(&a.id, channel, target, self.call_targets[&a.id], v);
             }
         }
         use zipzi_core::skeleton::DiscreteWrite;

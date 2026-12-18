@@ -68,7 +68,65 @@ impl PropertyKey {
     }
 }
 
+impl Contribution {
+    pub fn bone(channel: BoneChannel) -> Self {
+        match channel {
+            BoneChannel::ScaleX | BoneChannel::ScaleY => Self::Factor,
+            _ => Self::Offset,
+        }
+    }
+}
 impl Target {
+    pub fn skeletal(object: String, channel: Channel) -> Self {
+        let (key, contribution) = match channel {
+            Channel::Bone(channel) => (
+                PropertyKey::Bone {
+                    bone: object,
+                    channel,
+                },
+                Contribution::bone(channel),
+            ),
+            Channel::Constraint(channel) => (
+                PropertyKey::Constraint {
+                    constraint: object,
+                    channel,
+                },
+                Contribution::Absolute,
+            ),
+            color => (
+                PropertyKey::SlotColor {
+                    slot: object,
+                    channel: SlotColorChannel::from_channel(color).expect("slot color"),
+                },
+                Contribution::Absolute,
+            ),
+        };
+        Self::Property { key, contribution }
+    }
+
+    pub fn skeletal_channel(&self) -> Option<(&String, Channel)> {
+        let Self::Property { key, contribution } = self else {
+            return None;
+        };
+        match key {
+            PropertyKey::Bone { bone, channel }
+                if *contribution == Contribution::bone(*channel) =>
+            {
+                Some((bone, Channel::Bone(*channel)))
+            }
+            PropertyKey::Constraint {
+                constraint,
+                channel,
+            } if *contribution == Contribution::Absolute => {
+                Some((constraint, Channel::Constraint(*channel)))
+            }
+            PropertyKey::SlotColor { slot, channel } if *contribution == Contribution::Absolute => {
+                Some((slot, channel.into_channel()))
+            }
+            _ => None,
+        }
+    }
+
     pub fn mesh_absolute(&self) -> Option<&PropertyKey> {
         match self {
             Self::Property {
@@ -119,23 +177,6 @@ impl Target {
             Self::Motion {
                 channel: MotionTrackTarget::Model { runtime_id },
             } if runtime_id == "Opacity" => K::ModelOpacity,
-            Self::Timeline { channel } => match channel {
-                TimelineTarget::Scalar { target, channel } => match channel {
-                    Channel::Bone(channel) => K::Bone {
-                        bone: target.clone(),
-                        channel: *channel,
-                    },
-                    Channel::Constraint(channel) => K::Constraint {
-                        constraint: target.clone(),
-                        channel: *channel,
-                    },
-                    other => K::SlotColor {
-                        slot: target.clone(),
-                        channel: SlotColorChannel::from_channel(*other)?,
-                    },
-                },
-                _ => return None,
-            },
             _ => return None,
         })
     }

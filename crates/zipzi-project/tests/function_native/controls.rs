@@ -70,7 +70,7 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
     let program = doc.function_snapshot().unwrap();
     let lid = doc
         .function_applications(CHARACTER_INSTANCE)
-        .find(|a| matches!(a.target, Target::Timeline { .. }))
+        .find(|a| a.bone_channel().is_some())
         .unwrap()
         .output_id
         .clone();

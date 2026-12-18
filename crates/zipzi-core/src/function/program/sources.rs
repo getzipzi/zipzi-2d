@@ -332,22 +332,17 @@ impl Index {
                         Target::Motion {
                             channel: MotionTrackTarget::MeshAppearance { .. },
                         } => SourceKind::Shape,
-                        Target::Timeline {
-                            channel:
-                                TimelineTarget::Scalar {
-                                    channel: Channel::Constraint(_),
-                                    ..
-                                },
+                        Target::Property {
+                            key: PropertyKey::Constraint { .. },
+                            ..
                         } => SourceKind::ConstraintInput,
-                        Target::Timeline {
-                            channel:
-                                TimelineTarget::Scalar {
-                                    channel: Channel::Bone(_),
-                                    ..
-                                },
+                        Target::Property {
+                            key: PropertyKey::Bone { .. },
+                            ..
                         } => SourceKind::Bone,
-                        Target::Timeline {
-                            channel: TimelineTarget::Scalar { .. },
+                        Target::Property {
+                            key: PropertyKey::SlotColor { .. },
+                            ..
                         } => SourceKind::SlotColor,
                         Target::Bone { .. }
                         | Target::MeshDomain { .. }
@@ -389,12 +384,7 @@ impl Index {
                         .or_default()
                         .push(self.records.len());
                 }
-                if let Target::Timeline {
-                    channel: TimelineTarget::Scalar { channel, .. },
-                } = &app.target
-                {
-                    row.channel = Some(*channel);
-                }
+                row.channel = app.target.skeletal_channel().map(|(_, ch)| ch);
                 if let Target::Motion {
                     channel: MotionTrackTarget::PartOpacity { part_id },
                 } = &app.target
@@ -721,10 +711,7 @@ fn target_id(target: &Target) -> Option<&str> {
                 | M::MeshAppearance { mesh_id: id, .. },
         } => id,
         Target::Timeline {
-            channel:
-                T::Scalar { target: id, .. }
-                | T::SourceDeform { attachment: id }
-                | T::PhysicsReset { constraint: id },
+            channel: T::SourceDeform { attachment: id } | T::PhysicsReset { constraint: id },
         } => id,
         _ => return None,
     })

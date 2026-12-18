@@ -1231,7 +1231,6 @@ impl Retained for crate::function::Target {
             Target::Timeline { channel } => {
                 use crate::function::TimelineTarget::*;
                 match channel {
-                    Scalar { target, .. } => target.retained(cost),
                     DrawOrder | Events => (),
                     PhysicsReset { constraint } => constraint.retained(cost),
                     SourceDeform { attachment } => attachment.retained(cost),

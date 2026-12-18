@@ -7,9 +7,9 @@ use zipzi_core::{
     document::{MotionCurve, MotionPoint},
     function::{
         Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
-        FunctionValue, Target, Timeline, TimelineTarget, Unit,
+        FunctionValue, Target, Timeline, Unit,
     },
-    skeleton::{BoneChannel, Channel, ScalarCurve},
+    skeleton::{BoneChannel, ScalarCurve},
     state::DocumentState,
 };
 
@@ -198,14 +198,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
                 duration: source.duration(),
             });
         }
-        if let Target::Timeline {
-            channel:
-                TimelineTarget::Scalar {
-                    target,
-                    channel: Channel::Bone(channel),
-                },
-        } = &a.target
-        {
+        if let Some((target, channel)) = a.bone_channel() {
             result.outputs.push(a.output_id.clone());
             result.presets.push(a.id.clone());
             result
@@ -362,14 +355,7 @@ impl ParameterTimeline {
                     .iter()
                     .flat_map(|s| s.timelines.iter());
                 for u in usage {
-                    let Target::Timeline {
-                        channel:
-                            TimelineTarget::Scalar {
-                                target,
-                                channel: Channel::Bone(channel),
-                            },
-                    } = &u.application.target
-                    else {
+                    let Some((target, channel)) = u.application.bone_channel() else {
                         continue;
                     };
                     if !root
@@ -384,9 +370,9 @@ impl ParameterTimeline {
                     };
                     tracks.push(MappedBoneTrack {
                         track: u.call.id.clone(),
-                        bone: target.clone(),
+                        bone: target.to_owned(),
                         name: model.bone(target)?.name.clone(),
-                        channel: *channel,
+                        channel,
                         value: zipzi_core::curve::sample_scalar_curve(
                             curve,
                             seconds,

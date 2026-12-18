@@ -490,15 +490,11 @@ impl Document {
             let index = snapshot.object_index();
             let mut members = HashMap::<String, Vec<ShapeMember>>::new();
             if let Some(program) = model.function_program() {
-                use zipzi_core::function::{Contribution, PropertyKey as K, Target};
+                use zipzi_core::function::PropertyKey as K;
                 let readers = program.output_readers();
                 let apps = &program.instances()[CHARACTER_INSTANCE].applications;
                 for app in apps {
-                    let Target::Property {
-                        key,
-                        contribution: Contribution::Absolute,
-                    } = &app.target
-                    else {
+                    let Some(key) = app.target.mesh_absolute() else {
                         continue;
                     };
                     let Some(mesh) = key.object() else { continue };
@@ -669,12 +665,8 @@ impl Document {
                         }
                         continue;
                     }
-                    use zipzi_core::function::{Contribution, PropertyKey as K, Target};
-                    let column = if let Target::Property {
-                        key,
-                        contribution: Contribution::Absolute,
-                    } = &app.target
-                    {
+                    use zipzi_core::function::PropertyKey as K;
+                    let column = if let Some(key) = app.target.mesh_absolute() {
                         if rows
                             .iter()
                             .any(|row| row.members.iter().any(|m| m.application == app.id))

@@ -9,7 +9,7 @@ with one new Cheek parameter and a dual-output SmileResponse call. The eye
 application keeps its ID and position. With Joy at 1, EyeOpen at 0.5 and
 strength at 0.5, both EyeOpen and Cheek resolve to 0.4 before physics.
 
-SHA-256 is `72416bc3ca9346b9430a0d9b6859fe8095913e74ba7260631efc8eb125439ab2`.
+SHA-256 is `853a0bf1d22ac3769ccd4f35f457a81e3ad354d497f01c56eb517f16b9c95bbf`.
 The fixture is frozen. Compare graph IDs, resources, keys and samples on
 round-trip. Regeneration can assign different archive metadata or object IDs.
 
@@ -41,7 +41,7 @@ The first axis varies fastest. The four weights are 0, 0.2, 0.6 and 0.8.
 At the center the weight is 0.4. With Joy and EyeOpen both at 1 the
 resulting values are EyeOpen 0.92 and Cheek 0.4.
 
-SHA-256 is `99d0dd225c04bc8725044dbef7cf2d455c60ed213282d0f2d6e5a1c5af7f2149`.
+SHA-256 is `819be226b083d5d047757e8bdb294aba60a82101db40bbc54b8f30408ae06eb0`.
 Use the example's `grid` operation with the smile fixture and a fresh path
 to recreate the graph. Run `edit-narrow` on that copy, then `center` on
 a second copy. The latter inserts both center samples, changes the center
@@ -57,4 +57,4 @@ At 0.5 the Slider samples the nested translate-X track at 0.5 seconds,
 giving X = 15. A Time track at 0.75 seconds wins and gives X = 17.5.
 Disconnecting reveals the setup time of zero and gives X = 10.
 
-SHA-256 is `e8b7915e2a02277a9dbff19c5ed94006f02d010e2d0e9bdcd02b48a4c8044215`.
+SHA-256 is `d85a8c6e5e1b8bd2bd3dd67e2a669d8125c360c7a1e1dcd0eccab76c05f02cea`.

@@ -666,12 +666,10 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
         call_id: "mix".into(),
         output_id: "value".into(),
     });
-    app.target = Target::Timeline {
-        channel: TimelineTarget::Scalar {
-            target: "head".into(),
-            channel: crate::skeleton::Channel::Bone(crate::skeleton::BoneChannel::Rotation),
-        },
-    };
+    app.target = Target::skeletal(
+        "head".into(),
+        crate::skeleton::Channel::Bone(crate::skeleton::BoneChannel::Rotation),
+    );
     let p = compile(g);
     let mut args = Arguments::from([("x".into(), 0.5), ("drive".into(), 0.5)]);
     let mut fast = args.clone();

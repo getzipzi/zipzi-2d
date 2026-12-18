@@ -83,13 +83,14 @@ pub(crate) fn check_constraint_value(ch: crate::skeleton::ConstraintChannel, val
 
 pub fn constraint_input(app: &Application) -> Option<(&str, crate::skeleton::ConstraintChannel)> {
     match &app.target {
-        Target::Timeline {
-            channel:
-                TimelineTarget::Scalar {
-                    target,
-                    channel: crate::skeleton::Channel::Constraint(channel),
+        Target::Property {
+            key:
+                PropertyKey::Constraint {
+                    constraint,
+                    channel,
                 },
-        } => Some((target, *channel)),
+            contribution: Contribution::Absolute,
+        } => Some((constraint, *channel)),
         _ => None,
     }
 }
@@ -1139,12 +1140,13 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         _,
-                        Target::Timeline {
-                            channel:
-                                TimelineTarget::Scalar {
-                                    target,
-                                    channel: crate::skeleton::Channel::Constraint(ch),
+                        Target::Property {
+                            key:
+                                PropertyKey::Constraint {
+                                    constraint: target,
+                                    channel: ch,
                                 },
+                            contribution: Contribution::Absolute,
                         },
                     ) if id == character && id == CHARACTER_INSTANCE => {
                         let constraint = rig
@@ -1225,15 +1227,12 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::Curve(curve),
-                        Target::Timeline {
-                            channel:
-                                TimelineTarget::Scalar {
-                                    target,
-                                    channel: crate::skeleton::Channel::Bone(_),
-                                    ..
-                                },
+                        Target::Property {
+                            key: PropertyKey::Bone { bone: target, .. },
+                            ..
                         },
                     ) if curve.signature.is_some()
+                        && app.bone_channel().is_some()
                         && rig.and_then(|r| r.bone(target)).is_some() =>
                     {
                         BoundOutput::Computed
@@ -1475,7 +1474,7 @@ impl<'a> FunctionPlan<'a> {
                             key,
                             contribution: Contribution::Absolute,
                         },
-                    ) if id == character => {
+                    ) if id == character && app.target.mesh_absolute().is_some() => {
                         if !absolutes.insert(key) {
                             return Err(Status::error("BINDING_CONFLICT", &app.id));
                         }

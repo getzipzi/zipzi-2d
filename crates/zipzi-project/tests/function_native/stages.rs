@@ -344,7 +344,7 @@ fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
     let bytes = include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi");
     let wire = project_json(bytes);
     let root = "rig/61000000-0000-4000-8000-000000000011";
-    for change in 0..6 {
+    for change in 0..7 {
         let mut bad = wire.clone();
         let g = &mut bad["document"]["function_graph"];
         let step = &mut g["instances"][root];
@@ -354,6 +354,7 @@ fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
             2 => step["applications"][1]["id"] = step["applications"][0]["id"].clone(),
             3 => step["applications"][1]["target"] = step["applications"][0]["target"].clone(),
             4 => g["functions"][root]["calls"][0]["id"] = json!("forged"),
+            5 => step["applications"][1]["target"]["contribution"] = json!("factor"),
             _ => g["functions"][root]["calls"][0]["arguments"]["amount"]["unit"] = json!("seconds"),
         }
         assert!(

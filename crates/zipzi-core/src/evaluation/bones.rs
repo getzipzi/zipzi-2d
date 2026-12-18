@@ -454,16 +454,7 @@ pub fn sample_bone_base_observed(
 }
 
 pub(super) fn is_bone_application(a: &crate::function::Application) -> bool {
-    use crate::function::{Target, TimelineTarget};
-    matches!(
-        a.target,
-        Target::Timeline {
-            channel: TimelineTarget::Scalar {
-                channel: crate::skeleton::Channel::Bone(_),
-                ..
-            }
-        }
-    )
+    a.bone_channel().is_some()
 }
 
 /// Parameter-driven bone channels are offsets on the authored local pose.
@@ -532,8 +523,6 @@ fn apply_bone_outputs<'a>(
     outputs: impl IntoIterator<Item = (&'a crate::function::Application, Option<f32>, Option<f32>)>,
     mut observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
-    use crate::function::{Target, TimelineTarget};
-    use crate::skeleton::Channel;
     if doc.rig().is_none() {
         return Ok(());
     }
@@ -548,17 +537,7 @@ fn apply_bone_outputs<'a>(
         if !(0.0..=1.).contains(&weight) {
             return Err(Status::error("INVALID_BONE_WEIGHT", &application.id));
         }
-        let (
-            Target::Timeline {
-                channel:
-                    TimelineTarget::Scalar {
-                        target,
-                        channel: Channel::Bone(channel),
-                    },
-            },
-            Some(value),
-        ) = (&application.target, value)
-        else {
+        let (Some((target, channel)), Some(value)) = (application.bone_channel(), value) else {
             continue;
         };
         let &i = slots

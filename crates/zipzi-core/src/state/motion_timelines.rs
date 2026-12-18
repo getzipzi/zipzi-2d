@@ -75,12 +75,7 @@ impl TimelineUse {
         use TimelineTarget as A;
         let (target, body) = match track {
             V::Scalar(t) => (
-                Target::Timeline {
-                    channel: A::Scalar {
-                        target: t.target.clone(),
-                        channel: t.channel,
-                    },
-                },
+                Target::skeletal(t.target.clone(), t.channel),
                 T::Scalar {
                     initial_key_id: t.initial_key_id.clone(),
                     curve: t.curve.clone(),
@@ -157,19 +152,20 @@ pub(crate) fn apply_timeline(
     use TimelineTarget as A;
     let duplicate = match (target, body) {
         (
-            Target::Timeline {
-                channel: A::Scalar { target, channel },
-            },
+            target,
             T::Scalar {
                 initial_key_id,
                 curve,
             },
         ) => {
+            let (target, channel) = target
+                .skeletal_channel()
+                .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
             channels.scalars.push(ScalarTrack {
                 id: id.into(),
                 initial_key_id: initial_key_id.clone(),
                 target: target.clone(),
-                channel: *channel,
+                channel,
                 curve: curve.clone(),
             });
             false

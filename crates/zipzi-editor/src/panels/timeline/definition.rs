@@ -158,22 +158,16 @@ impl FunctionEditor {
                 .map(|t| t.name.clone())
                 .or_else(|| {
                     model
-                            .function_catalog()
-                            .get(&view.definition)?
-                            .applications
-                            .iter()
-                            .find(|app| {
-                                body.outputs
-                                    .iter()
-                                    .any(|out| out.call_id == edge.id && out.id == app.output_id)
-                            })
-                            .and_then(|a| match &a.target {
-                                zipzi_core::function::Target::Timeline {
-                                    channel:
-                                        zipzi_core::function::TimelineTarget::Scalar { target, .. },
-                                } => model.bone(target).map(|b| b.name.clone()),
-                                _ => None,
-                            })
+                        .function_catalog()
+                        .get(&view.definition)?
+                        .applications
+                        .iter()
+                        .find(|app| {
+                            body.outputs
+                                .iter()
+                                .any(|out| out.call_id == edge.id && out.id == app.output_id)
+                        })
+                        .and_then(|a| model.bone(a.bone_channel()?.0).map(|b| b.name.clone()))
                 })
                 .unwrap_or_else(|| edge.id.clone());
             if let FunctionDef::ScalarOp(op) = def {
@@ -339,7 +333,7 @@ impl FunctionEditor {
             && let Ok(outputs) = editor.definition_samples(true)
         {
             for (id, sample) in outputs {
-                if let Some(value)=sample.scalar(){
+                if let Some(value) = sample.scalar() {
                     channels.properties(
                         &format!("output-{id}"),
                         &id,

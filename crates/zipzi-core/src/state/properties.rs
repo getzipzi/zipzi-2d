@@ -183,10 +183,7 @@ impl DocumentState {
         }
         for bone in self.bone_order() {
             for channel in BoneChannel::ALL {
-                let mode = match channel {
-                    BoneChannel::ScaleX | BoneChannel::ScaleY => Factor,
-                    _ => Offset,
-                };
+                let mode = Contribution::bone(channel);
                 push(
                     K::Bone {
                         bone: bone.clone(),

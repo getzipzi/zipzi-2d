@@ -22,7 +22,6 @@ pub enum Timeline {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TimelineTarget {
-    Scalar { target: String, channel: Channel },
     DrawOrder,
     PhysicsReset { constraint: String },
     SourceDeform { attachment: String },

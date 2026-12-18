@@ -133,7 +133,7 @@ impl DocumentState {
                 inputs, outputs, ..
             } = &record.kind
             {
-                use crate::function::{Argument, Domain, Driver, Input, TimelineTarget, Unit};
+                use crate::function::{Argument, Domain, Driver, Input, Unit};
                 use crate::skeleton::{BoneChannel, Channel, SolverSource as Source};
                 let id = format!("rig/{}", record.id);
                 let mut call = Call {
@@ -191,12 +191,10 @@ impl DocumentState {
                     instance.applications.push(Application {
                         id: format!("{id}/{target}"),
                         output_id: target.clone(),
-                        target: Target::Timeline {
-                            channel: TimelineTarget::Scalar {
-                                target: target.clone(),
-                                channel: Channel::Bone(BoneChannel::Rotation),
-                            },
-                        },
+                        target: Target::skeletal(
+                            target.clone(),
+                            Channel::Bone(BoneChannel::Rotation),
+                        ),
                         control: None,
                         bone_weight: Some(Argument::Constant {
                             unit: Unit::Weight,

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
 use zipzi_core::{
     document::{MotionTrackTarget, MotionTrackView},
-    function::{Arguments, FunctionDef, Samples, Target, TimelineTarget},
+    function::{Arguments, FunctionDef, Samples, Target},
     skeleton::Channel,
     state::DocumentState,
     Status,
@@ -115,11 +115,9 @@ impl ClipFilter {
             let supported = matches!(
                 &app.target,
                 Target::Control { .. }
-                    | Target::Timeline {
-                        channel: TimelineTarget::Scalar {
-                            channel: Channel::Bone(_),
-                            ..
-                        }
+                    | Target::Property {
+                        key: zipzi_core::function::PropertyKey::Bone { .. },
+                        ..
                     }
                     | Target::Property {
                         key: zipzi_core::function::PropertyKey::Selection {

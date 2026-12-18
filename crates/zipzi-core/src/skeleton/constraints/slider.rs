@@ -57,9 +57,7 @@ impl Slider {
                 Target::Timeline {
                     channel: TimelineTarget::Events,
                 } => continue,
-                Target::Timeline {
-                    channel: TimelineTarget::Scalar { target, channel },
-                } => match channel {
+                t if let Some((target, channel)) = t.skeletal_channel() => match &channel {
                     Channel::Bone(ch) => {
                         let i = *ids.get(target.as_str()).ok_or_else(invalid)?;
                         if !data.bones.contains(target) {

@@ -558,9 +558,6 @@ impl DocumentState {
                     }
                     | Target::MeshDomain { .. }
                     | Target::Property { .. }
-                    | Target::Timeline {
-                        channel: TimelineTarget::Scalar { channel: _, .. }
-                    }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
             }
@@ -870,7 +867,6 @@ fn target_id(target: &Target) -> Option<&str> {
                 },
         } => part_id,
         Target::Timeline { channel } => match channel {
-            T::Scalar { target, .. } => target,
             T::SourceDeform { attachment } => attachment,
             T::PhysicsReset { constraint } => constraint,
             _ => return None,

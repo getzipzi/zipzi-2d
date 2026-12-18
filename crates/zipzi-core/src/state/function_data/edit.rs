@@ -436,7 +436,7 @@ fn apply_character(
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.id == app_id);
     if previous.is_none()
-        && (matches!(target,Target::Timeline{channel:TimelineTarget::Scalar{channel:Channel::Bone(c),..}} if c!=BoneChannel::Rotation)
+        && (matches!(target, Target::Property{key:PropertyKey::Bone{channel:c,..},..} if c!=BoneChannel::Rotation)
             || matches!(
                 target,
                 Target::Motion {
@@ -1112,12 +1112,7 @@ fn apply(
             bone,
             weight,
         } => {
-            let target = Target::Timeline {
-                channel: TimelineTarget::Scalar {
-                    target: bone,
-                    channel: Channel::Bone(channel),
-                },
-            };
+            let target = Target::skeletal(bone, Channel::Bone(channel));
             apply_character(
                 update,
                 graph,
@@ -1182,12 +1177,7 @@ fn apply(
             coordinate,
             value,
         } => {
-            let target = Target::Timeline {
-                channel: TimelineTarget::Scalar {
-                    target: bone,
-                    channel: Channel::Bone(channel),
-                },
-            };
+            let target = Target::skeletal(bone, Channel::Bone(channel));
             let t = catalog
                 .get(&owner)
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_TEMPLATE", &owner))?;
@@ -1302,12 +1292,7 @@ fn set_setup_channel(
     source: Option<FunctionOutput>,
     missing: &'static str,
 ) -> Result<(), Status> {
-    let target = Target::Timeline {
-        channel: TimelineTarget::Scalar {
-            target: object.clone(),
-            channel,
-        },
-    };
+    let target = Target::skeletal(object.clone(), channel);
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.target == target);
     let mut export = None;

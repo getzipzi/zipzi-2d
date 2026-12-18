@@ -110,14 +110,11 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             channel: crate::document::MotionTrackTarget::MeshAppearance { .. },
         } => Some(Unit::Ratio),
         Target::Motion { .. } => Some(Unit::Control),
-        Target::Timeline {
-            channel: TimelineTarget::Scalar { channel, .. },
-        } => Some(match channel {
+        _ => t.skeletal_channel().map(|(_, channel)| match channel {
             C::Bone(c) => c.unit(),
             C::Constraint(ch) => ch.input_unit(),
             _ => Unit::Weight,
         }),
-        _ => None,
     }
 }
 

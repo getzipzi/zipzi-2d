@@ -737,26 +737,20 @@ impl Application {
         }
     }
     pub fn slot_color(&self) -> Option<(&str, crate::skeleton::SlotColorChannel)> {
-        let Target::Timeline {
-            channel: TimelineTarget::Scalar { target, channel },
-        } = &self.target
-        else {
-            return None;
-        };
-        Some((
-            target,
-            crate::skeleton::SlotColorChannel::from_channel(*channel)?,
-        ))
+        match &self.target {
+            Target::Property {
+                key: PropertyKey::SlotColor { slot, channel },
+                contribution: Contribution::Absolute,
+            } => Some((slot, *channel)),
+            _ => None,
+        }
     }
     pub fn bone_channel(&self) -> Option<(&str, crate::skeleton::BoneChannel)> {
         match &self.target {
-            Target::Timeline {
-                channel:
-                    TimelineTarget::Scalar {
-                        target,
-                        channel: crate::skeleton::Channel::Bone(c),
-                    },
-            } => Some((target, *c)),
+            Target::Property {
+                key: PropertyKey::Bone { bone, channel },
+                contribution,
+            } if *contribution == Contribution::bone(*channel) => Some((bone, *channel)),
             _ => None,
         }
     }
