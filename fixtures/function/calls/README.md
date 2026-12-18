@@ -26,3 +26,16 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- "$work/edited.zi
 ```
 
 Lid 变为 24°，三个闭眼位置不变。
+
+## 属性拆列前的实测基线
+
+在 macOS arm64、Rust 1.100.1 上，用 `38800c802` 加六项编辑修复复核。
+可用该提交的 `fixtures/function/` 重建切换前全部 v53 输入。
+`function_native::samples::v53_bilinear_face` 固定 16 个坐标下的四个顶点、启用状态、绘制顺序和七个外观分量。
+`function_bindings` 16 项、`function_native` 51 项、`native_compatibility` 27 项、
+EditorCore 的 `function_timeline` 38 项、Editor 的 `ui_performance::function` 58 项通过。
+
+两项严格断言在切换前已失败，后续对照保留原期望。
+
+- `recorded_function_trajectories_and_two_reopens` 的 hair sample 2，第二个时间值实测 0.01666666753590107，期望 0.01666666567325592。
+- `spring_call_state_is_per_session_and_resets_once_before_integration` 的重置计数实测 2，期望 1。

@@ -67,10 +67,20 @@ fn v53_bilinear_face() {
                 ("54000000-0000-0000-0000-000000000002".to_owned(), y),
             ]);
             assert!(zipzi_core::evaluate_frame(&doc, &preview, &mut frame).is_ok());
-            assert_eq!(
-                frame.drawables[0].opacity,
-                1. - x.max(0.) * y.max(0.) / 900.
-            );
+            let nose = &frame.drawables[0];
+            assert!(nose.enabled);
+            assert_eq!(nose.draw_order, 0);
+            assert_eq!(nose.multiply_color, [1.; 4]);
+            assert_eq!(nose.screen_color, [0., 0., 0., 1.]);
+            assert_eq!(nose.positions.len(), 4);
+            for (point, (u, v)) in
+                nose.positions
+                    .iter()
+                    .zip([(128., 24.), (232., 128.), (128., 232.), (24., 128.)])
+            {
+                assert_eq!((point.x, point.y), (u + x * 0.5, v + y * 0.5));
+            }
+            assert_eq!(nose.opacity, 1. - x.max(0.) * y.max(0.) / 900.);
         }
     }
 }
