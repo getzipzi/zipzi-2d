@@ -32,6 +32,7 @@ pub enum MotionTrackKind {
     DrawOrder,
     PhysicsReset,
     Sequence,
+    Warp,
     MeshDeform,
     SourceDeform,
 }

@@ -14,6 +14,7 @@ pub enum Timeline {
     DrawOrder(SharedVec<DrawOrderKey>),
     PhysicsReset(SharedVec<PhysicsResetKey>),
     Sequence(SharedVec<SequenceKey>),
+    Warp(SharedVec<WarpKey>),
     MeshDeform(SharedVec<DeformKey>),
     SourceDeform(SharedVec<DeformKey>),
     Events(SharedVec<MotionEvent>),

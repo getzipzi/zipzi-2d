@@ -100,6 +100,12 @@ pub enum TimelineCommand {
         selected_keys: [Option<TimelineKeyRef>; 2],
         values: [Option<f32>; 2],
     },
+    WriteWarpPoint {
+        deformer: String,
+        row: u32,
+        column: u32,
+        offset: zipzi_core::Vec2,
+    },
     WriteDrawOrder {
         member: String,
         value: Option<i32>,
@@ -202,6 +208,7 @@ enum TimelineEditTarget<'a> {
         Option<&'a TimelineKeyRef>,
     ),
     BoneTranslation(&'a str, &'a [Option<TimelineKeyRef>; 2]),
+    WarpPoint(&'a str, u32, u32),
     DrawOrder(&'a str),
     SlotColor(&'a str),
     SlotDarkColor(&'a str),
@@ -249,6 +256,12 @@ impl TimelineCommand {
                 selected_keys,
                 ..
             } => T::BoneTranslation(bone, selected_keys),
+            Self::WriteWarpPoint {
+                deformer,
+                row,
+                column,
+                ..
+            } => T::WarpPoint(deformer, *row, *column),
             Self::WriteDrawOrder { member, .. } => T::DrawOrder(member),
             Self::WriteSlotColor { slot, .. } => T::SlotColor(slot),
             Self::WriteSlotDarkColor { slot, .. } => T::SlotDarkColor(slot),
@@ -394,6 +407,12 @@ impl TimelineEdit {
         match command {
             TimelineCommand::WriteValue { channel, .. }
             | TimelineCommand::InsertKey { channel, .. } => register(channel.clone()),
+            TimelineCommand::WriteWarpPoint { deformer, .. } => register(
+                StateProperty::WarpPoints {
+                    deformer: deformer.clone(),
+                }
+                .into(),
+            ),
             TimelineCommand::WriteMeshDeform { mesh, .. } => {
                 register(TimelineChannelId::Property(StateProperty::MeshGeometry {
                     mesh: mesh.clone(),
@@ -489,6 +508,51 @@ impl TimelineEdit {
                         )?;
                     }
                 }
+            }
+            TimelineCommand::WriteWarpPoint {
+                deformer,
+                row,
+                column,
+                offset,
+            } => {
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                let w = self
+                    .source
+                    .document()
+                    .transform(deformer)
+                    .and_then(|t| t.warp())
+                    .ok_or_else(|| anyhow::anyhow!("Missing Warp"))?;
+                ensure!(
+                    *row <= w.rows && *column <= w.columns,
+                    "Point outside Warp lattice"
+                );
+                let channel = TimelineChannelId::Property(StateProperty::WarpPoints {
+                    deformer: deformer.clone(),
+                });
+                ensure!(
+                    projection.channel(&channel).is_some_and(|c| c.editable),
+                    "Warp is read-only"
+                );
+                let ids = self.ids_for(&channel);
+                let track = clip
+                    .skeletal
+                    .as_ref()
+                    .and_then(|s| s.channels.warps.get(deformer));
+                let mut offsets = track
+                    .and_then(|t| zipzi_core::skeleton::WarpKey::sample(&t.keys, time))
+                    .unwrap_or_else(|| vec![zipzi_core::Vec2::default(); w.points.len()]);
+                offsets[*row as usize * (w.columns as usize + 1) + *column as usize] = *offset;
+                let bezier = track
+                    .and_then(|t| t.keys.iter().find(|k| k.time == time))
+                    .and_then(|k| k.bezier.clone());
+                curves.push(MotionCurveEdit::WriteWarpKey {
+                    deformer: deformer.clone(),
+                    track_id: ids.0.into(),
+                    key_id: ids.1.into(),
+                    time,
+                    offsets: Some(offsets),
+                    bezier,
+                });
             }
             TimelineCommand::WriteDrawOrder { member, value } => {
                 let time = timeline_time(self.local_time, projection.fps, snap)?;
@@ -1002,6 +1066,18 @@ impl TimelineEdit {
             |key| Ok(key.time as f32),
         )?;
         match channel_id {
+            TimelineChannelId::Property(StateProperty::WarpPoints { deformer }) => {
+                ensure!(value.is_none(), "Select the Warp control points");
+                curves.push(MotionCurveEdit::WriteWarpKey {
+                    deformer: deformer.clone(),
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
+                    time,
+                    offsets: None,
+                    bezier: None,
+                });
+                return Ok(());
+            }
             TimelineChannelId::Property(StateProperty::SlotColor { slot, channel }) => {
                 curves.push(MotionCurveEdit::WriteSlotColorKey {
                     slot: slot.clone(),
@@ -1823,6 +1899,7 @@ impl Editor {
                 TimelineCommand::WriteValue { .. }
                     | TimelineCommand::WriteSelection(_)
                     | TimelineCommand::WriteBoneTranslation { .. }
+                    | TimelineCommand::WriteWarpPoint { .. }
                     | TimelineCommand::WriteDrawOrder { .. }
                     | TimelineCommand::WriteSlotColor { .. }
                     | TimelineCommand::WriteSlotDarkColor { .. }

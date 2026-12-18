@@ -15,6 +15,7 @@ pub enum MotionTrackView<'a> {
     DrawOrder(&'a SkeletalKeyTrack<DrawOrderKey>),
     PhysicsReset(&'a str, &'a SkeletalKeyTrack<PhysicsResetKey>),
     Sequence(&'a str, &'a SkeletalKeyTrack<SequenceKey>),
+    Warp(&'a str, &'a SkeletalKeyTrack<crate::skeleton::WarpKey>),
     MeshDeform(&'a str, &'a SkeletalKeyTrack<DeformKey>),
     SourceDeform(&'a str, &'a SkeletalKeyTrack<DeformKey>),
 }
@@ -64,6 +65,7 @@ impl<'a> MotionTrackView<'a> {
             Self::DrawOrder(t) => &t.id,
             Self::PhysicsReset(_, t) => &t.id,
             Self::Sequence(_, t) => &t.id,
+            Self::Warp(_, t) => &t.id,
             Self::MeshDeform(_, t) | Self::SourceDeform(_, t) => &t.id,
         }
     }
@@ -72,7 +74,11 @@ impl<'a> MotionTrackView<'a> {
     pub fn protects_adjacent_intervals(self) -> bool {
         matches!(
             self,
-            Self::Curve(_) | Self::Scalar(_) | Self::MeshDeform(..) | Self::SourceDeform(..)
+            Self::Curve(_)
+                | Self::Scalar(_)
+                | Self::Warp(..)
+                | Self::MeshDeform(..)
+                | Self::SourceDeform(..)
         )
     }
 
@@ -84,6 +90,7 @@ impl<'a> MotionTrackView<'a> {
             Self::DrawOrder(t) => t.keys.len(),
             Self::PhysicsReset(_, t) => t.keys.len(),
             Self::Sequence(_, t) => t.keys.len(),
+            Self::Warp(_, t) => t.keys.len(),
             Self::MeshDeform(_, t) | Self::SourceDeform(_, t) => t.keys.len(),
         };
         (0..count).map(move |index| match self {
@@ -107,6 +114,7 @@ impl<'a> MotionTrackView<'a> {
             Self::DrawOrder(t) => MotionKeyView::timed(&t.keys[index]),
             Self::PhysicsReset(_, t) => MotionKeyView::timed(&t.keys[index]),
             Self::Sequence(_, t) => MotionKeyView::timed(&t.keys[index]),
+            Self::Warp(_, t) => MotionKeyView::timed(&t.keys[index]),
             Self::MeshDeform(_, t) | Self::SourceDeform(_, t) => {
                 MotionKeyView::timed(&t.keys[index])
             }
@@ -128,6 +136,7 @@ impl SkeletalChannels {
                     .map(|(id, t)| PhysicsReset(id, t)),
             )
             .chain(self.sequences.iter().map(|(id, t)| Sequence(id, t)))
+            .chain(self.warps.iter().map(|(id, t)| Warp(id, t)))
             .chain(self.deforms.iter().map(|(id, t)| MeshDeform(id, t)))
             .chain(
                 self.source_deforms

@@ -61,6 +61,56 @@ pub(crate) fn apply_motion_tracks(
             .iter()
             .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
     };
+    let mut warp = |id: &str, keys: &[zipzi_core::skeleton::WarpKey], t: f32| {
+        let Some(mut points) = zipzi_core::skeleton::WarpKey::sample(keys, t) else {
+            return;
+        };
+        let current = &mut snapshot
+            .scene_offsets
+            .entry(id.to_owned())
+            .or_default()
+            .warp;
+        if current.is_empty() {
+            if motion_weight != 1. {
+                for p in &mut points {
+                    p.x *= motion_weight;
+                    p.y *= motion_weight;
+                }
+            }
+            *current = points;
+        } else {
+            for (a, b) in current.iter_mut().zip(points) {
+                a.x += (b.x - a.x) * motion_weight;
+                a.y += (b.y - a.y) * motion_weight;
+            }
+        }
+    };
+    if let Some(s) = &clip.skeletal {
+        for (id, track) in &s.channels.warps {
+            if filter.is_none_or(|f| f.includes_track(&track.id)) {
+                warp(id, &track.keys, time);
+            }
+        }
+    }
+    for (app, sample) in &calls {
+        if let (
+            Target::Property {
+                key: K::WarpPoints { deformer },
+                ..
+            },
+            zipzi_core::function::SampleValue::Timeline { seconds },
+        ) = (&app.target, &sample.value)
+        {
+            if let Some(zipzi_core::function::FunctionDef::Timeline(
+                zipzi_core::function::Timeline::Warp(keys),
+            )) = document
+                .function_program()
+                .and_then(|p| p.definition(&sample.definition))
+            {
+                warp(deformer, keys, *seconds);
+            }
+        }
+    }
     let groups = MOTION_EFFECT_GROUPS.map(|name| document.motion_effect(name));
     let mut effects = [None, None];
     let mut model_written = false;

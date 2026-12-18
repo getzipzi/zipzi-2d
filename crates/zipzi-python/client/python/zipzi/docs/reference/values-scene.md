@@ -50,6 +50,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpBezierGrid](values-scene.md#zipzi-values-warpbeziergrid)
 - [zipzi.values.WarpBezierNode](values-scene.md#zipzi-values-warpbeziernode)
 - [zipzi.values.WarpGridPreviewMetrics](values-scene.md#zipzi-values-warpgridpreviewmetrics)
+- [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
@@ -747,6 +748,27 @@ WarpGridPreviewMetrics contract value.
 | `controller_shapes` | `int` | Required |  |
 | `controller_samples_per_shape` | `int` | Required |  |
 | `maximum_controller_error` | `float \| None` | `null` (`None`) |  |
+
+<a id="zipzi-values-warpkey"></a>
+
+## zipzi.values.WarpKey
+
+```python
+class WarpKey(Value)
+```
+
+WarpKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `rows` | `int` | Required |  |
+| `columns` | `int` | Required |  |
+| `offsets` | `tuple[common.Vec2, ...]` | Required | Row-major local displacements, with one entry per lattice node. |
+| `bezier` | `WarpBezier \| None` | `null` (`None`) | Optional authoring controller for this displacement lattice. |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2), [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
 
 <a id="zipzi-values-warppointpatch"></a>
 

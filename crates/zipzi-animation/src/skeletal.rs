@@ -135,6 +135,7 @@ enum TrackTarget<'a> {
     Attachment(&'a str),
     PhysicsReset(&'a str),
     Sequence(&'a str),
+    Warp(&'a str),
     MeshDeform(&'a str),
     SourceDeform(&'a str),
     DrawOrder {
@@ -158,12 +159,26 @@ impl TrackTarget<'_> {
             Self::Motion(MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
             }) => document.mesh(mesh_id).is_some(),
+            Self::Motion(MotionTrackTarget::Property { key }) if key.scene_scalar().is_some() => {
+                match key {
+                    PropertyKey::Rotation { deformer, .. } => document
+                        .transform(deformer)
+                        .is_some_and(|t| t.rotation().is_some()),
+                    PropertyKey::DeformerAppearance { deformer, .. } => {
+                        document.transform(deformer).is_some()
+                    }
+                    PropertyKey::GlueIntensity { glue } => document.glue(glue).is_some(),
+                    PropertyKey::PartOrder { part } => document.part(part).is_some(),
+                    _ => false,
+                }
+            }
             Self::Motion(_) => true,
             Self::Scalar(id, Channel::Bone(_)) => document.bone(id).is_some(),
             Self::Scalar(id, Channel::Constraint(_)) | Self::PhysicsReset(id) => {
                 document.skeletal_constraint(id).is_some()
             }
             Self::Scalar(id, _) | Self::Attachment(id) => document.slot(id).is_some(),
+            Self::Warp(id) => document.transform(id).is_some_and(|t| t.warp().is_some()),
             Self::MeshDeform(id) => document.mesh(id).is_some(),
             Self::Sequence(id) => {
                 document.mesh_sequence(id).is_some() || document.slot_member(id).is_some()
@@ -187,6 +202,7 @@ fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget
             MotionTrackView::Attachment(t) => TrackTarget::Attachment(&t.slot),
             MotionTrackView::PhysicsReset(id, _) => TrackTarget::PhysicsReset(id),
             MotionTrackView::Sequence(id, _) => TrackTarget::Sequence(id),
+            MotionTrackView::Warp(id, _) => TrackTarget::Warp(id),
             MotionTrackView::MeshDeform(id, _) => TrackTarget::MeshDeform(id),
             MotionTrackView::SourceDeform(id, _) => TrackTarget::SourceDeform(id),
             MotionTrackView::DrawOrder(t) => TrackTarget::DrawOrder {
@@ -738,6 +754,14 @@ impl SkeletalClip {
                         channels.deforms.insert(id.clone(), offsets);
                     }
                 }
+                // The motion host has already mixed local Warp displacements.
+                (
+                    Target::Property {
+                        key: PropertyKey::WarpPoints { .. },
+                        ..
+                    },
+                    Timeline::Warp(_),
+                ) => {}
                 _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id)),
             }
         }

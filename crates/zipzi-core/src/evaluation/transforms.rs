@@ -197,6 +197,15 @@ pub(super) fn evaluate(
             .into_iter()
             .flatten()
             {
+                if !change.warp.is_empty() {
+                    if change.warp.len() != state.points.len() {
+                        return Status::error("INCOMPATIBLE_WARP_LAYOUT", id);
+                    }
+                    for (p, delta) in state.points.iter_mut().zip(&change.warp) {
+                        p.x += delta.x;
+                        p.y += delta.y;
+                    }
+                }
                 for (channel, delta) in crate::document::MeshAppearanceChannel::ALL
                     .into_iter()
                     .zip(change.appearance)

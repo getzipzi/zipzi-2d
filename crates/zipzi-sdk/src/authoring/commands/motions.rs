@@ -199,6 +199,15 @@ impl Commands<'_> {
                     time_offset,
                     keys,
                 } => workspace.paste_keys(document, track, target, time_offset, keys)?,
+                E::WriteWarpKey {
+                    deformer,
+                    track_id,
+                    key_id,
+                    time,
+                    offsets,
+                    bezier,
+                } => workspace
+                    .write_warp_key(document, deformer, track_id, key_id, time, offsets, bezier)?,
                 E::InsertKey {
                     track,
                     id,

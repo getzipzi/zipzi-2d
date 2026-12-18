@@ -232,6 +232,7 @@ impl DocumentBuilder {
                 || old.draw_order != new.draw_order
                 || old.sequences != new.sequences
                 || old.physics_resets != new.physics_resets
+                || old.warps != new.warps
                 || old.deforms != new.deforms
                 || old.source_deforms != new.source_deforms
             {
@@ -245,6 +246,7 @@ impl DocumentBuilder {
                 || !new.draw_order.keys.is_empty()
                 || !new.sequences.is_empty()
                 || !new.physics_resets.is_empty()
+                || !new.warps.is_empty()
                 || !new.deforms.is_empty()
                 || !new.source_deforms.is_empty()
                 || self

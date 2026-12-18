@@ -51,6 +51,7 @@ pub(super) struct LegacyRigClip {
 impl LegacyRigClip {
     fn into_channels(self) -> SkeletalChannels {
         SkeletalChannels {
+            warps: Default::default(),
             physics_resets: self
                 .physics_resets
                 .into_iter()

@@ -374,6 +374,16 @@ pub enum MotionCurveEdit {
         /// Value in 0..=1. Omit to sample the existing curve or setup value.
         value: Option<f32>,
     },
+    /// Insert or replace a Warp control lattice in local displacement units.
+    /// Omitting offsets samples the previous motion at this time.
+    WriteWarpKey {
+        deformer: String,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        offsets: Option<Vec<crate::model::Vec2>>,
+        bezier: Option<crate::warp_bezier::WarpBezier>,
+    },
     /// Write the XY contribution of a vertex in an ordinary Mesh. A key already
     /// at this time retains its identity and its offsets for other vertices.
     WriteMeshDeformKey {

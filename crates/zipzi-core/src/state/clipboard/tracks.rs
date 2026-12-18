@@ -81,6 +81,7 @@ impl ObjectClipboard {
             channels
                 .sequences
                 .retain(|_, t| wanted.contains(t.id.as_str()));
+            channels.warps.retain(|_, t| wanted.contains(t.id.as_str()));
             channels
                 .deforms
                 .retain(|_, t| wanted.contains(t.id.as_str()));
@@ -150,7 +151,7 @@ impl ObjectClipboard {
                         }
                     )*}
                 }
-                append_tracks!(physics_resets, sequences, deforms, source_deforms);
+                append_tracks!(physics_resets, sequences, warps, deforms, source_deforms);
             } else {
                 dest.skeletal = Some(s);
             }

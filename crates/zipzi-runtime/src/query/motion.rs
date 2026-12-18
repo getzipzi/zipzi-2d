@@ -42,6 +42,7 @@ impl Record for QueryRecord<'_> {
                     Attachment(t) => Some(t.slot.as_str()),
                     PhysicsReset(id, _)
                     | Sequence(id, _)
+                    | Warp(id, _)
                     | MeshDeform(id, _)
                     | SourceDeform(id, _) => Some(id),
                     Curve(_) | DrawOrder(_) => None,
@@ -82,6 +83,7 @@ impl Record for QueryRecord<'_> {
                     DrawOrder(t) => bounded(&t.keys[i], remaining),
                     PhysicsReset(_, t) => bounded(&t.keys[i], remaining),
                     Sequence(_, t) => bounded(&t.keys[i], remaining),
+                    Warp(_, t) => bounded(&t.keys[i], remaining),
                     MeshDeform(_, t) | SourceDeform(_, t) => bounded(&t.keys[i], remaining),
                 }
             }
@@ -97,6 +99,7 @@ fn track_kind(track: MotionTrackView<'_>) -> MotionTrackKind {
         MotionTrackView::DrawOrder(_) => MotionTrackKind::DrawOrder,
         MotionTrackView::PhysicsReset(..) => MotionTrackKind::PhysicsReset,
         MotionTrackView::Sequence(..) => MotionTrackKind::Sequence,
+        MotionTrackView::Warp(..) => MotionTrackKind::Warp,
         MotionTrackView::MeshDeform(..) => MotionTrackKind::MeshDeform,
         MotionTrackView::SourceDeform(..) => MotionTrackKind::SourceDeform,
     }

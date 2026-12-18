@@ -114,6 +114,15 @@ impl TimelineUse {
                 },
                 T::Sequence(t.keys.clone()),
             ),
+            V::Warp(key, t) => (
+                Target::Property {
+                    key: PropertyKey::WarpPoints {
+                        deformer: key.into(),
+                    },
+                    contribution: Contribution::Offset,
+                },
+                T::Warp(t.keys.clone()),
+            ),
             V::MeshDeform(key, t) => (
                 Target::Property {
                     key: PropertyKey::MeshGeometry { mesh: key.into() },
@@ -226,6 +235,22 @@ pub(crate) fn apply_timeline(
             .sequences
             .insert(
                 attachment.clone(),
+                SkeletalKeyTrack {
+                    id: id.into(),
+                    keys: keys.clone(),
+                },
+            )
+            .is_some(),
+        (
+            Target::Property {
+                key: PropertyKey::WarpPoints { deformer },
+                contribution: Contribution::Offset,
+            },
+            T::Warp(keys),
+        ) => channels
+            .warps
+            .insert(
+                deformer.clone(),
                 SkeletalKeyTrack {
                     id: id.into(),
                     keys: keys.clone(),

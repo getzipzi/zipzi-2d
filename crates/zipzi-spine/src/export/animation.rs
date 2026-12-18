@@ -499,6 +499,12 @@ fn clip(
     let mut last = 0f32;
     if let Some(motion) = &clip.skeletal {
         let ch = &motion.channels;
+        if let Some((id, track)) = ch.warps.first_key_value() {
+            return Err(problem(
+                &track.id,
+                &format!("Warp control points on {id} cannot be represented in Spine"),
+            ));
+        }
         last = ch.duration();
         let mut constraints = BTreeMap::<_, Vec<_>>::new();
         let mut slots = BTreeMap::<_, Vec<_>>::new();

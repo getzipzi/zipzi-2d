@@ -227,6 +227,7 @@ pub struct MotionPlaybackPosition {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SceneDelta {
+    pub warp: Vec<crate::model::Vec2>,
     pub appearance: [f32; 7],
     pub origin: [f32; 2],
     pub angle: f32,
@@ -239,6 +240,7 @@ pub struct SceneDelta {
 impl Default for SceneDelta {
     fn default() -> Self {
         Self {
+            warp: vec![],
             appearance: [0.; 7],
             origin: [0.; 2],
             angle: 0.,

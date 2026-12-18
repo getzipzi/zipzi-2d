@@ -306,6 +306,17 @@ impl Model<'_> {
                 |_, _, _, _| true,
             )?;
         }
+        for (id, track) in &previous.warps {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.warps.get(id)),
+                |a, i, b, j| {
+                    a.get(i.wrapping_sub(1)) == b.get(j.wrapping_sub(1))
+                        && a.get(i + 1) == b.get(j + 1)
+                },
+            )?;
+        }
         for (id, track) in &previous.deforms {
             validate_timed_track_unlocked(
                 state,

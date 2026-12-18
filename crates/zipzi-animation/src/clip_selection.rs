@@ -51,7 +51,9 @@ impl ClipFilter {
                 )
             }
             MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
-            MotionTrackView::Attachment(_) | MotionTrackView::Sequence(..) => true,
+            MotionTrackView::Warp(..)
+            | MotionTrackView::Attachment(_)
+            | MotionTrackView::Sequence(..) => true,
             _ => false,
         }
     }

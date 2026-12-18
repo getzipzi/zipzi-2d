@@ -98,6 +98,7 @@ impl TimelineChannelId {
             Self::Property(StateProperty::Selection { .. })
                 | Self::Skeletal(_)
                 | Self::ObjectTrack { .. }
+                | Self::Property(StateProperty::WarpPoints { .. })
                 | Self::Property(StateProperty::MeshGeometry { .. })
                 | Self::PhysicsReset(_)
         )

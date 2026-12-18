@@ -251,7 +251,18 @@ impl Relations<'_> {
                 let track = node(K::MotionTrack, t.id());
                 self.edge(node(K::Motion, id), R::Contains, track.clone());
                 if let MotionTrackView::Curve(c) = t {
+                    use zipzi_core::function::PropertyKey as P;
                     let target = match &c.target {
+                        MotionTrackTarget::Property {
+                            key: P::PartOrder { part },
+                        } => node(K::Part, part),
+                        MotionTrackTarget::Property {
+                            key:
+                                P::Rotation { deformer, .. } | P::DeformerAppearance { deformer, .. },
+                        } => node(K::Transform, deformer),
+                        MotionTrackTarget::Property {
+                            key: P::GlueIntensity { glue },
+                        } => node(K::Glue, glue),
                         MotionTrackTarget::Property {
                             key:
                                 zipzi_core::function::PropertyKey::Parameter {
@@ -293,6 +304,9 @@ impl Relations<'_> {
                     };
                     self.detail(track, R::MotionWrites, target, detail);
                 } else {
+                    if let MotionTrackView::Warp(id, _) = t {
+                        self.edge(track.clone(), R::MotionWrites, node(K::Transform, id));
+                    }
                     if let MotionTrackView::Attachment(a) = t {
                         for p in a.selected_placeholders() {
                             self.detail(

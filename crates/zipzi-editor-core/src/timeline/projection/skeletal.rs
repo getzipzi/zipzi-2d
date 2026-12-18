@@ -72,6 +72,7 @@ impl TimelineProjection {
             || old_c.physics_resets != new_c.physics_resets
             || old_c.draw_order != new_c.draw_order
             || old_c.sequences != new_c.sequences
+            || old_c.warps != new_c.warps
             || old_c.deforms.len() != new_c.deforms.len()
             || old_c.deforms.iter().any(|(mesh, before)| {
                 new_c.deforms.get(mesh).is_none_or(|after| {
@@ -138,6 +139,39 @@ impl TimelineProjection {
         deforms: &HashMap<&str, &SkeletalKeyTrack<DeformKey>>,
     ) {
         for descriptor in properties {
+            if let StateProperty::WarpPoints { deformer } = &descriptor.key {
+                let t = model.transform(deformer).unwrap();
+                let track = clip
+                    .skeletal
+                    .as_ref()
+                    .and_then(|s| s.channels.warps.get(deformer));
+                let channel = TimelineChannel {
+                    id: descriptor.key.clone().into(),
+                    name: format!("{} · Control points", t.name),
+                    runtime_id: t.runtime_id.clone(),
+                    range: None,
+                    curve_range: None,
+                    default_value: 0.,
+                    tracks: track.into_iter().map(|t| t.id.clone()).collect(),
+                    editable: self.editable
+                        && descriptor.unavailable != Some("OBJECT_LOCKED")
+                        && track.is_none_or(|t| !model.editor_state().get(&t.id).locked),
+                    diagnostics: vec![],
+                };
+                if let Some(track) = track {
+                    self.append_projected_skeletal_track(
+                        model,
+                        channel,
+                        &track.id,
+                        true,
+                        None,
+                        track.keys.iter().map(|k| (k.id.as_str(), k.time, 0.)),
+                    );
+                } else {
+                    self.push_channel(channel);
+                }
+                continue;
+            }
             let StateProperty::MeshGeometry { mesh: id } = &descriptor.key else {
                 continue;
             };
@@ -412,7 +446,9 @@ impl TimelineProjection {
                     format!("{name} · {channel}")
                 }
                 // Mesh deforms have their own rows, including empty authorable channels.
-                MotionTrackView::MeshDeform(..) | MotionTrackView::Curve(_) => continue,
+                MotionTrackView::Warp(..)
+                | MotionTrackView::MeshDeform(..)
+                | MotionTrackView::Curve(_) => continue,
             };
             let owner = match track {
                 MotionTrackView::Scalar(s) => Some(crate::ObjectRef::new(

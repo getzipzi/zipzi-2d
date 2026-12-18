@@ -98,6 +98,7 @@ impl From<&MotionClip> for MotionWire {
                     TrackWire::PhysicsReset(TargetTrack::new(id, t))
                 }
                 MotionTrackView::Sequence(id, t) => TrackWire::Sequence(TargetTrack::new(id, t)),
+                MotionTrackView::Warp(..) => unreachable!("v43 has no Warp key type"),
                 MotionTrackView::MeshDeform(id, t) => {
                     TrackWire::MeshDeform(TargetTrack::new(id, t))
                 }

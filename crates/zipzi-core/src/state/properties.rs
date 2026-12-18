@@ -37,6 +37,11 @@ impl DocumentState {
         use PropertyKey as K;
         if let Some(t) = self.transform(id) {
             let mut fields = Vec::new();
+            if t.warp().is_some() {
+                fields.push(K::WarpPoints {
+                    deformer: id.into(),
+                });
+            }
             if t.rotation().is_some() {
                 fields.extend(
                     crate::function::RotationChannel::ALL.map(|channel| K::Rotation {
@@ -234,6 +239,18 @@ impl DocumentState {
                     },
                     None,
                     Selection,
+                    None,
+                );
+            }
+        }
+        for id in self.transform_order() {
+            if self.transform(id).is_some_and(|t| t.warp().is_some()) {
+                push(
+                    K::WarpPoints {
+                        deformer: id.clone(),
+                    },
+                    None,
+                    Offset,
                     None,
                 );
             }

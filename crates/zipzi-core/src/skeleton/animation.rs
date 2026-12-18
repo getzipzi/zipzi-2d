@@ -60,13 +60,19 @@ pub(crate) fn validate_clips(
         }
         Ok(motion.channels.as_ref())
     });
-    validate_timelines(clips, rig, |id| doc.get_mesh(id))
+    validate_timelines(
+        clips,
+        rig,
+        |id| doc.get_mesh(id),
+        |id| doc.get_transform(id),
+    )
 }
 
 pub(crate) fn validate_timelines<'a, 'b>(
     clips: impl Iterator<Item = Result<&'a SkeletalChannels, Status>>,
     rig: Option<&Skeleton>,
     get_mesh: impl Fn(&str) -> Option<&'b crate::Mesh>,
+    get_transform: impl Fn(&str) -> Option<&'b crate::Transform>,
 ) -> Result<(), Status> {
     let bones: HashSet<_> = rig
         .into_iter()
@@ -160,6 +166,28 @@ pub(crate) fn validate_timelines<'a, 'b>(
                 .any(|k| k.delay < 0. || !k.delay.is_finite())
             {
                 return Err(invalid("Invalid sequence delay"));
+            }
+        }
+        for (id, track) in &clip.warps {
+            let warp = get_transform(id)
+                .and_then(|t| t.warp())
+                .ok_or_else(|| Status::error("INVALID_WARP_TARGET", id))?;
+            times(track.keys.iter().map(|k| k.time))?;
+            if track.keys.windows(2).any(|w| w[0].time >= w[1].time) {
+                return Err(invalid("Duplicate warp key time"));
+            }
+            for k in &track.keys {
+                if (k.rows, k.columns) != (warp.rows, warp.columns)
+                    || k.offsets.len() != warp.points.len()
+                    || k.offsets
+                        .iter()
+                        .any(|v| !v.x.is_finite() || !v.y.is_finite())
+                {
+                    return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", &k.id));
+                }
+                if let Some(b) = &k.bezier {
+                    b.validate().into_result()?;
+                }
             }
         }
         for (id, track) in &clip.deforms {

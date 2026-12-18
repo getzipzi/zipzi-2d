@@ -217,6 +217,7 @@ impl<'a> MotionTrackView<'a> {
             Self::Sequence(id, _) | Self::SourceDeform(id, _) => {
                 visit(SkeletalNode::member(id, &is_mesh))
             }
+            Self::Warp(_, _) => {} // Scene deformer references are indexed outside the rig.
             Self::MeshDeform(id, _) => visit(Mesh(id)),
         }
     }

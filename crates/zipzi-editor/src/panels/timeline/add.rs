@@ -473,7 +473,14 @@ impl FunctionEditor {
                 }));
             }
             for ch in projection.channels.iter() {
-                if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
+                if !ch.editable
+                    || !ch.tracks.is_empty()
+                    || (!ch.id.has_scalar_value()
+                        && !matches!(
+                            ch.id,
+                            TimelineChannelId::Property(StateProperty::WarpPoints { .. })
+                        ))
+                {
                     continue;
                 }
                 let group = usize::from(!matches!(

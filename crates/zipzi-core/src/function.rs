@@ -1589,9 +1589,12 @@ impl<'a> FunctionPlan<'a> {
             instances.insert(id.as_str(), bound);
         }
         if !timelines.is_empty() {
-            crate::skeleton::animation::validate_timelines(timelines.iter().map(Ok), rig, |id| {
-                scene.get(id).map(|(_, m)| *m)
-            })?;
+            crate::skeleton::animation::validate_timelines(
+                timelines.iter().map(Ok),
+                rig,
+                |id| scene.get(id).map(|(_, m)| *m),
+                |id| transforms.get(id).copied(),
+            )?;
         }
         let mut mapped = HashSet::new();
         for (part_id, id, mapping) in mappings {
@@ -1640,6 +1643,7 @@ fn validate_timeline(body: &Timeline) -> Result<(), Status> {
         Timeline::PhysicsReset(keys) => check_keys!(keys),
         Timeline::Sequence(keys) => check_keys!(keys),
         Timeline::DrawOrder(keys) => check_keys!(keys),
+        Timeline::Warp(keys) => check_keys!(keys),
         Timeline::MeshDeform(keys) | Timeline::SourceDeform(keys) => check_keys!(keys),
         Timeline::Events(keys) => {
             unique(keys.iter().map(|k| k.id.as_str()))?;

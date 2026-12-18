@@ -252,6 +252,28 @@ impl<'de> Deserialize<'de> for DrawOrderKey {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
+#[serde(deny_unknown_fields)]
+pub struct WarpKey {
+    pub id: String,
+    pub time: f32,
+    pub rows: u32,
+    pub columns: u32,
+    /// Row-major local displacements, with one entry per lattice node.
+    pub offsets: SharedVec<Vec2>,
+    /// Optional authoring controller for this displacement lattice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bezier: Option<crate::warp_bezier::WarpBezier>,
+}
+
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct DeformKey {
     #[serde(default)]
     pub id: String,
@@ -430,6 +452,7 @@ timed_keys!(
     DrawOrderKey,
     SequenceKey,
     DeformKey,
+    WarpKey,
     PhysicsResetKey
 );
 
@@ -471,6 +494,8 @@ pub struct SkeletalChannels {
     pub draw_order: SkeletalKeyTrack<DrawOrderKey>,
     #[serde(default)]
     pub sequences: BTreeMap<String, SkeletalKeyTrack<SequenceKey>>,
+    #[serde(default)]
+    pub warps: BTreeMap<String, SkeletalKeyTrack<WarpKey>>,
     #[serde(default)]
     pub deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
     /// Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.
@@ -862,6 +887,7 @@ impl SkeletalChannels {
                     .flat_map(SkeletalKeyTrack::entries),
             )
             .chain(self.sequences.values().flat_map(SkeletalKeyTrack::entries))
+            .chain(self.warps.values().flat_map(SkeletalKeyTrack::entries))
             .chain(
                 self.deforms
                     .values()
@@ -922,6 +948,9 @@ impl SkeletalChannels {
         if !self.draw_order.absent() {
             self.draw_order.assign_ids(renew, &mut assign);
         }
+        for track in self.warps.values_mut() {
+            track.assign_ids(renew, &mut assign);
+        }
         for track in self.sequences.values_mut() {
             track.assign_ids(renew, &mut assign);
         }
@@ -951,6 +980,11 @@ impl SkeletalChannels {
                 self.attachments
                     .iter()
                     .map(|t| ("attachment switch", t.id.as_str(), Some(t.slot.as_str()))),
+            )
+            .chain(
+                self.warps
+                    .iter()
+                    .map(|(target, t)| ("warp points", t.id.as_str(), Some(target.as_str()))),
             )
             .chain(
                 self.deforms
@@ -984,5 +1018,25 @@ impl SkeletalChannels {
             .filter_map(|track| track.keys().next_back())
             .map(|key| key.time)
             .fold(0., f32::max)
+    }
+}
+
+impl WarpKey {
+    /// Before the first key the track is inactive. Between keys interpolate
+    /// displacements in the deformer parent's local space.
+    pub fn sample(keys: &[Self], time: f32) -> Option<Vec<Vec2>> {
+        let i = keys.partition_point(|k| k.time <= time);
+        let left = keys.get(i.checked_sub(1)?)?;
+        let Some(right) = keys.get(i).filter(|_| time != left.time) else {
+            return Some(left.offsets.to_vec());
+        };
+        let t = (time - left.time) / (right.time - left.time);
+        Some(
+            left.offsets
+                .iter()
+                .zip(right.offsets.iter())
+                .map(|(a, b)| Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+                .collect(),
+        )
     }
 }

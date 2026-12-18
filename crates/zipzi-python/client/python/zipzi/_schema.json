@@ -15737,6 +15737,81 @@
           "rust_name": "WriteSlotColorKey"
         },
         {
+          "doc": "Insert or replace a Warp control lattice in local displacement units.\nOmitting offsets samples the previous motion at this time.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "deformer",
+              "rust_name": "deformer",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "offsets",
+              "rust_name": "offsets",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "Vec2"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "bezier",
+              "rust_name": "bezier",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "WarpBezier"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_warp_key",
+          "rust_name": "WriteWarpKey"
+        },
+        {
           "doc": "Write the XY contribution of a vertex in an ordinary Mesh. A key already\nat this time retains its identity and its offsets for other vertices.",
           "fields": [
             {
@@ -18127,6 +18202,12 @@
           "form": "unit",
           "name": "sequence",
           "rust_name": "Sequence"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "warp",
+          "rust_name": "Warp"
         },
         {
           "fields": [],
@@ -33766,6 +33847,20 @@
         {
           "default": {},
           "doc": "",
+          "name": "warps",
+          "rust_name": "warps",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "ref",
+              "name": "SkeletalKeyTrackWarpKey"
+            }
+          },
+          "skip": false
+        },
+        {
+          "default": {},
+          "doc": "",
           "name": "deforms",
           "rust_name": "deforms",
           "shape": {
@@ -34019,6 +34114,38 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::SequenceKey>",
+      "transparent": false,
+      "tuple": false
+    },
+    "SkeletalKeyTrackWarpKey": {
+      "doc": "A time-ordered track with authored key identities.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "keys",
+          "rust_name": "keys",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "WarpKey"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::WarpKey>",
       "transparent": false,
       "tuple": false
     },
@@ -36063,6 +36190,77 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::authoring::reports::WarpGridPreviewMetrics",
+      "transparent": false,
+      "tuple": false
+    },
+    "WarpKey": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "rows",
+          "rust_name": "rows",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "columns",
+          "rust_name": "columns",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Row-major local displacements, with one entry per lattice node.",
+          "name": "offsets",
+          "rust_name": "offsets",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional authoring controller for this displacement lattice.",
+          "name": "bezier",
+          "rust_name": "bezier",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "WarpBezier"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::WarpKey",
       "transparent": false,
       "tuple": false
     },

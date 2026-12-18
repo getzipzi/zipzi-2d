@@ -645,6 +645,13 @@ impl CurveWorkspace {
                             let target = target.clone();
                             channels.sequences.remove(&target);
                         }
+                    } else if let Some((target, t)) =
+                        channels.warps.iter_mut().find(|(_, t)| t.id == id)
+                    {
+                        if skeletal::delete_timed_keys(&mut t.keys, removed)? {
+                            let id = target.clone();
+                            channels.warps.remove(&id);
+                        }
                     } else if !mesh_deform::delete_keys(channels, id, &removed)? {
                         skeletal::delete_bone_keys(channels, id, &removed)?;
                     }

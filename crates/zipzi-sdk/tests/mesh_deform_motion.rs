@@ -2078,3 +2078,117 @@ fn slot_color_inputs_yield_only_the_animated_component() {
         }
     }
 }
+
+#[test]
+fn warp_motion_samples_local_offsets_and_preserves_layout_and_controller() {
+    use zipzi_core::warp_bezier::WarpBezierEvaluation;
+    let mut session = session();
+    let resources = ResourceStore::default();
+    image(&mut session, &resources, [255; 4]);
+    let points: Vec<_> = (0..=2)
+        .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 / 2., y as f32 / 2.)))
+        .collect();
+    let controller = zipzi_core::WarpBezier::from_lattice(2, 2, false, &points);
+    let write = |key_id, time, offsets, bezier| MotionCurveEdit::WriteWarpKey {
+        deformer: id(20),
+        track_id: id(21),
+        key_id: id(key_id),
+        time,
+        offsets,
+        bezier,
+    };
+    edit(&mut session, |c| {
+        crate::support::insert_transform(
+            c,
+            Transform {
+                id: id(20),
+                runtime_id: "warp".into(),
+                name: "Warp".into(),
+                part_id: Some(id(2).into()),
+                data: TransformData::Warp(zipzi_core::WarpTransform {
+                    rows: 2,
+                    columns: 2,
+                    quad: false,
+                    points: points.clone(),
+                    bezier: Some(controller.clone()),
+                }),
+                ..Default::default()
+            },
+        )?;
+        c.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Warp".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curves(
+            &id(10),
+            vec![
+                write(
+                    22,
+                    0.25,
+                    Some(vec![Vec2::default(); 9]),
+                    Some(controller.clone()),
+                ),
+                write(23, 0.75, Some(vec![Vec2::new(0.5, 0.); 9]), None),
+                write(24, 0.5, None, None),
+                write(25, 0.25, None, None),
+            ],
+        )
+    });
+    let snapshot = session.snapshot();
+    let doc = snapshot.document();
+    let clip = doc.motion(&id(10)).unwrap();
+    let track = clip.skeletal.as_ref().unwrap().channels.warps[&id(20)].clone();
+    assert_eq!(track.keys.len(), 3);
+    assert_eq!(track.keys[0].id, id(22));
+    assert_eq!(track.keys[0].bezier.as_ref(), Some(&controller));
+    assert_eq!(track.keys[1].offsets[4], Vec2::new(0.25, 0.));
+    let mut editing = MotionEditingPreview::new(doc);
+    editing.sample(Some(&id(10)), 0.125).unwrap();
+    assert_eq!(
+        editing.evaluate_drawables().unwrap().deformers[0].points,
+        points
+    );
+    editing.sample(Some(&id(10)), 0.5).unwrap();
+    assert_eq!(
+        editing.evaluate_drawables().unwrap().deformers[0].points[4],
+        Vec2::new(0.75, 0.5)
+    );
+    let mut player = MotionPreview::new(doc);
+    player.set_motion_fades_enabled(false);
+    player.schedule_motion(&id(10), 0.).unwrap();
+    player.advance(0.).unwrap();
+    let motion = player.advance(0.5).unwrap();
+    assert_eq!(motion.scene_offsets[&id(20)].warp[4], Vec2::new(0.25, 0.));
+    assert_eq!(
+        player.evaluate_drawables().unwrap().deformers[0].points[4],
+        Vec2::new(0.75, 0.5)
+    );
+    let mut draft = session.begin_draft();
+    let invalid = draft.batch(draft.source(), |c| {
+        c.edit_motion_curves(
+            &id(10),
+            vec![write(26, 0.5, Some(vec![Vec2::default(); 8]), None)],
+        )
+    });
+    assert_eq!(invalid.unwrap_err().code, "INCOMPATIBLE_WARP_LAYOUT");
+    let directory = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(directory.path().join("cache"), resources);
+    let path = directory.path().join("warp.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap().document;
+    assert_eq!(
+        &reopened
+            .motion(&id(10))
+            .unwrap()
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .warps[&id(20)],
+        &track
+    );
+    session.undo(session.version()).unwrap();
+    assert!(session.snapshot().document().motion(&id(10)).is_none());
+}

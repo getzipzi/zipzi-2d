@@ -214,7 +214,7 @@ fields! {
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];
-    crate::skeleton::SkeletalChannels => [source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
+    crate::skeleton::SkeletalChannels => [warps,source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
     crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
     crate::skeleton::ScalarSegment => [key_id,interior];
@@ -223,6 +223,7 @@ fields! {
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [id, values, mesh_values];
+    crate::skeleton::WarpKey => [id, offsets, bezier];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
     crate::skeleton::MeshSkinning => [vertices];
     crate::skeleton::MeshSkinVertex => [influences];
@@ -1222,6 +1223,7 @@ impl Retained for crate::function::Timeline {
             DrawOrder(keys) => keys.retained(cost),
             PhysicsReset(keys) => keys.retained(cost),
             Sequence(keys) => keys.retained(cost),
+            Warp(keys) => keys.retained(cost),
             MeshDeform(keys) | SourceDeform(keys) => keys.retained(cost),
             Events(keys) => keys.retained(cost),
         }

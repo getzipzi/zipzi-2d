@@ -112,6 +112,7 @@ pub fn motion_blockers(clip: &MotionClip) -> Vec<Blocker<'_>> {
             }
             MotionTrackView::PhysicsReset(id, _) => ("physics reset", id.into()),
             MotionTrackView::Sequence(id, _) => ("sequence", id.into()),
+            MotionTrackView::Warp(id, _) => ("warp control points", id.into()),
             MotionTrackView::MeshDeform(id, _) | MotionTrackView::SourceDeform(id, _) => {
                 ("deform", id.into())
             }

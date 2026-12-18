@@ -906,6 +906,8 @@ fn move_timed_track(
         .find(|track| track.id == track_id)
     {
         move_timed_keys(&mut track.keys, track_id, time_at)?;
+    } else if let Some(track) = channels.warps.values_mut().find(|t| t.id == track_id) {
+        move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else if let Some(track) = channels
         .deforms
         .values_mut()
@@ -1018,6 +1020,9 @@ pub(super) fn scale_times(
     let order = &mut channels.draw_order;
     move_timed_keys(&mut order.keys, &order.id, &mut scale_key)?;
     for track in channels.physics_resets.values_mut() {
+        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
+    }
+    for track in channels.warps.values_mut() {
         move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
     }
     for track in channels.sequences.values_mut() {

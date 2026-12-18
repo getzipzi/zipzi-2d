@@ -53,6 +53,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder)
 - [zipzi.values.MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment)
 - [zipzi.values.MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey)
+- [zipzi.values.MotionCurveEditWriteWarpKey](values-motion.md#zipzi-values-motioncurveeditwritewarpkey)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
 - [zipzi.values.MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey)
 - [zipzi.values.MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys)
@@ -149,6 +150,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey)
 - [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey)
 - [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
+- [zipzi.values.SkeletalKeyTrackWarpKey](values-motion.md#zipzi-values-skeletalkeytrackwarpkey)
 - [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
 
 <a id="zipzi-values-animationissue"></a>
@@ -732,7 +734,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey), [MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey), [MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteWarpKey](values-motion.md#zipzi-values-motioncurveeditwritewarpkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -895,6 +897,28 @@ Insert or update one absolute Slot color or dark-tint channel at clip-local seco
 | `value` | `float \| None` | `null` (`None`) | Value in 0..=1. Omit to sample the existing curve or setup value. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+
+<a id="zipzi-values-motioncurveeditwritewarpkey"></a>
+
+## zipzi.values.MotionCurveEditWriteWarpKey
+
+```python
+class MotionCurveEditWriteWarpKey(MotionCurveEdit)
+```
+
+Insert or replace a Warp control lattice in local displacement units.
+Omitting offsets samples the previous motion at this time.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `deformer` | `str` | Required |  |
+| `track_id` | `str` | Required |  |
+| `key_id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `offsets` | `tuple[common.Vec2, ...] \| None` | `null` (`None`) |  |
+| `bezier` | `scene.WarpBezier \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2), [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
 
 <a id="zipzi-values-motioncurveeditwritemeshdeformkey"></a>
 
@@ -2030,6 +2054,7 @@ MotionTrackKind choices.
 | `DRAW_ORDER` | `'draw_order'` |  |
 | `PHYSICS_RESET` | `'physics_reset'` |  |
 | `SEQUENCE` | `'sequence'` |  |
+| `WARP` | `'warp'` |  |
 | `MESH_DEFORM` | `'mesh_deform'` |  |
 | `SOURCE_DEFORM` | `'source_deform'` |  |
 
@@ -2486,10 +2511,11 @@ SkeletalChannels contract value.
 | `attachments` | `tuple[AttachmentTrack, ...]` | Required |  |
 | `draw_order` | `SkeletalKeyTrackDrawOrderKey` | `{"id": "", "keys": []}` |  |
 | `sequences` | `Mapping[str, SkeletalKeyTrackSequenceKey]` | `{}` |  |
+| `warps` | `Mapping[str, SkeletalKeyTrackWarpKey]` | `{}` |  |
 | `deforms` | `Mapping[str, SkeletalKeyTrackDeformKey]` | `{}` |  |
 | `source_deforms` | `Mapping[str, SkeletalKeyTrackDeformKey]` | `{}` | Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets. |
 
-Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SkeletalKeyTrackDeformKey](values-motion.md#zipzi-values-skeletalkeytrackdeformkey), [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey), [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey), [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
+Related: [zipzi.values.AttachmentTrack](values-motion.md#zipzi-values-attachmenttrack), [zipzi.values.ScalarTrack](values-motion.md#zipzi-values-scalartrack), [zipzi.values.SkeletalKeyTrackDeformKey](values-motion.md#zipzi-values-skeletalkeytrackdeformkey), [zipzi.values.SkeletalKeyTrackDrawOrderKey](values-motion.md#zipzi-values-skeletalkeytrackdraworderkey), [zipzi.values.SkeletalKeyTrackPhysicsResetKey](values-motion.md#zipzi-values-skeletalkeytrackphysicsresetkey), [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey), [zipzi.values.SkeletalKeyTrackWarpKey](values-motion.md#zipzi-values-skeletalkeytrackwarpkey)
 
 <a id="zipzi-values-skeletaleventpayload"></a>
 
@@ -2579,6 +2605,23 @@ A time-ordered track with authored key identities.
 | `keys` | `tuple[SequenceKey, ...]` | Required |  |
 
 Related: [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+
+<a id="zipzi-values-skeletalkeytrackwarpkey"></a>
+
+## zipzi.values.SkeletalKeyTrackWarpKey
+
+```python
+class SkeletalKeyTrackWarpKey(Value)
+```
+
+A time-ordered track with authored key identities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | `""` |  |
+| `keys` | `tuple[scene.WarpKey, ...]` | Required |  |
+
+Related: [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 
 <a id="zipzi-values-skeletalmotion"></a>
 

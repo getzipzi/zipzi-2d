@@ -749,6 +749,70 @@ impl FunctionEditor {
                         ),
                     );
                 }
+                let editor = &owner.read(cx).editor;
+                if let TimelineChannelId::Property(StateProperty::WarpPoints { deformer }) =
+                    &channel.id
+                    && let Some(target) = editor.inspection_context_token()
+                    && let Some(document) = editor.active_id()
+                    && let Some(model) = editor.call_curve_model()
+                    && let Some(warp) = model.transform(deformer).and_then(|t| t.warp())
+                {
+                    let addr = calls::Address {
+                        parameter_source: None,
+                        target,
+                        document,
+                        revision: model.content_id(),
+                        view: projection.context.clone().into(),
+                        at: time as f32,
+                    };
+                    let owner = self.owner.clone();
+                    let deformer = deformer.clone();
+                    let title = channel.name.clone();
+                    let hint = t!(
+                        "timeline.warp_offset",
+                        rows = warp.rows,
+                        columns = warp.columns
+                    )
+                    .into_owned();
+                    element = element.child(
+                        Button::new(SharedString::from(format!("timeline-warp-{deformer}")))
+                            .ghost()
+                            .xsmall()
+                            .label("ΔXY")
+                            .tooltip(hint.clone())
+                            .disabled(blocked || !channel.editable)
+                            .on_click(move |_, w, cx| {
+                                let deformer = deformer.clone();
+                                calls::confirm_action(
+                                    owner.clone(),
+                                    addr.clone(),
+                                    title.clone(),
+                                    hint.clone(),
+                                    calls::Field::Name("0 0 0 0".into()),
+                                    move |editor, document, text| {
+                                        let input = text.split_whitespace().collect::<Vec<_>>();
+                                        let [row, column, x, y] = input.as_slice() else {
+                                            anyhow::bail!("Expected row, column, ΔX and ΔY")
+                                        };
+                                        editor.execute_timeline(
+                                            document,
+                                            zipzi_editor_core::TimelineCommand::WriteWarpPoint {
+                                                deformer: deformer.clone(),
+                                                row: row.parse()?,
+                                                column: column.parse()?,
+                                                offset: zipzi_core::Vec2::new(
+                                                    x.parse()?,
+                                                    y.parse()?,
+                                                ),
+                                            },
+                                        )
+                                    },
+                                    w,
+                                    cx,
+                                )
+                            }),
+                    );
+                }
                 let mark = KeyframeMark::from(
                     owner
                         .read(cx)

@@ -25,6 +25,7 @@ fn indexed_track_properties(track: MotionTrackView<'_>) -> Value {
         DrawOrder(_) => ("draw_order", None),
         PhysicsReset(id, _) => ("physics_reset", Some(id)),
         Sequence(id, _) => ("sequence", Some(id)),
+        Warp(id, _) => ("warp_points", Some(id)),
         MeshDeform(id, _) => ("mesh_deform", Some(id)),
         SourceDeform(id, _) => ("source_deform", Some(id)),
     };
@@ -49,6 +50,7 @@ enum TrackPosition {
     DrawOrder,
     PhysicsReset(String),
     Sequence(String),
+    Warp(String),
     MeshDeform(String),
     SourceDeform(String),
 }
@@ -76,6 +78,7 @@ impl TrackOrdinals {
             DrawOrder(_) => TrackPosition::DrawOrder,
             PhysicsReset(target, _) => TrackPosition::PhysicsReset(target.into()),
             Sequence(target, _) => TrackPosition::Sequence(target.into()),
+            Warp(target, _) => TrackPosition::Warp(target.into()),
             MeshDeform(target, _) => TrackPosition::MeshDeform(target.into()),
             SourceDeform(target, _) => TrackPosition::SourceDeform(target.into()),
         };
@@ -101,6 +104,10 @@ impl TrackLocation {
             Sequence(target) => {
                 let (id, track) = channels()?.sequences.get_key_value(target)?;
                 View::Sequence(id, track)
+            }
+            Warp(target) => {
+                let (id, t) = channels()?.warps.get_key_value(target)?;
+                View::Warp(id, t)
             }
             MeshDeform(target) => {
                 let (id, track) = channels()?.deforms.get_key_value(target)?;
@@ -236,6 +243,7 @@ impl ObjectIndex {
                 }
                 (PhysicsReset(a, _), PhysicsReset(b, _))
                 | (Sequence(a, _), Sequence(b, _))
+                | (Warp(a, _), Warp(b, _))
                 | (MeshDeform(a, _), MeshDeform(b, _))
                 | (SourceDeform(a, _), SourceDeform(b, _)) => a == b,
                 _ => false,

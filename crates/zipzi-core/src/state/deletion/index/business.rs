@@ -361,6 +361,17 @@ impl IndexBuilder {
         for id in model.motion_order() {
             self.checkpoint(control)?;
             let clip = model.get_motion(id).unwrap();
+            if let Some(s) = &clip.skeletal {
+                for (target, t) in &s.channels.warps {
+                    if scope.scene.contains(target.as_str()) {
+                        self.edge(
+                            object(DeletionKind::MotionTrack, &t.id),
+                            DeletionField::MotionDeformer,
+                            object(DeletionKind::Deformer, target),
+                        );
+                    }
+                }
+            }
             if let Some(skeletal) = clip
                 .skeletal
                 .as_ref()

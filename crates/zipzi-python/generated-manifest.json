@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "d49d1c3abc0a000a0eb09a6ca1f5ebbdc779880b57c87370cdb54b2000e66e44"
+      "sha256": "6f2e8994986411ebb638730842e360abe9101620a099809baf4a929397a0648b"
     },
     {
       "path": "client/python/zipzi/docs/reference/animation.md",
@@ -79,7 +79,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-motion.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "9740c4992905533af910af081d1abdd8f1bafa6a186b63ed53b52878bf899706"
+      "sha256": "50a7171ff4eae8791b0fb879c69bc75a3fbb84893365d84d9d8ff313954cc2ac"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
@@ -129,7 +129,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-scene.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "804b7b59944e9f079ae10207f27e4bb9a3b69b2bd7f3a5ad8d8199e1d92ee8b8"
+      "sha256": "19e15c961987aac577a25360ce799096ab3e22abbd72801e21e9f0e22940d51d"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-scene_content.md",
@@ -144,7 +144,7 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "2b6f31a68262b68d09c0985541c34dbfa9e61d04677b98c0a3dde6a261cfb06c"
+      "sha256": "218cfb8c7e0180d3139b0611ae14ea87a2d01865a9f3c49937f82d0a76a92c2d"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
@@ -184,7 +184,7 @@
     {
       "path": "client/python/zipzi/values/motion.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "a2c15210f4a2fb3ba466ebce0a1edcee4a1009affb2e57d642144703eeed8833"
+      "sha256": "12e6af0cf068361dc6a24676662dc3ab75de35df2cfef077d98d5fe7cfb46637"
     },
     {
       "path": "client/python/zipzi/values/operations.py",
@@ -234,7 +234,7 @@
     {
       "path": "client/python/zipzi/values/scene.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "e9f2c97c79a09d9f74b76f7cdc57800f4ec8034b4a306a7ed8655a9c5a155103"
+      "sha256": "d45bc345abd5b2614ef85ecc0c7782f9171da19b158727f3930f45725e4e98af"
     },
     {
       "path": "client/python/zipzi/values/scene_content.py",
