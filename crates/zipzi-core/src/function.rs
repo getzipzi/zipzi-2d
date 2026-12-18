@@ -1300,8 +1300,7 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Computed
                     }
                     (FunctionDef::Curve(curve), target)
-                        if target.control_id().is_some()
-                            || matches!(target, Target::Motion { .. }) =>
+                        if target.control_id().is_some() || target.motion_channel().is_some() =>
                     {
                         match target {
                             Target::Property {
@@ -1318,10 +1317,10 @@ impl<'a> FunctionPlan<'a> {
                                     return Err(Status::error("MISSING_CONTROL", input_id));
                                 }
                             }
-                            Target::Motion { channel } => {
+                            t if let Some(channel) = t.motion_channel() => {
                                 // Resolved parameters must be connected to a character input.
                                 if let Some(code) = motions::channel_error(
-                                    channel,
+                                    &channel,
                                     |_| false,
                                     |id| part_ids.contains(id),
                                     |id| scene.contains_key(id),

@@ -663,7 +663,7 @@ fn motion_targets_distinguish_unresolved_imports_from_broken_internal_links() {
             .get_mut(IDLE)
             .unwrap()
             .applications[0]
-            .target = Target::Motion { channel };
+            .target = Target::from_motion(channel);
     };
     set_channel(
         &mut doc,

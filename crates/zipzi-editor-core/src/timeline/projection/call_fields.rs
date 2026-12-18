@@ -22,10 +22,11 @@ struct FieldSample {
 }
 
 fn field(target: &Target) -> Option<TimelineChannelId> {
-    match target {
-        Target::Motion { channel } => Some(TimelineChannelId::from_target(channel)),
-        _ => target.property_key().map(Into::into),
-    }
+    target.property_key().map(Into::into).or_else(|| {
+        target
+            .motion_channel()
+            .map(|channel| TimelineChannelId::from_target(&channel))
+    })
 }
 
 impl TimelineProjection {

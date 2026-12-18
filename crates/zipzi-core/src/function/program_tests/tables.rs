@@ -149,11 +149,12 @@ fn selected_graph(shared: bool) -> FunctionGraph {
                     id: id.into(),
                     output_id: "alpha".into(),
                     weight: None,
-                    target: Target::Motion {
-                        channel: crate::document::MotionTrackTarget::MeshAppearance {
-                            mesh_id: id.into(),
+                    target: Target::Property {
+                        key: PropertyKey::MeshAppearance {
+                            mesh: id.into(),
                             channel: crate::document::MeshAppearanceChannel::Opacity,
                         },
+                        contribution: Contribution::Offset,
                     },
                 })
                 .collect(),

@@ -437,8 +437,9 @@ fn apply_character(
         && (matches!(target, Target::Property{key:PropertyKey::Bone{channel:c,..},..} if c!=BoneChannel::Rotation)
             || matches!(
                 target,
-                Target::Motion {
-                    channel: crate::document::MotionTrackTarget::MeshAppearance { .. }
+                Target::Property {
+                    key: PropertyKey::MeshAppearance { .. },
+                    contribution: Contribution::Offset
                 }
             ))
         && apps.iter().any(|a| a.target == target)
@@ -1066,11 +1067,9 @@ fn apply(
             call,
             output,
         } => {
-            let target = Target::Motion {
-                channel: crate::document::MotionTrackTarget::MeshAppearance {
-                    mesh_id: mesh,
-                    channel,
-                },
+            let target = Target::Property {
+                key: PropertyKey::MeshAppearance { mesh, channel },
+                contribution: Contribution::Offset,
             };
             apply_character(update, graph, writes, id, call, output, target, None)?;
         }

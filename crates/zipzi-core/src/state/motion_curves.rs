@@ -54,12 +54,7 @@ impl MotionCurveUse {
                 }
             });
         }
-        let target = match track.target {
-            MotionTrackTarget::Parameter { parameter_id } => {
-                Target::parameter(parameter_id, crate::document::ExpressionBlend::Overwrite)
-            }
-            channel => Target::Motion { channel },
-        };
+        let target = Target::from_motion(track.target);
         let call = previous.map(|p| p.call.clone()).unwrap_or_else(|| Call {
             id: track.id.clone(),
             function_id: match private_owner {
@@ -103,13 +98,11 @@ impl MotionCurveUse {
     }
 
     fn project(&self) -> MotionTrack {
-        let target = match &self.application.target {
-            t if let Some(input_id) = t.control_id() => MotionTrackTarget::Parameter {
-                parameter_id: input_id.clone(),
-            },
-            Target::Motion { channel } => channel.clone(),
-            _ => unreachable!("validated continuous channel"),
-        };
+        let target = self
+            .application
+            .target
+            .motion_channel()
+            .expect("validated continuous channel");
         let mut track = MotionTrack {
             id: self.application.id.clone(),
             target,

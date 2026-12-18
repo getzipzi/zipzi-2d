@@ -2,7 +2,6 @@
 //! bindings. The rest of each root lives here, with positions for interleaving.
 //! Reassembly restores one ordinary FunctionGraph, including dormant bodies.
 use super::*;
-use crate::document::MotionTrackTarget;
 use std::collections::HashSet;
 
 pub type FunctionCatalog = BTreeMap<String, FunctionTemplate>;
@@ -552,10 +551,7 @@ impl DocumentState {
             }
             if !matches!(
                 &app.target,
-                Target::Motion {
-                    channel: MotionTrackTarget::MeshAppearance { .. }
-                } | Target::MeshDomain { .. }
-                    | Target::Property { .. }
+                Target::MeshDomain { .. } | Target::Property { .. }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
             }
@@ -851,13 +847,6 @@ impl DocumentState {
 fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
-        Target::Motion {
-            channel:
-                MotionTrackTarget::PartOpacity { part_id }
-                | MotionTrackTarget::MeshAppearance {
-                    mesh_id: part_id, ..
-                },
-        } => part_id,
         Target::Timeline { channel } => match channel {
             T::SourceDeform { attachment } => attachment,
             T::PhysicsReset { constraint } => constraint,

@@ -3,7 +3,7 @@ use crate::MotionSnapshot;
 use std::borrow::Cow;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
-    function::Target,
+    function::{PropertyKey as K, Target},
     state::DocumentState,
     Parameter,
 };
@@ -95,12 +95,13 @@ pub(crate) fn apply_motion_tracks(
         let Some(value) = sample.scalar() else {
             continue;
         };
-        let target = &app.target;
-        if let Target::Motion {
-            channel: MotionTrackTarget::Model { runtime_id },
-        } = target
-        {
-            model(&app.id, runtime_id, value);
+        match &app.target {
+            Target::ModelEffect { runtime_id } => model(&app.id, runtime_id, value),
+            Target::Property {
+                key: K::ModelOpacity,
+                ..
+            } => model(&app.id, "Opacity", value),
+            _ => {}
         }
     }
     let [blink, lip_sync] = effects;
@@ -231,8 +232,13 @@ pub(crate) fn apply_motion_tracks(
             continue;
         };
         match &app.target {
-            Target::Motion {
-                channel: MotionTrackTarget::MeshAppearance { mesh_id, channel },
+            Target::Property {
+                key:
+                    K::MeshAppearance {
+                        mesh: mesh_id,
+                        channel,
+                    },
+                ..
             } => mesh_offset(
                 &mut trace,
                 snapshot,
@@ -250,8 +256,9 @@ pub(crate) fn apply_motion_tracks(
                 value,
                 motion_weight,
             ),
-            Target::Motion {
-                channel: MotionTrackTarget::PartOpacity { part_id },
+            Target::Property {
+                key: K::PartOpacity { part: part_id },
+                ..
             } if !has_effects => {
                 apply_part_opacity(
                     document, part_id, value, snapshot, &clip.id, &app.id, &mut trace,
@@ -308,8 +315,9 @@ pub(crate) fn apply_motion_tracks(
             let Some(value) = sample.scalar() else {
                 continue;
             };
-            if let Target::Motion {
-                channel: MotionTrackTarget::PartOpacity { part_id },
+            if let Target::Property {
+                key: K::PartOpacity { part: part_id },
+                ..
             } = &app.target
             {
                 apply_part_opacity(

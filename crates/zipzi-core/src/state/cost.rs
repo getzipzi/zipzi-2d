@@ -1241,7 +1241,15 @@ impl Retained for crate::function::Target {
             Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),
-            Target::Motion { channel } => channel.retained(cost),
+            Target::Unspecified => {}
+            Target::Unresolved {
+                category,
+                runtime_id,
+            } => {
+                category.retained(cost);
+                runtime_id.retained(cost);
+            }
+            Target::ModelEffect { runtime_id } => runtime_id.retained(cost),
             Target::Delta { target_id, .. } => target_id.retained(cost),
             Target::Property { key, .. } => {
                 if let Some(id) = key.object() {

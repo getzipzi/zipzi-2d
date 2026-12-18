@@ -106,10 +106,17 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             key: PropertyKey::Parameter { .. },
             ..
         } => Some(Unit::Control),
-        Target::Motion {
-            channel: crate::document::MotionTrackTarget::MeshAppearance { .. },
+        Target::Property {
+            key: PropertyKey::MeshAppearance { .. },
+            ..
         } => Some(Unit::Ratio),
-        Target::Motion { .. } => Some(Unit::Control),
+        Target::Property {
+            key: PropertyKey::ModelOpacity | PropertyKey::PartOpacity { .. },
+            ..
+        }
+        | Target::ModelEffect { .. }
+        | Target::Unresolved { .. }
+        | Target::Unspecified => Some(Unit::Control),
         _ => t.skeletal_channel().map(|(_, channel)| match channel {
             C::Bone(c) => c.unit(),
             C::Constraint(ch) => ch.input_unit(),

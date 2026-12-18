@@ -1,7 +1,7 @@
 //! Reverse dependencies for a frozen document. Build only on explicit inspection.
 //! Host records keep their native addresses even when their program is transient.
 use super::*;
-use crate::document::{ExpressionTarget, MotionTrackTarget, PosePartRef};
+use crate::document::{ExpressionTarget, PosePartRef};
 use crate::skeleton::{BoneChannel, Channel, ConstraintKind, RigConstraint};
 use crate::state::DocumentState;
 use serde::Serialize;
@@ -298,20 +298,14 @@ impl Index {
                     continue;
                 }
                 let (target, status) = match &app.target {
-                    Target::Motion {
-                        channel: MotionTrackTarget::Unresolved { runtime_id, .. },
-                    } => (
+                    Target::Unresolved { runtime_id, .. } => (
                         None,
                         SourceStatus::Unresolved {
                             runtime_id: runtime_id.clone(),
                         },
                     ),
-                    Target::Motion {
-                        channel: MotionTrackTarget::Unspecified,
-                    } => (None, SourceStatus::Unconfigured),
-                    Target::Motion {
-                        channel: MotionTrackTarget::Model { runtime_id },
-                    } => (
+                    Target::Unspecified => (None, SourceStatus::Unconfigured),
+                    Target::ModelEffect { runtime_id } => (
                         doc.motion_effect(runtime_id)
                             .map(|g| g.binding.owner.as_str()),
                         SourceStatus::Available,
@@ -332,9 +326,6 @@ impl Index {
                             key: PropertyKey::Parameter { .. },
                             ..
                         } => SourceKind::Control,
-                        Target::Motion {
-                            channel: MotionTrackTarget::MeshAppearance { .. },
-                        } => SourceKind::Shape,
                         Target::Property {
                             key: PropertyKey::Constraint { .. },
                             ..
@@ -359,7 +350,9 @@ impl Index {
                         Target::Timeline { .. }
                         | Target::Pose { .. }
                         | Target::PoseLink { .. }
-                        | Target::Motion { .. }
+                        | Target::ModelEffect { .. }
+                        | Target::Unspecified
+                        | Target::Unresolved { .. }
                         | Target::Expression { .. }
                         | Target::Physics { .. }
                         | Target::Rig { .. }
@@ -388,8 +381,9 @@ impl Index {
                         .push(self.records.len());
                 }
                 row.channel = app.target.skeletal_channel().map(|(_, ch)| ch);
-                if let Target::Motion {
-                    channel: MotionTrackTarget::PartOpacity { part_id },
+                if let Target::Property {
+                    key: PropertyKey::PartOpacity { part: part_id },
+                    ..
                 } = &app.target
                 {
                     if let Some(parameter) = doc.real_parameter_for_part(part_id) {
@@ -690,7 +684,6 @@ impl Index {
 }
 
 fn target_id(target: &Target) -> Option<&str> {
-    use MotionTrackTarget as M;
     use TimelineTarget as T;
     Some(match target {
         Target::Property { key, .. } => return key.object(),
@@ -705,12 +698,6 @@ fn target_id(target: &Target) -> Option<&str> {
         | Target::Glue { glue_id: id }
         | Target::Offscreen {
             offscreen_id: id, ..
-        } => id,
-        Target::Motion {
-            channel:
-                M::Parameter { parameter_id: id }
-                | M::PartOpacity { part_id: id }
-                | M::MeshAppearance { mesh_id: id, .. },
         } => id,
         Target::Timeline {
             channel: T::SourceDeform { attachment: id } | T::PhysicsReset { constraint: id },

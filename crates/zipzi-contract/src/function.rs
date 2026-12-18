@@ -660,9 +660,14 @@ pub enum Target {
     Timeline {
         channel: TimelineTarget,
     },
-    Motion {
-        channel: MotionTrackTarget,
+    ModelEffect {
+        runtime_id: String,
     },
+    Unresolved {
+        category: String,
+        runtime_id: String,
+    },
+    Unspecified,
     Delta {
         target_id: String,
         target_kind: BlendShapeTargetKind,
@@ -724,9 +729,10 @@ impl Application {
     }
     pub fn mesh_appearance(&self) -> Option<(&str, crate::document::MeshAppearanceChannel)> {
         match &self.target {
-            Target::Motion {
-                channel: crate::document::MotionTrackTarget::MeshAppearance { mesh_id, channel },
-            } => Some((mesh_id, *channel)),
+            Target::Property {
+                key: PropertyKey::MeshAppearance { mesh, channel },
+                contribution: Contribution::Offset,
+            } => Some((mesh, *channel)),
             _ => None,
         }
     }
