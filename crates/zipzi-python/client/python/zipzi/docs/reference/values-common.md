@@ -107,12 +107,19 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2)
 - [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 - [zipzi.values.PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument)
-- [zipzi.values.PropertyAddressBone](values-common.md#zipzi-values-propertyaddressbone)
-- [zipzi.values.PropertyAddressMeshAppearance](values-common.md#zipzi-values-propertyaddressmeshappearance)
 - [zipzi.values.PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight)
-- [zipzi.values.PropertyAddressSlotColor](values-common.md#zipzi-values-propertyaddressslotcolor)
-- [zipzi.values.PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint)
-- [zipzi.values.PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
+- [zipzi.values.PropertyAddressState](values-common.md#zipzi-values-propertyaddressstate)
+- [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+- [zipzi.values.PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter)
+- [zipzi.values.PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance)
+- [zipzi.values.PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder)
+- [zipzi.values.PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry)
+- [zipzi.values.PropertyKeyBone](values-common.md#zipzi-values-propertykeybone)
+- [zipzi.values.PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor)
+- [zipzi.values.PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint)
+- [zipzi.values.PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity)
+- [zipzi.values.PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity)
+- [zipzi.values.PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
@@ -1885,7 +1892,7 @@ class PropertyAddress(Value)
 An address is resolved against the current document. Omit application
 when adding a new contribution to a parameter.
 
-Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressBone](values-common.md#zipzi-values-propertyaddressbone), [PropertyAddressMeshAppearance](values-common.md#zipzi-values-propertyaddressmeshappearance), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressSlotColor](values-common.md#zipzi-values-propertyaddressslotcolor), [PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint), [PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
+Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressState](values-common.md#zipzi-values-propertyaddressstate)
 
 <a id="zipzi-values-propertyaddressargument"></a>
 
@@ -1905,42 +1912,6 @@ Argument variant of PropertyAddress.
 
 Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 
-<a id="zipzi-values-propertyaddressbone"></a>
-
-## zipzi.values.PropertyAddressBone
-
-```python
-class PropertyAddressBone(PropertyAddress)
-```
-
-Local bone component. Scale is multiplicative, the other channels are offsets.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `channel` | `motion.BoneChannel` | Required |  |
-| `bone` | `str` | Required |  |
-| `application` | `str \| None` | `null` (`None`) |  |
-
-Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
-
-<a id="zipzi-values-propertyaddressmeshappearance"></a>
-
-## zipzi.values.PropertyAddressMeshAppearance
-
-```python
-class PropertyAddressMeshAppearance(PropertyAddress)
-```
-
-MeshAppearance variant of PropertyAddress.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `mesh` | `str` | Required |  |
-| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
-| `application` | `str \| None` | `null` (`None`) |  |
-
-Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
-
 <a id="zipzi-values-propertyaddressapplicationweight"></a>
 
 ## zipzi.values.PropertyAddressApplicationWeight
@@ -1957,57 +1928,195 @@ ApplicationWeight variant of PropertyAddress.
 
 Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 
-<a id="zipzi-values-propertyaddressslotcolor"></a>
+<a id="zipzi-values-propertyaddressstate"></a>
 
-## zipzi.values.PropertyAddressSlotColor
+## zipzi.values.PropertyAddressState
 
 ```python
-class PropertyAddressSlotColor(PropertyAddress)
+class PropertyAddressState(PropertyAddress)
 ```
 
-SlotColor variant of PropertyAddress.
+State variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `key` | `PropertyKey` | Required |  |
+| `application` | `str \| None` | `null` (`None`) |  |
+| `blend` | `expressions.ExpressionBlend \| None` | `null` (`None`) | Only parameter applications choose a blend explicitly. |
+
+Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykey"></a>
+
+## zipzi.values.PropertyKey
+
+```python
+class PropertyKey(Value)
+```
+
+PropertyKey variants; inspect subclasses for constructors.
+
+Variants: [PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter), [PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance), [PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder), [PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry), [PropertyKeyBone](values-common.md#zipzi-values-propertykeybone), [PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor), [PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint), [PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity), [PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity), [PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
+
+<a id="zipzi-values-propertykeyparameter"></a>
+
+## zipzi.values.PropertyKeyParameter
+
+```python
+class PropertyKeyParameter(PropertyKey)
+```
+
+Parameter variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshappearance"></a>
+
+## zipzi.values.PropertyKeyMeshAppearance
+
+```python
+class PropertyKeyMeshAppearance(PropertyKey)
+```
+
+MeshAppearance variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshorder"></a>
+
+## zipzi.values.PropertyKeyMeshOrder
+
+```python
+class PropertyKeyMeshOrder(PropertyKey)
+```
+
+MeshOrder variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshgeometry"></a>
+
+## zipzi.values.PropertyKeyMeshGeometry
+
+```python
+class PropertyKeyMeshGeometry(PropertyKey)
+```
+
+MeshGeometry variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeybone"></a>
+
+## zipzi.values.PropertyKeyBone
+
+```python
+class PropertyKeyBone(PropertyKey)
+```
+
+Bone variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+| `channel` | `motion.BoneChannel` | Required |  |
+
+Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyslotcolor"></a>
+
+## zipzi.values.PropertyKeySlotColor
+
+```python
+class PropertyKeySlotColor(PropertyKey)
+```
+
+SlotColor variant of PropertyKey.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `slot` | `str` | Required |  |
 | `channel` | `SlotColorChannel` | Required |  |
 
-Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
 
-<a id="zipzi-values-propertyaddressconstraint"></a>
+<a id="zipzi-values-propertykeyconstraint"></a>
 
-## zipzi.values.PropertyAddressConstraint
+## zipzi.values.PropertyKeyConstraint
 
 ```python
-class PropertyAddressConstraint(PropertyAddress)
+class PropertyKeyConstraint(PropertyKey)
 ```
 
-Constraint variant of PropertyAddress.
+Constraint variant of PropertyKey.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `constraint` | `str` | Required |  |
 | `channel` | `rig.ConstraintChannel` | Required |  |
 
-Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
 
-<a id="zipzi-values-propertyaddressparameter"></a>
+<a id="zipzi-values-propertykeypartopacity"></a>
 
-## zipzi.values.PropertyAddressParameter
+## zipzi.values.PropertyKeyPartOpacity
 
 ```python
-class PropertyAddressParameter(PropertyAddress)
+class PropertyKeyPartOpacity(PropertyKey)
 ```
 
-Parameter variant of PropertyAddress.
+PartOpacity variant of PropertyKey.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `parameter` | `str` | Required |  |
-| `application` | `str \| None` | `null` (`None`) |  |
-| `blend` | `expressions.ExpressionBlend` | Required |  |
+| `part` | `str` | Required |  |
 
-Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymodelopacity"></a>
+
+## zipzi.values.PropertyKeyModelOpacity
+
+```python
+class PropertyKeyModelOpacity(PropertyKey)
+```
+
+ModelOpacity variant of PropertyKey.
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyselection"></a>
+
+## zipzi.values.PropertyKeySelection
+
+```python
+class PropertyKeySelection(PropertyKey)
+```
+
+Selection variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `member` | `StepTarget` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
 
 <a id="zipzi-values-querysource"></a>
 

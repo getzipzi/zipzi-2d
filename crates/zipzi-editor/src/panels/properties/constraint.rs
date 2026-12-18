@@ -117,9 +117,13 @@ impl PropertiesPanel {
                 ConstraintRow::Source(channel) => {
                     use gpui_kit::component::menu::DropdownMenu;
                     use zipzi_core::function::PropertyAddress;
-                    let address = PropertyAddress::Constraint {
-                        constraint: record.id.clone(),
-                        channel,
+                    let address = PropertyAddress::State {
+                        key: zipzi_core::function::PropertyKey::Constraint {
+                            constraint: record.id.clone(),
+                            channel,
+                        },
+                        application: None,
+                        blend: None,
                     };
                     let id =
                         SharedString::from(format!("property-source-{}-{channel:?}", record.id));

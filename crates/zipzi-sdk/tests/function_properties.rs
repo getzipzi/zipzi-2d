@@ -831,10 +831,12 @@ fn parameter_property_add_replace_and_remove_are_independent() {
     let doc = session.snapshot().document();
     let original = doc.function_data().unwrap();
     let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
-    let address = |application| PropertyAddress::Parameter {
-        parameter: CHEEK.into(),
+    let address = |application| PropertyAddress::State {
+        key: zipzi_core::function::PropertyKey::Parameter {
+            parameter: CHEEK.into(),
+        },
         application,
-        blend: ExpressionBlend::Add,
+        blend: Some(ExpressionBlend::Add),
     };
     let input = |id: &str| Some(FunctionValue::Input { input: id.into() });
     assert!(doc
@@ -939,10 +941,13 @@ fn two_targets_share_one_call_but_weights_and_history_are_independent() {
     };
     let doc = session.snapshot().document();
     check(doc, 15., 0.5);
-    let rotation = PropertyAddress::Bone {
-        channel: zipzi_core::skeleton::BoneChannel::Rotation,
-        bone: HEAD.into(),
+    let rotation = PropertyAddress::State {
+        key: zipzi_core::function::PropertyKey::Bone {
+            channel: zipzi_core::skeleton::BoneChannel::Rotation,
+            bone: HEAD.into(),
+        },
         application: Some("turn-link".into()),
+        blend: None,
     };
     let weight = PropertyAddress::ApplicationWeight {
         application: "turn-link".into(),
@@ -1433,19 +1438,24 @@ fn property_batch_keeps_source_and_weight_in_either_order() {
     for reverse in [false, true] {
         let mut edits = vec![
             set(
-                PropertyAddress::Bone {
-                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
-                    bone: HEAD.into(),
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Bone {
+                        channel: zipzi_core::skeleton::BoneChannel::Rotation,
+                        bone: HEAD.into(),
+                    },
                     application: Some("turn-link".into()),
+                    blend: None,
                 },
                 Unit::Degrees,
                 12.,
             ),
             set(
-                PropertyAddress::Parameter {
-                    parameter: AMOUNT.into(),
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Parameter {
+                        parameter: AMOUNT.into(),
+                    },
                     application: Some("amount-link".into()),
-                    blend: ExpressionBlend::Overwrite,
+                    blend: Some(ExpressionBlend::Overwrite),
                 },
                 Unit::Control,
                 0.8,
@@ -1712,10 +1722,13 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
         scale_y: 0.,
         ..Default::default()
     };
-    let address = |channel, application| PropertyAddress::Bone {
-        bone: bone.into(),
-        channel,
+    let address = |channel, application| PropertyAddress::State {
+        key: zipzi_core::function::PropertyKey::Bone {
+            bone: bone.into(),
+            channel,
+        },
         application,
+        blend: None,
     };
     let constant = |unit, value| FunctionValue::Constant { unit, value };
     let set = |channel, value| FunctionEdit::SetProperty {

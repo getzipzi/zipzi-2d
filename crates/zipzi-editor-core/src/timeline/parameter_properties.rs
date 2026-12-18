@@ -82,10 +82,12 @@ fn property(
                 },
                 p.runtime_id.clone(),
                 range,
-                PropertyAddress::Parameter {
-                    parameter: id.clone(),
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Parameter {
+                        parameter: id.clone(),
+                    },
                     application,
-                    blend,
+                    blend: Some(blend),
                 },
                 unit,
                 neutral,
@@ -97,10 +99,13 @@ fn property(
                 format!("{} · Δ {}", mesh.name, channel.label()),
                 mesh.runtime_id.clone(),
                 (-f32::MAX, f32::MAX),
-                PropertyAddress::MeshAppearance {
-                    mesh: mesh_id.clone(),
-                    channel: *channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::MeshAppearance {
+                        mesh: mesh_id.clone(),
+                        channel: *channel,
+                    },
                     application,
+                    blend: None,
                 },
                 Unit::Ratio,
                 0.,
@@ -116,10 +121,13 @@ fn property(
                 ),
                 bone_id.clone(),
                 (-f32::MAX, f32::MAX),
-                PropertyAddress::Bone {
-                    bone: bone_id.clone(),
-                    channel: *channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Bone {
+                        bone: bone_id.clone(),
+                        channel: *channel,
+                    },
                     application,
+                    blend: None,
                 },
                 channel.unit(),
                 channel.neutral(),
@@ -138,9 +146,13 @@ fn property(
                 ),
                 slot.clone(),
                 (0., 1.),
-                PropertyAddress::SlotColor {
-                    slot: slot.clone(),
-                    channel: *channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::SlotColor {
+                        slot: slot.clone(),
+                        channel: *channel,
+                    },
+                    application: None,
+                    blend: None,
                 },
                 Unit::Weight,
                 channel.setup_value(target),
@@ -171,9 +183,13 @@ fn property(
                 ),
                 id.clone(),
                 range,
-                PropertyAddress::Constraint {
-                    constraint: id.clone(),
-                    channel: *channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Constraint {
+                        constraint: id.clone(),
+                        channel: *channel,
+                    },
+                    application: None,
+                    blend: None,
                 },
                 unit,
                 setup,

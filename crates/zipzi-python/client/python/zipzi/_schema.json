@@ -25128,24 +25128,30 @@
           "rust_name": "Argument"
         },
         {
-          "doc": "Local bone component. Scale is multiplicative, the other channels are offsets.",
           "fields": [
             {
               "doc": "",
-              "name": "channel",
-              "rust_name": "channel",
-              "shape": {
-                "kind": "ref",
-                "name": "BoneChannel"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "bone",
-              "rust_name": "bone",
+              "name": "application",
+              "rust_name": "application",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "application_weight",
+          "rust_name": "ApplicationWeight"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyKey"
               },
               "skip": false
             },
@@ -25161,11 +25167,49 @@
                 "kind": "optional"
               },
               "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Only parameter applications choose a blend explicitly.",
+              "name": "blend",
+              "rust_name": "blend",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "ExpressionBlend"
+                },
+                "kind": "optional"
+              },
+              "skip": false
             }
           ],
           "form": "record",
-          "name": "bone",
-          "rust_name": "Bone"
+          "name": "state",
+          "rust_name": "State"
+        }
+      ]
+    },
+    "PropertyKey": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::property::PropertyKey",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "parameter",
+          "rust_name": "Parameter"
         },
         {
           "fields": [
@@ -25187,19 +25231,6 @@
                 "name": "MeshAppearanceChannel"
               },
               "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "application",
-              "rust_name": "application",
-              "shape": {
-                "item": {
-                  "kind": "string"
-                },
-                "kind": "optional"
-              },
-              "skip": false
             }
           ],
           "form": "record",
@@ -25210,8 +25241,8 @@
           "fields": [
             {
               "doc": "",
-              "name": "application",
-              "rust_name": "application",
+              "name": "mesh",
+              "rust_name": "mesh",
               "shape": {
                 "kind": "string"
               },
@@ -25219,8 +25250,50 @@
             }
           ],
           "form": "record",
-          "name": "application_weight",
-          "rust_name": "ApplicationWeight"
+          "name": "mesh_order",
+          "rust_name": "MeshOrder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_geometry",
+          "rust_name": "MeshGeometry"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "BoneChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone",
+          "rust_name": "Bone"
         },
         {
           "fields": [
@@ -25278,40 +25351,40 @@
           "fields": [
             {
               "doc": "",
-              "name": "parameter",
-              "rust_name": "parameter",
+              "name": "part",
+              "rust_name": "part",
               "shape": {
                 "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "application",
-              "rust_name": "application",
-              "shape": {
-                "item": {
-                  "kind": "string"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "blend",
-              "rust_name": "blend",
-              "shape": {
-                "kind": "ref",
-                "name": "ExpressionBlend"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "parameter",
-          "rust_name": "Parameter"
+          "name": "part_opacity",
+          "rust_name": "PartOpacity"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "model_opacity",
+          "rust_name": "ModelOpacity"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "member",
+              "rust_name": "member",
+              "shape": {
+                "kind": "ref",
+                "name": "StepTarget"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "selection",
+          "rust_name": "Selection"
         }
       ]
     },

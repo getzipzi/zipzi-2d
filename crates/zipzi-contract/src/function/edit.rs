@@ -60,32 +60,14 @@ pub enum PropertyAddress {
         call: String,
         port: String,
     },
-    /// Local bone component. Scale is multiplicative, the other channels are offsets.
-    Bone {
-        channel: crate::skeleton::BoneChannel,
-        bone: String,
-        application: Option<String>,
-    },
-    MeshAppearance {
-        mesh: String,
-        channel: crate::document::MeshAppearanceChannel,
-        application: Option<String>,
-    },
     ApplicationWeight {
         application: String,
     },
-    SlotColor {
-        slot: String,
-        channel: crate::skeleton::SlotColorChannel,
-    },
-    Constraint {
-        constraint: String,
-        channel: crate::skeleton::ConstraintChannel,
-    },
-    Parameter {
-        parameter: String,
+    State {
+        key: super::PropertyKey,
         application: Option<String>,
-        blend: crate::document::ExpressionBlend,
+        /// Only parameter applications choose a blend explicitly.
+        blend: Option<crate::document::ExpressionBlend>,
     },
 }
 

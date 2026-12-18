@@ -152,6 +152,22 @@ fn property_catalog_agrees_across_hosts_and_traces() {
     assert_eq!(opacity.unit, Unit::Ratio);
     assert_eq!(opacity.contribution, Contribution::Offset);
     assert_eq!(opacity.neutral, 0.);
+    let absolute = format!("{}/opacity", face.binding_order()[0]);
+    assert_eq!(opacity.absolute_application.as_ref(), Some(&absolute));
+    let detached = prepare(&face, |b| {
+        b.edit_function(zipzi_core::function::FunctionEdit::IsolateColumn {
+            application: absolute.clone(),
+        })
+    });
+    let independent = detached
+        .scalar_properties(PropertyHost::Parameter(&face.parameter_order()[0]))
+        .unwrap()
+        .into_iter()
+        .find(|p| p.key == nose)
+        .unwrap();
+    assert_eq!(independent.absolute_application, Some(absolute));
+    assert_eq!(independent.unavailable, None);
+    assert!(independent.applications.is_empty());
     assert_eq!(opacity.unavailable, None);
     let doc = load_native(include_bytes!(
         "../../../../fixtures/function/properties/turn-v53.zipzi"

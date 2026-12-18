@@ -13,6 +13,9 @@ pub struct PropertyDescriptor {
     pub unit: Unit,
     pub contribution: Contribution,
     pub neutral: f32,
+    /// The character's absolute table remains visible from a motion track.
+    pub absolute_application: Option<String>,
+    /// Applications in the selected host and contribution layer.
     pub applications: Vec<String>,
     pub unavailable: Option<&'static str>,
     pub requires_confirmation: bool,
@@ -43,8 +46,42 @@ impl DocumentState {
                 (id, None)
             }
         };
+        let mut absolute = HashMap::new();
+        for id in self.binding_order() {
+            let Some(group) = self.mesh_shape(id) else {
+                continue;
+            };
+            let crate::function::Target::MeshDomain { mesh_id } = &group.application.target else {
+                continue;
+            };
+            for (_, app) in group.ports.edges(id, mesh_id) {
+                if let Some(key) = app.target.property_key() {
+                    absolute.insert(key, app.id);
+                }
+            }
+        }
+        // Projected calls can have arbitrary export and application IDs.
+        for app in self.function_applications(CHARACTER_INSTANCE) {
+            if let crate::function::Target::Property {
+                key,
+                contribution: Absolute,
+            } = &app.target
+            {
+                absolute.insert(key.clone(), app.id.clone());
+            }
+        }
         let mut writers = HashMap::<_, Vec<_>>::new();
         let mut record = |app: &crate::function::Application| {
+            if matches!(
+                app.target,
+                crate::function::Target::Property {
+                    contribution: Absolute,
+                    ..
+                }
+            ) && owner == CHARACTER_INSTANCE
+            {
+                return;
+            }
             if let Some(key) = app.target.property_key() {
                 writers.entry(key).or_default().push(app.id.clone());
             }
@@ -87,6 +124,7 @@ impl DocumentState {
                 None
             };
             properties.push(PropertyDescriptor {
+                absolute_application: absolute.remove(&key),
                 key,
                 unit,
                 contribution,

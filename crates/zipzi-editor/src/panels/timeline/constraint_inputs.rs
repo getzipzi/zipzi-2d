@@ -128,9 +128,13 @@ impl FunctionEditor {
                     .selected(linked)
                     .dropdown_menu(move |menu, w, cx| {
                         let mut menu = compact::menu(menu).scrollable(true);
-                        let address = zipzi_core::function::PropertyAddress::Constraint {
-                            constraint: target.clone(),
-                            channel: ch,
+                        let address = zipzi_core::function::PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::Constraint {
+                                constraint: target.clone(),
+                                channel: ch,
+                            },
+                            application: None,
+                            blend: None,
                         };
                         let prop_owner = host.clone();
                         menu = menu.submenu(
@@ -163,9 +167,13 @@ impl FunctionEditor {
                                 let (panel, at, key) =
                                     (panel.clone(), at.clone(), SharedString::from(key));
                                 edits.push(FunctionEdit::SetProperty {
-                                    address: zipzi_core::function::PropertyAddress::Constraint {
-                                        constraint: target.clone(),
-                                        channel: ch,
+                                    address: zipzi_core::function::PropertyAddress::State {
+                                        key: zipzi_core::function::PropertyKey::Constraint {
+                                            constraint: target.clone(),
+                                            channel: ch,
+                                        },
+                                        application: None,
+                                        blend: None,
                                     },
                                     source,
                                 });

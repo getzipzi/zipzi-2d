@@ -2322,7 +2322,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertTrue(existing['inputs'])
             self.assertFalse(session.query(source(v.ConstraintChannel.MIX)).value)
             def edit(channel, unit, value):
-                address = v.PropertyAddressConstraint(constraint=slider, channel=channel)
+                address = v.PropertyAddressState(key=v.PropertyKeyConstraint(constraint=slider, channel=channel))
                 source = v.FunctionValueConstant(unit=unit, value=value)
                 return v.FunctionEditSetProperty(address=address, source=source)
             time = edit(v.ConstraintChannel.TIME, v.Unit.SECONDS, .4)

@@ -1773,15 +1773,7 @@ impl DocumentBuilder {
                 };
                 let update = match address {
                     PropertyAddress::ApplicationWeight { .. } => ApplicationUpdate::Weight,
-                    PropertyAddress::MeshAppearance {
-                        application: Some(_),
-                        ..
-                    }
-                    | PropertyAddress::Bone {
-                        application: Some(_),
-                        ..
-                    }
-                    | PropertyAddress::Parameter {
+                    PropertyAddress::State {
                         application: Some(_),
                         ..
                     } => ApplicationUpdate::Source,

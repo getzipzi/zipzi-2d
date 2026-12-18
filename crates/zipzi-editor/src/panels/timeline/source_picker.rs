@@ -135,13 +135,7 @@ fn page(
             let title = label.clone();
             let generated = if mapping.is_some() {
                 Some(t!("timeline.scalar_remap"))
-            } else if matches!(
-                at.address,
-                PropertyAddress::SlotColor { .. }
-                    | PropertyAddress::Constraint { .. }
-                    | PropertyAddress::Parameter { .. }
-                    | PropertyAddress::Bone { .. }
-            ) {
+            } else if matches!(at.address, PropertyAddress::State { .. }) {
                 match &source {
                     Some(FunctionValue::Input { .. }) => Some(t!("timeline.scalar_identity")),
                     Some(FunctionValue::Constant { .. }) => Some(t!("timeline.scalar_constant")),
@@ -297,20 +291,26 @@ pub(crate) fn bone_sources(
         if apps.is_empty() || channel == BoneChannel::Rotation {
             options.push((
                 format!("+ {name}"),
-                PropertyAddress::Bone {
-                    bone: bone.into(),
-                    channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Bone {
+                        bone: bone.into(),
+                        channel,
+                    },
                     application: None,
+                    blend: None,
                 },
             ));
         }
         for app in apps {
             options.push((
                 format!("{name} · {}", app.id),
-                PropertyAddress::Bone {
-                    bone: bone.into(),
-                    channel,
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Bone {
+                        bone: bone.into(),
+                        channel,
+                    },
                     application: Some(app.id.clone()),
+                    blend: None,
                 },
             ));
             options.push((
@@ -359,10 +359,12 @@ pub(crate) fn parameter(
             let name = format!("{} · {}", control_links::mode(blend), app.id);
             options.push((
                 name.clone(),
-                PropertyAddress::Parameter {
-                    parameter: id.into(),
+                PropertyAddress::State {
+                    key: zipzi_core::function::PropertyKey::Parameter {
+                        parameter: id.into(),
+                    },
                     application: Some(app.id.clone()),
-                    blend,
+                    blend: Some(blend),
                 },
             ));
             options.push((
@@ -376,10 +378,12 @@ pub(crate) fn parameter(
     for blend in [Blend::Overwrite, Blend::Add, Blend::Multiply] {
         options.push((
             format!("+ {}", control_links::mode(blend)),
-            PropertyAddress::Parameter {
-                parameter: id.into(),
+            PropertyAddress::State {
+                key: zipzi_core::function::PropertyKey::Parameter {
+                    parameter: id.into(),
+                },
                 application: None,
-                blend,
+                blend: Some(blend),
             },
         ));
     }

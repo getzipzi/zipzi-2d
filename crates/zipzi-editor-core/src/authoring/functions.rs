@@ -46,20 +46,36 @@ impl Document {
                 }
                 FunctionEdit::SetSlotColor { slot, .. }
                 | FunctionEdit::SetProperty {
-                    address: PropertyAddress::SlotColor { slot, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::SlotColor { slot, .. },
+                            ..
+                        },
                     ..
                 }
                 | FunctionEdit::MapProperty {
-                    address: PropertyAddress::SlotColor { slot, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::SlotColor { slot, .. },
+                            ..
+                        },
                     ..
                 } => self.ensure_editable(&[ObjectRef::new(ObjectKind::Slot, slot)])?,
                 FunctionEdit::SetConstraintInput { constraint, .. }
                 | FunctionEdit::SetProperty {
-                    address: PropertyAddress::Constraint { constraint, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::Constraint { constraint, .. },
+                            ..
+                        },
                     ..
                 }
                 | FunctionEdit::MapProperty {
-                    address: PropertyAddress::Constraint { constraint, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::Constraint { constraint, .. },
+                            ..
+                        },
                     ..
                 } => {
                     self.ensure_editable(&[ObjectRef::new(ObjectKind::RigConstraint, constraint)])?
@@ -76,11 +92,19 @@ impl Document {
                 FunctionEdit::AddDeformGrid { mesh, .. }
                 | FunctionEdit::ApplyMeshAppearance { mesh, .. }
                 | FunctionEdit::SetProperty {
-                    address: PropertyAddress::MeshAppearance { mesh, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::MeshAppearance { mesh, .. },
+                            ..
+                        },
                     ..
                 }
                 | FunctionEdit::MapProperty {
-                    address: PropertyAddress::MeshAppearance { mesh, .. },
+                    address:
+                        PropertyAddress::State {
+                            key: zipzi_core::function::PropertyKey::MeshAppearance { mesh, .. },
+                            ..
+                        },
                     ..
                 } => Some(mesh.as_str()),
                 FunctionEdit::RemoveMeshAppearance { id } => model
@@ -100,7 +124,10 @@ impl Document {
                 FunctionEdit::RemoveBone { id } => application_bone(id),
                 FunctionEdit::SetProperty { address, .. }
                 | FunctionEdit::MapProperty { address, .. } => match address {
-                    PropertyAddress::Bone { bone, .. } => Some(bone.as_str()),
+                    PropertyAddress::State {
+                        key: zipzi_core::function::PropertyKey::Bone { bone, .. },
+                        ..
+                    } => Some(bone.as_str()),
                     PropertyAddress::ApplicationWeight { application } => {
                         application_bone(application)
                     }

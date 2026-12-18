@@ -945,24 +945,6 @@ class PropertyAddressArgument(PropertyAddress):
     port: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressBone(PropertyAddress):
-    """Local bone component. Scale is multiplicative, the other channels are offsets.
-    """
-    _variant = 'bone'
-    channel: motion.BoneChannel
-    bone: str
-    application: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressMeshAppearance(PropertyAddress):
-    """MeshAppearance variant of PropertyAddress.
-    """
-    _variant = 'mesh_appearance'
-    mesh: str
-    channel: meshes.MeshAppearanceChannel
-    application: str | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class PropertyAddressApplicationWeight(PropertyAddress):
     """ApplicationWeight variant of PropertyAddress.
     """
@@ -970,29 +952,94 @@ class PropertyAddressApplicationWeight(PropertyAddress):
     application: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressSlotColor(PropertyAddress):
-    """SlotColor variant of PropertyAddress.
+class PropertyAddressState(PropertyAddress):
+    """State variant of PropertyAddress.
+
+    Fields:
+    blend: Only parameter applications choose a blend explicitly.
+    """
+    _variant = 'state'
+    key: PropertyKey
+    application: str | None = None
+    blend: expressions.ExpressionBlend | None = None
+
+class PropertyKey(Value):
+    """PropertyKey variants; inspect subclasses for constructors.
+    """
+    _type = 'PropertyKey'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyParameter(PropertyKey):
+    """Parameter variant of PropertyKey.
+    """
+    _variant = 'parameter'
+    parameter: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshAppearance(PropertyKey):
+    """MeshAppearance variant of PropertyKey.
+    """
+    _variant = 'mesh_appearance'
+    mesh: str
+    channel: meshes.MeshAppearanceChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshOrder(PropertyKey):
+    """MeshOrder variant of PropertyKey.
+    """
+    _variant = 'mesh_order'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshGeometry(PropertyKey):
+    """MeshGeometry variant of PropertyKey.
+    """
+    _variant = 'mesh_geometry'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyBone(PropertyKey):
+    """Bone variant of PropertyKey.
+    """
+    _variant = 'bone'
+    bone: str
+    channel: motion.BoneChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeySlotColor(PropertyKey):
+    """SlotColor variant of PropertyKey.
     """
     _variant = 'slot_color'
     slot: str
     channel: SlotColorChannel
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressConstraint(PropertyAddress):
-    """Constraint variant of PropertyAddress.
+class PropertyKeyConstraint(PropertyKey):
+    """Constraint variant of PropertyKey.
     """
     _variant = 'constraint'
     constraint: str
     channel: rig.ConstraintChannel
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyAddressParameter(PropertyAddress):
-    """Parameter variant of PropertyAddress.
+class PropertyKeyPartOpacity(PropertyKey):
+    """PartOpacity variant of PropertyKey.
     """
-    _variant = 'parameter'
-    parameter: str
-    application: str | None = None
-    blend: expressions.ExpressionBlend
+    _variant = 'part_opacity'
+    part: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyModelOpacity(PropertyKey):
+    """ModelOpacity variant of PropertyKey.
+    """
+    _variant = 'model_opacity'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeySelection(PropertyKey):
+    """Selection variant of PropertyKey.
+    """
+    _variant = 'selection'
+    member: StepTarget
 
 class QuerySource(Value):
     """Queries preserve whether they observed formal or candidate content.
@@ -1224,15 +1271,17 @@ __all__ = [
     'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
     'InfluencePath', 'InfluenceReport', 'Input', 'ObjectAddress',
     'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressBone',
-    'PropertyAddressMeshAppearance', 'PropertyAddressApplicationWeight', 'PropertyAddressSlotColor', 'PropertyAddressConstraint',
-    'PropertyAddressParameter', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant',
-    'Status', 'StepTarget', 'StepTargetAttachment', 'StepTargetSequence',
-    'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue', 'StepValueAttachment',
-    'StepValueSequence', 'StepValueOrder', 'Unit', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument', 'PropertyAddressApplicationWeight',
+    'PropertyAddressState', 'PropertyKey', 'PropertyKeyParameter', 'PropertyKeyMeshAppearance',
+    'PropertyKeyMeshOrder', 'PropertyKeyMeshGeometry', 'PropertyKeyBone', 'PropertyKeySlotColor',
+    'PropertyKeyConstraint', 'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity', 'PropertyKeySelection',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'SolverSource',
+    'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant', 'Status',
+    'StepTarget', 'StepTargetAttachment', 'StepTargetSequence', 'StepTargetSlotOrder',
+    'StepTargetMeshOrder', 'StepValue', 'StepValueAttachment', 'StepValueSequence',
+    'StepValueOrder', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

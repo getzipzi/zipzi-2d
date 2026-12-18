@@ -1317,9 +1317,13 @@ fn constraint_input_combines_preceding_slider_writes_and_distinguishes_zero_mix(
 fn constraint_input_constant_is_consumed_without_a_parameter_or_a_pose_change_on_replay() {
     let (doc, _) = nested_lid_motion(true);
     let slider = doc.rig().unwrap().constraints[0].id.clone();
-    let address = PropertyAddress::Constraint {
-        constraint: slider.clone(),
-        channel: ConstraintChannel::Time,
+    let address = PropertyAddress::State {
+        key: zipzi_core::function::PropertyKey::Constraint {
+            constraint: slider.clone(),
+            channel: ConstraintChannel::Time,
+        },
+        application: None,
+        blend: None,
     };
     let setup = doc.skeletal_constraint(&slider).unwrap().setup.clone();
     let source = Some(FunctionValue::Constant {
@@ -1693,9 +1697,13 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
 fn automatic_slider_owns_its_time_even_when_the_source_is_a_valid_constant() {
     let (doc, _) = lid_motion(true, true);
     let constraint = doc.rig().unwrap().constraints[0].id.clone();
-    let address = PropertyAddress::Constraint {
-        constraint,
-        channel: ConstraintChannel::Time,
+    let address = PropertyAddress::State {
+        key: zipzi_core::function::PropertyKey::Constraint {
+            constraint,
+            channel: ConstraintChannel::Time,
+        },
+        application: None,
+        blend: None,
     };
     let source = Some(FunctionValue::Constant {
         unit: Unit::Seconds,

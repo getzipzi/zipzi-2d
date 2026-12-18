@@ -76,9 +76,19 @@ impl PropertySlot {
                     self.binding.as_ref().ok_or_else(invalid)?.connect(full())
                 }
                 DisconnectPolicy::Setup
-                    if matches!(self.address, PropertyAddress::SlotColor { .. }) =>
+                    if matches!(
+                        self.address,
+                        PropertyAddress::State {
+                            key: PropertyKey::SlotColor { .. },
+                            ..
+                        }
+                    ) =>
                 {
-                    let PropertyAddress::SlotColor { slot, channel } = &self.address else {
+                    let PropertyAddress::State {
+                        key: PropertyKey::SlotColor { slot, channel },
+                        ..
+                    } = &self.address
+                    else {
                         unreachable!()
                     };
                     FunctionEdit::SetSlotColor {
@@ -88,9 +98,13 @@ impl PropertySlot {
                     }
                 }
                 DisconnectPolicy::Setup => {
-                    let PropertyAddress::Constraint {
-                        constraint,
-                        channel,
+                    let PropertyAddress::State {
+                        key:
+                            PropertyKey::Constraint {
+                                constraint,
+                                channel,
+                            },
+                        ..
                     } = &self.address
                     else {
                         return Err(invalid());
@@ -102,14 +116,26 @@ impl PropertySlot {
                     }
                 }
                 DisconnectPolicy::RemoveApplication
-                    if matches!(self.address, PropertyAddress::Bone { .. }) =>
+                    if matches!(
+                        self.address,
+                        PropertyAddress::State {
+                            key: PropertyKey::Bone { .. },
+                            ..
+                        }
+                    ) =>
                 {
                     FunctionEdit::RemoveBone {
                         id: self.application.clone().ok_or_else(invalid)?,
                     }
                 }
                 DisconnectPolicy::RemoveApplication
-                    if matches!(self.address, PropertyAddress::MeshAppearance { .. }) =>
+                    if matches!(
+                        self.address,
+                        PropertyAddress::State {
+                            key: PropertyKey::MeshAppearance { .. },
+                            ..
+                        }
+                    ) =>
                 {
                     FunctionEdit::RemoveMeshAppearance {
                         id: self.application.clone().ok_or_else(invalid)?,
@@ -164,24 +190,31 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
-            PropertyAddress::SlotColor { slot, channel } => FunctionEdit::SetSlotColor {
+            PropertyAddress::State {
+                key: PropertyKey::SlotColor { slot, channel },
+                ..
+            } => FunctionEdit::SetSlotColor {
                 slot: slot.clone(),
                 channel: *channel,
                 source: Some(FunctionOutput { call, output }),
             },
-            PropertyAddress::MeshAppearance { mesh, channel, .. } => {
-                FunctionEdit::ApplyMeshAppearance {
-                    id: self
-                        .application
-                        .clone()
-                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                    mesh: mesh.clone(),
-                    channel: *channel,
-                    call,
-                    output,
-                }
-            }
-            PropertyAddress::Bone { bone, channel, .. } => FunctionEdit::ApplyBone {
+            PropertyAddress::State {
+                key: PropertyKey::MeshAppearance { mesh, channel },
+                ..
+            } => FunctionEdit::ApplyMeshAppearance {
+                id: self
+                    .application
+                    .clone()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                mesh: mesh.clone(),
+                channel: *channel,
+                call,
+                output,
+            },
+            PropertyAddress::State {
+                key: PropertyKey::Bone { bone, channel },
+                ..
+            } => FunctionEdit::ApplyBone {
                 channel: *channel,
                 id: self
                     .application
@@ -192,8 +225,10 @@ impl PropertySlot {
                 bone: bone.clone(),
                 weight: self.weight.clone().unwrap_or_else(full),
             },
-            PropertyAddress::Parameter {
-                parameter, blend, ..
+            PropertyAddress::State {
+                key: PropertyKey::Parameter { parameter },
+                blend: Some(blend),
+                ..
             } => FunctionEdit::ApplyControl {
                 id: self
                     .application
@@ -205,9 +240,13 @@ impl PropertySlot {
                 blend: *blend,
                 weight: self.weight.clone().unwrap_or_else(full),
             },
-            PropertyAddress::Constraint {
-                constraint,
-                channel,
+            PropertyAddress::State {
+                key:
+                    PropertyKey::Constraint {
+                        constraint,
+                        channel,
+                    },
+                ..
             } => FunctionEdit::SetConstraintInput {
                 constraint: constraint.clone(),
                 channel: *channel,
@@ -274,10 +313,10 @@ impl DocumentState {
                     _ => None,
                 };
             }
-            PropertyAddress::Bone {
-                bone,
-                channel,
+            PropertyAddress::State {
+                key: PropertyKey::Bone { bone, channel },
                 application,
+                blend: None,
             } => {
                 self.bone(bone)
                     .ok_or_else(|| Status::error("MISSING_BONE", bone))?;
@@ -307,10 +346,10 @@ impl DocumentState {
                     slot.weight = app.weight().map(Into::into);
                 }
             }
-            PropertyAddress::MeshAppearance {
-                mesh,
-                channel,
+            PropertyAddress::State {
+                key: PropertyKey::MeshAppearance { mesh, channel },
                 application,
+                blend: None,
             } => {
                 self.mesh(mesh)
                     .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
@@ -334,7 +373,11 @@ impl DocumentState {
                     _ => {}
                 }
             }
-            PropertyAddress::SlotColor { slot: id, channel } => {
+            PropertyAddress::State {
+                key: PropertyKey::SlotColor { slot: id, channel },
+                blend: None,
+                ..
+            } => {
                 let target = self
                     .slot(id)
                     .ok_or_else(|| Status::error("MISSING_SLOT", id))?;
@@ -387,9 +430,14 @@ impl DocumentState {
                 slot.disconnect = DisconnectPolicy::FullWeight;
                 slot.setup = Some(1.);
             }
-            PropertyAddress::Constraint {
-                constraint,
-                channel,
+            PropertyAddress::State {
+                key:
+                    PropertyKey::Constraint {
+                        constraint,
+                        channel,
+                    },
+                blend: None,
+                ..
             } => {
                 let c = self
                     .skeletal_constraint(constraint)
@@ -434,10 +482,10 @@ impl DocumentState {
                     .cloned()
                     .collect();
             }
-            PropertyAddress::Parameter {
-                parameter,
+            PropertyAddress::State {
+                key: PropertyKey::Parameter { parameter },
                 application,
-                blend,
+                blend: Some(blend),
             } => {
                 let param = self
                     .parameter(parameter)
@@ -458,6 +506,21 @@ impl DocumentState {
                     slot.current = Some(value(app)?);
                     slot.weight = app.control.as_ref().map(|m| (&m.weight).into());
                 }
+            }
+            PropertyAddress::State { .. } => {
+                return Err(Status::error(
+                    "INVALID_PROPERTY_ADDRESS",
+                    CHARACTER_INSTANCE,
+                ))
+            }
+        }
+        if let PropertyAddress::State {
+            application: Some(id),
+            ..
+        } = address
+        {
+            if slot.application.as_ref() != Some(id) {
+                return Err(Status::error("MISSING_APPLICATION", id));
             }
         }
         if let Some(b) = &slot.binding {
