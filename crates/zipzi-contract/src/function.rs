@@ -9,6 +9,8 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod edit;
+mod property;
+pub use property::*;
 mod grid;
 pub use grid::*;
 mod scalar;

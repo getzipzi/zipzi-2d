@@ -546,6 +546,30 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
+        Query::FunctionProperties {
+            parameter,
+            motion,
+            offset,
+            limit,
+        } => {
+            use zipzi_core::state::PropertyHost;
+            let host = match (parameter.as_deref(), motion.as_deref()) {
+                (Some(p), None) => PropertyHost::Parameter(p),
+                (None, Some(m)) => PropertyHost::Motion(m),
+                _ => {
+                    return Err(error(
+                        "INVALID_PROPERTY_ADDRESS",
+                        "Expected one parameter or motion",
+                    ))
+                }
+            };
+            functions::page(
+                s.scalar_properties(host)?.into_iter(),
+                offset,
+                limit,
+                &mut remaining,
+            )?
+        }
         Query::FunctionSources { object, channel } => {
             bounded(&s.function_sources_for(&object, channel)?, &mut remaining)?
         }

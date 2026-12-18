@@ -173,49 +173,53 @@ impl TimelineProjection {
     pub(super) fn append_skeletal_tracks(
         &mut self,
         model: &zipzi_core::state::DocumentState,
+        properties: &[zipzi_core::state::PropertyDescriptor],
         bones: &HashMap<(&str, BoneChannel), &ScalarTrack>,
         rows: Vec<MotionTrackView<'_>>,
     ) {
         let rig = model.rig().expect("validated skeletal motion");
-        for bone in &rig.bones {
-            for channel in BoneChannel::ALL {
-                let track = bones.get(&(bone.id.as_str(), channel)).copied();
-                let id = TimelineChannelId::Bone {
-                    bone_id: bone.id.clone(),
+        for descriptor in properties {
+            let zipzi_core::function::PropertyKey::Bone {
+                bone: bone_id,
+                channel,
+            } = &descriptor.key
+            else {
+                continue;
+            };
+            let channel = *channel;
+            let bone = model.bone(bone_id).unwrap();
+            let track = bones.get(&(bone.id.as_str(), channel)).copied();
+            let id = TimelineChannelId::from(descriptor.key.clone());
+            let channel = TimelineChannel {
+                id: id.clone(),
+                name: format!(
+                    "{} · {}",
+                    bone.name,
+                    skeletal_channel_label(Channel::Bone(channel))
+                ),
+                runtime_id: String::new(),
+                range: None,
+                curve_range: track.map(|track| scalar_curve_range(&track.curve, channel.neutral())),
+                default_value: channel.value(bone.setup),
+                tracks: track.into_iter().map(|track| track.id.clone()).collect(),
+                editable: self.editable
+                    && descriptor.unavailable != Some("OBJECT_LOCKED")
+                    && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
+                diagnostics: vec![],
+            };
+            if let Some(track) = track {
+                self.append_projected_skeletal_track(
+                    model,
                     channel,
-                };
-                let channel = TimelineChannel {
-                    id: id.clone(),
-                    name: format!(
-                        "{} · {}",
-                        bone.name,
-                        skeletal_channel_label(Channel::Bone(channel))
-                    ),
-                    runtime_id: String::new(),
-                    range: None,
-                    curve_range: track
-                        .map(|track| scalar_curve_range(&track.curve, channel.neutral())),
-                    default_value: channel.value(bone.setup),
-                    tracks: track.into_iter().map(|track| track.id.clone()).collect(),
-                    editable: self.editable
-                        && !model.editor_state().get(&self.clip_id).locked
-                        && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
-                    diagnostics: vec![],
-                };
-                if let Some(track) = track {
-                    self.append_projected_skeletal_track(
-                        model,
-                        channel,
-                        &track.id,
-                        true,
-                        Some(track.curve.clone()),
-                        track
-                            .keys()
-                            .map(|(id, point)| (id, point.time, point.value)),
-                    );
-                } else {
-                    self.push_channel(channel);
-                }
+                    &track.id,
+                    true,
+                    Some(track.curve.clone()),
+                    track
+                        .keys()
+                        .map(|(id, point)| (id, point.time, point.value)),
+                );
+            } else {
+                self.push_channel(channel);
             }
         }
         let mut authored = std::collections::HashSet::new();
@@ -239,47 +243,49 @@ impl TimelineProjection {
                 _ => {}
             }
         }
-        for slot in &rig.slots {
-            let editable = self.editable
-                && !model.editor_state().get(&self.clip_id).locked
-                && !model.editor_state().get(&slot.id).locked;
-            for component in zipzi_core::skeleton::SlotColorChannel::ALL {
-                if !component.available(slot) {
-                    continue;
-                }
-                let t = color_tracks.get(&(slot.id.as_str(), component)).copied();
-                let default_value = component.setup_value(slot);
-                let channel = TimelineChannel {
-                    id: TimelineChannelId::SlotColor {
-                        slot: slot.id.clone(),
-                        channel: component,
-                    },
-                    name: format!(
-                        "{} · {}",
-                        slot.name,
-                        skeletal_channel_label(component.into_channel())
-                    ),
-                    runtime_id: String::new(),
-                    range: Some((0., 1.)),
-                    curve_range: t.map(|t| scalar_curve_range(&t.curve, default_value)),
-                    default_value,
-                    tracks: t.into_iter().map(|t| t.id.clone()).collect(),
-                    editable: editable && t.is_none_or(|t| !model.editor_state().get(&t.id).locked),
-                    diagnostics: vec![],
-                };
-                if let Some(t) = t {
-                    authored.insert(t.id.as_str());
-                    self.append_projected_skeletal_track(
-                        model,
-                        channel,
-                        &t.id,
-                        true,
-                        Some(t.curve.clone()),
-                        t.keys().map(|(id, p)| (id, p.time, p.value)),
-                    );
-                } else {
-                    self.push_channel(channel)
-                }
+        for descriptor in properties {
+            let zipzi_core::function::PropertyKey::SlotColor {
+                slot,
+                channel: component,
+            } = &descriptor.key
+            else {
+                continue;
+            };
+            let slot = model.slot(slot).unwrap();
+            let component = *component;
+            let editable = self.editable && descriptor.unavailable != Some("OBJECT_LOCKED");
+            let t = color_tracks.get(&(slot.id.as_str(), component)).copied();
+            let default_value = descriptor.neutral;
+            let channel = TimelineChannel {
+                id: TimelineChannelId::SlotColor {
+                    slot: slot.id.clone(),
+                    channel: component,
+                },
+                name: format!(
+                    "{} · {}",
+                    slot.name,
+                    skeletal_channel_label(component.into_channel())
+                ),
+                runtime_id: String::new(),
+                range: Some((0., 1.)),
+                curve_range: t.map(|t| scalar_curve_range(&t.curve, default_value)),
+                default_value,
+                tracks: t.into_iter().map(|t| t.id.clone()).collect(),
+                editable: editable && t.is_none_or(|t| !model.editor_state().get(&t.id).locked),
+                diagnostics: vec![],
+            };
+            if let Some(t) = t {
+                authored.insert(t.id.as_str());
+                self.append_projected_skeletal_track(
+                    model,
+                    channel,
+                    &t.id,
+                    true,
+                    Some(t.curve.clone()),
+                    t.keys().map(|(id, p)| (id, p.time, p.value)),
+                );
+            } else {
+                self.push_channel(channel)
             }
         }
         for c in &rig.constraints {

@@ -10,13 +10,15 @@ macro_rules! document_reads {
 
 mod authoring;
 mod capabilities;
+mod properties;
+pub use properties::{PropertyDescriptor, PropertyHost};
 mod character_input;
 pub(crate) use character_input::CharacterInput;
 mod collections;
 mod inspection;
 pub(crate) mod masks;
-mod mesh_sequence;
 mod mesh_placement;
+mod mesh_sequence;
 pub use masks::MaskReference;
 mod property;
 pub use property::PropertyPatch;

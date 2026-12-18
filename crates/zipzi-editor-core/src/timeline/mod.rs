@@ -70,6 +70,35 @@ pub enum TimelineChannelId {
     },
 }
 
+impl From<zipzi_core::function::PropertyKey> for TimelineChannelId {
+    fn from(key: zipzi_core::function::PropertyKey) -> Self {
+        use zipzi_core::function::PropertyKey as K;
+        match key {
+            K::Parameter { parameter } => Self::Parameter(parameter),
+            K::MeshAppearance { mesh, channel } => Self::MeshAppearance {
+                mesh_id: mesh,
+                channel,
+            },
+            K::MeshGeometry { mesh } => Self::MeshDeform(mesh),
+            K::SlotColor { slot, channel } => Self::SlotColor { slot, channel },
+            K::Bone { bone, channel } => Self::Bone {
+                bone_id: bone,
+                channel,
+            },
+            K::Constraint {
+                constraint,
+                channel,
+            } => Self::Constraint {
+                id: constraint,
+                channel,
+            },
+            K::Selection { member } => Self::Steps(member),
+            K::PartOpacity { part } => Self::PartOpacity(part),
+            K::ModelOpacity => Self::Model("Opacity".into()),
+        }
+    }
+}
+
 impl TimelineChannelId {
     pub(crate) fn visible_in(&self, mode: TimelineDisplayMode) -> bool {
         mode == TimelineDisplayMode::Overview || self.has_scalar_value()

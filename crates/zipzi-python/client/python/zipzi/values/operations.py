@@ -682,6 +682,16 @@ class QueryFunctionControls(Query):
     outputs: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionProperties(Query):
+    """Page scalar property capabilities for exactly one parameter axis or motion.
+    """
+    _variant = 'function_properties'
+    parameter: str | None = None
+    motion: str | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryFunctionSources(Query):
     """List potential writers and their upstream inputs for an object, binding,
     group or source row. Does not sample curves or advance playback.
@@ -894,11 +904,11 @@ __all__ = [
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionInstances',
     'QueryFunctionInstance', 'QueryFunctionLocations', 'QueryFunctionCall', 'QueryFunctionConnections',
-    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources',
-    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
-    'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionProperties',
+    'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
+    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
+    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
+    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
+    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
+    'QueryObjects', 'QueryCollection',
 ]

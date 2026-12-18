@@ -166,6 +166,13 @@ pub enum Query {
         inputs: crate::evaluation::PreviewValues,
         outputs: Vec<String>,
     },
+    /// Page scalar property capabilities for exactly one parameter axis or motion.
+    FunctionProperties {
+        parameter: Option<String>,
+        motion: Option<String>,
+        offset: usize,
+        limit: usize,
+    },
     /// List potential writers and their upstream inputs for an object, binding,
     /// group or source row. Does not sample curves or advance playback.
     FunctionSources {
@@ -328,6 +335,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("FunctionSourcePlan", Record),
         ("FunctionSamples", Record),
         ("FunctionControls", Record),
+        ("FunctionProperties", Record),
         ("FunctionSources", Records),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),

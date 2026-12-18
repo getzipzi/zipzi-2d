@@ -1642,6 +1642,13 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual([r['kind'] for r in sources],
                              ['shape', 'physics_output', 'physics_input', 'motion', 'expression'])
             motion, add = sources[3]['owner'], sources[4]['owner']
+            catalog = session.query(v.QueryFunctionProperties(
+                motion=motion, offset=0, limit=256)).value
+            opacity = next(r for r in catalog['records'] if r['key'] == {
+                'kind': 'mesh_appearance', 'mesh': mesh, 'channel': 'opacity'})
+            self.assertEqual(opacity['contribution'], 'offset')
+            self.assertEqual(opacity['unit'], 'ratio')
+            self.assertEqual(opacity['neutral'], 0.)
             sample = v.SampleRequest(function_target=mesh, input=v.SampleInputAnimation(
                 times=(1., 1.6, 1.), motions=((motion, 0.), (motion, 2.4)),
                 expressions=((add, .2), (add, 1.5)), physics=True))

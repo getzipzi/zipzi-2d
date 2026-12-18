@@ -7,7 +7,7 @@ use zipzi_core::{
     document::ExpressionBlend as Blend,
     function::{
         CHARACTER_INSTANCE as ROOT, FunctionDef, FunctionEdit, FunctionValue, PropertyAddress,
-        Target, Unit, constraint_input, constraint_input_unit,
+        Unit, constraint_input_unit,
     },
     skeleton::{BoneChannel, Channel, ConstraintChannel as C},
     state::DocumentState,
@@ -244,29 +244,7 @@ pub(crate) fn parameter_sources<'a>(
         }
     }
     for app in model.function_applications(ROOT) {
-        let channel = if let Target::Control { input_id, .. } = &app.target {
-            TimelineChannelId::Parameter(input_id.clone())
-        } else if let Some((mesh, channel)) = app.mesh_appearance() {
-            TimelineChannelId::MeshAppearance {
-                mesh_id: mesh.into(),
-                channel,
-            }
-        } else if let Some((bone, channel)) = app.bone_channel() {
-            TimelineChannelId::Bone {
-                bone_id: bone.into(),
-                channel,
-            }
-        } else if let Some((slot, channel)) = app.slot_color() {
-            TimelineChannelId::SlotColor {
-                slot: slot.into(),
-                channel,
-            }
-        } else if let Some((id, channel)) = constraint_input(app) {
-            TimelineChannelId::Constraint {
-                id: id.into(),
-                channel,
-            }
-        } else {
+        let Some(channel) = app.target.property_key().map(TimelineChannelId::from) else {
             continue;
         };
         let Some(output) = exports.get(&app.output_id) else {
@@ -319,106 +297,26 @@ impl Document {
             return vec![];
         }
         let model = self.model();
-        let parameters = model
-            .parameter_order()
-            .iter()
-            .filter(|id| **id != view.context.axis.id)
-            .map(|id| TimelineChannelId::Parameter(id.clone()));
-        let driven = model
-            .function_applications(ROOT)
-            .filter_map(|a| a.bone_channel())
-            .collect::<std::collections::HashSet<_>>();
-        let bones = model.bone_order().iter().flat_map(|id| {
-            let driven = &driven;
-            BoneChannel::ALL.into_iter().filter_map(move |channel| {
-                if channel != BoneChannel::Rotation && driven.contains(&(id.as_str(), channel)) {
-                    return None;
-                }
-                Some(TimelineChannelId::Bone {
-                    bone_id: id.clone(),
-                    channel,
-                })
-            })
-        });
-        let colors = model
-            .function_applications(ROOT)
-            .filter_map(|a| a.slot_color())
-            .collect::<std::collections::HashSet<_>>();
-        let slots = model.slot_order().iter().flat_map(|id| {
-            let colors = &colors;
-            zipzi_core::skeleton::SlotColorChannel::ALL
-                .into_iter()
-                .filter_map(move |channel| {
-                    if colors.contains(&(id.as_str(), channel)) {
-                        return None;
-                    }
-                    Some(TimelineChannelId::SlotColor {
-                        slot: id.clone(),
-                        channel,
-                    })
-                })
-        });
-        let constraints = model.skeletal_constraint_order().iter().flat_map(|id| {
-            model
-                .skeletal_constraint(id)
-                .into_iter()
-                .flat_map(|c| c.setup_channels())
-                .filter_map(|(channel, _)| {
-                    if model
-                        .function_applications(ROOT)
-                        .any(|a| constraint_input(a) == Some((id.as_str(), channel)))
-                    {
-                        return None;
-                    }
-                    Some(TimelineChannelId::Constraint {
-                        id: id.clone(),
-                        channel,
-                    })
-                })
-        });
-        let occupied = model
-            .function_applications(ROOT)
-            .filter_map(|app| app.mesh_appearance())
-            .collect::<std::collections::HashSet<_>>();
-        let appearance = model.mesh_order().iter().flat_map(|id| {
-            let occupied = &occupied;
-            zipzi_core::document::MeshAppearanceChannel::ALL
-                .into_iter()
-                .filter_map(move |channel| {
-                    (!occupied.contains(&(id.as_str(), channel))).then(|| {
-                        TimelineChannelId::MeshAppearance {
-                            mesh_id: id.clone(),
-                            channel,
-                        }
-                    })
-                })
-        });
-        let mut candidates = parameters
-            .chain(appearance)
-            .chain(bones)
-            .chain(constraints)
-            .chain(slots)
-            .filter(|channel| {
-                !view
+        let Ok(catalog) = model.scalar_properties(zipzi_core::state::PropertyHost::Parameter(
+            &view.context.axis.id,
+        )) else {
+            return vec![];
+        };
+        let mut candidates = catalog
+            .into_iter()
+            .filter(|d| d.unavailable.is_none())
+            .filter_map(|d| {
+                let channel = TimelineChannelId::from(d.key);
+                if view
                     .properties
                     .iter()
-                    .any(|r| &r.property.channel == channel)
-            })
-            .filter(|channel| {
-                channel
-                    .object()
-                    .is_some_and(|o| self.ensure_editable(&[o]).is_ok())
-            })
-            .filter_map(|channel| {
-                let mut p = property(&model, channel, None, Blend::Add)?;
-                if let TimelineChannelId::Bone {
-                    bone_id,
-                    channel: BoneChannel::Rotation,
-                } = &p.channel
+                    .any(|r| r.property.channel == channel)
+                    || self.ensure_editable(&[channel.object()?]).is_err()
                 {
-                    p.overrides_rotation =
-                        driven.contains(&(bone_id.as_str(), BoneChannel::Rotation));
+                    return None;
                 }
+                let mut p = property(&model, channel, None, Blend::Add)?;
+                p.overrides_rotation = d.requires_confirmation;
                 Some(p)
             })
             .collect::<Vec<_>>();

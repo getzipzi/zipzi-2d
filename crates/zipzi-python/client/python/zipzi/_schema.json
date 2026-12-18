@@ -25887,6 +25887,58 @@
           "rust_name": "FunctionControls"
         },
         {
+          "doc": "Page scalar property capabilities for exactly one parameter axis or motion.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "motion",
+              "rust_name": "motion",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_properties",
+          "rust_name": "FunctionProperties"
+        },
+        {
           "doc": "List potential writers and their upstream inputs for an object, binding,\ngroup or source row. Does not sample curves or advance playback.",
           "fields": [
             {
@@ -36112,6 +36164,12 @@
       ],
       [
         "FunctionControls",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionProperties",
         {
           "shape": "record"
         }

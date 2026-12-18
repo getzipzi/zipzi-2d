@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::Mutex;
 use zipzi_core::{
-    function::{Target, TimelineTarget},
+    function::Target,
     state::{ContentId, DocumentState},
 };
 
@@ -22,27 +22,8 @@ struct FieldSample {
 
 fn field(target: &Target) -> Option<TimelineChannelId> {
     match target {
-        Target::Control { input_id, .. } => Some(TimelineChannelId::Parameter(input_id.clone())),
         Target::Motion { channel } => Some(TimelineChannelId::from_target(channel)),
-        Target::Timeline {
-            channel: TimelineTarget::Scalar { target, channel },
-        } => match channel {
-            Channel::Bone(channel) => Some(TimelineChannelId::Bone {
-                bone_id: target.clone(),
-                channel: *channel,
-            }),
-            Channel::Constraint(channel) => Some(TimelineChannelId::Constraint {
-                id: target.clone(),
-                channel: *channel,
-            }),
-            other => zipzi_core::skeleton::SlotColorChannel::from_channel(*other).map(|channel| {
-                TimelineChannelId::SlotColor {
-                    slot: target.clone(),
-                    channel,
-                }
-            }),
-        },
-        _ => None,
+        _ => target.property_key().map(Into::into),
     }
 }
 

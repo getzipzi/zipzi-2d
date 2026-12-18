@@ -131,3 +131,63 @@ fn motion_call_rejects_an_argument_with_the_wrong_unit() {
     call["arguments"]["t"] = json!({"unit":"weight","value":0.25});
     assert!(load_native(&replace_project_json(CAT, &wire)).is_err());
 }
+
+#[test]
+fn property_catalog_agrees_across_hosts_and_traces() {
+    use zipzi_core::{
+        document::MeshAppearanceChannel,
+        function::{Contribution, PropertyKey, Unit},
+        skeleton::BoneChannel,
+        state::PropertyHost,
+    };
+    let face = load_native(FACE).unwrap();
+    let properties = face
+        .scalar_properties(PropertyHost::Parameter(&face.parameter_order()[0]))
+        .unwrap();
+    let nose = PropertyKey::MeshAppearance {
+        mesh: face.mesh_order()[0].clone(),
+        channel: MeshAppearanceChannel::Opacity,
+    };
+    let opacity = properties.iter().find(|p| p.key == nose).unwrap();
+    assert_eq!(opacity.unit, Unit::Ratio);
+    assert_eq!(opacity.contribution, Contribution::Offset);
+    assert_eq!(opacity.neutral, 0.);
+    assert_eq!(opacity.unavailable, None);
+    let doc = load_native(include_bytes!(
+        "../../../../fixtures/function/properties/turn-v53.zipzi"
+    ))
+    .unwrap();
+    let axis = &doc.parameter_order()[0];
+    let parameters = doc
+        .scalar_properties(PropertyHost::Parameter(axis))
+        .unwrap();
+    assert!(parameters
+        .iter()
+        .any(|p| p.key.object() == Some(axis) && p.unavailable == Some("FUNCTION_CYCLE")));
+    for motion in doc.motion_order() {
+        let time = doc.scalar_properties(PropertyHost::Motion(motion)).unwrap();
+        assert!(parameters
+            .iter()
+            .map(|p| (&p.key, p.unit))
+            .eq(time.iter().map(|p| (&p.key, p.unit))));
+    }
+    let rotation = parameters
+        .iter()
+        .find(|p| {
+            matches!(
+                p.key,
+                PropertyKey::Bone {
+                    channel: BoneChannel::Rotation,
+                    ..
+                }
+            ) && p.requires_confirmation
+        })
+        .unwrap();
+    assert_eq!(rotation.unit, Unit::Degrees);
+    assert!(doc
+        .function_sources(rotation.key.object().unwrap())
+        .unwrap()
+        .iter()
+        .any(|row| row.property.as_ref() == Some(&rotation.key)
+            && rotation.applications.contains(&row.record)));
+}

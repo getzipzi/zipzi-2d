@@ -5,7 +5,7 @@ use zipzi_core::function::{
     Application, Argument, Call, FunctionDef, FunctionProgram, Instance, StageBinding,
 };
 
-fn page<T: Serialize>(
+pub(super) fn page<T: Serialize>(
     records: impl Iterator<Item = T>,
     offset: usize,
     limit: usize,

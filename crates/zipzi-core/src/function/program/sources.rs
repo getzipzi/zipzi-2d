@@ -54,6 +54,7 @@ pub struct FunctionSource {
     pub record: String,
     pub target: Option<String>,
     pub channel: Option<Channel>,
+    pub property: Option<PropertyKey>,
     pub mesh_channel: Option<crate::document::MeshAppearanceChannel>,
     pub inputs: Vec<String>,
     pub path: Vec<String>,
@@ -73,6 +74,7 @@ impl FunctionSource {
             record: record.into(),
             target: target.map(str::to_owned),
             channel: None,
+            property: None,
             mesh_channel: None,
             inputs: vec![],
             path: vec![],
@@ -382,6 +384,7 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                row.property = app.target.property_key();
                 row.mesh_channel = app.mesh_appearance().map(|(_, c)| c);
                 if let Target::Steps {
                     property: StepTarget::Sequence { mesh: attachment },

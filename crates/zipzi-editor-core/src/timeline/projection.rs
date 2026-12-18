@@ -481,11 +481,19 @@ impl TimelineProjection {
                 _ => skeletal_rows.push(track),
             }
         }
-        for id in model.ordered_parameter_ids() {
-            let parameter = model.parameter(&id).expect("ordered parameter");
+        use zipzi_core::{function::PropertyKey, state::PropertyHost};
+        let properties = model
+            .scalar_properties(PropertyHost::Motion(&clip.id))
+            .expect("projected motion");
+        for descriptor in &properties {
+            let PropertyKey::Parameter { parameter: id } = &descriptor.key else {
+                continue;
+            };
+
+            let parameter = model.parameter(id).expect("ordered parameter");
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::Parameter(id),
+                TimelineChannelId::Parameter(id.clone()),
                 if parameter.name.is_empty() {
                     parameter.runtime_id.clone()
                 } else {
@@ -540,22 +548,20 @@ impl TimelineProjection {
                 },
             );
         }
-        for id in model.mesh_order() {
+        for descriptor in &properties {
+            let PropertyKey::MeshAppearance { mesh: id, channel } = &descriptor.key else {
+                continue;
+            };
             let mesh = model.mesh(id).unwrap();
-            for channel in zipzi_core::document::MeshAppearanceChannel::ALL {
-                result.add_channel(
-                    &mut tracks_by_channel,
-                    TimelineChannelId::MeshAppearance {
-                        mesh_id: id.clone(),
-                        channel,
-                    },
-                    format!("{} · Δ {}", mesh.name, channel.label()),
-                    mesh.runtime_id.clone(),
-                    None,
-                    0.,
-                    vec![],
-                );
-            }
+            result.add_channel(
+                &mut tracks_by_channel,
+                descriptor.key.clone().into(),
+                format!("{} · Δ {}", mesh.name, channel.label()),
+                mesh.runtime_id.clone(),
+                None,
+                descriptor.neutral,
+                vec![],
+            );
         }
         for track in clip.display_tracks() {
             let id = TimelineChannelId::from_target(&track.target);
@@ -578,6 +584,14 @@ impl TimelineProjection {
                     0.,
                     vec![diagnostic],
                 );
+            }
+        }
+        for property in &properties {
+            if property.unavailable == Some("OBJECT_LOCKED") {
+                if let Some(index) = result.channel_index(&property.key.clone().into()) {
+                    Arc::make_mut(&mut result.channels)
+                        .update(index, |channel| channel.editable = false);
+                }
             }
         }
         for track in clip.display_tracks() {
@@ -605,7 +619,7 @@ impl TimelineProjection {
             false
         });
         if model.rig().is_some() {
-            result.append_skeletal_tracks(model, &bone_tracks, skeletal_rows);
+            result.append_skeletal_tracks(model, &properties, &bone_tracks, skeletal_rows);
         } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows
             .into_iter()
             .find(|t| matches!(t, MotionTrackView::DrawOrder(_)) && t.keys().len() != 0)
