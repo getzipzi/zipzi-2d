@@ -473,7 +473,14 @@ impl DocumentState {
                 return Err(Status::error("MISSING_FUNCTION", &step.target));
             }
         }
+        // A table used by two ordinary calls still needs the program's
+        // reader index, even when all exports use generated member IDs.
+        let mut tables = HashSet::new();
         if self.content.function_wiring.roots.is_empty()
+            && self
+                .binding_order()
+                .iter()
+                .all(|id| tables.insert(&self.mesh_shape(id).unwrap().call.function_id))
             && self.content.function_wiring.catalog.is_empty()
             && !self.content.function_library.values().any(|d| {
                 matches!(

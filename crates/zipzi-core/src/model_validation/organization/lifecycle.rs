@@ -864,13 +864,9 @@ pub(crate) fn unique(base: &str, used: &mut HashSet<String>) -> String {
 }
 pub(crate) fn copy_axes(axes: &mut [BindingAxis], map: &mut BTreeMap<String, String>) {
     for a in axes {
-        let id = new_id();
-        map.insert(a.id.clone(), id.clone());
-        a.id = id;
+        a.id = map.entry(a.id.clone()).or_insert_with(new_id).clone();
         for s in &mut a.samples {
-            let id = new_id();
-            map.insert(s.id.clone(), id.clone());
-            s.id = id;
+            s.id = map.entry(s.id.clone()).or_insert_with(new_id).clone();
         }
     }
 }

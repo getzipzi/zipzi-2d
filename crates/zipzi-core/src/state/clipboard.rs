@@ -11,6 +11,7 @@ mod deformation;
 mod library;
 mod metadata;
 mod placement;
+mod properties;
 mod resources;
 mod rig;
 mod simulation;
@@ -275,7 +276,14 @@ impl ObjectClipboard {
         suffix: &str,
     ) -> Result<PasteOutcome, Status> {
         let source = &self.source;
-        if source.id() != builder.content.id {
+        if source.id() != builder.content.id
+            && !(self.domain == Domain::Modeling
+                && self.objects.iter().all(|id| {
+                    source.mesh(id).is_some()
+                        || source.parameter(id).is_some()
+                        || source.asset(id).is_some()
+                }))
+        {
             return Err(Status::error(
                 "CROSS_DOCUMENT_PASTE",
                 "Paste into the source document",
@@ -642,6 +650,7 @@ impl ObjectClipboard {
         if let Some(parent) = bone_parent {
             parent.verify(&builder.preview()?, &plan.copied)?;
         }
+        builder.copy_property_calls(source, &plan.copied)?;
         self.copy_presentation(builder, &plan.copied)?;
         outcome.copied_ids = plan.copied;
         Ok(outcome)

@@ -67,7 +67,7 @@ impl Content {
         writes: &mut WriteSet,
         admitted: &HashMap<String, Arc<MeshFunction>>,
     ) -> Result<(), Status> {
-        if self.function_wiring.roots.is_empty() {
+        if self.function_wiring.roots.is_empty() && base.function_program().is_none() {
             return Ok(());
         }
         let mut readers = None;
@@ -78,8 +78,7 @@ impl Content {
             let id = &write.id;
             let changed = match write.domain {
                 RecordDomain::Binding => {
-                    // Canonical groups alone cannot share. A graph with additional
-                    // edges can consume a single port or the whole layout.
+                    // Multiple groups can share a table, a port or a layout.
                     if let (Some(program), Some(old), Some(new)) = (
                         base.function_program(),
                         base.mesh_shape(id),

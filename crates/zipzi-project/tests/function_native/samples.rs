@@ -982,3 +982,150 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
         );
     }
 }
+
+#[test]
+fn face_paste_copies_detached_column_within_and_between_projects() {
+    use zipzi_core::{function::*, state::PasteDestination};
+    let base = load_native_with_resources(FACE).unwrap();
+    let doc = base.document;
+    let old = &doc.binding_order()[0];
+    let mesh = &doc.mesh_order()[0];
+    let detached = prepare(&doc, |b| {
+        b.edit_function(FunctionEdit::IsolateColumn {
+            application: format!("{old}/opacity"),
+        })
+    });
+    let clipboard = detached
+        .capture_objects(std::slice::from_ref(mesh))
+        .unwrap();
+    let mut other = project_json(FACE);
+    other["document"]["id"] = json!(uuid::Uuid::new_v4().to_string());
+    let other = load_native_with_resources(&replace_project_json(FACE, &other)).unwrap();
+    for (target, resources) in [
+        (&detached, &base.resources),
+        (&other.document, &other.resources),
+    ] {
+        let mut b = target.builder();
+        let pasted = b
+            .paste_objects(
+                &clipboard,
+                &PasteDestination::Original,
+                &Default::default(),
+                "copy",
+            )
+            .unwrap();
+        let result = b.freeze().unwrap().state;
+        let copy = &pasted.copied_ids[mesh];
+        let program = result.function_snapshot().unwrap();
+        let key = PropertyKey::MeshAppearance {
+            mesh: copy.clone(),
+            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+        };
+        let app = program.instances()[CHARACTER_INSTANCE]
+            .applications
+            .iter()
+            .find(|a| a.target.mesh_absolute() == Some(&key))
+            .unwrap();
+        let (_, leaf, _) = program
+            .output_source(CHARACTER_INSTANCE, &app.output_id)
+            .unwrap();
+        let Some(FunctionDef::Table(t)) = program.definition(leaf) else {
+            panic!()
+        };
+        assert_eq!(t.outputs.len(), 1);
+        let changed = prepare(&result, |b| {
+            b.edit_function(FunctionEdit::SetColumnScalar {
+                application: app.id.clone(),
+                samples: GridLayout::new(&t.axes).address(8).unwrap(),
+                value: 0.5,
+            })
+        });
+        let reopened = load_native(&upgrade(&changed, resources)).unwrap();
+        let mut frame = DrawableFrame::default();
+        let inputs = PreviewValues::from([
+            (doc.parameter_order()[0].clone(), 15.),
+            (doc.parameter_order()[1].clone(), 15.),
+        ]);
+        zipzi_core::evaluate_frame(&reopened, &inputs, &mut frame)
+            .into_result()
+            .unwrap();
+        assert_eq!(frame.drawables.len(), 2);
+        for d in frame.drawables {
+            assert_eq!(d.opacity, if &d.id == copy { 0.875 } else { 0.75 });
+        }
+    }
+}
+
+#[test]
+fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
+    use zipzi_core::{function::*, state::PasteDestination};
+    let base = load_native_with_resources(FACE).unwrap();
+    let doc = base.document;
+    let paste = |d: &DocumentState| {
+        let clip = d.capture_objects(d.mesh_order()).unwrap();
+        let mut b = d.builder();
+        let ids = b
+            .paste_objects(
+                &clip,
+                &PasteDestination::Original,
+                &Default::default(),
+                "copy",
+            )
+            .unwrap()
+            .copied_ids;
+        (b.freeze().unwrap().state, ids)
+    };
+    let (pair, _) = paste(&doc);
+    let bytes = upgrade(&pair, &base.resources);
+    let mut wire = project_json(&bytes);
+    let definitions = wire["document"]["function_graph"]["functions"]
+        .as_object_mut()
+        .unwrap();
+    let calls = definitions.get_mut("character").unwrap()["calls"]
+        .as_array_mut()
+        .unwrap();
+    let unused = calls[1]["function_id"].as_str().unwrap().to_owned();
+    calls[1]["function_id"] = calls[0]["function_id"].clone();
+    calls[1]["arguments"] = calls[0]["arguments"].clone();
+    definitions.remove(&unused);
+    let shared = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let d = &shared.document;
+    let id = &d.binding_order()[0];
+    let readers = d.mesh_table_readers(id, Some("opacity")).unwrap();
+    assert_eq!(readers.len(), 2);
+    let address = GridLayout::new(&d.binding(id).unwrap().axes)
+        .address(8)
+        .unwrap();
+    let edited = prepare(d, |builder| {
+        builder.edit_function(FunctionEdit::SetSharedScalar {
+            binding: id.clone(),
+            output: "opacity".into(),
+            applications: readers.into_iter().map(|a| a.id).collect(),
+            samples: address,
+            value: 0.5,
+        })
+    });
+    for i in d.binding_order() {
+        assert_eq!(
+            edited
+                .binding(i)
+                .unwrap()
+                .columns
+                .appearance(8, Default::default())
+                .opacity,
+            0.5
+        );
+    }
+    let (copy, map) = paste(&edited);
+    let saved = load_native(&upgrade(&copy, &shared.resources)).unwrap();
+    let copied = &map[id];
+    let readers = saved.mesh_table_readers(copied, Some("opacity")).unwrap();
+    assert_eq!(readers.len(), 2);
+    assert!(readers.iter().all(|a| d
+        .mesh(a.target.property_key().unwrap().object().unwrap())
+        .is_none()));
+    assert_eq!(
+        saved.mesh_table_readers(id, Some("opacity")).unwrap().len(),
+        2
+    );
+}

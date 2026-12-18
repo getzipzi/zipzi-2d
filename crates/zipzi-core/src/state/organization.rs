@@ -46,7 +46,16 @@ impl DocumentBuilder {
                 )?;
             }
             let changes = model.plan_organization_edit(edit)?;
-            this.install_organization(changes)
+            let snapshot = if !changes.copied.is_empty() {
+                Some(this.preview()?)
+            } else {
+                None
+            };
+            let result = this.install_organization(changes)?;
+            if let Some(source) = snapshot {
+                this.copy_property_calls(&source, &result.copied_ids)?;
+            }
+            Ok(result)
         })
     }
     fn install_organization(

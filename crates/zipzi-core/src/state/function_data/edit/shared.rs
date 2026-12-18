@@ -72,9 +72,17 @@ impl DocumentBuilder {
             return Err(Status::error("SHARED_FUNCTION_SOURCE", binding));
         }
         let group = doc.mesh_shape(binding).unwrap();
-        self.authoring_unlocked(binding)?;
-        for input in group.call.arguments.values().filter_map(Argument::input) {
-            self.authoring_unlocked(input)?;
+        let mut groups = BTreeSet::new();
+        for id in doc.binding_order() {
+            let other = doc.mesh_shape(id).unwrap();
+            if other.call.function_id != group.call.function_id {
+                continue;
+            }
+            groups.insert(id.clone());
+            self.authoring_unlocked(id)?;
+            for input in other.call.arguments.values().filter_map(Argument::input) {
+                self.authoring_unlocked(input)?;
+            }
         }
         for app in &readers {
             match &app.target {
@@ -94,7 +102,7 @@ impl DocumentBuilder {
                 doc.mesh_order().iter().position(|m| m == mesh_id).unwrap() as f32
             });
         let def = group.call.function_id.clone();
-        self.edit_graph(&BTreeSet::from([binding.clone()]), move |graph, _| {
+        self.edit_graph(&groups, move |graph, _| {
             let Some(FunctionDef::Table(table)) = graph.functions.get_mut(&def) else {
                 return Err(Status::error("MISSING_FUNCTION", &def));
             };

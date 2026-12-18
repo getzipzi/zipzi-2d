@@ -171,7 +171,27 @@ impl Content {
             }
         }
 
+        // Axis and sample identities belong to the table. Repeated calls
+        // expose the same children through different binding projections.
+        let mut tables = std::collections::HashMap::new();
+        let mut repeated = HashSet::new();
+        for (id, record) in self.bindings.shared_map() {
+            if let Some(shape) = record.source() {
+                if let Some(def) = tables.insert(&shape.call.function_id, &shape.definition) {
+                    if def != &shape.definition {
+                        return Err(Status::error(
+                            "SHARED_FUNCTION_SOURCE",
+                            &shape.call.function_id,
+                        ));
+                    }
+                    repeated.insert(id);
+                }
+            }
+        }
         for identity in model.binding_identities() {
+            if repeated.contains(&identity.owner) {
+                continue;
+            }
             admit(identity.id.as_str())?;
         }
         for identity in model.reference_identities() {
