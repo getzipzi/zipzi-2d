@@ -641,6 +641,7 @@ impl DocumentBuilder {
             for id in ids {
                 self.normalize_grid_source(&id)?;
             }
+            self.sync_mesh_columns()?;
         }
         normalize!(SceneBinding, scene_bindings, |model, value| {
             model.canonicalize_scene_binding(&mut value).into_result()?;

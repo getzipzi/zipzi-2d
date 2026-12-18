@@ -415,7 +415,8 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
     doc.set_preview_parameter(Y, 15.).unwrap();
     doc.open_parameter_timeline(X).unwrap();
     let row = doc.parameter_timeline().unwrap().rows[0].clone();
-    doc.set_objects_locked(&[row.target], true).unwrap();
+    doc.set_objects_locked(std::slice::from_ref(&row.target), true)
+        .unwrap();
     let history = doc.history_lengths();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
@@ -437,6 +438,25 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
         w.press("k", cx);
         w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), history);
+        let doc = h.document(cx);
+        let candidates = doc.parameter_property_candidates(&doc.parameter_timeline().unwrap());
+        let index = candidates
+            .locked
+            .iter()
+            .position(|(name, target)| target == &row.target && name.contains("Opacity"))
+            .unwrap();
+        assert!(!candidates.scalars.iter().any(|p| p.target == row.target));
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click("track-add-property", cx);
+        w.render_frame(cx);
+        w.click("track-search", cx);
+        w.input("Opacity", cx);
+        w.render_frame(cx);
+        w.click(("locate-locked-property", index), cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.workspace_selection(), &[row.target]);
         assert_eq!(h.document(cx).history_lengths(), history);
     });
 }

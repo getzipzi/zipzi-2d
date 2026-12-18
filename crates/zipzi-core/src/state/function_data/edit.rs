@@ -1762,9 +1762,7 @@ impl DocumentBuilder {
                     "Review shared sources separately",
                 ));
             }
-            for edit in shared {
-                this.edit_shared_table(edit, control)?;
-            }
+            this.edit_shared_tables(shared, control)?;
             this.edit_columns(columns, control)?;
             let (shapes, ordinary): (Vec<_>, Vec<_>) = ordinary
                 .into_iter()

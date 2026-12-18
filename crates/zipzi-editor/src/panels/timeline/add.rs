@@ -43,6 +43,7 @@ pub(super) enum Preset {
 }
 #[derive(Clone)]
 pub(super) enum Action {
+    LocateLock(zipzi_editor_core::ObjectRef),
     Track(TimelineChannelId),
     DrawOrder {
         member: String,
@@ -71,6 +72,17 @@ impl Action {
         cx: &mut App,
     ) {
         match self {
+            Self::LocateLock(source) => {
+                let _ = owner.update(cx, |o, cx| {
+                    if !address.valid(o) {
+                        return;
+                    }
+                    let result = o
+                        .editor
+                        .select_workspace_objects(address.document, vec![source.clone()]);
+                    o.complete_edit(result, cx);
+                });
+            }
             Self::RotationOverride { bone, name } => {
                 let Some(source) = address.parameter_source else {
                     return;
@@ -268,6 +280,8 @@ impl FunctionEditor {
             },
         ];
         let mut joint_axes = vec![];
+        let mut locked = vec![];
+        let states = doc.object_state_index();
         let motions = if let Some(source) = address.parameter_source {
             let view = doc.parameter_timeline()?;
             if source != view.source() || view.linked_preview {
@@ -287,6 +301,7 @@ impl FunctionEditor {
                 })
                 .collect();
             let candidates = doc.parameter_property_candidates(&view);
+            locked = candidates.locked;
             for mut property in candidates.scalars {
                 let group = usize::from(!matches!(
                     property.channel,
@@ -457,10 +472,17 @@ impl FunctionEditor {
                 } else {
                     continue;
                 };
-                if model.editor_state().get(id).locked {
+                let name = format!("{} · {}", name, t!("properties.draw_order"));
+                let kind = if model.slot(id).is_some() {
+                    zipzi_editor_core::ObjectKind::Slot
+                } else {
+                    zipzi_editor_core::ObjectKind::Mesh
+                };
+                let target = zipzi_editor_core::ObjectRef::new(kind, id);
+                if states.is_locked(&target) || model.editor_state().get(id).locked {
+                    locked.push((name, target));
                     continue;
                 }
-                let name = format!("{} · {}", name, t!("properties.draw_order"));
                 groups[1].choices.push(Rc::new(Choice {
                     id: SharedString::from(format!("add-order-{id}")).into(),
                     name: name.clone(),
@@ -473,6 +495,13 @@ impl FunctionEditor {
                 }));
             }
             for ch in projection.channels.iter() {
+                if !ch.editable
+                    && ch.tracks.is_empty()
+                    && let Some(target) = ch.id.object()
+                    && states.is_locked(&target)
+                {
+                    locked.push((ch.name.clone(), target));
+                }
                 if !ch.editable
                     || !ch.tracks.is_empty()
                     || (!ch.id.has_scalar_value()
@@ -523,6 +552,21 @@ impl FunctionEditor {
                 })
                 .collect()
         };
+        if !locked.is_empty() {
+            let index = doc.object_index();
+            for (i, (name, target)) in locked.into_iter().enumerate() {
+                let group = usize::from(target.kind != zipzi_editor_core::ObjectKind::Parameter);
+                let state = states.state(&target);
+                let source = state.locked_by.first().cloned().unwrap_or(target);
+                groups[group].choices.push(Rc::new(Choice {
+                    id: ("locate-locked-property", i).into(),
+                    name,
+                    detail: t!("editor.locate_lock_source", name = index.name(&source))
+                        .into_owned(),
+                    action: Action::LocateLock(source),
+                }));
+            }
+        }
         groups.push(Group {
             id: "track-add-motion",
             label: t!("editor.motions").into(),
@@ -714,7 +758,16 @@ impl FunctionEditor {
                             .w_full()
                             .h(compact::rem(24.))
                             .hover(|s| s.bg(cx.theme().primary.opacity(0.1)))
-                            .child(gpui_kit::component::Icon::new(IconName::Plus).xsmall())
+                            .child(
+                                gpui_kit::component::Icon::new(
+                                    if matches!(item.action, Action::LocateLock(_)) {
+                                        IconName::Lock
+                                    } else {
+                                        IconName::Plus
+                                    },
+                                )
+                                .xsmall(),
+                            )
                             .child(
                                 div()
                                     .max_w(relative(0.6))

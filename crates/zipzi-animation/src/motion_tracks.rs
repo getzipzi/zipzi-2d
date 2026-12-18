@@ -301,9 +301,7 @@ pub(crate) fn apply_motion_tracks(
         }
         match &track.target {
             MotionTrackTarget::Property { key } if key.scene_scalar().is_some() => {
-                if key.motion_contribution() != Some(zipzi_core::function::Contribution::Selection)
-                    || time >= track.initial.time
-                {
+                if !key.is_reflection() || time >= track.initial.time {
                     scene(
                         &mut trace,
                         snapshot,
@@ -383,6 +381,23 @@ pub(crate) fn apply_motion_tracks(
                 motion_weight,
             ),
             Target::Property { key, .. } if key.scene_scalar().is_some() => {
+                // The curve also serves continuous readers, which hold its
+                // first value. Only a reflection waits for the first key,
+                // using the leaf's mapped time even in an editing override.
+                if key.is_reflection() {
+                    if let Some(zipzi_core::function::FunctionDef::Curve(curve)) = document
+                        .function_program()
+                        .and_then(|p| p.definition(&sample.definition))
+                    {
+                        if sample
+                            .arguments
+                            .get(&curve.input_id)
+                            .is_some_and(|t| *t < curve.initial.time)
+                        {
+                            continue;
+                        }
+                    }
+                }
                 scene(&mut trace, snapshot, &app.id, key, value, motion_weight)
             }
             t if let Some(input_id) = t.control_id() => parameter_value(

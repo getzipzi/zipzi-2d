@@ -60,39 +60,58 @@ fn check_group_writes(
     Ok(())
 }
 
+impl DocumentState {
+    // A draft can connect or disconnect a reader before an ordinary write.
+    // Check the compiled candidate, including when the base had no program.
+    pub(in crate::state) fn check_mesh_writes(
+        &self,
+        base: &DocumentState,
+        writes: &WriteSet,
+        admitted: &HashMap<String, Arc<MeshFunction>>,
+    ) -> Result<(), Status> {
+        let Some(program) = self.function_program() else {
+            return Ok(());
+        };
+        let mut readers = None;
+        for write in &writes.records {
+            if write.domain != RecordDomain::Binding {
+                continue;
+            }
+            let id = &write.id;
+            // A graph command already checked its reader set. Compare any
+            // subsequent ordinary edits with that admitted version.
+            let old = admitted
+                .get(id)
+                .map(Arc::as_ref)
+                .or_else(|| base.mesh_shape(id));
+            if let (Some(old), Some(new)) = (old, self.mesh_shape(id)) {
+                if old.definition != new.definition {
+                    let index = readers.get_or_insert_with(|| program.output_readers());
+                    check_group_writes(program, index, old, new)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Content {
     pub(in crate::state) fn sync_function_inputs(
         &mut self,
         base: &DocumentState,
         writes: &mut WriteSet,
-        admitted: &HashMap<String, Arc<MeshFunction>>,
     ) -> Result<(), Status> {
         if self.function_wiring.roots.is_empty() && base.function_program().is_none() {
             return Ok(());
         }
         self.release_deleted_properties(base, writes)?;
-        let mut readers = None;
         for write in &writes.records {
             if write.change != RecordChange::Replaced {
                 continue;
             }
             let id = &write.id;
             let changed = match write.domain {
-                RecordDomain::Binding => {
-                    // Multiple groups can share a table, a port or a layout.
-                    if let (Some(program), Some(old), Some(new)) = (
-                        base.function_program(),
-                        base.mesh_shape(id),
-                        self.bindings.get(id).and_then(FunctionRecord::source),
-                    ) {
-                        let index = readers.get_or_insert_with(|| program.output_readers());
-                        // Application-scoped edits already checked their readers
-                        // against the candidate. Only recheck subsequent grid writes.
-                        let checked = admitted.get(id).map_or(old, Arc::as_ref);
-                        check_group_writes(program, index, checked, new)?;
-                    }
-                    self.sync_projected_grid(base, id)?
-                }
+                RecordDomain::Binding => self.sync_projected_grid(base, id)?,
                 RecordDomain::Motion => self.sync_motion_time(base, id),
                 _ => false,
             };

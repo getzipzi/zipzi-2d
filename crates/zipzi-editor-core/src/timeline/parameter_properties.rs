@@ -330,6 +330,8 @@ pub struct ParameterCandidates {
     pub scalars: Vec<ParameterProperty>,
     pub steps: Vec<(String, TimelineChannelId)>,
     pub geometry: Vec<(String, bool)>,
+    /// Navigation only. Never mix these with writable choices or joint axes.
+    pub locked: Vec<(String, ObjectRef)>,
 }
 
 impl Document {
@@ -348,6 +350,23 @@ impl Document {
         };
         for d in catalog {
             let channel = TimelineChannelId::from(d.key);
+            if d.unavailable == Some("OBJECT_LOCKED") {
+                if let Some(target) = channel.object() {
+                    let label = match &channel {
+                        TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) => {
+                            model.mesh(mesh).map(|m| format!("{} · Deform", m.name))
+                        }
+                        TimelineChannelId::Property(StateProperty::Selection { member }) => {
+                            super::steps::step_label(&model, member)
+                        }
+                        _ => property(&model, channel, None, Blend::Add).map(|p| p.name),
+                    };
+                    if let Some(name) = label {
+                        candidates.locked.push((name, target));
+                    }
+                }
+                continue;
+            }
             if channel
                 .object()
                 .is_some_and(|object| self.ensure_editable(&[object]).is_err())

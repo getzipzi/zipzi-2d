@@ -61,6 +61,7 @@ pub(super) fn row(
     };
     Some(GridRow {
         members: vec![],
+        layout_impact: None,
         target: object(property),
         label: step_label(model, property)?,
         binding: id.into(),

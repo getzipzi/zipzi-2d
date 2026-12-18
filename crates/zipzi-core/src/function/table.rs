@@ -138,6 +138,16 @@ pub fn edit_table(
     limits: ConversionLimits,
     control: &ConversionControl,
 ) -> Result<SampleTable, Status> {
+    edit_table_with_orders(table, op, |_| Some(base_order), limits, control)
+}
+
+pub(crate) fn edit_table_with_orders(
+    table: &SampleTable,
+    op: GridOperation,
+    base_order: impl Fn(&str) -> Option<f32>,
+    limits: ConversionLimits,
+    control: &ConversionControl,
+) -> Result<SampleTable, Status> {
     control.checkpoint()?;
     validate_table("table", table)?;
     let mut axes = table.axes.as_ref().clone();
@@ -229,7 +239,7 @@ pub(crate) fn resample_columns(
     table: &SampleTable,
     plan: &GridEditPlan<impl GridDimension>,
     neutral_slice: bool,
-    base_order: f32,
+    base_order: impl Fn(&str) -> Option<f32>,
     control: &ConversionControl,
 ) -> Result<BTreeMap<String, Column>, Status> {
     let count = plan.count;
@@ -255,11 +265,19 @@ pub(crate) fn resample_columns(
             },
             Column::OptionalOrder { values } => Column::OptionalOrder {
                 values: remap(plan, values, control, |w| {
-                    Ok(w.iter().any(|&(i, _)| values[i].is_some()).then(|| {
-                        w.iter()
-                            .map(|&(i, k)| values[i].unwrap_or(base_order) * k)
-                            .sum()
-                    }))
+                    if w.iter().all(|&(i, _)| values[i].is_none()) {
+                        return Ok(None);
+                    }
+                    // A mixed cell can only be materialized when every
+                    // reader of this port agrees on the inherited order.
+                    let mut sum = 0.;
+                    for &(i, k) in w {
+                        let v = values[i]
+                            .or_else(|| base_order(id))
+                            .ok_or_else(|| Status::error("FUNCTION_SOURCE_REQUIRED", id))?;
+                        sum += v * k;
+                    }
+                    Ok(Some(sum))
                 })?,
             },
             Column::Positions { vertex_ids, values } => Column::Positions {

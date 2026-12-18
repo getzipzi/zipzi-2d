@@ -13,14 +13,31 @@ impl DocumentState {
         let group = self
             .mesh_shape(binding)
             .ok_or_else(|| Status::error("MISSING_BINDING", binding))?;
-        let def = &group.call.function_id;
         let program = self.function_snapshot()?;
-        let uses = program.output_readers().consumers(def, port);
-        let apps = &program.instances()[CHARACTER_INSTANCE].applications;
-        let by_id = apps
+        TableReaders::new(&program).resolve(&group.call.function_id, port)
+    }
+}
+
+struct TableReaders<'a> {
+    index: OutputReaders<'a>,
+    apps: HashMap<&'a str, &'a Application>,
+}
+
+impl<'a> TableReaders<'a> {
+    fn new(program: &'a FunctionProgram) -> Self {
+        let apps = program.instances()[CHARACTER_INSTANCE]
+            .applications
             .iter()
             .map(|a| (a.id.as_str(), a))
-            .collect::<HashMap<_, _>>();
+            .collect();
+        Self {
+            index: program.output_readers(),
+            apps,
+        }
+    }
+
+    fn resolve(&self, def: &str, port: Option<&str>) -> Result<Vec<Application>, Status> {
+        let uses = self.index.consumers(def, port);
         let mut result = Vec::new();
         for reader in uses {
             let Reader::Application {
@@ -33,49 +50,108 @@ impl DocumentState {
                     format!("{def}: {reader:?}"),
                 ));
             };
-            result.push(by_id[application].clone());
+            result.push(self.apps[application].clone());
         }
         result.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(result)
     }
 }
 
+#[derive(Default)]
+struct SharedEdits {
+    edits: Vec<FunctionEdit>,
+    // None means two consumers of the same port have different base orders.
+    orders: HashMap<String, Option<f32>>,
+}
+
 impl DocumentBuilder {
-    pub(super) fn edit_shared_table(
+    pub(super) fn edit_shared_tables(
         &mut self,
-        edit: FunctionEdit,
+        edits: Vec<FunctionEdit>,
         control: &ConversionControl,
     ) -> Result<(), Status> {
         use FunctionEdit::*;
-        control.check()?;
-        let doc = self.preview()?;
-        let (binding, port, expected) = match &edit {
-            SetSharedScalar {
-                binding,
-                output,
-                applications,
-                ..
-            } => (binding, Some(output.as_str()), applications),
-            EditSharedLayout {
-                binding,
-                applications,
-                ..
-            } => (binding, None, applications),
-            _ => unreachable!(),
-        };
-        let readers = doc.mesh_table_readers(binding, port)?;
-        let expected = expected.iter().collect::<BTreeSet<_>>();
-        if readers.is_empty()
-            || readers.len() != expected.len()
-            || readers.iter().any(|a| !expected.contains(&a.id))
-        {
-            return Err(Status::error("SHARED_FUNCTION_SOURCE", binding));
+        if edits.is_empty() {
+            return Ok(());
         }
-        let group = doc.mesh_shape(binding).unwrap();
+        let doc = self.preview()?;
+        let program = doc.function_snapshot()?;
+        let index = TableReaders::new(&program);
+        let mut tables = BTreeMap::<_, SharedEdits>::new();
         let mut groups = BTreeSet::new();
+        let mut writes = BTreeMap::new();
+        // These operations cannot rewire readers. Resolve all aliases against
+        // the same snapshot, then apply the batch to each physical table once.
+        for edit in edits {
+            control.check()?;
+            let (binding, port, expected) = match &edit {
+                SetSharedScalar {
+                    binding,
+                    output,
+                    applications,
+                    ..
+                } => (binding, Some(output.as_str()), applications),
+                EditSharedLayout {
+                    binding,
+                    applications,
+                    ..
+                } => (binding, None, applications),
+                _ => unreachable!(),
+            };
+            let group = doc
+                .mesh_shape(binding)
+                .ok_or_else(|| Status::error("MISSING_BINDING", binding))?;
+            let def = &group.call.function_id;
+            let readers = index.resolve(def, port)?;
+            let expected = expected.iter().collect::<BTreeSet<_>>();
+            if readers.is_empty()
+                || readers.len() != expected.len()
+                || readers.iter().any(|a| !expected.contains(&a.id))
+            {
+                return Err(Status::error("SHARED_FUNCTION_SOURCE", binding));
+            }
+            let batch = tables.entry(def).or_default();
+            let Target::MeshDomain { mesh_id } = &group.application.target else {
+                unreachable!()
+            };
+            self.authoring_unlocked(mesh_id)?;
+            for app in &readers {
+                match &app.target {
+                    Target::MeshDomain { mesh_id } => self.authoring_unlocked(mesh_id)?,
+                    Target::Property { key, .. } => {
+                        self.authoring_unlocked(key.object().unwrap_or(doc.id()))?;
+                    }
+                    _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &app.id)),
+                }
+                if let Some(PropertyKey::MeshOrder { mesh }) = app.target.mesh_absolute() {
+                    let (_, _, output) =
+                        program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                    let order = doc.mesh(mesh).unwrap().draw_order.unwrap_or_else(|| {
+                        doc.mesh_order().iter().position(|m| m == mesh).unwrap() as f32
+                    });
+                    let base = batch.orders.entry(output.into()).or_insert(Some(order));
+                    if *base != Some(order) {
+                        *base = None;
+                    }
+                }
+            }
+            if let SetSharedScalar {
+                output,
+                samples,
+                value,
+                ..
+            } = &edit
+            {
+                let key = (def, output.clone(), samples.clone());
+                if writes.insert(key, *value).is_some_and(|v| v != *value) {
+                    return Err(Status::error("CONFLICTING_FUNCTION_EDIT", binding));
+                }
+            }
+            batch.edits.push(edit);
+        }
         for id in doc.binding_order() {
             let other = doc.mesh_shape(id).unwrap();
-            if other.call.function_id != group.call.function_id {
+            if !tables.contains_key(&other.call.function_id) {
                 continue;
             }
             groups.insert(id.clone());
@@ -84,55 +160,48 @@ impl DocumentBuilder {
                 self.authoring_unlocked(input)?;
             }
         }
-        for app in &readers {
-            match &app.target {
-                Target::MeshDomain { mesh_id } => self.authoring_unlocked(mesh_id)?,
-                Target::Property { key, .. } => {
-                    self.authoring_unlocked(key.object().unwrap_or(doc.id()))?;
-                }
-                _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &app.id)),
-            }
-        }
-        let Target::MeshDomain { mesh_id } = &group.application.target else {
-            unreachable!()
-        };
-        self.authoring_unlocked(mesh_id)?;
-        let order =
-            doc.mesh(mesh_id).unwrap().draw_order.unwrap_or_else(|| {
-                doc.mesh_order().iter().position(|m| m == mesh_id).unwrap() as f32
-            });
-        let def = group.call.function_id.clone();
         self.edit_graph(&groups, move |graph, _| {
-            let Some(FunctionDef::Table(table)) = graph.functions.get_mut(&def) else {
-                return Err(Status::error("MISSING_FUNCTION", &def));
-            };
-            match edit {
-                SetSharedScalar {
-                    output,
-                    samples,
-                    value,
-                    ..
-                } => set_table_scalar(table, &output, &samples, value)?,
-                EditSharedLayout { operation, .. } => {
-                    if !matches!(
-                        operation,
-                        GridOperation::InsertSample { .. }
-                            | GridOperation::InsertSamples { .. }
-                            | GridOperation::ReorderAxes { .. }
-                            | GridOperation::MoveSample { .. }
-                            | GridOperation::DeleteSample { .. }
-                    ) {
-                        return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &def));
-                    }
-                    *table = edit_table(
+            for (def, batch) in tables {
+                let Some(FunctionDef::Table(table)) = graph.functions.get_mut(def) else {
+                    return Err(Status::error("MISSING_FUNCTION", def));
+                };
+                let mut edits = batch.edits.into_iter().peekable();
+                while let Some(edit) = edits.next() {
+                    control.check()?;
+                    let operation = match edit {
+                        SetSharedScalar {
+                            output,
+                            samples,
+                            value,
+                            ..
+                        } => {
+                            set_table_scalar(table, &output, &samples, value)?;
+                            continue;
+                        }
+                        EditSharedLayout { operation, .. } => operation,
+                        _ => unreachable!(),
+                    };
+                    let operation = match operation {
+                        GridOperation::InsertSample { axis_id, id, value } => {
+                            collect_insertions(axis_id, id, value, &mut edits, |e| match e {
+                                EditSharedLayout { operation, .. } => Some(operation),
+                                _ => None,
+                            })
+                        }
+                        GridOperation::InsertSamples { .. }
+                        | GridOperation::ReorderAxes { .. }
+                        | GridOperation::MoveSample { .. }
+                        | GridOperation::DeleteSample { .. } => operation,
+                        _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", def)),
+                    };
+                    *table = edit_table_with_orders(
                         table,
                         operation,
-                        order,
+                        |port| batch.orders.get(port).copied().flatten(),
                         ConversionLimits::default(),
                         control,
                     )?;
                 }
-                _ => unreachable!(),
             }
             control.check()
         })

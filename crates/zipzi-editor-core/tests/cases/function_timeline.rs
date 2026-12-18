@@ -2442,6 +2442,180 @@ fn disconnecting_deform_releases_its_parameter() -> anyhow::Result<()> {
 }
 
 #[test]
+fn selected_shared_meshes_remove_each_table_sample_once() -> anyhow::Result<()> {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionDef};
+    let (doc, _dir) = face_with_wiring(|graph| {
+        let Some(FunctionDef::Composite(root)) = graph.functions.get_mut(CHARACTER_INSTANCE) else {
+            unreachable!()
+        };
+        let unused = root.calls[1].function_id.clone();
+        root.calls[1].function_id = root.calls[0].function_id.clone();
+        root.calls[1].arguments = root.calls[0].arguments.clone();
+        graph.functions.remove(&unused);
+    })?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let targets = view(&e).rows.iter().map(|r| r.target.clone()).collect();
+    e.execute(EditorCommand::SelectObjects(targets))?;
+    let before = view(&e);
+    assert_eq!(before.rows.len(), 2);
+    assert!(before.rows.iter().all(|r| r.shared_layout() && r.size == 9));
+    let removal = before.removal_at_cursor().unwrap();
+    assert_eq!(removal.changes().len(), 1);
+    assert!(
+        before
+            .rows
+            .iter()
+            .all(|r| removal.changes()[0].label.contains(&r.label))
+    );
+    e.remove_grid_sample(id, &removal)?;
+    assert_eq!(removal.removed_count(), 3);
+    assert!(view(&e).rows.iter().all(|r| r.size == 6));
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(view(&e).rows, before.rows);
+    Ok(())
+}
+
+fn face_with_wiring(
+    edit: impl FnOnce(&mut zipzi_core::function::FunctionGraph),
+) -> anyhow::Result<(Document, tempfile::TempDir)> {
+    use zipzi_core::state::{DocumentState, OwnedDocument, PasteDestination};
+    use zipzi_project::{ProjectIo, ResourceStore};
+    let dir = tempfile::tempdir()?;
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/calls/face-v53.zipzi");
+    let loaded = io.load(&path, || true)?;
+    let doc = &loaded.document;
+    let mut b = doc.builder();
+    let clip = doc.capture_objects(doc.mesh_order())?;
+    b.paste_objects(
+        &clip,
+        &PasteDestination::Original,
+        &Default::default(),
+        "copy",
+    )?;
+    let pair = b.freeze()?.state;
+    let mut data = pair.function_data()?;
+    edit(&mut data.function_graph);
+    let scene = OwnedDocument {
+        id: pair.id().into(),
+        setup: pair.setup(),
+        meshes: pair
+            .mesh_order()
+            .iter()
+            .map(|id| pair.mesh(id).unwrap().clone())
+            .collect(),
+        assets: pair
+            .asset_order()
+            .iter()
+            .map(|id| pair.asset(id).unwrap().clone())
+            .collect(),
+        ..Default::default()
+    };
+    let state = DocumentState::from_function_data(scene, data)?;
+    let path = dir.path().join("pair.zipzi");
+    io.save(&state, &loaded.resources, &path, None, || true)?;
+    Ok((Document::open(&path)?, dir))
+}
+
+#[test]
+fn sampling_follows_the_domain_export_even_if_its_name_differs() -> anyhow::Result<()> {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionDef};
+    let (doc, _dir) = face_with_wiring(|graph| {
+        let Some(FunctionDef::Composite(root)) = graph.functions.get_mut(CHARACTER_INSTANCE) else {
+            unreachable!()
+        };
+        let app = &mut graph
+            .instances
+            .get_mut(CHARACTER_INSTANCE)
+            .unwrap()
+            .applications[0];
+        let export = root
+            .outputs
+            .iter_mut()
+            .find(|e| e.id == app.output_id)
+            .unwrap();
+        app.output_id = "domain-export".into();
+        export.id = app.output_id.clone();
+    })?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    e.locate_function_input(id, 10.)?;
+    let target = e.document().unwrap().parameter_timeline().unwrap().rows[0]
+        .target
+        .clone();
+    e.execute(EditorCommand::SelectObject(target.clone()))?;
+    let doc = e.document().unwrap();
+    let view = doc.parameter_timeline().unwrap();
+    let plan = doc.plan_parameter_sampling(view.source(), &[target], SamplingAction::Current)?;
+    assert_eq!(plan.changes()[0].after, 12);
+    Ok(())
+}
+
+#[test]
+fn ordinary_call_can_feed_an_offset_without_hiding_the_parameter_timeline() -> anyhow::Result<()> {
+    use zipzi_core::{document::MeshAppearanceChannel as C, function::FunctionEdit};
+    let (mut doc, _dir) = open("face")?;
+    doc.open_parameter_timeline(X)?;
+    let before = doc.parameter_timeline().unwrap();
+    let group = &before.rows[0];
+    let edit = doc.plan_function(FunctionEdit::ApplyMeshAppearance {
+        id: "extra-reader".into(),
+        mesh: group.target.id.clone(),
+        channel: C::ScreenRed,
+        call: group.call.clone(),
+        output: "opacity".into(),
+    })?;
+    doc.execute_function(&edit)?;
+    let view = doc
+        .parameter_timeline()
+        .expect("ordinary call is still addressable");
+    assert_eq!(view.rows.len(), 2);
+    assert!(view.rows[0].shared_layout());
+    assert!(
+        view.rows[0]
+            .members
+            .iter()
+            .any(|m| m.output == "opacity" && m.shared)
+    );
+    assert_eq!(
+        view.rows[1].kind,
+        ParameterGridKind::Appearance(C::ScreenRed)
+    );
+    assert_eq!(view.rows[1].output, "opacity");
+    assert!(view.rows[1].extracted);
+    let split = doc.plan_function(FunctionEdit::IsolateColumn {
+        application: view.rows[0]
+            .members
+            .iter()
+            .find(|m| m.output == "opacity")
+            .unwrap()
+            .application
+            .clone(),
+    })?;
+    doc.execute_function(&split)?;
+    let after = doc.parameter_timeline().unwrap();
+    assert!(after.rows[0].members.iter().all(|m| !m.shared));
+    assert!(after.rows[0].shared_layout());
+    assert!(
+        after
+            .rows
+            .iter()
+            .find(|r| r.binding == "extra-reader")
+            .unwrap()
+            .extracted
+    );
+    doc.undo()?;
+    doc.undo()?;
+    assert_eq!(doc.parameter_timeline().unwrap().rows, before.rows);
+    Ok(())
+}
+
+#[test]
 fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Result<()> {
     use zipzi_core::{
         document::MeshAppearanceChannel as C,

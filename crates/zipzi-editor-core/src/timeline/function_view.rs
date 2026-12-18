@@ -56,9 +56,65 @@ pub struct ShapeMember {
     pub shared: bool,
 }
 
+fn mesh_field(key: &zipzi_core::function::PropertyKey) -> Option<(&str, &'static str)> {
+    use zipzi_core::function::PropertyKey as K;
+    Some(match key {
+        K::MeshAppearance { mesh, channel } => (mesh, channel.label()),
+        K::MeshGeometry { mesh } => (mesh, "Positions"),
+        K::MeshOrder { mesh } => (mesh, "Draw order"),
+        _ => return None,
+    })
+}
+
+fn describe_shared_layout(
+    index: &crate::ObjectIndex,
+    apps: &HashMap<&str, &zipzi_core::function::Application>,
+    uses: Vec<zipzi_core::function::Reader<'_>>,
+    members: usize,
+) -> Option<Arc<str>> {
+    use zipzi_core::function::{Reader, Target};
+    if uses.len() <= members + 1 {
+        return None;
+    }
+    let mut names = BTreeMap::<&str, Vec<_>>::new();
+    let mut labels = Vec::new();
+    for reader in uses {
+        let Reader::Application {
+            instance: CHARACTER_INSTANCE,
+            application,
+        } = reader
+        else {
+            labels.push(format!("{reader:?}"));
+            continue;
+        };
+        match &apps[application].target {
+            Target::MeshDomain { mesh_id } => {
+                names.entry(mesh_id).or_default();
+            }
+            Target::Property { key, .. } if let Some((mesh, field)) = mesh_field(key) => {
+                names.entry(mesh).or_default().push(field);
+            }
+            target => labels.push(format!("{application} · {target:?}")),
+        }
+    }
+    for (mesh, mut fields) in names {
+        fields.sort();
+        let target = ObjectRef::new(ObjectKind::Mesh, mesh);
+        let name = index.name(&target);
+        labels.push(if fields.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name} · {}", fields.join(", "))
+        });
+    }
+    labels.sort();
+    Some(labels.join(" · ").into())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridRow {
     pub members: Vec<ShapeMember>,
+    pub(super) layout_impact: Option<Arc<str>>,
     pub target: ObjectRef,
     pub label: String,
     pub binding: String,
@@ -74,7 +130,8 @@ pub struct GridRow {
 
 impl GridRow {
     pub fn shared_layout(&self) -> bool {
-        self.target.kind == ObjectKind::Mesh && self.members.iter().any(|m| m.shared)
+        self.target.kind == ObjectKind::Mesh
+            && (self.layout_impact.is_some() || self.members.iter().any(|m| m.shared))
     }
     pub fn member_names(&self) -> String {
         self.members
@@ -500,10 +557,28 @@ impl Document {
         {
             let index = snapshot.object_index();
             let mut members = HashMap::<String, Vec<ShapeMember>>::new();
+            let mut layout_impact = HashMap::new();
             if let Some(program) = model.function_program() {
-                use zipzi_core::function::PropertyKey as K;
                 let readers = program.output_readers();
                 let apps = &program.instances()[CHARACTER_INSTANCE].applications;
+                let by_id = apps
+                    .iter()
+                    .map(|a| (a.id.as_str(), a))
+                    .collect::<HashMap<_, _>>();
+                // The domain and the group's members are local. Describe
+                // additional readers once per layout, including hidden rows.
+                for id in model.binding_order() {
+                    let group = model.mesh_shape(id)?;
+                    let def = &group.call.function_id;
+                    layout_impact.entry(def).or_insert_with(|| {
+                        describe_shared_layout(
+                            &index,
+                            &by_id,
+                            readers.consumers(def, None),
+                            group.ports.0.len(),
+                        )
+                    });
+                }
                 for app in apps {
                     let Some(key) = app.target.mesh_absolute() else {
                         continue;
@@ -518,7 +593,7 @@ impl Document {
                     if leaf != group.call.function_id {
                         continue;
                     }
-                    let Some(domain) = apps.iter().find(|a| a.id == group.application.id) else {
+                    let Some(domain) = by_id.get(group.application.id.as_str()) else {
                         continue;
                     };
                     if path
@@ -528,11 +603,8 @@ impl Document {
                     {
                         continue;
                     }
-                    let label = match key {
-                        K::MeshAppearance { channel, .. } => channel.label(),
-                        K::MeshGeometry { .. } => "Positions",
-                        K::MeshOrder { .. } => "Draw order",
-                        _ => continue,
+                    let Some((_, label)) = mesh_field(key) else {
+                        continue;
                     };
                     members
                         .entry(group.application.id.clone())
@@ -649,6 +721,10 @@ impl Document {
                         }
                     }
                     Some(GridRow {
+                        layout_impact: layout_impact
+                            .get(&source.call.function_id)
+                            .cloned()
+                            .flatten(),
                         members: children,
                         target: binding.target.clone(),
                         label: if binding.target.kind == ObjectKind::Glue {
@@ -672,15 +748,23 @@ impl Document {
                 super::parameter_properties::parameter_sources(model, Some(&session.parameter));
             if let Some(program) = model.function_program() {
                 use zipzi_core::function::FunctionDef;
+                // A normal shape call can also feed an independent property.
+                // Such calls live in the assembled root, outside the extra wiring.
+                let FunctionDef::Composite(root) = program.definition(CHARACTER_INSTANCE)? else {
+                    return None;
+                };
+                let calls = root
+                    .calls
+                    .iter()
+                    .map(|call| (&call.id, call))
+                    .collect::<HashMap<_, _>>();
                 for app in model.function_applications(CHARACTER_INSTANCE) {
                     if let Some(property) = app.target.selection() {
                         let path = program
                             .output_path(CHARACTER_INSTANCE, &app.output_id)
                             .ok()?;
                         let [id] = path.as_slice() else { continue };
-                        let call = model
-                            .function_calls(CHARACTER_INSTANCE)
-                            .find(|c| c.id == *id)?;
+                        let call = *calls.get(id)?;
                         if !matches!(
                             model.function_definition(&call.function_id),
                             Some(FunctionDef::Steps(_))
@@ -722,9 +806,7 @@ impl Document {
                         .output_path(CHARACTER_INSTANCE, &app.output_id)
                         .ok()?;
                     let [id] = path.as_slice() else { continue };
-                    let call = model
-                        .function_calls(CHARACTER_INSTANCE)
-                        .find(|c| c.id == *id)?;
+                    let call = *calls.get(id)?;
                     let (axes, kind, output, size, label) =
                         match (program.definition(&call.function_id), app.mesh_appearance()) {
                             (Some(FunctionDef::Table(g)), None) if column.is_some() => {
@@ -797,11 +879,14 @@ impl Document {
                     let target = ObjectRef::new(ObjectKind::Mesh, mesh);
                     rows.push(GridRow {
                         members: vec![],
+                        layout_impact: None,
                         label: format!("{} · {}", index.name(&target), label),
                         target,
                         binding: app.id.clone(),
                         kind,
-                        extracted: !sources.local_applications.contains(app.id.as_str()),
+                        extracted: !sources.local_applications.contains(app.id.as_str())
+                            || (column.is_none() && matches!(program.definition(&call.function_id),
+                                Some(FunctionDef::Table(t)) if t.sampling == zipzi_core::function::Sampling::Ordinary)),
                         call: id.clone(),
                         definition: call.function_id.clone(),
                         output: output.into(),
@@ -990,42 +1075,45 @@ impl ParameterTimeline {
         if self.linked_preview || self.selected_rows.is_empty() {
             return None;
         }
-        let rows = self
-            .selected_rows
-            .iter()
-            .map(|&i| {
-                let row = &self.rows[i];
-                let axis = &row.axes[row.horizontal];
-                // Removing the last point changes dimensionality and needs an
-                // explicit reduction choice. Never infer one from a delete click.
-                if row.extracted || axis.samples.len() < 2 {
-                    return None;
-                }
-                let sample = axis.samples.iter().find(|s| s.value == self.cursor)?;
-                Some(GridSampleChange {
-                    target: row.target.clone(),
-                    binding: row.binding_ref(),
-                    independent: match row.kind {
-                        ParameterGridKind::Ordinary => None,
-                        ParameterGridKind::Column(_)
-                        | ParameterGridKind::Steps
-                        | ParameterGridKind::Deform => Some((row.kind, row.binding.clone())),
-                        ParameterGridKind::Appearance(_) => {
-                            Some((row.kind, row.definition.clone()))
-                        }
-                    },
-                    shared_layout: row.shared_layout(),
-                    sample: sample.id.clone(),
-                    label: if row.shared_layout() {
-                        format!("{} · {}", row.label, row.member_names())
-                    } else {
-                        row.label.clone()
-                    },
-                    before: row.size,
-                    after: row.size - row.size / axis.samples.len(),
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let mut seen = std::collections::HashSet::new();
+        let mut rows = Vec::new();
+        for &i in &self.selected_rows {
+            let row = &self.rows[i];
+            let axis = &row.axes[row.horizontal];
+            // Removing the last point changes dimensionality and needs an
+            // explicit reduction choice. Never infer one from a delete click.
+            if row.extracted || axis.samples.len() < 2 {
+                return None;
+            }
+            let sample = axis.samples.iter().find(|s| s.value == self.cursor)?;
+            // A multi-selection may reference the very same axis sample
+            // via two different bindings. Count and delete it just once.
+            if row.shared_layout() && !seen.insert((&row.definition, &sample.id)) {
+                continue;
+            }
+            rows.push(GridSampleChange {
+                target: row.target.clone(),
+                binding: row.binding_ref(),
+                independent: match row.kind {
+                    ParameterGridKind::Ordinary => None,
+                    ParameterGridKind::Column(_)
+                    | ParameterGridKind::Steps
+                    | ParameterGridKind::Deform => Some((row.kind, row.binding.clone())),
+                    ParameterGridKind::Appearance(_) => Some((row.kind, row.definition.clone())),
+                },
+                shared_layout: row.shared_layout(),
+                sample: sample.id.clone(),
+                label: if let Some(impact) = &row.layout_impact {
+                    impact.to_string()
+                } else if row.shared_layout() {
+                    format!("{} · {}", row.label, row.member_names())
+                } else {
+                    row.label.clone()
+                },
+                before: row.size,
+                after: row.size - row.size / axis.samples.len(),
+            });
+        }
         Some(GridSampleRemoval {
             source: self.source,
             rows,

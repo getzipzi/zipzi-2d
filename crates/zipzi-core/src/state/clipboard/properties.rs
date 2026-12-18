@@ -33,7 +33,7 @@ struct Copies<'a> {
     definitions: HashMap<String, String>,
     calls: HashMap<String, String>,
     pending: Vec<String>,
-    table_ids: HashSet<String>,
+    layout_ids: BTreeMap<String, String>,
     exports: HashMap<String, String>,
     body: Composite,
 }
@@ -61,8 +61,20 @@ impl Copies<'_> {
                     }
                 }
             }
-            FunctionDef::Table(_)
-            | FunctionDef::Curve(_)
+            FunctionDef::Table(table) => {
+                // An isolated column keeps its group's local IDs. Renew the
+                // matching axes and samples together so a lossless rejoin
+                // remains possible after copying the group.
+                if table.sampling == crate::function::Sampling::Ordinary {
+                    for axis in Arc::make_mut(&mut table.axes) {
+                        axis.id = mapped(&self.layout_ids, &axis.id);
+                        for sample in &mut axis.samples {
+                            sample.id = mapped(&self.layout_ids, &sample.id);
+                        }
+                    }
+                }
+            }
+            FunctionDef::Curve(_)
             | FunctionDef::Constant(_)
             | FunctionDef::ScalarOp(_)
             | FunctionDef::Mapping(_) => {}
@@ -75,10 +87,12 @@ impl Copies<'_> {
     }
 
     fn callee(&mut self, call: &mut Call, to: &mut FunctionGraph) -> Result<(), Status> {
-        if self.table_ids.contains(&call.function_id) {
+        if matches!(&self.source.functions[&call.function_id], FunctionDef::Table(t)
+            if t.sampling == crate::function::Sampling::Ordinary)
+        {
             call.arguments = std::mem::take(&mut call.arguments)
                 .into_iter()
-                .map(|(k, v)| (mapped(self.objects, &k), v))
+                .map(|(k, v)| (mapped(&self.layout_ids, &k), v))
                 .collect();
         }
         call.function_id = self.definition(&call.function_id, to)?;
@@ -195,6 +209,20 @@ impl DocumentBuilder {
         if apps.is_empty() {
             return Ok(());
         }
+        let mut layout_ids = BTreeMap::new();
+        for id in source
+            .binding_order()
+            .iter()
+            .filter(|id| objects.contains_key(*id))
+        {
+            for axis in source.mesh_shape(id).unwrap().definition.axes.iter() {
+                for key in std::iter::once(&axis.id).chain(axis.samples.iter().map(|s| &s.id)) {
+                    if let Some(dest) = objects.get(key) {
+                        layout_ids.insert(key.clone(), dest.clone());
+                    }
+                }
+            }
+        }
         let graph = program.graph();
         let FunctionDef::Composite(root) = &graph.functions[CHARACTER_INSTANCE] else {
             unreachable!()
@@ -202,7 +230,7 @@ impl DocumentBuilder {
         let mut copies = Copies {
             source: graph,
             objects,
-            table_ids: definitions.keys().cloned().collect(),
+            layout_ids,
             pending: Vec::new(),
             definitions,
             calls: Default::default(),

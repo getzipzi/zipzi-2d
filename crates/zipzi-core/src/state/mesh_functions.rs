@@ -63,7 +63,7 @@ impl MeshFunction {
         }
         if was_active || active {
             self.definition.outputs =
-                resample_columns(&self.definition, plan, false, base_order, control)?;
+                resample_columns(&self.definition, plan, false, |_| Some(base_order), control)?;
         }
         let base = if was_active && !active {
             let mut next = mesh.clone();
@@ -274,6 +274,89 @@ impl DocumentBuilder {
         if let Some(ids) = self.touched.get(&RecordDomain::Binding).cloned() {
             for id in ids {
                 self.publish_mesh_binding(&id)?;
+            }
+        }
+        self.sync_mesh_columns()
+    }
+
+    // Each binding projects only its own ports, but carries the full table
+    // for graph assembly. Keep unprojected columns in sync without changing
+    // a second reader's values or invalidating its cached binding view.
+    pub(super) fn sync_mesh_columns(&mut self) -> Result<(), Status> {
+        let Some(ids) = self.touched.get(&RecordDomain::Binding) else {
+            return Ok(());
+        };
+        if self.content.bindings.order().len() < 2
+            || (self.base.function_program().is_none() && self.edited_mesh_sources.is_empty())
+        {
+            return Ok(());
+        }
+        let definition = |id: &str| {
+            self.edited_mesh_sources
+                .get(id)
+                .map(Arc::as_ref)
+                .or_else(|| self.base.mesh_shape(id))
+                .map(|source| source.call.function_id.as_str())
+        };
+        let mut owners: HashMap<_, Vec<_>> = ids
+            .iter()
+            .filter_map(|id| definition(id))
+            .map(|def| (def, Vec::new()))
+            .collect();
+        for id in self.content.bindings.order() {
+            if let Some(group) = definition(id).and_then(|def| owners.get_mut(def)) {
+                group.push(id.clone());
+            }
+        }
+        let groups: Vec<_> = owners.into_values().filter(|v| v.len() > 1).collect();
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let touched = ids.clone();
+        for group in groups {
+            let mut columns = BTreeMap::new();
+            for id in group.iter().filter(|id| touched.contains(*id)) {
+                self.publish_mesh_binding(id)?;
+                let source = self.content.bindings.get(id).unwrap().source().unwrap();
+                for port in source.ports.0.values() {
+                    let column = &source.definition.outputs[port];
+                    if columns
+                        .insert(port.clone(), column.clone())
+                        .is_some_and(|c| &c != column)
+                    {
+                        return Err(Status::error("SHARED_FUNCTION_SOURCE", port));
+                    }
+                }
+            }
+            if columns.is_empty() {
+                continue;
+            }
+            for id in &group {
+                let source = self.content.bindings.get(id).unwrap().source().unwrap();
+                if columns
+                    .iter()
+                    .all(|(port, c)| source.definition.outputs.get(port) == Some(c))
+                {
+                    continue;
+                }
+                let FunctionRecord::Published { source, .. } =
+                    self.content.bindings.get_mut(id).unwrap()
+                else {
+                    unreachable!()
+                };
+                let source = Arc::make_mut(source);
+                for (port, c) in &columns {
+                    if source.definition.outputs.get(port) != Some(c) {
+                        if source.ports.0.values().any(|p| p == port) {
+                            return Err(Status::error("SHARED_FUNCTION_SOURCE", port));
+                        }
+                        source.definition.outputs.insert(port.clone(), c.clone());
+                    }
+                }
+                self.touched
+                    .entry(RecordDomain::Binding)
+                    .or_default()
+                    .insert(id.clone());
             }
         }
         Ok(())

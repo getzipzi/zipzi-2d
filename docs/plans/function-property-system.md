@@ -21,9 +21,13 @@
 
 **写入边界。** 重新归组和断开见 `20c5325cd`、`0e62ba650`。 `IsolateColumn` 保持应用 ID。`RejoinColumn` 只合并采样规则、布局、实参一致且拥有独立路径的列，拒绝有损重采样。`DisconnectColumn` 移除指定的绝对贡献并保留其他读者。共享写入用 `FunctionTableReaders` 获取影响范围，提交 `SetSharedScalar` 或 `EditSharedLayout` 时重新核对。若端口作为参数或权重使用，或连接到其他实例，当前入口返回 `FUNCTION_SOURCE_REQUIRED`，需在所属函数编辑。对象剪贴板支持在两个工程间传递 Mesh、参数和纹理，目标须具备未随选区复制的依赖。编辑器对象剪贴板仍按文档保存，跨文档测试使用 Core 接口。
 
+**共享表回归。** 同一草稿先接线再写值时按最终接线检查读者。两个绑定改写同一列的同一格时，值不一致则整批拒绝。跨绑定连续插点从同一原表插值，多选删除同一样本只执行一次。共享排序列混合显式值与缺省值时，若各 Mesh 的基础排序不同，单个新值无法保持各自的结果，操作返回 `FUNCTION_SOURCE_REQUIRED`。全部角点缺省时仍保留缺省。见 [Core 样例](../../crates/zipzi-project/tests/function_native/samples.rs)与[时间线测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。
+
 **实测。** macOS arm64，Rust 1.100.1。原生函数 64 项、绑定 16 项、历史兼容 27 项、创作格式 12 项、动画预览 42 项、SDK 创作 567 项、EditorCore 集成 906 项、Function 窗口 61 项通过。归档发布并行测试曾遇到一次 `PROJECT_BUSY`，单线程及四线程复跑项目库 97 项均通过。工作区全目标检查、Contract 23 项、Python Local / Connected 行为 270 项、类型检查 1 项和生成一致性 18 项通过。安装后 Connected 的 149 项会话测试与 15 项发现、绑定等测试也通过。
 
 Release 下 48 × 48 Mesh 换轴峰值从 729,068 降至 112,595 字节，单次耗时从 579.25 降至 274.917 µs。Face 单改透明度并发布的峰值为 55,946 字节，耗时 88.458 µs，顶点缓冲和轴布局复用原引用。九列求值中位数 1.125 µs、P95 1.416 µs。标量表稳定播放零分配。耗时为本机单轮观测。
+
+**评审修复后复测。** 原生函数 68 项、属性与导出 6 项、动画预览 43 项、EditorCore 集成 909 项、Function 窗口 61 项通过。窗口用例覆盖从属性列表定位锁定来源且不创建撤销记录。Release 网格测试单线程复跑 5 轮，Face 单改透明度并发布与 48 × 48 Mesh 换轴的耗时中位数分别为 79.083 µs 和 269 µs，峰值仍分别为 55,946 和 112,595 字节。以上耗时仅供本机对照。
 
 **保留的两项基线差异。** 发梢轨迹第 2 个样本时间实测 0.01666666753590107，原期望 0.01666666567325592。Spine 弹簧重置次数实测 2，原期望 1。两项在切换前后均复现，严格断言保持不变。
 
@@ -270,7 +274,7 @@ Warp、Rotation Deformer、Part 和 Glue 的新增时间来源单独交付。此
 cargo test --locked -p zipzi-contract
 cargo test --locked -p zipzi-core --lib function::
 cargo test --locked -p zipzi-animation --test motion_editing_preview --test motion_preview
-cargo test --locked -p zipzi-project --test function_bindings --test function_native --test native_compatibility --test authoring_formats
+cargo test --locked -p zipzi-project --test function_bindings --test function_native --test function_properties --test native_compatibility --test authoring_formats
 cargo test --locked -p zipzi-project --test function_playback --test spine_workflows --no-fail-fast
 cargo test --locked --release -p zipzi-project --test function_costs grid_ -- --nocapture
 cargo test --locked -p zipzi-sdk --test authoring mesh_deform_motion::

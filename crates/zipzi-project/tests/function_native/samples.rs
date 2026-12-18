@@ -1053,6 +1053,16 @@ fn face_paste_copies_detached_column_within_and_between_projects() {
             panic!()
         };
         assert_eq!(t.outputs.len(), 1);
+        let rejoined = prepare(&result, |b| {
+            b.edit_function(FunctionEdit::RejoinColumn {
+                application: app.id.clone(),
+            })
+        });
+        assert_eq!(
+            rejoined.mesh_shape_for_target(copy).unwrap().ports.0.len(),
+            9
+        );
+        assert_eq!(rejoined.mesh_shape(old), target.mesh_shape(old));
         let changed = prepare(&result, |b| {
             b.edit_function(FunctionEdit::SetColumnScalar {
                 application: app.id.clone(),
@@ -1084,26 +1094,26 @@ fn face_paste_copies_detached_column_within_and_between_projects() {
     }
 }
 
-#[test]
-fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
-    use zipzi_core::{function::*, state::PasteDestination};
+fn paste_meshes(d: &DocumentState) -> (DocumentState, std::collections::BTreeMap<String, String>) {
+    use zipzi_core::state::PasteDestination;
+    let clip = d.capture_objects(d.mesh_order()).unwrap();
+    let mut b = d.builder();
+    let ids = b
+        .paste_objects(
+            &clip,
+            &PasteDestination::Original,
+            &Default::default(),
+            "copy",
+        )
+        .unwrap()
+        .copied_ids;
+    (b.freeze().unwrap().state, ids)
+}
+
+fn shared_face(edit: impl FnOnce(&mut serde_json::Value, &str)) -> zipzi_project::LoadedProject {
     let base = load_native_with_resources(FACE).unwrap();
     let doc = base.document;
-    let paste = |d: &DocumentState| {
-        let clip = d.capture_objects(d.mesh_order()).unwrap();
-        let mut b = d.builder();
-        let ids = b
-            .paste_objects(
-                &clip,
-                &PasteDestination::Original,
-                &Default::default(),
-                "copy",
-            )
-            .unwrap()
-            .copied_ids;
-        (b.freeze().unwrap().state, ids)
-    };
-    let (pair, _) = paste(&doc);
+    let (pair, _) = paste_meshes(&doc);
     let bytes = upgrade(&pair, &base.resources);
     let mut wire = project_json(&bytes);
     let definitions = wire["document"]["function_graph"]["functions"]
@@ -1115,8 +1125,193 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
     let unused = calls[1]["function_id"].as_str().unwrap().to_owned();
     calls[1]["function_id"] = calls[0]["function_id"].clone();
     calls[1]["arguments"] = calls[0]["arguments"].clone();
+    let table = calls[0]["function_id"].as_str().unwrap().to_owned();
     definitions.remove(&unused);
-    let shared = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    edit(&mut wire["document"], &table);
+    load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap()
+}
+
+#[test]
+fn ordinary_write_checks_readers_added_in_the_same_draft() {
+    use zipzi_contract::authoring::MeshCellEdit;
+    use zipzi_core::{document::MeshAppearanceChannel as Ch, function::*, MeshCellValue};
+    let d = load_native(FACE).unwrap();
+    let binding = &d.binding_order()[0];
+    let group = d.mesh_shape(binding).unwrap();
+    let add = FunctionEdit::ApplyMeshAppearance {
+        id: uuid::Uuid::new_v4().to_string(),
+        mesh: d.mesh_order()[0].clone(),
+        channel: Ch::ScreenRed,
+        call: group.call.id.clone(),
+        output: "opacity".into(),
+    };
+    let edit = MeshCellEdit {
+        samples: GridLayout::new(&group.definition.axes)
+            .sample_ids(8)
+            .unwrap(),
+        value: MeshCellValue::Scalar {
+            channel: Ch::Opacity,
+            value: 0.25,
+        },
+    };
+    let mut b = d.builder();
+    b.edit_function(add).unwrap();
+    let wired = b.preview().unwrap();
+    assert_eq!(
+        wired
+            .mesh_table_readers(binding, Some("opacity"))
+            .unwrap()
+            .len(),
+        2
+    );
+    for mut draft in [wired.builder(), b] {
+        let err = draft
+            .set_mesh_cell(binding, edit.clone())
+            .and_then(|_| draft.freeze().map(|_| ()))
+            .unwrap_err();
+        assert_eq!(err.code, "SHARED_FUNCTION_SOURCE");
+    }
+}
+
+#[test]
+fn private_port_remains_writable_on_a_shared_layout() {
+    use zipzi_contract::authoring::MeshCellEdit;
+    use zipzi_core::{document::MeshAppearanceChannel as Ch, function::*, MeshCellValue};
+    let shared = shared_face(|_, _| {});
+    let d = &shared.document;
+    let first = &d.binding_order()[0];
+    let second = &d.binding_order()[1];
+    let split = prepare(d, |b| {
+        b.edit_function(FunctionEdit::IsolateColumn {
+            application: format!("{first}/opacity"),
+        })
+    });
+    let axes = &split.binding(second).unwrap().axes;
+    let readers = split.mesh_table_readers(second, Some("opacity")).unwrap();
+    assert_eq!(readers.len(), 1);
+    for ordinary in [false, true] {
+        let changed = prepare(&split, |b| {
+            if ordinary {
+                b.set_mesh_cell(
+                    second,
+                    MeshCellEdit {
+                        samples: GridLayout::new(axes).sample_ids(8).unwrap(),
+                        value: MeshCellValue::Scalar {
+                            channel: Ch::Opacity,
+                            value: 0.25,
+                        },
+                    },
+                )
+            } else {
+                b.edit_function(FunctionEdit::SetColumnScalar {
+                    application: readers[0].id.clone(),
+                    samples: GridLayout::new(axes).address(8).unwrap(),
+                    value: 0.25,
+                })
+            }
+        });
+        let saved = load_native(&upgrade(&changed, &shared.resources)).unwrap();
+        assert_eq!(
+            saved.mesh_shape(first).unwrap().definition,
+            saved.mesh_shape(second).unwrap().definition
+        );
+        assert_eq!(saved.binding(first), split.binding(first));
+        assert_eq!(
+            saved.binding(second).unwrap().columns.components[0]
+                .as_ref()
+                .unwrap()[8],
+            0.25
+        );
+    }
+}
+
+#[test]
+fn shared_insertions_through_two_bindings_use_the_original_four_corners() {
+    use zipzi_core::{document::GridOperation, function::*};
+    let project = shared_face(|_, _| {});
+    let d = &project.document;
+    // At these coordinates resampling one axis at a time rounds differently.
+    let preview = PreviewValues::from([
+        ("54000000-0000-0000-0000-000000000001".to_owned(), 3.),
+        ("54000000-0000-0000-0000-000000000002".to_owned(), 7.),
+    ]);
+    let mut frame = DrawableFrame::default();
+    assert!(zipzi_core::evaluate_frame(d, &preview, &mut frame).is_ok());
+    let edits = d
+        .binding_order()
+        .iter()
+        .enumerate()
+        .map(|(i, binding)| FunctionEdit::EditSharedLayout {
+            binding: binding.clone(),
+            applications: d
+                .mesh_table_readers(binding, None)
+                .unwrap()
+                .into_iter()
+                .map(|a| a.id)
+                .collect(),
+            operation: GridOperation::InsertSample {
+                axis_id: d.binding(binding).unwrap().axes[i].id.clone(),
+                id: uuid::Uuid::new_v4().to_string(),
+                value: [3., 7.][i],
+            },
+        })
+        .collect();
+    let after = prepare(d, |b| b.edit_function_batch(edits));
+    for id in d.binding_order() {
+        let columns = &after.binding(id).unwrap().columns;
+        assert_eq!(
+            columns.appearance(10, Default::default()).opacity,
+            frame.drawables[0].opacity
+        );
+        assert_eq!(
+            columns.positions(10).unwrap(),
+            frame.drawables[0].positions.as_slice()
+        );
+    }
+}
+
+#[test]
+fn shared_order_insertion_never_bakes_one_mesh_base_into_another() {
+    use zipzi_core::{document::GridOperation, function::*};
+    let project = shared_face(|doc, table| {
+        doc["scene"]["meshes"][0]["draw_order"] = json!(2.);
+        doc["scene"]["meshes"][1]["draw_order"] = json!(12.);
+        doc["function_graph"]["functions"][table]["outputs"]["order"]["values"][8] = json!(20.);
+    });
+    let d = &project.document;
+    let binding = &d.binding_order()[0];
+    let insert = |value| FunctionEdit::EditSharedLayout {
+        binding: binding.clone(),
+        applications: d
+            .mesh_table_readers(binding, None)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect(),
+        operation: GridOperation::InsertSample {
+            axis_id: d.binding(binding).unwrap().axes[0].id.clone(),
+            id: uuid::Uuid::new_v4().to_string(),
+            value,
+        },
+    };
+    // Both corners inherit the base on the negative side. The positive
+    // side mixes a missing order with an explicit one at Y = 30.
+    let legal = prepare(d, |b| b.edit_function(insert(-15.)));
+    for id in d.binding_order() {
+        assert_eq!(legal.binding(id).unwrap().columns.draw_order(9), None);
+    }
+    let mut b = d.builder();
+    assert_eq!(
+        b.edit_function(insert(15.)).unwrap_err().code,
+        "FUNCTION_SOURCE_REQUIRED"
+    );
+    assert!(b.freeze().is_err());
+}
+
+#[test]
+fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
+    use zipzi_core::function::*;
+    let shared = shared_face(|_, _| {});
     let d = &shared.document;
     let id = &d.binding_order()[0];
     let readers = d.mesh_table_readers(id, Some("opacity")).unwrap();
@@ -1124,6 +1319,22 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
     let address = GridLayout::new(&d.binding(id).unwrap().axes)
         .address(8)
         .unwrap();
+    let write = |binding: &str, value| FunctionEdit::SetSharedScalar {
+        binding: binding.into(),
+        output: "opacity".into(),
+        applications: readers.iter().map(|a| a.id.clone()).collect(),
+        samples: address.clone(),
+        value,
+    };
+    let mut rejected = d.builder();
+    assert_eq!(
+        rejected
+            .edit_function_batch(vec![write(id, 0.5), write(&d.binding_order()[1], 0.25)])
+            .unwrap_err()
+            .code,
+        "CONFLICTING_FUNCTION_EDIT"
+    );
+    assert!(rejected.freeze().is_err());
     let edited = prepare(d, |builder| {
         builder.edit_function(FunctionEdit::SetSharedScalar {
             binding: id.clone(),
@@ -1144,7 +1355,7 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
             0.5
         );
     }
-    let (copy, map) = paste(&edited);
+    let (copy, map) = paste_meshes(&edited);
     let opened = load_native_with_resources(&upgrade(&copy, &shared.resources)).unwrap();
     let saved = opened.document;
     let copied = &map[id];

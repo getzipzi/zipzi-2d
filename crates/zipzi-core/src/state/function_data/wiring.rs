@@ -868,11 +868,16 @@ impl DocumentState {
                     Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
                     _ => String::new(),
                 };
-                let mix = app
+                let blend = if app.target.control_id().is_some() {
+                    format!(", blend {:?}", app.control_blend())
+                } else {
+                    String::new()
+                };
+                let weight = app
                     .weight()
                     .map_or_else(String::new, |w| format!(", weight {w:?}"));
                 conflicts.push(format!(
-                    "{id} / {}{source} → {:?} (application {}{mix}, sampled output would be lost)",
+                    "{id} / {}{source} → {:?} (application {}{blend}{weight}, sampled output would be lost)",
                     path.join(" / "),
                     app.target,
                     app.id

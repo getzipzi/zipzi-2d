@@ -598,8 +598,7 @@ impl DocumentBuilder {
         self.prepare_contribution_curves()?;
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes, &self.base);
-        self.content
-            .sync_function_inputs(&self.base, &mut writes, &self.edited_mesh_sources)?;
+        self.content.sync_function_inputs(&self.base, &mut writes)?;
         self.content.retain_unbound(&self.base, &writes);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,
@@ -736,6 +735,7 @@ impl DocumentBuilder {
             // Loading restores the locks together with the graph. Edits and
             // their previews must respect locks at both endpoints.
             if !matches!(mode, FreezeMode::Load) {
+                state.check_mesh_writes(&self.base, &writes, &self.edited_mesh_sources)?;
                 state.check_function_writes(&self.base)?;
             }
         }

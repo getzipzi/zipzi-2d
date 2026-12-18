@@ -305,6 +305,98 @@ fn model_opacity_follows_character_except_when_overridden_by_motion() {
 }
 
 #[test]
+fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
+    use zipzi_core::{
+        document::{MotionKey, MotionTrack, MotionTrackTarget},
+        function::{
+            FunctionArgument, FunctionEdit, FunctionValue, PropertyKey, RotationChannel, Unit,
+        },
+        Transform,
+    };
+    let doc = document();
+    let mut builder = doc.builder();
+    builder
+        .create_transform(Transform {
+            id: id(21),
+            runtime_id: "Head".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let mut child = doc.motion(&id(6)).unwrap().clone();
+    child.tracks = Default::default();
+    child.track_order.clear();
+    child.events = Default::default();
+    child.fade_in = Some(0.);
+    child.fade_out = Some(0.);
+    let mut parent = child.clone();
+    parent.id = id(30);
+    parent.name = "Caller".into();
+    builder.create_motion(parent).unwrap();
+    child.push_curve_track(MotionTrack {
+        id: id(31),
+        target: MotionTrackTarget::Property {
+            key: PropertyKey::Rotation {
+                deformer: id(21),
+                channel: RotationChannel::ReflectX,
+            },
+        },
+        initial: MotionKey {
+            id: id(32),
+            time: 0.5,
+            value: 1.,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    });
+    builder.replace_authored_motion(child).unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let owner = &doc.motion_source(&id(30)).unwrap().function_id;
+    for (seconds, expected) in [(0.25, None), (0.5, Some(true))] {
+        let mut builder = doc.builder();
+        builder
+            .edit_function_batch(vec![
+                FunctionEdit::AddCall {
+                    owner: owner.clone(),
+                    id: "child".into(),
+                    function: doc.motion_source(&id(6)).unwrap().function_id.clone(),
+                    arguments: vec![FunctionArgument {
+                        port: "time".into(),
+                        value: FunctionValue::Constant {
+                            unit: Unit::Seconds,
+                            value: seconds,
+                        },
+                    }],
+                },
+                FunctionEdit::ApplyPreset {
+                    owner: owner.clone(),
+                    call: "child".into(),
+                    source_instance: Some(id(6)),
+                    presets: None,
+                },
+            ])
+            .unwrap();
+        let state = builder.freeze().unwrap().state;
+        let mut editing = MotionEditingPreview::new(&state);
+        let reflect = |s: &zipzi_animation::MotionSnapshot| {
+            s.scene_offsets.get(&id(21)).and_then(|v| v.reflect_x)
+        };
+        assert_eq!(
+            reflect(editing.sample(Some(&id(6)), seconds).unwrap()),
+            expected
+        );
+        assert_eq!(
+            reflect(editing.sample(Some(&id(30)), 0.75).unwrap()),
+            expected
+        );
+        let mut playback = MotionPreview::new(&state);
+        playback.schedule_motion(&id(30), 0.).unwrap();
+        assert_eq!(reflect(playback.advance(0.).unwrap()), expected);
+    }
+}
+
+#[test]
 fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     use zipzi_core::{
         document::{MeshAppearanceChannel as C, MotionKey, MotionTrack, MotionTrackTarget},

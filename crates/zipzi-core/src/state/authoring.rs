@@ -25,6 +25,26 @@ impl DocumentBuilder {
     /// Prepare a complete binding against the current candidate. Existing axes
     /// and samples retain their identities when numeric input is resubmitted.
     pub fn canonicalize_binding(&self, binding: &mut MeshBinding) -> Result<(), Status> {
+        // The same table identities can be visible through more than one
+        // binding. A value edit on an admitted layout allocates no new IDs.
+        if self
+            .base
+            .binding(&binding.id)
+            .is_some_and(|old| old.axes == binding.axes)
+            || self
+                .edited_mesh_sources
+                .get(&binding.id)
+                .is_some_and(|old| {
+                    super::shape_functions::project_axes(&old.definition.axes, &old.call)
+                        == binding.axes
+                })
+        {
+            return self
+                .content
+                .model()
+                .validate_admitted_binding(binding)
+                .into_result();
+        }
         self.content
             .model()
             .canonicalize_binding(binding)

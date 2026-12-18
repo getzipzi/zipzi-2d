@@ -152,9 +152,14 @@ impl Document {
             for row in rows {
                 if let Some(binding) = &row.binding {
                     if let Some(program) = model.function_program() {
-                        let path = program
-                            .output_path(zipzi_core::function::CHARACTER_INSTANCE, &binding.id)
-                            .ok();
+                        use zipzi_core::function::CHARACTER_INSTANCE;
+                        let path = program.instances()[CHARACTER_INSTANCE]
+                            .applications
+                            .iter()
+                            .find(|a| a.id == binding.id)
+                            .and_then(|a| {
+                                program.output_path(CHARACTER_INSTANCE, &a.output_id).ok()
+                            });
                         ensure!(
                             path.is_some_and(|path| path.len() == 1),
                             "Open the source of the shared binding"
