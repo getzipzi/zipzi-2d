@@ -26,6 +26,7 @@ pub(super) async fn run(
         )),
         "invalid animation drag workload"
     );
+    let editing_motion = std::env::var("ZIPZI_BENCH_EDITING_MOTION").ok();
     let baseline = view.update_in(cx, |view, window, cx| -> anyhow::Result<_> {
         view.run_command(zipzi_editor_core::CommandId::AnimationWorkspace, window, cx);
         let resource = view
@@ -37,18 +38,20 @@ pub(super) async fn run(
             .iter()
             .find(|m| {
                 m.playable()
-                    && m.looping
+                    && editing_motion
+                        .as_ref()
+                        .map_or(m.looping, |name| m.name == *name)
                     && std::env::var("ZIPZI_BENCH_TIMELINE_VARIANT").map_or(true, |variant| {
                         m.group.as_deref() == Some(format!("Timeline{variant}").as_str())
                     })
             })
             .cloned()
-            .context("native benchmark needs a looping motion")?;
+            .context("no matching playable motion for the native benchmark")?;
         view.editor
             .select_motion(view.editor.active_id().unwrap(), resource.selection)?;
         view.editor.set_animation_preview_mode(
             view.editor.active_id().unwrap(),
-            if drag.is_some() {
+            if drag.is_some() || editing_motion.is_some() {
                 zipzi_editor_core::AnimationPreviewMode::Editing
             } else {
                 zipzi_editor_core::AnimationPreviewMode::Result

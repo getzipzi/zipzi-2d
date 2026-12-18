@@ -266,6 +266,8 @@ macOS and Metal; model-dependent runs need separately obtained local assets.
 ZIPZI_BENCH_PROPERTY_SUITE=mesh-full ./tools/benchmarks/properties-benchmark.sh target/properties-full-run 30 120
 # Paired Release editing-chain totals, nested stage attribution and work counts:
 uv run --locked python tools/benchmarks/property-chain-benchmark.py models/local/mao/runtime/mao_pro.model3.json target/property-chain-run --reader-policy unique
+# Play a named Motion in Function Editor editing mode for 24 seconds:
+ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_EDITING_MOTION="Motion Name" ./tools/benchmarks/window-benchmark.sh MODEL target/animation-editing 1440 60
 # Continuous Animation workspace drags in a native window (no per-input frame wait):
 ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_ANIMATION_DRAG=canvas ./tools/benchmarks/window-benchmark.sh MODEL target/animation-canvas-drag 2400 240
 ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_ANIMATION_DRAG=number ./tools/benchmarks/window-benchmark.sh MODEL target/animation-number-drag 2400 240

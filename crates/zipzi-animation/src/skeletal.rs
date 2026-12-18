@@ -106,7 +106,7 @@ pub struct SkeletalClip {
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
     last_event_time: f32,
     duration: f32,
-    physics: bool,
+    pub(crate) physics: bool,
 }
 pub struct SkeletalSample<'a> {
     pub locals: Vec<BoneLocal>,
@@ -446,16 +446,6 @@ impl SkeletalClip {
     pub fn sample(&self, time: f32) -> Result<SkeletalSample<'_>, Status> {
         self.player().advance_to(time, None)
     }
-    pub(crate) fn sample_on_base(
-        &self,
-        time: f32,
-        base: &[BoneLocal],
-        trace: Option<&mut crate::FunctionTrace>,
-    ) -> Result<SkeletalSample<'_>, Status> {
-        self.player()
-            .advance_on_base(time, None, base, |_| None, trace)
-    }
-
     fn sample_rig(
         &self,
         rig: Option<&Skeleton>,
@@ -760,12 +750,57 @@ impl SkeletalClip {
 pub struct SkeletalPlayer<'a> {
     clip: &'a SkeletalClip,
     document: &'a DocumentState,
-    time: Option<f64>,
-    clock: f64,
     skin: Option<String>,
+    pub(crate) state: SkeletalState,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct SkeletalState {
+    pub(crate) time: Option<f64>,
+    clock: f64,
     history: zipzi_core::skeleton::SkeletalPhysics,
     output: std::collections::HashMap<String, zipzi_core::skeleton::BonePhysicsOffset>,
 }
+
+impl SkeletalState {
+    pub(crate) fn next_tick(&self) -> f64 {
+        self.time.map_or(0., |t| t + 1. / 60.)
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        clip: &SkeletalClip,
+        next: f64,
+        base: &[BoneLocal],
+        skin: Option<&str>,
+        drivers: Option<&zipzi_core::skeleton::CharacterInputs>,
+    ) -> Result<(), Status> {
+        let prepared = clip
+            .document
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .expect("bound rig");
+        let sample = clip.sample_rig(clip.document.rig(), next as f32, base, None)?;
+        for (id, track) in &clip.channels.physics_resets {
+            if reset_in_range(&track.keys, self.time.map(|t| t as f32), next as f32) {
+                self.history.reset_constraint(id);
+            }
+        }
+        let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
+        self.output = prepared.advance_physics(
+            RigPoseInput {
+                character_inputs: drivers,
+                ..sample.pose(skin)
+            },
+            clock,
+            &mut self.history,
+        )?;
+        self.clock = clock;
+        self.time = Some(next);
+        Ok(())
+    }
+}
+
 impl SkeletalClip {
     pub fn player(&self) -> SkeletalPlayer<'_> {
         SkeletalPlayer::new(self, &self.document)
@@ -776,18 +811,12 @@ impl<'a> SkeletalPlayer<'a> {
         Self {
             clip,
             document,
-            time: None,
-            clock: 0.,
             skin: None,
-            history: Default::default(),
-            output: Default::default(),
+            state: SkeletalState::default(),
         }
     }
     pub fn reset(&mut self) {
-        self.time = None;
-        self.clock = 0.;
-        self.history = Default::default();
-        self.output.clear();
+        self.state = SkeletalState::default();
     }
     pub fn advance_to(
         &mut self,
@@ -798,7 +827,7 @@ impl<'a> SkeletalPlayer<'a> {
         self.advance_on_base(time, skin, &base, |_| None, None)
     }
 
-    fn advance_on_base(
+    pub(crate) fn advance_on_base(
         &mut self,
         time: f32,
         skin: Option<&str>,
@@ -821,40 +850,20 @@ impl<'a> SkeletalPlayer<'a> {
         let end = f64::from(time.min(self.clip.duration()));
         crate::replay::ReplaySteps::new(end as f32)
             .map_err(|e| Status::error("SKELETAL_SEEK", e.to_string()))?;
-        if self.time.is_some_and(|t| t > end) || self.skin.as_deref() != skin {
+        if self.state.time.is_some_and(|t| t > end) || self.skin.as_deref() != skin {
             self.reset();
             self.skin = skin.map(str::to_owned);
         }
-        let prepared = self
-            .document
-            .prepared_rig()
-            .map_err(Clone::clone)?
-            .expect("bound rig");
         let drivers = zipzi_core::evaluation::sample_character_inputs(self.document, value, None)?;
-        while self.time != Some(end) {
-            let next = self.time.map_or(0., |t| (t + 1. / 60.).min(end));
-            for (id, track) in &self.clip.channels.physics_resets {
-                if reset_in_range(&track.keys, self.time.map(|t| t as f32), next as f32) {
-                    self.history.reset_constraint(id);
-                }
-            }
-            let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
-            let sample = self.clip.sample_rig(rig, next as f32, base, None)?;
-            self.output = prepared.advance_physics(
-                RigPoseInput {
-                    character_inputs: drivers.as_ref(),
-                    ..sample.pose(skin)
-                },
-                clock,
-                &mut self.history,
-            )?;
-            self.clock = clock;
-            self.time = Some(next);
+        while self.state.time != Some(end) {
+            let next = self.state.next_tick().min(end);
+            self.state
+                .step(self.clip, next, base, skin, drivers.as_ref())?;
         }
         let mut sample = self
             .clip
             .sample_rig(rig, time, base, trace.map(|t| (t, 0, 1.)))?;
-        sample.channels.physics.clone_from(&self.output);
+        sample.channels.physics.clone_from(&self.state.output);
         Ok(sample)
     }
 }

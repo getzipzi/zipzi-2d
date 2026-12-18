@@ -497,6 +497,9 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
             }
             view.update_in(cx, |view, window, cx| -> anyhow::Result<()> {
                 view.editor.finish_load(completion)?;
+                if config.animation {
+                    view.editor.enter_setup(view.editor.active_id().unwrap())?;
+                }
                 if !(config.bone_drags || config.bone_param_drags) && let Some(layer) = view
                     .editor
                     .layers()
