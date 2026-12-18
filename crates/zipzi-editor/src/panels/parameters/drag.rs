@@ -13,7 +13,7 @@ struct DragToken {
 
 #[derive(Clone, Copy)]
 enum DragRows {
-    Track(usize),
+    Track(usize, TrackPress),
     Pad {
         top: usize,
         bottom: usize,
@@ -21,10 +21,17 @@ enum DragRows {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum TrackPress {
+    Thumb,
+    Bar,
+    Key(f32),
+}
+
 impl DragRows {
     fn indices(self) -> impl Iterator<Item = usize> {
         let (first, second) = match self {
-            Self::Track(row) => (row, None),
+            Self::Track(row, _) => (row, None),
             Self::Pad { top, bottom, .. } => (top, Some(bottom)),
         };
         std::iter::once(first).chain(second)
@@ -67,7 +74,7 @@ impl ParameterDragState {
     pub(super) fn motion_row(&self) -> Option<usize> {
         let drag = self.active.as_ref()?;
         match (&drag.source, drag.rows) {
-            (DragSource::Motion(_), DragRows::Track(row)) => Some(row),
+            (DragSource::Motion(_), DragRows::Track(row, _)) => Some(row),
             _ => None,
         }
     }
@@ -164,7 +171,7 @@ impl ParametersPanel {
         document: DocumentId,
         slider: &Entity<SliderState>,
         position: Point<Pixels>,
-        move_thumb: bool,
+        press: TrackPress,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -178,9 +185,9 @@ impl ParametersPanel {
         self.begin_parameter_drag(
             document,
             slider,
-            DragRows::Track(row),
+            DragRows::Track(row, press),
             position,
-            move_thumb,
+            !matches!(press, TrackPress::Thumb),
             window,
             cx,
         );
@@ -483,14 +490,17 @@ impl ParametersPanel {
         }
         let drag = self.drag.active.as_mut()?;
         let values = match drag.rows {
-            DragRows::Track(index) => {
+            DragRows::Track(index, press) => {
                 let parameter = &self.rows[index].parameter;
                 let fraction =
                     ((position.x - drag.bounds.left()) / drag.bounds.size.width).clamp(0., 1.);
                 let raw = parameter.minimum + (parameter.maximum - parameter.minimum) * fraction;
                 let step = track::parameter_step(parameter);
-                let value =
-                    ((raw / step).round() * step).clamp(parameter.minimum, parameter.maximum);
+                // A click uses the stored coordinate, while dragging away uses the slider step.
+                let value = match press {
+                    TrackPress::Key(value) if position.x == drag.press.x => value,
+                    _ => ((raw / step).round() * step).clamp(parameter.minimum, parameter.maximum),
+                };
                 vec![(parameter.id.clone(), value)]
             }
             DragRows::Pad { top, bottom, role } => {

@@ -173,9 +173,8 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.cell_legend"))
                     .disabled(
                         view.linked_preview
-                            || view
-                                .selected
-                                .is_none_or(|n| view.has_keyform(n) || locked(n)),
+                            || view.missing_selected_rows().next().is_none()
+                            || view.missing_selected_rows().any(locked),
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
@@ -185,19 +184,12 @@ impl FunctionEditor {
         let range = self.view.time_range;
         let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
         let cursor = view.cursor;
-        let selection = self
-            .owner
-            .upgrade()
-            .map(|o| o.read(cx).editor.workspace_selection().to_vec())
-            .unwrap_or_default();
         self.control_rows(channels, document, view, cx);
         let panel = cx.weak_entity();
         for n in 0..view.rows.len() {
             let row = &view.rows[n];
             channels.row(&row.label, ROW, || {
-                let selected = view
-                    .selected
-                    .map_or_else(|| selection.contains(&row.mesh), |index| index == n);
+                let selected = view.row_selected(n);
                 let bg = if selected {
                     cx.theme().primary.opacity(0.16)
                 } else {
@@ -615,15 +607,7 @@ impl FunctionEditor {
                     view = selected;
                 }
             }
-            let Some(index) = view.selected else { return };
-            if view.has_keyform(index) {
-                return;
-            }
-            let Some(plan) = view.cell(index) else { return };
-            let result = owner
-                .editor
-                .write_grid_cell(document, &plan, None)
-                .map(|_| ());
+            let result = owner.editor.key_selected_grid_rows(document, &view);
             owner.complete_edit(result, cx);
         });
     }

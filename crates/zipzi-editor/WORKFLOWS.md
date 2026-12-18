@@ -20,6 +20,12 @@ Use **… → Layout** to switch, save or restore layouts. Layout is shared by t
 
 [Workbench implementation and acceptance](../../docs/archive/plans/function-editor-ui.md) · [Function v4 port and property semantics](../../docs/archive/plans/function-v4.md)
 
+## Parameters panel
+
+In Setup or an editable parameter tab, select scene objects and click a parameter name. Use the panel toolbar to add or remove keyforms for the selection. With a parameter tab active, clicking another parameter name switches to its axis. Selecting mesh rows also selects the corresponding scene objects. Shift-click to toggle rows and press **K** to fill missing shapes in the selected rows in one undo step. A row diamond affects only its own mesh. The panel toolbar also includes selected objects without an existing row. Switch out of linked preview and unlock selected objects before editing keyforms.
+
+The slider legend and related-object filter work across modes. In Motion, click a model key point to use its exact value at the playhead or drag from it to adjust the value. The row diamond controls motion keys. Model editing tools stay disabled.
+
 ## Solo and mute in a motion
 
 In the local motion view, click **S** to preview only selected tracks or **M** to exclude them. Click more rows to combine them, or click a selected row again to remove it. Switching between S and M starts a new selection. Group buttons affect the entire group, including rows hidden by search or folding. A call button affects that occurrence only.

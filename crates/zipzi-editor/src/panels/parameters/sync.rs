@@ -467,7 +467,10 @@ impl ParametersPanel {
     fn refresh_binding_hints(&mut self, owner: &Entity<EditorView>, cx: &mut Context<Self>) {
         if let Some(doc) = owner.read(cx).editor.document() {
             let index = doc.object_index();
-            let selection = doc.context().selections.clone();
+            let selection = self
+                .visual_selection
+                .as_ref()
+                .map_or(&[][..], |(targets, _)| targets.as_slice());
             for row in &mut self.rows {
                 let bindings = index.parameter(&row.parameter.id);
                 let summary = format!(

@@ -1,4 +1,5 @@
 use super::{
+    drag::TrackPress,
     view::{LinkedPadState, LinkedRole},
     *,
 };
@@ -138,7 +139,7 @@ pub(super) fn parameter_track(
                                             id,
                                             &slider,
                                             event.position,
-                                            true,
+                                            TrackPress::Bar,
                                             window,
                                             cx,
                                         );
@@ -179,10 +180,10 @@ fn track_marks(
     } else {
         0.
     };
-    let cursor_color = cursor_color(visual.repeat, !animation && !visual.keys.is_empty(), theme);
+    let cursor_color = cursor_color(visual.repeat, !visual.keys.is_empty(), theme);
     // Animation uses model keyforms as value references. Pointer input on the
     // marks follows the same motion edit path as the rest of the track.
-    let key_interaction = interaction.as_ref().filter(|_| !animation);
+
     let mut marks: Vec<AnyElement> = visual
         .keys
         .iter()
@@ -209,29 +210,43 @@ fn track_marks(
                         key.base,
                         key.selected,
                         key.partial,
-                        animation,
                         theme,
                     )
                 })
-                .when_some(key_interaction, |this, (_, panel, document_id)| {
-                    let panel = panel.clone();
-                    let document_id = *document_id;
-                    let key_value = key.value;
-                    let parameter_id = parameter.id.clone();
-                    this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        if let Some(id) = document_id {
-                            let _ = panel.update(cx, |panel, cx| {
-                                panel.apply_values(
-                                    id,
-                                    &[(parameter_id.clone(), key_value)],
-                                    window,
-                                    cx,
-                                )
-                            });
-                        }
-                    })
-                })
+                .when_some(
+                    interaction.as_ref(),
+                    |this, (slider, panel, document_id)| {
+                        let slider = slider.clone();
+                        let panel = panel.clone();
+                        let document_id = *document_id;
+                        let key_value = key.value;
+                        let parameter_id = parameter.id.clone();
+                        this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(id) = document_id {
+                                let _ = panel.update(cx, |panel, cx| {
+                                    if animation {
+                                        panel.begin_slider_drag(
+                                            id,
+                                            &slider,
+                                            event.position,
+                                            TrackPress::Key(key_value),
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        panel.apply_values(
+                                            id,
+                                            &[(parameter_id.clone(), key_value)],
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                });
+                            }
+                        })
+                    },
+                )
                 .into_any_element()
         })
         .collect();
@@ -245,7 +260,14 @@ fn track_marks(
                     cx.stop_propagation();
                     if let Some(id) = document_id {
                         let _ = panel.update(cx, |panel, cx| {
-                            panel.begin_slider_drag(id, &slider, event.position, false, window, cx);
+                            panel.begin_slider_drag(
+                                id,
+                                &slider,
+                                event.position,
+                                TrackPress::Thumb,
+                                window,
+                                cx,
+                            );
                         });
                     }
                 })
@@ -260,11 +282,7 @@ fn track_marks(
             .flex()
             .items_center()
             .justify_center()
-            .child(if animation {
-                animation_cursor_marker(cursor_color, at_key)
-            } else {
-                cursor_marker(cursor_color, at_key)
-            })
+            .child(cursor_marker(cursor_color, at_key))
             .into_any_element(),
     );
     marks
@@ -288,7 +306,6 @@ pub(super) fn key_marker_style<T: Styled + FluentBuilder + ParentElement>(
     base: bool,
     selected: bool,
     partial: bool,
-    animation: bool,
     theme: &gpui_kit::component::Theme,
 ) -> T {
     let color = if partial {
@@ -305,19 +322,12 @@ pub(super) fn key_marker_style<T: Styled + FluentBuilder + ParentElement>(
         .when(!base && kind == zipzi_core::ParameterKind::Normal, |this| {
             this.rounded_full()
         })
-        .bg(if base && selected && !animation {
+        .bg(if base && selected {
             theme.foreground
         } else if selected && !base {
             color
         } else {
             theme.background
-        })
-        .when(animation && base, |marker| {
-            marker
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(crate::ui::compact::rem(4.)).bg(theme.foreground))
         })
 }
 
@@ -342,12 +352,6 @@ pub(super) fn cursor_marker(color: Hsla, at_key: bool) -> Div {
         .border_1()
         .border_color(color)
         .when(!at_key, |this| this.bg(color))
-}
-
-pub(super) fn animation_cursor_marker(color: Hsla, at_key: bool) -> Div {
-    cursor_marker(color, at_key).when(at_key, |marker| {
-        marker.size(crate::ui::compact::rem(MARKER_SIZE + 4.))
-    })
 }
 
 pub(super) fn parameter_pad_track(
@@ -649,9 +653,7 @@ fn pad_marks(
                 .top(relative(1. - py_norm))
                 .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
                 .mt(crate::ui::compact::rem(-MARKER_SIZE / 2.))
-                .map(|marker| {
-                    key_marker_style(marker, kind, *base, *selected, *partial, false, theme)
-                })
+                .map(|marker| key_marker_style(marker, kind, *base, *selected, *partial, theme))
                 .when_some(interaction.clone(), |this, (_, panel, document_id)| {
                     this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();

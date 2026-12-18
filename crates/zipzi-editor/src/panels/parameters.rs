@@ -411,12 +411,17 @@ impl ParametersPanel {
 
     fn toolbar(
         &self,
-        create_disabled: bool,
+        motion: bool,
         interaction_reason: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PanelToolbar {
-        let keyforms = self.keyform_toolbar_state(cx);
+        let create_disabled = interaction_reason.is_some();
+        let keyforms = if let Some(reason) = &interaction_reason {
+            KeyformToolbarState::unavailable(reason.clone())
+        } else {
+            self.keyform_toolbar_state(cx)
+        };
         let add_current = keyform_toolbar_button(
             "parameter-add-keyform",
             t!("parameter.add_keyform").into_owned(),
@@ -497,8 +502,16 @@ impl ParametersPanel {
                 crate::ui::compact::header_button(Button::new("parameters-reset-defaults"))
                     .icon(IconName::RotateCcw)
                     .accessibility_label(t!("parameter.reset_defaults"))
-                    .tooltip(t!("parameter.reset_defaults"))
-                    .disabled(self.rows.is_empty() || !self.slider_interaction_allowed(window, cx))
+                    .tooltip(if self.animation {
+                        t!("parameter.model_tools_only")
+                    } else {
+                        t!("parameter.reset_defaults")
+                    })
+                    .disabled(
+                        create_disabled
+                            || self.rows.is_empty()
+                            || !self.slider_interaction_allowed(window, cx),
+                    )
                     .on_click(cx.listener({
                         let document = self.document_id;
                         move |this, _, window, cx| {
@@ -508,7 +521,7 @@ impl ParametersPanel {
                         }
                     })),
             )
-            .trailing_control(legend::LegendButton { animation: false })
+            .trailing_control(legend::LegendButton { motion })
     }
 
     fn keyform_toolbar_state(&self, cx: &App) -> KeyformToolbarState {
@@ -544,6 +557,15 @@ impl ParametersPanel {
                 t!("parameter.keyform_unavailable").into_owned(),
             );
         };
+        if !state.editor.parameter_keyforms_editable() {
+            return KeyformToolbarState::unavailable(t!("parameter.shape_edit_only").into_owned());
+        }
+        if document
+            .ensure_editable(state.editor.workspace_selection())
+            .is_err()
+        {
+            return KeyformToolbarState::unavailable(t!("editor.object_locked").into_owned());
+        }
         use zipzi_editor_core::ParameterKeyformAvailability::*;
         let availability =
             document.parameter_keyform_availability(&parameter_id, row.parameter.value);
@@ -588,7 +610,11 @@ impl ParametersPanel {
         interaction_reason: Option<String>,
         cx: &mut Context<Self>,
     ) -> Button {
-        let state = self.link_toolbar_state(cx);
+        let state = if self.animation {
+            LinkToolbarState::unavailable(t!("parameter.model_tools_only").into_owned())
+        } else {
+            self.link_toolbar_state(cx)
+        };
         let label = t!(if state.linked {
             "parameter.unlink_parameters"
         } else {
@@ -671,7 +697,7 @@ impl ParametersPanel {
 
     fn refresh_visible_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_parameter_drag(window, cx);
-        let related = (self.only_related && !self.animation).then(|| {
+        let related = self.only_related.then(|| {
             self.rows
                 .iter()
                 .enumerate()
@@ -798,38 +824,39 @@ impl Panel for ParametersPanel {
 
 impl crate::docking::header::PanelHeader for ParametersPanel {
     fn header_min_width(&self) -> Pixels {
-        if self.animation {
-            return px(crate::ui::compact::HEADER_CONTROL + 2.);
-        }
         // Eleven buttons and the gaps between their groups.
         px(236.)
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.owner.upgrade().is_some_and(|o| {
-            o.read(cx).editor.editing_context()
-                == Some(zipzi_editor_core::EditingContext::Animation)
-        }) {
-            return PanelToolbar::new("parameters-panel-toolbar")
-                .trailing_control(legend::LegendButton { animation: true })
-                .into_any_element();
-        }
         let dialog = window.has_active_dialog(cx);
-        let (interaction_reason, create_disabled) = self.owner.upgrade().map_or(
-            (Some(t!("parameter.keyform_unavailable").into_owned()), true),
+        let (interaction_reason, motion) = self.owner.upgrade().map_or(
+            (
+                Some(t!("parameter.keyform_unavailable").into_owned()),
+                false,
+            ),
             |owner| {
                 let state = owner.read(cx);
-                let interaction_disabled = state.modal || dialog || state.editor.is_busy();
-                let interaction_reason = interaction_disabled
-                    .then(|| t!("parameter.keyform_finish_operation").into_owned());
-                let create_disabled = interaction_disabled
-                    || state.editor.active_id().is_none()
-                    || state.editor.editing_context()
-                        != Some(zipzi_editor_core::EditingContext::Modeling);
-                (interaction_reason, create_disabled)
+                let target = state.editor.edit_target();
+                let blocked = state.modal
+                    || dialog
+                    || state.editor.is_busy()
+                    || state.authoring.mesh_generation.is_some();
+                let modeling = matches!(
+                    target,
+                    zipzi_editor_core::EditTarget::Setup | zipzi_editor_core::EditTarget::Character
+                );
+                let reason = if blocked {
+                    Some(t!("parameter.keyform_finish_operation").into_owned())
+                } else if !modeling {
+                    Some(t!("parameter.model_tools_only").into_owned())
+                } else {
+                    None
+                };
+                (reason, target == zipzi_editor_core::EditTarget::Motion)
             },
         );
-        self.toolbar(create_disabled, interaction_reason, window, cx)
+        self.toolbar(motion, interaction_reason, window, cx)
             .into_any_element()
     }
 }
@@ -915,7 +942,7 @@ impl Render for ParametersPanel {
                     .p_3()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(t!(if self.only_related && !self.animation {
+                    .child(t!(if self.only_related {
                         "parameter.no_related"
                     } else {
                         "editor.no_parameters"

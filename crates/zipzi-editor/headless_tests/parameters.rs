@@ -125,10 +125,28 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
 
         window.click("parameter-legend-button", cx);
         assert!(window.find("parameter-legend-motion-keys").visible());
-        assert!(window.try_find("parameter-legend-red-ring").is_none());
+        assert!(window.find("parameter-legend-red-ring").visible());
         window.press("escape", cx);
         assert!(window.try_find("parameter-legend-content").is_none());
 
+        for tool in [
+            "parameter-add-keyform",
+            "parameter-delete-all-keyforms",
+            "parameters-reset-defaults",
+        ] {
+            assert_eq!(window.find(tool).disabled(), Some(true));
+            window.click(tool, cx);
+        }
+        assert_eq!(
+            harness
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths(),
+            history
+        );
         let model_key = format!("parameter-key-{parameter}-1");
         assert!(
             window
@@ -139,7 +157,7 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
         press(window, position, cx);
         let editor = &harness.view.read(cx).editor;
         assert!(editor.timeline_edit().is_some());
-        assert!(editor.motion_field_value(&channel).unwrap() > 0.9);
+        assert_eq!(editor.motion_field_value(&channel).unwrap(), 1.);
         assert_eq!(editor.document().unwrap().history_lengths(), history);
         window.press("escape", cx);
         release(window, position, cx);
@@ -1452,6 +1470,33 @@ fn single_key_click_preserves_authored_precision(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn parameter_toolbar_edits_setup_without_switching_to_function(cx: &mut TestAppContext) {
+    let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
+    let parameter = document.parameters()[0].id.clone();
+    let target = document.context().selection.clone().unwrap();
+    let history = document.history_lengths();
+    let harness = setup_with_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        window.click(format!("parameter-name-{parameter}"), cx);
+        window.render_frame(cx);
+        window.click("parameter-delete-all-keyforms", cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Setup);
+        assert_eq!(
+            editor.document().unwrap().history_lengths(),
+            (history.0 + 1, 0)
+        );
+        window.click("parameter-add-three-keyforms", cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        let doc = editor.document().unwrap();
+        assert_eq!(doc.ordinary_binding(&target).unwrap().axes[0].keys.len(), 3);
+        assert_eq!(doc.history_lengths(), (history.0 + 2, 0));
+    });
+}
+
+#[gpui_kit::test]
 fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
     let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
@@ -1466,7 +1511,7 @@ fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
     let harness = super::setup_character_document(cx, document, assets);
 
     harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{parameter}"), cx);
+        // Inspecting the mesh keeps the active axis available to the toolbar.
         window.render_frame(cx);
         assert!(
             window

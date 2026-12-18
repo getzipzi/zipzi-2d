@@ -46,7 +46,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{X}"), cx);
         w.render_frame(cx);
-        w.double_click(format!("parameter-name-{Y}"), cx);
+        w.click(format!("parameter-name-{Y}"), cx);
         w.render_frame(cx);
         assert_eq!(
             h.document(cx).parameter_timeline().unwrap().context.axis.id,
@@ -226,6 +226,143 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn parameter_toolbar_completes_interpolated_slice_at_existing_axis_key(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.set_preview_parameter(Y, 15.).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{X}"), cx);
+        w.render_frame(cx);
+        let axis = h.document(cx).parameter_timeline().unwrap();
+        assert!(axis.interpolated_slice(0));
+        assert_eq!(axis.cursor, 0.);
+        let binding = &axis.rows[0].binding;
+        w.click(format!("axis-row-{binding}"), cx);
+        w.render_frame(cx);
+        assert_ne!(w.find("parameter-add-keyform").disabled(), Some(true));
+        w.click("parameter-add-keyform", cx);
+        w.render_frame(cx);
+        let axis = h.document(cx).parameter_timeline().unwrap();
+        assert!(axis.has_keyform(0));
+        assert_eq!(axis.rows[0].size, 12);
+        assert_eq!(w.find(format!("axis-key-{binding}")).disabled(), Some(true));
+        assert_eq!(w.find("parameter-add-keyform").disabled(), Some(true));
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, ParameterKeyformAction};
+    let (mut doc, dir) =
+        crate::test_fixture::sample_document_with_bound_and_unbound_layers().unwrap();
+    let parameter = doc.parameters()[0].id.clone();
+    let meshes: Vec<_> = doc
+        .skeletal_document()
+        .mesh_order()
+        .iter()
+        .map(|id| ObjectRef::new(ObjectKind::Mesh, id))
+        .collect();
+    doc.select_objects(meshes.clone()).unwrap();
+    doc.edit_selected_parameter_keyforms(&parameter, ParameterKeyformAction::AddEndpoints)
+        .unwrap();
+    doc.set_preview_parameter(&parameter, 0.5).unwrap();
+    let history = doc.history_lengths();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{parameter}"), cx);
+        w.render_frame(cx);
+        let axis = h.document(cx).parameter_timeline().unwrap();
+        assert_eq!(axis.rows.len(), 2);
+        let row = |i: usize| format!("axis-row-{}", axis.rows[i].binding);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .execute(EditorCommand::SelectObjects(meshes.clone()))
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(w.find(row(0)).selected(), Some(true));
+        assert_eq!(w.find(row(1)).selected(), Some(true));
+        w.click(row(0), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).workspace_selection(),
+            &[axis.rows[0].mesh.clone()]
+        );
+        w.click_with_modifiers(
+            row(1),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).workspace_selection().len(), 2);
+        w.press("k", cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
+        let keyed = doc.parameter_timeline().unwrap();
+        assert!(keyed.has_keyform(0) && keyed.has_keyform(1));
+        assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
+        let visuals = doc.parameter_visuals();
+        let key = visuals[&parameter]
+            .keys
+            .iter()
+            .find(|k| k.value == 0.5)
+            .unwrap();
+        assert!(key.selected && !key.partial);
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let restored = h.document(cx).parameter_timeline().unwrap();
+        assert!(!restored.has_keyform(0) && !restored.has_keyform(1));
+        w.click(format!("axis-key-{}", axis.rows[0].binding), cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .execute(EditorCommand::SelectObjects(meshes))
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let visuals = h.document(cx).parameter_visuals();
+        assert!(
+            visuals[&parameter]
+                .keys
+                .iter()
+                .any(|k| k.value == 0.5 && k.partial)
+        );
+        w.click("parameter-add-keyform", cx);
+        w.render_frame(cx);
+        let completed = h.document(cx).parameter_timeline().unwrap();
+        assert!(completed.has_keyform(0) && completed.has_keyform(1));
+    });
+}
+
+#[gpui_kit::test]
 fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
@@ -257,6 +394,10 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         );
         w.click(format!("axis-row-{}", row.binding), cx);
         w.render_frame(cx);
+        assert_eq!(
+            w.find("parameter-delete-all-keyforms").disabled(),
+            Some(true)
+        );
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), history);

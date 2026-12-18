@@ -2600,6 +2600,10 @@ fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
         w.render_frame(cx);
         let panel = h.view.read(cx).dock.as_ref().unwrap().parameters.clone();
         let channel = TimelineChannelId::Parameter(id.clone());
+        // The related-only filter survives the mode switch. This fixture has no bindings.
+        assert!(w.try_find(format!("parameter-row-{id}")).is_none());
+        w.click("parameters-filter-related", cx);
+        w.render_frame(cx);
         let bounds = w
             .within(format!("parameter-row-{id}"))
             .find("slider-bar-container")

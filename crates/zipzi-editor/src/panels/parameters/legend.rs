@@ -1,5 +1,5 @@
 use super::super::toolbar::PanelToolbarPopover;
-use super::track::{animation_cursor_marker, cursor_color, cursor_marker, key_marker_style};
+use super::track::{cursor_color, cursor_marker, key_marker_style};
 use crate::{
     t,
     ui::{compact, keyframe_mark::KeyframeMark},
@@ -12,7 +12,7 @@ use zipzi_core::ParameterKind::{BlendShape, Normal};
 
 #[derive(gpui_kit::IntoElement)]
 pub(super) struct LegendButton {
-    pub(super) animation: bool,
+    pub(super) motion: bool,
 }
 
 impl RenderOnce for LegendButton {
@@ -51,33 +51,20 @@ impl RenderOnce for LegendButton {
                         .tooltip(label),
                 )
                 .anchor(anchor)
-                .content(move |_, window, cx| content(window, cx, space, self.animation)),
+                .content(move |_, window, cx| content(window, cx, space, self.motion)),
             )
     }
 }
 
-fn content(window: &Window, cx: &App, space: Pixels, animation: bool) -> impl IntoElement + use<> {
+fn content(window: &Window, cx: &App, space: Pixels, motion: bool) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let cursor = |repeat, has_keys| cursor_marker(cursor_color(repeat, has_keys, theme), false);
     let key = |kind, base, selected, partial| {
-        key_marker_style(div(), kind, base, selected, partial, animation, theme)
+        key_marker_style(div(), kind, base, selected, partial, theme)
     };
     let selected_key = || key(Normal, false, true, false);
     let red_ring = || cursor_marker(cursor_color(false, true, theme), true);
-    let cursor_at_key = if animation {
-        div()
-            .relative()
-            .child(animation_cursor_marker(theme.foreground, true))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(selected_key()),
-            )
-    } else {
+    let cursor_at_key = {
         div()
             .flex()
             .items_center()
@@ -115,27 +102,11 @@ fn content(window: &Window, cx: &App, space: Pixels, animation: bool) -> impl In
                         .child(t!("parameter.legend_title")),
                 )
                 .child(heading(t!("parameter.legend_current_value"), theme))
-                .child(entry(
-                    cursor(false, false),
-                    t!(if animation {
-                        "parameter.legend_non_repeating"
-                    } else {
-                        "parameter.legend_no_keys"
-                    }),
-                ))
-                .when(!animation, |legend| {
-                    legend.child(entry(cursor(false, true), t!("parameter.legend_has_keys")))
-                })
+                .child(entry(cursor(false, false), t!("parameter.legend_no_keys")))
+                .child(entry(cursor(false, true), t!("parameter.legend_has_keys")))
                 .child(entry(cursor_at_key, t!("parameter.legend_at_key")))
                 .child(entry(cursor(true, true), t!("parameter.legend_repeat")))
-                .child(heading(
-                    t!(if animation {
-                        "parameter.legend_model_key_points"
-                    } else {
-                        "parameter.legend_key_points"
-                    }),
-                    theme,
-                ))
+                .child(heading(t!("parameter.legend_key_points"), theme))
                 .child(entry(selected_key(), t!("parameter.legend_all_targets")))
                 .child(entry(
                     key(Normal, false, true, true),
@@ -146,7 +117,7 @@ fn content(window: &Window, cx: &App, space: Pixels, animation: bool) -> impl In
                     t!("parameter.legend_other_targets"),
                 ))
                 .child(entry(blend_shape_keys, t!("parameter.legend_blend_shape")))
-                .when(animation, |legend| {
+                .when(motion, |legend| {
                     legend
                         .child(
                             heading(t!("parameter.legend_motion_keys"), theme)
