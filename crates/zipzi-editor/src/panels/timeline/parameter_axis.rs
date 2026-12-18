@@ -455,7 +455,9 @@ impl FunctionEditor {
                 let scalar = (|| {
                     use super::calls::{Address, Field, confirm};
                     use zipzi_core::function::{FunctionDef, FunctionEdit, GridLayout};
-                    let zipzi_editor_core::ParameterGridKind::Appearance(_) = row.kind else {
+                    use zipzi_editor_core::ParameterGridKind as Kind;
+                    let absolute = matches!(row.kind, Kind::Column(Some(_)));
+                    let (Kind::Appearance(_) | Kind::Column(Some(_))) = row.kind else {
                         return None;
                     };
                     if !stored {
@@ -465,19 +467,32 @@ impl FunctionEditor {
                     let editor = &host.read(cx).editor;
                     let model = editor.document()?.skeletal_document();
                     let function = row.definition.clone();
-                    let FunctionDef::ScalarGrid(g) = model.function_definition(&function)? else {
-                        return None;
-                    };
+                    let application = row.binding.clone();
                     let samples = view
                         .cell(n)?
                         .coordinates()
                         .iter()
                         .map(|c| (c.axis.clone(), c.sample.clone()))
                         .collect();
-                    let slot = GridLayout::new(&g.table.axes)
-                        .resolve(&samples, &g.table.rows)
-                        .ok()?;
-                    let value = g.table.rows[slot].value;
+                    let value = match model.function_definition(&function)? {
+                        FunctionDef::ScalarGrid(g) => {
+                            let slot = GridLayout::new(&g.table.axes)
+                                .resolve(&samples, &g.table.rows)
+                                .ok()?;
+                            g.table.rows[slot].value
+                        }
+                        FunctionDef::Table(t) => {
+                            let zipzi_core::function::Column::Scalar { values, .. } =
+                                &t.outputs[&row.output]
+                            else {
+                                return None;
+                            };
+                            values[GridLayout::new(&t.axes)
+                                .resolve_address(&samples, values.len())
+                                .ok()?]
+                        }
+                        _ => return None,
+                    };
                     let address = Address {
                         parameter_source: Some(source),
                         target: editor.inspection_context_token()?,
@@ -492,10 +507,15 @@ impl FunctionEditor {
                         Button::new(SharedString::from(format!("joint-cell-{}", row.binding)))
                             .ghost()
                             .xsmall()
-                            .label(format!("{value:+.3}"))
+                            .label(if absolute {
+                                format!("{value:.3}")
+                            } else {
+                                format!("{value:+.3}")
+                            })
                             .disabled(row_locked || row.extracted || view.linked_preview)
                             .on_click(move |_, w, cx| {
                                 let (function, samples) = (function.clone(), samples.clone());
+                                let application = application.clone();
                                 confirm(
                                     owner.clone(),
                                     address.clone(),
@@ -503,6 +523,13 @@ impl FunctionEditor {
                                     t!("timeline.joint_sampling").into_owned(),
                                     Field::Number(value, -f32::MAX, f32::MAX),
                                     move |s| {
+                                        if absolute {
+                                            return Ok(FunctionEdit::SetColumnScalar {
+                                                application: application.clone(),
+                                                samples: samples.clone(),
+                                                value: s.parse()?,
+                                            });
+                                        }
                                         Ok(FunctionEdit::SetScalarCell {
                                             function: function.clone(),
                                             samples: samples.clone(),
@@ -581,6 +608,7 @@ impl FunctionEditor {
                             .flex()
                             .items_center()
                             .gap_1()
+                            .children(self.shape_toggle(document, row, cx))
                             .child(div().min_w_0().flex_1().truncate().child(row.label.clone()))
                             .when(shared(n), |row| {
                                 row.child(
@@ -694,6 +722,7 @@ impl FunctionEditor {
                     });
                 element
             });
+            self.shape_members(channels, document, view, n, locked(n), cx);
         }
     }
 

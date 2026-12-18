@@ -29,6 +29,7 @@ mod ports;
 mod property_rows;
 mod sampling;
 mod scalar;
+mod shape_members;
 mod shared_samples;
 pub(crate) mod source_picker;
 mod values;
@@ -100,6 +101,7 @@ pub struct FunctionEditor {
     call_form: Option<Entity<calls::CallDialog>>,
     add_panel: Option<add::AddPanel>,
     parameter_review: Option<Rc<parameter_axis::ParameterReview>>,
+    expanded_shape: Option<(DocumentId, String)>,
     samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
@@ -227,6 +229,7 @@ impl FunctionEditor {
                 call_form: None,
                 add_panel: None,
                 parameter_review: None,
+                expanded_shape: None,
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,

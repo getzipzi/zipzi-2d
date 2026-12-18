@@ -339,9 +339,7 @@ impl FunctionEditor {
             && let Ok(outputs) = editor.definition_samples(true)
         {
             for (id, sample) in outputs {
-                if sample.path.starts_with(&view.path)
-                    && let Some(value) = sample.scalar()
-                {
+                if let Some(value)=sample.scalar(){
                     channels.properties(
                         &format!("output-{id}"),
                         &id,

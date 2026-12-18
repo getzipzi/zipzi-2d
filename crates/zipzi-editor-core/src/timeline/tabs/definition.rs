@@ -247,7 +247,12 @@ impl Editor {
             let Some(FunctionDef::Composite(root)) = program.definition(&view.root) else {
                 anyhow::bail!("Missing caller")
             };
-            let outputs: Vec<_> = root.outputs.iter().map(|e| e.id.as_str()).collect();
+            let mut outputs=Vec::new();
+            for export in &root.outputs{
+                if program.output_path(&view.root,&export.id)?.starts_with(&view.path){
+                    outputs.push(export.id.as_str());
+                }
+            }
             program.sample_in_context(
                 &view.root,
                 &view.parent_values,
