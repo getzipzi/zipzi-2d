@@ -84,36 +84,6 @@ impl ParametersPanel {
         });
     }
 
-    pub(super) fn edit_keyforms(
-        &mut self,
-        document_id: DocumentId,
-        parameter_id: &str,
-        action: zipzi_editor_core::ParameterKeyformAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.document_id != Some(document_id) || !self.slider_interaction_allowed(window, cx) {
-            return;
-        }
-        self.cancel_parameter_drag(window, cx);
-        let Some(owner) = self.owner.upgrade() else {
-            return;
-        };
-        owner.update(cx, |owner, cx| {
-            if !owner.prepare_property_inputs(document_id, window, cx) {
-                return;
-            }
-            let result = owner.editor.execute_for(
-                document_id,
-                EditorCommand::EditSelectedParameterKeyforms {
-                    parameter_id: parameter_id.to_owned(),
-                    action,
-                },
-            );
-            owner.complete_edit(result, cx);
-        });
-    }
-
     pub(super) fn toggle_parameter_link(
         &mut self,
         document_id: DocumentId,

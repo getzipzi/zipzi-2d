@@ -1,7 +1,7 @@
 //! Insert the entire missing slice before changing a field. Every resampling
 //! reads an unmodified surface; only the requested intersection is overwritten.
 use super::*;
-use crate::{GridCellEdit, GridSampleRemoval};
+use crate::{GridCellEdit, GridSampleRemoval, OrdinaryGridSource};
 use anyhow::{Result, ensure};
 use zipzi_core::document::BindingGridEdit;
 
@@ -23,32 +23,30 @@ impl GridCellEdit {
             )?;
         }
         let candidate = commands.read_document()?;
-        let binding = candidate
-            .binding(id)
-            .ok_or_else(|| anyhow::anyhow!("Binding disappeared"))?;
-        ensure!(binding.keyforms.len() == self.new_size, "Grid size changed");
-        let source = candidate
-            .mesh_grid(id)
-            .ok_or_else(|| anyhow::anyhow!("Grid source disappeared"))?;
-        ensure!(
-            source.call.id == self.row.call
-                && source.call.function_id == self.row.definition
-                && source.definition.output_id == self.row.output,
-            "Grid source changed"
-        );
         let samples = self
             .coordinates
             .iter()
             .map(|c| (c.axis.clone(), c.sample.clone()))
             .collect();
-        let slot = zipzi_core::function::GridLayout::new(&binding.axes)
-            .resolve(&samples, &binding.keyforms)?;
-        let mut form = binding.keyforms[slot].clone();
-        if let Some(value) = opacity
-            && form.appearance.opacity != value
-        {
-            form.appearance.opacity = value;
-            commands.set_mesh_keyform(id, form)?;
+        let source =
+            OrdinaryGridSource::resolve(&candidate, &self.row.binding_ref(), Some(&samples))
+                .ok_or_else(|| anyhow::anyhow!("Grid sample disappeared"))?;
+        ensure!(source.size == self.new_size, "Grid size changed");
+        ensure!(
+            source.call.id == self.row.call
+                && source.call.function_id == self.row.definition
+                && source.output == self.row.output,
+            "Grid source changed"
+        );
+        if let Some(value) = opacity {
+            let binding = candidate
+                .binding(id)
+                .ok_or_else(|| anyhow::anyhow!("Only mesh shapes have opacity"))?;
+            let mut form = binding.keyforms[source.slot.unwrap()].clone();
+            if form.appearance.opacity != value {
+                form.appearance.opacity = value;
+                commands.set_mesh_keyform(id, form)?;
+            }
         }
         Ok(())
     }
@@ -61,9 +59,9 @@ impl Document {
         opacity: Option<f32>,
     ) -> Result<OperationResult> {
         ensure!(
-            self.context().selections.as_slice() == std::slice::from_ref(&plan.row.mesh)
-                && self.context().selection.as_ref() == Some(&plan.row.mesh),
-            "The selected mesh changed"
+            self.context().selections.as_slice() == std::slice::from_ref(&plan.row.target)
+                && self.context().selection.as_ref() == Some(&plan.row.target),
+            "The selected object changed"
         );
         self.write_parameter_rows(std::slice::from_ref(plan), opacity, vec![])
     }
@@ -90,13 +88,10 @@ impl Document {
             ensure!(
                 self.parameter_timeline_source() == Some(plan.source)
                     && source.version() == plan.source.version
-                    && self.context().selections.contains(&plan.row.mesh),
+                    && self.context().selections.contains(&plan.row.target),
                 "The Timeline path, selection or pose has changed"
             );
-            self.ensure_editable(&[
-                plan.row.mesh.clone(),
-                ObjectRef::new(ObjectKind::MeshBinding, &plan.row.binding),
-            ])?;
+            self.ensure_editable(&[plan.row.target.clone(), plan.row.binding_ref()])?;
         }
         self.commit_parameter_edits("Key parameter properties", |commands| {
             if !edits.is_empty() {
@@ -137,9 +132,8 @@ impl Document {
                 )?;
                 let document = commands.read_document()?;
                 ensure!(
-                    document
-                        .binding(&row.binding.id)
-                        .is_some_and(|b| b.keyforms.len() == row.after),
+                    OrdinaryGridSource::resolve(&document, &row.binding, None)
+                        .is_some_and(|b| b.size == row.after),
                     "The resulting grid size differs from the preview"
                 );
             }

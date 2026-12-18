@@ -65,7 +65,7 @@ fn parameter_legend_opens_and_dismisses_without_editing(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) {
+fn parameter_legend_fits_directly_in_a_220_pixel_header(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::{DockLayout, panel_handle};
 
     let harness = super::setup(cx);
@@ -89,7 +89,8 @@ fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) 
     });
     cx.run_until_parked();
     harness.in_window(cx, |window, cx| {
-        window.click("panel-header-tools", cx);
+        assert!(window.try_find("panel-header-tools").is_none());
+        assert!(window.find("parameter-legend-button").visible());
         window.click("parameter-legend-button", cx);
         assert!(window.find("parameter-legend-content").visible());
         window.press("escape", cx);
@@ -129,11 +130,8 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
         window.press("escape", cx);
         assert!(window.try_find("parameter-legend-content").is_none());
 
-        for tool in [
-            "parameter-add-keyform",
-            "parameter-delete-all-keyforms",
-            "parameters-reset-defaults",
-        ] {
+        assert!(window.try_find("parameter-add-keyform").is_none());
+        for tool in ["parameters-reset-defaults"] {
             assert_eq!(window.find(tool).disabled(), Some(true));
             window.click(tool, cx);
         }
@@ -1470,224 +1468,59 @@ fn single_key_click_preserves_authored_precision(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn parameter_toolbar_edits_setup_without_switching_to_function(cx: &mut TestAppContext) {
+fn parameter_header_keeps_management_and_opens_sampling_on_the_axis(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
     let target = document.context().selection.clone().unwrap();
     let history = document.history_lengths();
     let harness = setup_with_document(cx, document, assets);
     harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{parameter}"), cx);
-        window.render_frame(cx);
-        window.click("parameter-delete-all-keyforms", cx);
-        window.render_frame(cx);
-        let editor = &harness.view.read(cx).editor;
-        assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Setup);
-        assert_eq!(
-            editor.document().unwrap().history_lengths(),
-            (history.0 + 1, 0)
-        );
-        window.click("parameter-add-three-keyforms", cx);
-        window.render_frame(cx);
-        let editor = &harness.view.read(cx).editor;
-        let doc = editor.document().unwrap();
-        assert_eq!(doc.ordinary_binding(&target).unwrap().axes[0].keys.len(), 3);
-        assert_eq!(doc.history_lengths(), (history.0 + 2, 0));
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
-    let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let parameter = document.parameters()[0].id.clone();
-    let target = document.context().selection.clone().unwrap();
-    document.set_preview_parameter(&parameter, 0.5).unwrap();
-    assert!(
-        !document.ordinary_binding(&target).unwrap().axes[0]
-            .keys
-            .contains(&0.5)
-    );
-    let history = document.history_lengths();
-    let harness = super::setup_character_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        // Inspecting the mesh keeps the active axis available to the toolbar.
-        window.render_frame(cx);
-        assert!(
-            window
-                .within("parameters-panel-toolbar")
-                .try_find("parameter-add-keyform")
-                .is_some()
-        );
-        assert!(
-            window
-                .within(format!("parameter-row-{parameter}"))
-                .try_find("parameter-add-keyform")
-                .is_none()
-        );
-        window.click("parameter-add-keyform", cx);
-    });
-    harness.view.read_with(cx, |view, _| {
-        let document = view.editor.document().unwrap();
-        assert!(
-            document.ordinary_binding(&target).unwrap().axes[0]
-                .keys
-                .contains(&0.5)
-        );
-        assert_eq!(document.history_lengths(), (history.0 + 1, 0));
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_deletes_the_current_keyform(cx: &mut TestAppContext) {
-    let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let parameter = document.parameters()[0].id.clone();
-    let target = document.context().selection.clone().unwrap();
-    let history = document.history_lengths();
-    let harness = super::setup_character_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{parameter}"), cx);
-        window.render_frame(cx);
-        window.click("parameter-delete-keyform", cx);
-    });
-    harness.view.read_with(cx, |view, _| {
-        let document = view.editor.document().unwrap();
-        assert!(
-            !document.ordinary_binding(&target).unwrap().axes[0]
-                .keys
-                .contains(&0.)
-        );
-        assert_eq!(document.history_lengths(), (history.0 + 1, 0));
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_adds_endpoint_keyforms(cx: &mut TestAppContext) {
-    let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let parameter = document.parameters()[0].clone();
-    let target = document.context().selection.clone().unwrap();
-    document
-        .edit_selected_parameter_keyforms(
-            &parameter.id,
-            zipzi_editor_core::ParameterKeyformAction::DeleteAll,
-        )
-        .unwrap();
-    let harness = super::setup_character_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{}", parameter.id), cx);
-        window.render_frame(cx);
-        let standard = window.find("parameters-create").bounds();
-        for button in [
-            "parameter-toggle-link",
+        window.activate_window();
+        for id in [
             "parameter-add-keyform",
-            "parameter-delete-keyform",
             "parameter-add-two-keyforms",
             "parameter-add-three-keyforms",
+            "parameter-delete-keyform",
             "parameter-delete-all-keyforms",
-            "parameters-reset-defaults",
         ] {
-            let bounds = window.find(button).bounds();
-            assert_eq!(
-                bounds.size, standard.size,
-                "{button} must use standard icon button sizing"
-            );
-            assert_eq!(
-                bounds.center().y,
-                standard.center().y,
-                "{button} must align with the toolbar"
-            );
+            assert!(window.try_find(id).is_none());
         }
-        window.click("parameter-add-two-keyforms", cx);
-    });
-    harness.view.read_with(cx, |view, _| {
-        assert_eq!(
-            view.editor
-                .document()
-                .unwrap()
-                .ordinary_binding(&target)
-                .unwrap()
-                .axes[0]
-                .keys,
-            vec![parameter.minimum, parameter.maximum]
-        );
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_adds_endpoint_and_midpoint_keyforms(cx: &mut TestAppContext) {
-    let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let parameter = document.parameters()[0].clone();
-    let target = document.context().selection.clone().unwrap();
-    document
-        .edit_selected_parameter_keyforms(
-            &parameter.id,
-            zipzi_editor_core::ParameterKeyformAction::DeleteAll,
-        )
-        .unwrap();
-    let harness = super::setup_character_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{}", parameter.id), cx);
+        window.double_click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
-        window.click("parameter-add-three-keyforms", cx);
-    });
-    harness.view.read_with(cx, |view, _| {
-        let midpoint = parameter.minimum + (parameter.maximum - parameter.minimum) / 2.;
-        assert_eq!(
-            view.editor
-                .document()
-                .unwrap()
-                .ordinary_binding(&target)
-                .unwrap()
-                .axes[0]
-                .keys,
-            vec![parameter.minimum, midpoint, parameter.maximum]
-        );
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_deletes_all_keyforms(cx: &mut TestAppContext) {
-    let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let parameter = document.parameters()[0].id.clone();
-    let target = document.context().selection.clone().unwrap();
-    let harness = super::setup_character_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        window.click(format!("parameter-name-{parameter}"), cx);
+        window.click("grid-sampling", cx);
         window.render_frame(cx);
-        window.click("parameter-delete-all-keyforms", cx);
-    });
-    harness.view.read_with(cx, |view, _| {
+        window.click("sampling-resample", cx);
+        window.render_frame(cx);
+        assert_ne!(window.find("sampling-apply").disabled(), Some(true));
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("sampling-apply").is_none());
+        assert_eq!(harness.document(cx).history_lengths(), history);
+        window.click("grid-sampling", cx);
+        window.render_frame(cx);
+        window.click("sampling-resample", cx);
+        window.render_frame(cx);
+        window.click("sampling-apply", cx);
+        window.render_frame(cx);
         assert!(
-            view.editor
-                .document()
-                .unwrap()
+            harness
+                .document(cx)
                 .ordinary_binding(&target)
                 .unwrap()
                 .axes
                 .is_empty()
         );
-    });
-}
-
-#[gpui_kit::test]
-fn parameter_titlebar_disabled_keyform_button_shows_reason_tooltip(cx: &mut TestAppContext) {
-    let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
-    let harness = setup_with_document(cx, document, assets);
-
-    harness.in_window(cx, |window, cx| {
-        window.hover("parameter-add-keyform", cx);
-    });
-    cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    harness.in_window(cx, |window, cx| {
+        window.click("function-add", cx);
         window.render_frame(cx);
-        assert!(window.try_find("tooltip").is_some());
+        window.click("grid-add-shape", cx);
+        window.render_frame(cx);
+        window.click("sampling-three", cx);
+        window.render_frame(cx);
+        window.click("sampling-apply", cx);
+        window.render_frame(cx);
+        let doc = harness.document(cx);
+        assert_eq!(doc.ordinary_binding(&target).unwrap().axes[0].keys.len(), 3);
+        assert_eq!(doc.history_lengths(), (history.0 + 2, 0));
     });
 }
 

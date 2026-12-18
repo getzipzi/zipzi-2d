@@ -27,6 +27,7 @@ mod parameter_axis;
 mod playback_speed;
 mod ports;
 mod property_rows;
+mod sampling;
 mod scalar;
 pub(crate) mod source_picker;
 mod values;
@@ -97,7 +98,7 @@ pub struct FunctionEditor {
     extraction: Option<(Rc<calls::Address>, Vec<String>)>,
     call_form: Option<Entity<calls::CallDialog>>,
     add_panel: Option<add::AddPanel>,
-    parameter_removal: Option<Rc<parameter_axis::Removal>>,
+    parameter_review: Option<Rc<parameter_axis::ParameterReview>>,
     samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
@@ -224,7 +225,7 @@ impl FunctionEditor {
                 extraction: None,
                 call_form: None,
                 add_panel: None,
-                parameter_removal: None,
+                parameter_review: None,
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,

@@ -1,7 +1,6 @@
 mod drag;
 mod headers;
 mod interactions;
-mod keyform_glyph;
 mod legend;
 mod locate;
 mod management;
@@ -9,7 +8,6 @@ mod selection;
 mod sync;
 mod view;
 mod visible;
-use keyform_glyph::KeyformGlyph;
 pub(crate) use management::ParameterAction;
 use view::ParameterRowView;
 pub(super) mod grouping;
@@ -68,15 +66,6 @@ struct ParameterControls {
     _subscriptions: [Subscription; 3],
 }
 
-struct KeyformToolbarState {
-    context: Option<(DocumentId, String)>,
-    add_current_reason: Option<String>,
-    delete_current_reason: Option<String>,
-    add_endpoints_reason: Option<String>,
-    add_three_reason: Option<String>,
-    delete_all_reason: Option<String>,
-}
-
 struct LinkToolbarState {
     context: Option<(DocumentId, String)>,
     linked: bool,
@@ -89,19 +78,6 @@ impl LinkToolbarState {
             context: None,
             linked: false,
             reason: Some(reason),
-        }
-    }
-}
-
-impl KeyformToolbarState {
-    fn unavailable(reason: String) -> Self {
-        Self {
-            context: None,
-            add_current_reason: Some(reason.clone()),
-            delete_current_reason: Some(reason.clone()),
-            add_endpoints_reason: Some(reason.clone()),
-            add_three_reason: Some(reason.clone()),
-            delete_all_reason: Some(reason),
         }
     }
 }
@@ -129,35 +105,6 @@ fn slide_number_options(
         drag_distance: Some(PARAMETER_SLIDE_DISTANCE_PX),
         disabled,
     }
-}
-
-fn keyform_toolbar_button(
-    id: &'static str,
-    label: String,
-    glyph: KeyformGlyph,
-    action: zipzi_editor_core::ParameterKeyformAction,
-    context: Option<(DocumentId, String)>,
-    reason: Option<String>,
-    interaction_reason: Option<String>,
-    cx: &mut Context<ParametersPanel>,
-) -> Button {
-    let disabled = interaction_reason.is_some() || reason.is_some();
-    let tip = interaction_reason
-        .or(reason)
-        .unwrap_or_else(|| label.clone());
-    let on_click = cx.listener(move |this, _, window, cx| {
-        if let Some((document, parameter)) = &context {
-            this.edit_keyforms(*document, parameter, action, window, cx);
-        }
-    });
-    crate::ui::compact::header_button(
-        Button::new(id)
-            .accessibility_label(label)
-            .tooltip(tip)
-            .disabled(disabled)
-            .on_click(on_click)
-            .icon(glyph),
-    )
 }
 
 pub struct ParametersPanel {
@@ -417,75 +364,6 @@ impl ParametersPanel {
         cx: &mut Context<Self>,
     ) -> PanelToolbar {
         let create_disabled = interaction_reason.is_some();
-        let keyforms = if let Some(reason) = &interaction_reason {
-            KeyformToolbarState::unavailable(reason.clone())
-        } else {
-            self.keyform_toolbar_state(cx)
-        };
-        let add_current = keyform_toolbar_button(
-            "parameter-add-keyform",
-            t!("parameter.add_keyform").into_owned(),
-            KeyformGlyph::AddCurrent,
-            zipzi_editor_core::ParameterKeyformAction::AddCurrent,
-            keyforms.context.clone(),
-            keyforms.add_current_reason,
-            interaction_reason.clone(),
-            cx,
-        );
-        let delete_current = keyform_toolbar_button(
-            "parameter-delete-keyform",
-            t!("parameter.delete_keyform").into_owned(),
-            KeyformGlyph::DeleteCurrent,
-            zipzi_editor_core::ParameterKeyformAction::DeleteCurrent,
-            keyforms.context.clone(),
-            keyforms.delete_current_reason,
-            interaction_reason.clone(),
-            cx,
-        );
-        let add_endpoints = keyform_toolbar_button(
-            "parameter-add-two-keyforms",
-            t!("parameter.add_endpoint_keyforms").into_owned(),
-            KeyformGlyph::AddEndpoints,
-            zipzi_editor_core::ParameterKeyformAction::AddEndpoints,
-            keyforms.context.clone(),
-            keyforms.add_endpoints_reason,
-            interaction_reason.clone(),
-            cx,
-        );
-        let add_three = keyform_toolbar_button(
-            "parameter-add-three-keyforms",
-            t!("parameter.add_endpoint_midpoint_keyforms").into_owned(),
-            KeyformGlyph::AddThree,
-            zipzi_editor_core::ParameterKeyformAction::AddEndpointsAndMidpoint,
-            keyforms.context.clone(),
-            keyforms.add_three_reason,
-            interaction_reason.clone(),
-            cx,
-        );
-        let delete_all = keyform_toolbar_button(
-            "parameter-delete-all-keyforms",
-            t!("parameter.delete_all_keyforms").into_owned(),
-            KeyformGlyph::DeleteAll,
-            zipzi_editor_core::ParameterKeyformAction::DeleteAll,
-            keyforms.context,
-            keyforms.delete_all_reason,
-            interaction_reason.clone(),
-            cx,
-        );
-        let add_keyforms = crate::ui::compact::group(
-            "parameter-add-keyform-actions",
-            t!("parameter.add_keyform_actions"),
-            Axis::Horizontal,
-            vec![add_current, add_endpoints, add_three],
-        )
-        .flex_shrink_0();
-        let delete_keyforms = crate::ui::compact::group(
-            "parameter-delete-keyform-actions",
-            t!("parameter.delete_keyform_actions"),
-            Axis::Horizontal,
-            vec![delete_current, delete_all],
-        )
-        .flex_shrink_0();
         let link_button = self.link_toolbar_button(interaction_reason, cx);
         PanelToolbar::new("parameters-panel-toolbar")
             .control(management::creation_button(
@@ -495,8 +373,6 @@ impl ParametersPanel {
             ))
             .control(self.expansion_button(window, cx))
             .control(self.related_filter_button(window, cx))
-            .control(add_keyforms)
-            .control(delete_keyforms)
             .control(link_button)
             .control(
                 crate::ui::compact::header_button(Button::new("parameters-reset-defaults"))
@@ -522,94 +398,6 @@ impl ParametersPanel {
                     })),
             )
             .trailing_control(legend::LegendButton { motion })
-    }
-
-    fn keyform_toolbar_state(&self, cx: &App) -> KeyformToolbarState {
-        let Some(document_id) = self.document_id else {
-            return KeyformToolbarState::unavailable(
-                t!("parameter.keyform_select_parameter").into_owned(),
-            );
-        };
-        let Some(parameter_id) = self.navigation.inspected.as_ref().and_then(|object| {
-            (object.kind == zipzi_editor_core::ObjectKind::Parameter).then(|| object.id.clone())
-        }) else {
-            return KeyformToolbarState::unavailable(
-                t!("parameter.keyform_select_parameter").into_owned(),
-            );
-        };
-        if !self.rows.iter().any(|row| row.parameter.id == parameter_id) {
-            return KeyformToolbarState::unavailable(
-                t!("parameter.keyform_select_parameter").into_owned(),
-            );
-        };
-        let Some(owner) = self.owner.upgrade() else {
-            return KeyformToolbarState::unavailable(
-                t!("parameter.keyform_unavailable").into_owned(),
-            );
-        };
-        let state = owner.read(cx);
-        let Some(document) = state.editor.document() else {
-            return KeyformToolbarState::unavailable(
-                t!("parameter.keyform_unavailable").into_owned(),
-            );
-        };
-        if !state.editor.parameter_keyforms_editable() {
-            return KeyformToolbarState::unavailable(t!("parameter.shape_edit_only").into_owned());
-        }
-        if document
-            .ensure_editable(state.editor.workspace_selection())
-            .is_err()
-        {
-            return KeyformToolbarState::unavailable(t!("editor.object_locked").into_owned());
-        }
-        use zipzi_editor_core::ParameterKeyformAvailability::*;
-        let availability = document.parameter_keyform_availability(&parameter_id);
-        let context = Some((document_id, parameter_id));
-        if let Actions {
-            add_current,
-            delete_current,
-            requires_review,
-            add_endpoints,
-            add_three,
-            delete_all,
-        } = availability
-        {
-            return KeyformToolbarState {
-                context,
-                add_current_reason: (!add_current)
-                    .then(|| t!("parameter.keyform_add_exists").into_owned()),
-                delete_current_reason: (!delete_current).then(|| {
-                    if requires_review {
-                        t!("parameter.keyform_review").into_owned()
-                    } else {
-                        t!("parameter.keyform_delete_missing").into_owned()
-                    }
-                }),
-                add_endpoints_reason: (!add_endpoints)
-                    .then(|| t!("parameter.keyform_preset_exists").into_owned()),
-                add_three_reason: (!add_three)
-                    .then(|| t!("parameter.keyform_preset_exists").into_owned()),
-                delete_all_reason: (!delete_all).then(|| {
-                    if requires_review {
-                        t!("parameter.keyform_review").into_owned()
-                    } else {
-                        t!("parameter.keyform_delete_all_missing").into_owned()
-                    }
-                }),
-            };
-        }
-        let mut unavailable = KeyformToolbarState::unavailable(
-            match availability {
-                Unavailable => t!("parameter.keyform_unavailable"),
-                SelectParameter => t!("parameter.keyform_select_parameter"),
-                NormalOnly => t!("parameter.keyform_normal_only"),
-                SelectTarget => t!("parameter.keyform_select_target"),
-                Actions { .. } => unreachable!(),
-            }
-            .into_owned(),
-        );
-        unavailable.context = context;
-        unavailable
     }
 
     fn link_toolbar_button(
@@ -662,11 +450,11 @@ impl ParametersPanel {
             );
         };
         let Some(owner) = self.owner.upgrade() else {
-            return LinkToolbarState::unavailable(t!("parameter.keyform_unavailable").into_owned());
+            return LinkToolbarState::unavailable(t!("parameter.tools_unavailable").into_owned());
         };
         let state = owner.read(cx);
         let Some(document) = state.editor.document() else {
-            return LinkToolbarState::unavailable(t!("parameter.keyform_unavailable").into_owned());
+            return LinkToolbarState::unavailable(t!("parameter.tools_unavailable").into_owned());
         };
         if !self.rows.iter().any(|row| row.parameter.id == parameter_id) {
             return LinkToolbarState::unavailable(
@@ -832,17 +620,14 @@ impl Panel for ParametersPanel {
 
 impl crate::docking::header::PanelHeader for ParametersPanel {
     fn header_min_width(&self) -> Pixels {
-        // Eleven buttons and the gaps between their groups.
-        px(236.)
+        // Six controls including the legend, plus the gaps between them.
+        px(132.)
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let dialog = window.has_active_dialog(cx);
         let (interaction_reason, motion) = self.owner.upgrade().map_or(
-            (
-                Some(t!("parameter.keyform_unavailable").into_owned()),
-                false,
-            ),
+            (Some(t!("parameter.tools_unavailable").into_owned()), false),
             |owner| {
                 let state = owner.read(cx);
                 let target = state.editor.edit_target();
@@ -855,7 +640,7 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
                     zipzi_editor_core::EditTarget::Setup | zipzi_editor_core::EditTarget::Character
                 );
                 let reason = if blocked {
-                    Some(t!("parameter.keyform_finish_operation").into_owned())
+                    Some(t!("parameter.finish_operation").into_owned())
                 } else if !modeling {
                     Some(t!("parameter.model_tools_only").into_owned())
                 } else {

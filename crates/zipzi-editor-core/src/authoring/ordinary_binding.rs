@@ -156,15 +156,12 @@ impl Document {
             let grids: std::collections::HashSet<_> = view
                 .selected_rows
                 .iter()
-                .map(|&index| view.rows[index].mesh.id.as_str())
+                .map(|&index| view.rows[index].target.id.as_str())
                 .collect();
             targets.retain(|id| !grids.contains(id.as_str()));
             cells = view.selected_cell_edits()?;
             for cell in &cells {
-                self.ensure_editable(&[ObjectRef::new(
-                    ObjectKind::MeshBinding,
-                    &cell.row.binding,
-                )])?;
+                self.ensure_editable(&[cell.row.binding_ref()])?;
             }
         }
 

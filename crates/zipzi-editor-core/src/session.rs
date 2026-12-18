@@ -612,13 +612,6 @@ impl DocumentSession {
             EditorCommand::SetPreviewParameters { values } => self
                 .document
                 .set_preview_parameters_at(&values, parameter_revision),
-            EditorCommand::EditSelectedParameterKeyforms {
-                parameter_id,
-                action,
-            } => self
-                .document
-                .edit_selected_parameter_keyforms(&parameter_id, action)
-                .map(|_| ()),
             EditorCommand::ToggleParameterLink { parameter_id } => self
                 .document
                 .toggle_parameter_link(&parameter_id)

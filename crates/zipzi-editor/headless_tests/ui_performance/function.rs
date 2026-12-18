@@ -226,7 +226,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn parameter_toolbar_completes_interpolated_slice_at_existing_axis_key(cx: &mut TestAppContext) {
+fn parameter_axis_completes_interpolated_slice_at_existing_axis_key(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
     std::fs::write(
@@ -252,14 +252,14 @@ fn parameter_toolbar_completes_interpolated_slice_at_existing_axis_key(cx: &mut 
         let binding = &axis.rows[0].binding;
         w.click(format!("axis-row-{binding}"), cx);
         w.render_frame(cx);
-        assert_ne!(w.find("parameter-add-keyform").disabled(), Some(true));
-        w.click("parameter-add-keyform", cx);
+        assert_ne!(w.find("grid-cell-key").disabled(), Some(true));
+        w.click("grid-cell-key", cx);
         w.render_frame(cx);
         let axis = h.document(cx).parameter_timeline().unwrap();
         assert!(axis.has_keyform(0));
         assert_eq!(axis.rows[0].size, 12);
         assert_eq!(w.find(format!("axis-key-{binding}")).disabled(), Some(true));
-        assert_eq!(w.find("parameter-add-keyform").disabled(), Some(true));
+        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         let preview = axis.removal_at_cursor().unwrap();
         assert_eq!(preview.removed_count(), 4);
@@ -346,7 +346,7 @@ fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContex
         w.render_frame(cx);
         assert_eq!(
             h.editor(cx).workspace_selection(),
-            &[axis.rows[0].mesh.clone()]
+            &[axis.rows[0].target.clone()]
         );
         w.click_with_modifiers(
             row(1),
@@ -394,7 +394,7 @@ fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContex
                 .iter()
                 .any(|k| k.value == 0.5 && k.partial)
         );
-        w.click("parameter-add-keyform", cx);
+        w.click("grid-cell-key", cx);
         w.render_frame(cx);
         let completed = h.document(cx).parameter_timeline().unwrap();
         assert!(completed.has_keyform(0) && completed.has_keyform(1));
@@ -414,7 +414,7 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
     doc.set_preview_parameter(Y, 15.).unwrap();
     doc.open_parameter_timeline(X).unwrap();
     let row = doc.parameter_timeline().unwrap().rows[0].clone();
-    doc.set_objects_locked(&[row.mesh], true).unwrap();
+    doc.set_objects_locked(&[row.target], true).unwrap();
     let history = doc.history_lengths();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
@@ -433,10 +433,7 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         );
         w.click(format!("axis-row-{}", row.binding), cx);
         w.render_frame(cx);
-        assert_eq!(
-            w.find("parameter-delete-all-keyforms").disabled(),
-            Some(true)
-        );
+        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), history);

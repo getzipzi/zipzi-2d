@@ -9,6 +9,9 @@ pub use function_curve::FunctionCurveEdit;
 pub use functions::FunctionTarget;
 #[path = "authoring/grid_cell.rs"]
 mod grid_cell;
+#[path = "authoring/sampling.rs"]
+mod sampling;
+pub use sampling::{SamplingAction, SamplingChange, SamplingPlan, SamplingTarget};
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};

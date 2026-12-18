@@ -98,13 +98,14 @@ impl FunctionEditor {
                     };
                     let _ = widget.update(cx, |this, cx| {
                         this.dismiss_add(w, cx);
-                        this.parameter_removal =
-                            Some(Rc::new(super::parameter_axis::Removal::Disconnect {
+                        this.parameter_review = Some(Rc::new(
+                            super::parameter_axis::ParameterReview::Disconnect {
                                 source,
                                 row: id.clone(),
                                 label: label.clone(),
                                 plan,
-                            }));
+                            },
+                        ));
                         cx.notify();
                     });
                     return;

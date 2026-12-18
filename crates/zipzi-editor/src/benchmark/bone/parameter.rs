@@ -105,11 +105,16 @@ fn prepare_parameter_bound(
     let bound_count = bind_bones.len();
     view.editor
         .execute(EditorCommand::SelectObjects(bind_bones))?;
-    view.editor
-        .execute(EditorCommand::EditSelectedParameterKeyforms {
-            parameter_id: parameter_id.clone(),
-            action: zipzi_editor_core::ParameterKeyformAction::AddEndpointsAndMidpoint,
-        })?;
+    let document = view.editor.active_id().unwrap();
+    view.editor.open_character_axis(document, &parameter_id)?;
+    let doc = view.editor.document().unwrap();
+    let plan = doc.plan_parameter_sampling(
+        doc.parameter_timeline().unwrap().source(),
+        &doc.context().selections,
+        zipzi_editor_core::SamplingAction::Three,
+    )?;
+    view.editor.execute_parameter_sampling(document, &plan)?;
+    view.editor.enter_setup(document)?;
     view.editor
         .execute(EditorCommand::SelectObject(object.clone()))?;
     for (param_val, rot_delta) in [(-1.0f32, -15.0f32), (1.0f32, 15.0f32)] {

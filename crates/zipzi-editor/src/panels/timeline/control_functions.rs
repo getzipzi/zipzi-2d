@@ -41,7 +41,7 @@ impl FunctionEditor {
         let Domain::Control(domain) = axis.domain else {
             return None;
         };
-        let mut bar = super::add::tool_group();
+        let mut bar = super::add::tool_group().child(self.sampling_button(view.source(), true, cx));
         let create = self.owner.clone();
         let create_address = address.clone();
         let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
@@ -88,7 +88,11 @@ impl FunctionEditor {
         let targets = view
             .rows
             .iter()
-            .filter(|row| !row.extracted && selection.contains(&row.mesh))
+            .filter(|row| {
+                row.target.kind == zipzi_editor_core::ObjectKind::Mesh
+                    && !row.extracted
+                    && selection.contains(&row.target)
+            })
             .collect::<Vec<_>>();
         let bindings = targets
             .iter()

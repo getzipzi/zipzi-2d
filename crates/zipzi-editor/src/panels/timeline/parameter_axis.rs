@@ -4,9 +4,7 @@ use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
 use gpui_kit::base::StyledExt as _;
 
-use zipzi_editor_core::{
-    EditorCommand, ObjectKind, ObjectRef, PanelKind, ParameterPreviewInput, ParameterTimeline,
-};
+use zipzi_editor_core::{EditorCommand, PanelKind, ParameterPreviewInput, ParameterTimeline};
 
 impl EditorView {
     pub(crate) fn show_parameter_axis(
@@ -33,7 +31,8 @@ impl EditorView {
     }
 }
 
-pub(super) enum Removal {
+pub(super) enum ParameterReview {
+    Sampling(super::sampling::Sampling),
     Grid(zipzi_editor_core::GridSampleRemoval),
     Disconnect {
         source: zipzi_editor_core::ParameterTimelineSource,
@@ -168,8 +167,7 @@ impl FunctionEditor {
         let locked = |n: usize| {
             let row = &view.rows[n];
             locks.as_ref().is_some_and(|index| {
-                index.is_locked(&row.mesh)
-                    || index.is_locked(&ObjectRef::new(ObjectKind::MeshBinding, &row.binding))
+                index.is_locked(&row.target) || index.is_locked(&row.binding_ref())
             })
         };
         let removal = view.removal_at_cursor().filter(|plan| {
@@ -179,11 +177,12 @@ impl FunctionEditor {
                 && !(0..view.rows.len()).any(|i| view.row_selected(i) && locked(i))
         });
         if self
-            .parameter_removal
+            .parameter_review
             .as_deref()
             .is_some_and(|review| match review {
-                Removal::Grid(plan) => Some(plan) != removal.as_ref(),
-                Removal::Disconnect {
+                ParameterReview::Sampling(s) => s.source != view.source(),
+                ParameterReview::Grid(plan) => Some(plan) != removal.as_ref(),
+                ParameterReview::Disconnect {
                     source, row, label, ..
                 } => {
                     *source != view.source()
@@ -192,7 +191,10 @@ impl FunctionEditor {
                 }
             })
         {
-            self.parameter_removal = None;
+            self.parameter_review = None;
+        }
+        if !view.linked_preview {
+            bar = bar.child(self.sampling_button(view.source(), false, cx));
         }
         if let Some(plan) = removal {
             let title = format!(
@@ -213,7 +215,7 @@ impl FunctionEditor {
                             return;
                         }
                         this.dismiss_add(w, cx);
-                        this.parameter_removal = Some(Rc::new(Removal::Grid(plan.clone())));
+                        this.parameter_review = Some(Rc::new(ParameterReview::Grid(plan.clone())));
                         w.focus(&this.focus, cx);
                         cx.notify();
                     })),
@@ -671,12 +673,12 @@ impl FunctionEditor {
 }
 
 impl FunctionEditor {
-    pub(super) fn dismiss_parameter_removal(
+    pub(super) fn dismiss_parameter_review(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.parameter_removal.take().is_none() {
+        if self.parameter_review.take().is_none() {
             return false;
         }
         window.focus(&self.focus, cx);
@@ -684,11 +686,14 @@ impl FunctionEditor {
         true
     }
 
-    pub(super) fn parameter_removal_strip(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let plan = self.parameter_removal.clone()?;
+    pub(super) fn parameter_review_strip(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let plan = self.parameter_review.clone()?;
         let document = self.target(cx)?.document;
         let (summary, confirm) = match plan.as_ref() {
-            Removal::Grid(plan) => {
+            ParameterReview::Sampling(s) => {
+                return Some(self.sampling_strip(s, &plan, document, cx));
+            }
+            ParameterReview::Grid(plan) => {
                 let changes = plan
                     .changes()
                     .iter()
@@ -703,7 +708,7 @@ impl FunctionEditor {
                 );
                 (summary, t!("timeline.confirm_removal"))
             }
-            Removal::Disconnect { label, .. } => (
+            ParameterReview::Disconnect { label, .. } => (
                 format!("{} · {}", label, t!("timeline.last_property_key")),
                 t!("timeline.disconnect_application"),
             ),
@@ -718,7 +723,7 @@ impl FunctionEditor {
                     compact::header_button(Button::new("grid-remove-cancel"))
                         .label(t!("timeline.cancel_removal"))
                         .on_click(cx.listener(|this, _, w, cx| {
-                            this.dismiss_parameter_removal(w, cx);
+                            this.dismiss_parameter_review(w, cx);
                         })),
                 )
                 .child(
@@ -728,19 +733,20 @@ impl FunctionEditor {
                         .on_click(cx.listener(move |this, _, w, cx| {
                             if !this.allowed(w, cx)
                                 || !this
-                                    .parameter_removal
+                                    .parameter_review
                                     .as_ref()
                                     .is_some_and(|p| Rc::ptr_eq(p, &plan))
                             {
                                 return;
                             }
-                            this.dismiss_parameter_removal(w, cx);
+                            this.dismiss_parameter_review(w, cx);
                             let _ = this.owner.update(cx, |owner, cx| {
                                 let result = match plan.as_ref() {
-                                    Removal::Grid(grid) => {
+                                    ParameterReview::Sampling(_) => return,
+                                    ParameterReview::Grid(grid) => {
                                         owner.editor.remove_grid_sample(document, grid)
                                     }
-                                    Removal::Disconnect {
+                                    ParameterReview::Disconnect {
                                         source, row, plan, ..
                                     } => {
                                         let Some(view) = owner

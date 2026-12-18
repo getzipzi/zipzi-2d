@@ -32,8 +32,8 @@ pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &InspectorTarget) 
     if matches!(source.kind, K::MeshBinding | K::SceneBinding) {
         add(
             b.reference.clone(),
-            Control::AddAxis,
-            Control::AddAxis.label(),
+            Control::PendingAxis,
+            Control::PendingAxis.label(),
         );
         add(
             b.reference.clone(),
@@ -74,16 +74,12 @@ pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &InspectorTarget) 
             Control::Parameter,
             Control::Parameter.label(),
         );
-        add(
-            source.clone(),
-            Control::InsertSample,
-            Control::InsertSample.label(),
-        );
-        add(
-            source.clone(),
-            Control::RemoveAxis,
-            Control::RemoveAxis.label(),
-        );
+        if b.axes
+            .iter()
+            .any(|a| a.id == source.id && !a.parameter_id.is_empty())
+        {
+            add(source.clone(), Control::Samples, Control::Samples.label());
+        }
         for s in b
             .axes
             .iter()
@@ -101,16 +97,14 @@ pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &InspectorTarget) 
             Control::MoveSample,
             Control::MoveSample.label(),
         );
-        add(
-            source.clone(),
-            Control::DeleteSample,
-            Control::DeleteSample.label(),
-        );
         let axis = b
             .axes
             .iter()
             .find(|a| a.samples.iter().any(|s| s.id == source.id))
             .unwrap();
+        if !axis.parameter_id.is_empty() {
+            add(source.clone(), Control::Samples, Control::Samples.label());
+        }
         rows.push(Row::BindingNavigate {
             object: ObjectRef::new(K::BindingAxis, &axis.id),
             label: Control::Parameter.label(),
@@ -131,8 +125,11 @@ impl PropertiesPanel {
         };
         let view = owner.read(cx);
         let context = AuthoringContext::capture(&view.editor);
-        let navigation = matches!(control, Control::Open | Control::Target | Control::Inspect);
-        let deleting = matches!(control, Control::Delete | Control::DeleteSample);
+        let navigation = matches!(
+            control,
+            Control::Open | Control::Target | Control::Inspect | Control::Samples
+        );
+        let deleting = control == Control::Delete;
         let availability = view.editor.document().and_then(|d| {
             if control == Control::Create {
                 d.ordinary_binding_creation_capability(object)

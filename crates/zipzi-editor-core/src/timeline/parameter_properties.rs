@@ -392,7 +392,7 @@ impl ParameterTimeline {
                 self.rows
                     .iter()
                     .find(|r| &r.binding == binding)?
-                    .mesh
+                    .target
                     .clone(),
             ),
             ParameterRowId::Property { .. } => self

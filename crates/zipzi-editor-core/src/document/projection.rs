@@ -363,106 +363,6 @@ impl Document {
         visuals
     }
 
-    pub fn parameter_keyform_availability(
-        &self,
-        parameter_id: &str,
-    ) -> ParameterKeyformAvailability {
-        use crate::ObjectKind::{Bone, Deformer, Mesh, MeshBinding, Part, SceneBinding};
-        use ParameterKeyformAvailability::*;
-        let view = self.view();
-        let model = view.model();
-        let Some(parameter) = model.parameter(parameter_id) else {
-            return SelectParameter;
-        };
-        if parameter.kind != ParameterKind::Normal {
-            return NormalOnly;
-        }
-        let targets = self
-            .context
-            .selections
-            .iter()
-            .filter(|target| matches!(target.kind, Mesh | Deformer | Part | Bone))
-            .collect::<Vec<_>>();
-        if targets.is_empty() {
-            return SelectTarget;
-        }
-
-        let grid = self.keyform_grid_selection(parameter_id);
-        let current = if let Some(axis) = &grid {
-            axis.cursor
-        } else if let Ok(value) = self.keyform_coordinate(model, parameter) {
-            value
-        } else {
-            return Unavailable;
-        };
-        let content = model.content_id();
-        let mut coverage = self.projections.parameter_keyforms.lock().unwrap();
-        if coverage.content != Some(content)
-            || coverage.parameter != parameter_id
-            || !coverage.targets.iter().eq(targets.iter().copied())
-        {
-            let index = view.object_index();
-            let endpoints = [parameter.minimum, parameter.maximum];
-            let midpoint = endpoints[0] + (endpoints[1] - endpoints[0]) / 2.;
-            let mut requires_review = false;
-            let axes: Vec<_> = targets
-                .iter()
-                .map(|&target| {
-                    index
-                        .bindings
-                        .iter()
-                        .find(|binding| {
-                            !binding.blend
-                                && matches!(binding.reference.kind, MeshBinding | SceneBinding)
-                                && &binding.target == target
-                        })
-                        .and_then(|binding| {
-                            let axis = binding
-                                .axes
-                                .iter()
-                                .find(|axis| axis.parameter_id == parameter_id)?;
-                            requires_review |= binding.axes.len() > 1 || axis.keys.len() == 1;
-                            Some(axis)
-                        })
-                        .map(|axis| axis.keys.clone())
-                })
-                .collect();
-            *coverage = KeyformCoverage {
-                content: Some(content),
-                parameter: parameter_id.to_owned(),
-                targets: targets.into_iter().cloned().collect(),
-                requires_review,
-                endpoints_present: axes.iter().all(|axis| {
-                    axis.as_ref()
-                        .is_some_and(|keys| endpoints.iter().all(|key| keys.contains(key)))
-                }),
-                midpoints_present: axes
-                    .iter()
-                    .all(|axis| axis.as_ref().is_some_and(|keys| keys.contains(&midpoint))),
-                axes,
-            };
-        }
-        let covered = coverage
-            .axes
-            .iter()
-            .filter(|axis| axis.as_ref().is_some_and(|keys| keys.contains(&current)))
-            .count();
-        Actions {
-            add_current: grid
-                .as_ref()
-                .map_or(covered != coverage.axes.len(), |view| {
-                    view.missing_selected_rows().next().is_some()
-                        || (view.selected_rows.len() < coverage.axes.len()
-                            && covered != coverage.axes.len())
-                }),
-            delete_current: covered != 0 && !coverage.requires_review,
-            requires_review: coverage.requires_review,
-            add_endpoints: !coverage.endpoints_present,
-            add_three: !(coverage.endpoints_present && coverage.midpoints_present),
-            delete_all: !coverage.requires_review && coverage.axes.iter().any(Option::is_some),
-        }
-    }
-
     pub fn part_tree(&self) -> Vec<TreeNode> {
         self.structure_tree(HierarchyKind::Part)
     }
@@ -476,32 +376,6 @@ impl Document {
     pub fn structure_tree(&self, hierarchy: HierarchyKind) -> Vec<TreeNode> {
         self.view().structure_tree(hierarchy)
     }
-}
-
-pub enum ParameterKeyformAvailability {
-    Unavailable,
-    SelectParameter,
-    NormalOnly,
-    SelectTarget,
-    Actions {
-        add_current: bool,
-        delete_current: bool,
-        requires_review: bool,
-        add_endpoints: bool,
-        add_three: bool,
-        delete_all: bool,
-    },
-}
-
-#[derive(Default)]
-pub(super) struct KeyformCoverage {
-    content: Option<ContentId>,
-    parameter: String,
-    targets: Vec<crate::ObjectRef>,
-    axes: Vec<Option<Vec<f32>>>,
-    requires_review: bool,
-    endpoints_present: bool,
-    midpoints_present: bool,
 }
 
 #[derive(Default)]

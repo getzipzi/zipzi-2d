@@ -168,7 +168,7 @@ impl FunctionEditor {
                     };
                     Some(picker)
                 };
-                this.parameter_removal = None;
+                this.parameter_review = None;
                 this.call_form = None;
                 this.link_form = None;
                 this.output_form = None;

@@ -33,9 +33,7 @@ fn modeling_bone_setup_properties_x_scrub_keeps_unrelated_views_retained(cx: &mu
 
 fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{
-        EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope,
-    };
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction};
 
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter_id = document.parameters()[0].id.clone();
@@ -77,11 +75,16 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         view.editor
             .inspect_authoring_object(doc_id, bone_obj.clone())
             .unwrap();
+        let doc = view.editor.document().unwrap();
+        let plan = doc
+            .plan_parameter_sampling(
+                doc.parameter_timeline().unwrap().source(),
+                &doc.context().selections,
+                SamplingAction::Three,
+            )
+            .unwrap();
         view.editor
-            .execute(EditorCommand::EditSelectedParameterKeyforms {
-                parameter_id: parameter_id.clone(),
-                action: ParameterKeyformAction::AddEndpointsAndMidpoint,
-            })
+            .execute_parameter_sampling(doc_id, &plan)
             .unwrap();
         view.editor
             .execute(EditorCommand::SetPreviewParameter {

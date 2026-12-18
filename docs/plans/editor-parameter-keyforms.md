@@ -20,7 +20,9 @@
 下文的属性对照以设计基线为准。已交付的变化按阶段记录在这里。
 
 - **阶段 0**（`5fd21776d`）完成能力、场景、测试与样例改名。保留工程 v53，未引入中间格式。原生往返、历史导入、Local 和 Connected 均已覆盖。原有发梢轨迹严格对比在 Apple Silicon 的第 3 个样本有浮点差异，已用改名前的代码与样例复现，未重录或放宽断言。
-- **阶段 1** 在同一条参数轴上显示可直接寻址的参数联动、骨骼旋转、约束输入曲线及 Mesh 形态表。两页共用搜索添加区域。已有映射保留独立的来源与编辑路径。用 [Editor Core 混选测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs) 和 [真实 UI 场景](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 验证行选区、过滤、标签切换、重复 K 和一次撤销。曲线插入复用[区间拆分](../../crates/zipzi-core/src/curve/editing.rs)，自动平滑会改变原曲线时拒绝写入。二维盘按绑定匹配，移除水平轴采样前显示每行的格数变化。
+- **阶段 1**（`1692e416d`）在同一条参数轴上显示可直接寻址的参数联动、骨骼旋转、约束输入曲线及 Mesh 形态表。两页共用搜索添加区域。已有映射保留独立的来源与编辑路径。用 [Editor Core 混选测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs) 和 [真实 UI 场景](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 验证行选区、过滤、标签切换、重复 K 和一次撤销。曲线插入复用[区间拆分](../../crates/zipzi-core/src/curve/editing.rs)，自动平滑会改变原曲线时拒绝写入。二维盘按绑定匹配，移除水平轴采样前显示每行的格数变化。
+
+- **阶段 2** [普通形态行](../../crates/zipzi-editor-core/src/timeline/function_view.rs)覆盖 Mesh、Warp、Rotation Deformer、Bone 和 Part。通过[采样预览](../../crates/zipzi-editor/src/panels/timeline/sampling.rs)逐对象勾选，检查新建绑定、加轴、补点或降维的格数，确认时发布同一份[草稿](../../crates/zipzi-editor-core/src/authoring/sampling.rs)。保留当前切片要求每个目标都已有该样本，重采样则按各表范围截取当前值。最后一个采样只能走降维。绑定管理保留空绑定、未配置轴、改值和删除整个绑定，已配置轴及其样本可直接跳到参数页。
 
 ## 操作示例
 
@@ -249,14 +251,14 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 ### 旧工具栏何时退出
 
-[当前五个按钮](../../crates/zipzi-editor/src/panels/parameters.rs)还覆盖未绑定对象和批量预设。[编辑器命令](../../crates/zipzi-editor-core/src/authoring/ordinary_binding.rs)与 [SDK 的普通形态操作](../../crates/zipzi-sdk/src/authoring/commands/parameter_keyforms.rs)支持 Normal 参数下的 Mesh、Warp、Rotation Deformer、Bone 和 Part。以下能力在参数页验收通过后即可移除旧入口，无需等待所有新增属性完成。
+[参数面板](../../crates/zipzi-editor/src/panels/parameters.rs)已移除五个模型打键按钮。未绑定对象和批量预设由参数页承接。[编辑器命令](../../crates/zipzi-editor-core/src/authoring/ordinary_binding.rs)与 [SDK 的普通形态操作](../../crates/zipzi-sdk/src/authoring/commands/parameter_keyforms.rs)支持 Normal 参数下的 Mesh、Warp、Rotation Deformer、Bone 和 Part。以下是阶段 2 的对应入口。
 
 | 现有能力 | 参数页入口及迁移条件 |
 | --- | --- |
 | 添加当前 | 已有绑定在普通形态行按 K。未绑定对象用「＋ 添加 → 普通形态」，明确选择「新建绑定」或「为已有表增加当前轴」，预览格数和首次采样后一次提交 |
 | 添加两点 | 「采样 → 补两端」，按参数范围只补当前轴的缺失端点。首次绑定时可直接选此预设 |
 | 添加三点 | 「采样 → 补两端和中点」，中点为范围中点。保留已有点及内容，不额外插入游标值 |
-| 删除当前 | 「采样 → 移除指定值」，展示完整切片影响。替换前，旧入口也须使用相同影响预览或引导到绑定管理 |
+| 删除当前 | 选中普通形态行，点轴工具栏的「移除采样」，展示完整切片影响 |
 | 删除全部 | 「采样 → 从所选绑定移除当前轴」，给出降维策略和后果。旧行为按当前值在有效范围内重采样，保留该选项 |
 
 混选已绑定和未绑定对象时，添加区可显式勾选两组并一次提交，K 只操作所选已有行。原 Keyforms 面板保留查看组合和定位功能，绑定管理中的同类增删定位到参数页。同步移除标题栏五个按钮、快捷事件及旧提示，重新计算最小宽度，更新中英日文案、工作流和相关测试。SDK 的显式编辑能力继续保留。
@@ -292,7 +294,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | --- | --- | --- |
 | 0　清理计划代号（已完成） | 按[命名与工程版本](#命名与工程版本)同步更新代码、能力名、测试和样例引用 | 旧代号退出代码和可执行入口。客户端和 Runtime 使用同一套能力名，当前工程只按 v53 的单一布局读写 |
 | 1　统一属性行（已完成） | 共用候选查询、来源地址、行选区、搜索和添加区域。先接已有的参数联动、旋转、五种约束输入、映射和 Mesh 普通形态。优先修正多维删除、坐标与图例 | 在同一个参数页能看见独立曲线和普通形态。K 只补明确选中的行，混选一次撤销。Motion 原有写入、调用和隔离不回退 |
-| 2　完成普通形态迁移 | 将 [Mesh 专用行](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)扩展到其他普通绑定，完成首次绑定、批量预设、降维和影响预览 | 通过[旧工具栏的五项等价检查](#旧工具栏何时退出)后切换入口 |
+| 2　完成普通形态迁移（已完成） | 将 [普通形态行](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)扩展到其他普通绑定，完成首次绑定、批量预设、降维和影响预览 | 通过[旧工具栏的五项等价检查](#旧工具栏何时退出)后切换入口 |
 | 3　验证同对象独立键 | 用一根骨骼的 Rotation 和 X 打通首键、移动、删除、断开、追踪、保存和重开。再覆盖 Y、缩放和剪切 | 七个通道各自持有键。分别检查有无 BoneGrid、基础缩放为零、共享源、叠加 Motion 和约束后的结果 |
 | 4　补外观和几何目标 | 以 Mesh Opacity 为首个两页都缺少的标量目标，先验收独立打键，再增加颜色及几何专用参数表 | 同一 Mesh 的 Opacity、Deform 和普通形态可以拥有三套不同的采样。断开任一独立属性后其他来源不变 |
 | 5　逐类补齐 | 依次扩展约束和 Slot 颜色、直接离散键、排序及特殊形态。Model 效果组和虚拟 Pose 先确定读取位置再开放 | 每类通过目标校验、源追踪、跨入口结果一致、导出预检和重开测试。事件和 Physics Reset 保持时间语义 |

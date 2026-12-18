@@ -20,12 +20,10 @@ pub(crate) enum Control {
     Inspect,
     Open,
     Target,
-    AddAxis,
+    PendingAxis,
     Parameter,
-    InsertSample,
+    Samples,
     MoveSample,
-    DeleteSample,
-    RemoveAxis,
     Delete,
     PartDrawOrder,
 }
@@ -36,12 +34,10 @@ impl Control {
             Self::Inspect => "inspect",
             Self::Open => "open",
             Self::Target => "target",
-            Self::AddAxis => "add_axis",
+            Self::PendingAxis => "pending_axis",
             Self::Parameter => "parameter",
-            Self::InsertSample => "insert_sample",
+            Self::Samples => "samples",
             Self::MoveSample => "move_sample",
-            Self::DeleteSample => "delete_sample",
-            Self::RemoveAxis => "remove_axis",
             Self::Delete => "delete",
             Self::PartDrawOrder => "part_draw_order",
         }
@@ -51,16 +47,12 @@ impl Control {
         t!(&key).into()
     }
     fn parameter(self) -> bool {
-        matches!(self, Self::AddAxis | Self::Parameter)
+        self == Self::Parameter
     }
     fn number(self) -> bool {
         matches!(
             self,
-            Self::Parameter
-                | Self::InsertSample
-                | Self::MoveSample
-                | Self::RemoveAxis
-                | Self::PartDrawOrder
+            Self::Parameter | Self::MoveSample | Self::PartDrawOrder
         )
     }
 }
@@ -73,7 +65,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(control, Control::Delete | Control::DeleteSample) {
+        if control == Control::Delete {
             self.run_object_deletion(context, &[source], window, cx);
             return;
         }
@@ -98,6 +90,41 @@ impl EditorView {
             if control == Control::Inspect {
                 self.editor
                     .inspect_authoring_object(context.editing.document, source)?;
+                self.redraw(cx);
+            } else if control == Control::Samples {
+                let document = context.editing.document;
+                let binding = self
+                    .editor
+                    .document()
+                    .unwrap()
+                    .ordinary_binding(&source)
+                    .ok_or_else(|| anyhow::anyhow!(t!("authoring.animation_stale")))?;
+                let axis = binding
+                    .axes
+                    .iter()
+                    .find(|a| {
+                        !a.parameter_id.is_empty()
+                            && (a.id == source.id || a.samples.iter().any(|s| s.id == source.id))
+                    })
+                    .ok_or_else(|| anyhow::anyhow!(t!("binding.choose_parameter")))?;
+                self.editor
+                    .open_character_axis(document, &axis.parameter_id)?;
+                let view = self
+                    .editor
+                    .document()
+                    .unwrap()
+                    .parameter_timeline()
+                    .unwrap();
+                self.editor.select_parameter_row(
+                    document,
+                    view.source(),
+                    zipzi_editor_core::ParameterRowId::Grid(binding.reference.id),
+                    false,
+                )?;
+                if let Some(sample) = axis.samples.iter().find(|s| s.id == source.id) {
+                    self.editor.locate_function_input(document, sample.value)?;
+                }
+                self.show_panel(zipzi_editor_core::PanelKind::FunctionEditor, window, cx);
                 self.redraw(cx);
             } else if matches!(control, Control::Open | Control::Target) {
                 let b = self
@@ -239,27 +266,18 @@ impl BindingDialog {
         };
         let source = self.source.clone();
         Ok(match self.control {
-            Control::AddAxis => A::AddAxis {
+            Control::PendingAxis => A::AddAxis {
                 binding: source,
-                parameter: parameter()?,
+                parameter: String::new(),
             },
             Control::Parameter => A::SetParameter {
                 axis: source,
                 parameter: parameter()?,
                 reduction: Some(number()?),
             },
-            Control::InsertSample => A::InsertSample {
-                axis: source,
-                value: number()?,
-            },
             Control::MoveSample => A::MoveSample {
                 sample: source,
                 value: number()?,
-            },
-            Control::DeleteSample => A::DeleteSample(source),
-            Control::RemoveAxis => A::RemoveAxis {
-                axis: source,
-                reduction: Some(number()?),
             },
             Control::Delete => A::Delete(source),
             Control::PartDrawOrder => A::PartDrawOrder {
@@ -480,7 +498,7 @@ impl BindingDialog {
             }
         });
         let focus = view.read(cx).dialog.cancel_focus.clone();
-        if matches!(control, Control::Delete | Control::DeleteSample) {
+        if control == Control::Delete {
             view.update(cx, |v, cx| v.review(cx));
         }
         form_dialog::open(
@@ -553,15 +571,13 @@ impl Render for BindingDialog {
                 );
         }
         if self.control.number() {
-            let label = t!(
-                if matches!(self.control, Control::RemoveAxis | Control::Parameter) {
-                    "binding.reduction"
-                } else if self.control == Control::PartDrawOrder {
-                    "properties.draw_order"
-                } else {
-                    "binding.value"
-                }
-            );
+            let label = t!(if self.control == Control::Parameter {
+                "binding.reduction"
+            } else if self.control == Control::PartDrawOrder {
+                "properties.draw_order"
+            } else {
+                "binding.value"
+            });
             body = body
                 .child(div().child(label.clone()))
                 .child(SlideNumberInput::text_field(

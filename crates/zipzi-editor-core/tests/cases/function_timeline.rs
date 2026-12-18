@@ -58,7 +58,7 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     let before = original.mesh_grid(id).unwrap();
     doc.open_parameter_timeline(X)?;
     let x = doc.parameter_timeline().unwrap();
-    let target = x.rows[0].mesh.clone();
+    let target = x.rows[0].target.clone();
     assert_eq!(x.value_at(0.25), -15.);
     assert_eq!(x.value_at(0.751), 15.06);
     assert!(!x.interpolated_slice(0));
@@ -335,7 +335,7 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
     let view = doc.parameter_timeline().unwrap();
     assert!(view.isolated);
     assert_eq!((view.input_cursor, view.cursor), (0.5, 0.3));
-    let mesh = view.rows[0].mesh.clone();
+    let mesh = view.rows[0].target.clone();
     doc.select_object(mesh.clone())?;
     let original = doc.snapshot()?.runtime_frame;
     doc.set_linked_preview(true)?;
@@ -384,11 +384,9 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
         0.3
     );
     assert!(editor.write_grid_cell(id, &cell, None).is_err());
-    assert!(!editor.parameter_keyforms_editable());
+    assert!(editor.document().unwrap().sampling_targets().is_empty());
     editor.enter_setup(id)?;
-    assert!(editor.parameter_keyforms_editable());
     editor.resume_function(id)?;
-    assert!(editor.parameter_keyforms_editable());
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         editor
@@ -417,18 +415,10 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
     let model = doc.skeletal_document();
     let binding = model.binding(&model.binding_order()[0]).unwrap();
     doc.select_object(ObjectRef::new(ObjectKind::Mesh, &binding.mesh_id))?;
-    assert!(matches!(
-        doc.parameter_keyform_availability(&eye),
-        ParameterKeyformAvailability::Actions {
-            add_current: true,
-            delete_current: false,
-            ..
-        }
-    ));
     doc.open_parameter_timeline(&eye)?;
     let view = doc.parameter_timeline().unwrap();
     assert_eq!((view.input_cursor, view.cursor), (1., 0.6));
-    let mesh = &view.rows[0].mesh;
+    let mesh = &view.rows[0].target;
     assert_eq!(doc.property_scope(mesh), PropertyScope::Interpolated);
     doc.select_object(mesh.clone())?;
     doc.edit_selected_parameter_keyforms(&eye, ParameterKeyformAction::AddCurrent)?;
@@ -1288,7 +1278,7 @@ fn caller_return_is_scoped_to_the_drilled_tab_and_restores_its_camera() -> anyho
 fn mesh_cell_rejects_a_changed_selection_even_with_the_same_primary() -> anyhow::Result<()> {
     let (mut doc, _dir) = open("face")?;
     doc.open_parameter_timeline(X)?;
-    let mesh = doc.parameter_timeline().unwrap().rows[0].mesh.clone();
+    let mesh = doc.parameter_timeline().unwrap().rows[0].target.clone();
     doc.select_object(mesh.clone())?;
     doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
     let view = doc.parameter_timeline().unwrap();
@@ -1303,7 +1293,7 @@ fn mesh_cell_rejects_a_changed_selection_even_with_the_same_primary() -> anyhow:
 }
 
 #[test]
-fn parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope() -> anyhow::Result<()> {
+fn parameter_row_shortcut_and_sampling_respect_mixed_selection_scope() -> anyhow::Result<()> {
     let (doc, _assets) = support::sample_document_with_bound_and_unbound_layers()?;
     let parameter = doc.parameters()[0].id.clone();
     let meshes = doc
@@ -1331,10 +1321,19 @@ fn parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope() -> anyhow:
     editor.execute(EditorCommand::Undo)?;
     assert!(!axis(&editor).has_keyform(0));
 
-    editor.execute(EditorCommand::EditSelectedParameterKeyforms {
-        parameter_id: parameter,
-        action: ParameterKeyformAction::AddCurrent,
-    })?;
+    let doc = editor.document().unwrap();
+    let targets = doc.context().selections.clone();
+    let plan =
+        doc.plan_parameter_sampling(axis(&editor).source(), &targets, SamplingAction::Current)?;
+    assert_eq!(plan.changes().len(), 2);
+    assert!(
+        plan.changes()
+            .iter()
+            .any(|c| c.row.binding.is_none() && c.after == 1)
+    );
+    assert_eq!(doc.history_lengths(), (0, 1));
+    editor.execute_parameter_sampling(id, &plan)?;
+    assert!(editor.execute_parameter_sampling(id, &plan).is_err());
     let keyed = axis(&editor);
     assert_eq!(keyed.rows.len(), 2);
     assert!(keyed.has_keyform(0) && keyed.has_keyform(1));
@@ -1351,7 +1350,7 @@ fn pad_keys_follow_real_slices_after_insert_and_undo() -> anyhow::Result<()> {
     let (mut doc, _dir) = open("face")?;
     doc.open_parameter_timeline(X)?;
     let x = doc.parameter_timeline().unwrap();
-    doc.select_object(x.rows[0].mesh.clone())?;
+    doc.select_object(x.rows[0].target.clone())?;
     let points = |doc: &Document| {
         let visuals = doc.parameter_visuals();
         visuals[X].joint_keys(&visuals[Y])
@@ -1543,5 +1542,146 @@ fn unrelated_axes_have_no_joint_grid_markers() -> anyhow::Result<()> {
     let points = doc.parameter_visuals();
     assert!(!points[&x].keys.is_empty() && !points[&y].keys.is_empty());
     assert!(points[&x].joint_keys(&points[&y]).is_empty());
+    Ok(())
+}
+
+#[test]
+fn ordinary_shape_sampling_reviews_scene_grids_and_reduces_only_the_chosen_axis()
+-> anyhow::Result<()> {
+    let (mut doc, _assets) = support::sample_document_with_scene_objects()?;
+    let mut create = |name: &str| {
+        doc.create_parameter(ParameterDraft {
+            name: name.into(),
+            runtime_id: name.into(),
+            minimum: -1.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+    };
+    let x = create("Horizontal")?;
+    let y = create("Vertical")?;
+    let targets = vec![
+        support::object(ObjectKind::Deformer, 501),
+        support::object(ObjectKind::Deformer, 502),
+        support::object(ObjectKind::Part, 102),
+    ];
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &x)?;
+    editor.execute(EditorCommand::SelectObjects(targets.clone()))?;
+    editor.locate_function_input(id, 0.25)?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let plan = |e: &Editor, action| {
+        e.document()
+            .unwrap()
+            .plan_parameter_sampling(axis(e).source(), &targets, action)
+    };
+    let history = editor.document().unwrap().history_lengths();
+    let preview = plan(&editor, SamplingAction::Endpoints)?;
+    assert!(
+        preview
+            .changes()
+            .iter()
+            .all(|c| c.row.binding.is_none() && c.after == 2 && c.values == [-1., 1.])
+    );
+    drop(preview);
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    let stale = plan(&editor, SamplingAction::Endpoints)?;
+    editor.execute(EditorCommand::SelectObject(targets[0].clone()))?;
+    assert!(editor.execute_parameter_sampling(id, &stale).is_err());
+    editor.execute(EditorCommand::SelectObjects(targets.clone()))?;
+    editor.execute_parameter_sampling(id, &plan(&editor, SamplingAction::Endpoints)?)?;
+    assert_eq!(axis(&editor).rows.len(), 3);
+    assert!(axis(&editor).rows.iter().all(|r| r.size == 2));
+    editor.key_parameter_rows(id, axis(&editor).source())?;
+    assert!(
+        axis(&editor)
+            .rows
+            .iter()
+            .all(|r| r.axes[0].keys == [-1., 0.25, 1.])
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert!(axis(&editor).rows.iter().all(|r| r.size == 2));
+    editor.open_character_axis(id, &y)?;
+    editor.locate_function_input(id, 0.5)?;
+    let add = plan(&editor, SamplingAction::Three)?;
+    assert!(add.changes().iter().all(|c| c.row.binding.is_some()
+        && c.row.samples.is_empty()
+        && c.row.before == 2
+        && c.after == 6));
+    editor.execute_parameter_sampling(id, &add)?;
+    assert!(
+        axis(&editor)
+            .rows
+            .iter()
+            .all(|r| r.axes[r.horizontal].keys == [-1., 0., 1.])
+    );
+    assert!(plan(&editor, SamplingAction::KeepSlice).is_err());
+    let reduce = plan(&editor, SamplingAction::Resample)?;
+    assert!(
+        reduce
+            .changes()
+            .iter()
+            .all(|c| c.row.before == 6 && c.after == 2 && c.values == [0.5])
+    );
+    editor.execute_parameter_sampling(id, &reduce)?;
+    assert!(axis(&editor).rows.is_empty());
+    editor.execute(EditorCommand::Undo)?;
+    editor.locate_function_input(id, 0.)?;
+    editor.execute_parameter_sampling(id, &plan(&editor, SamplingAction::KeepSlice)?)?;
+    editor.open_character_axis(id, &x)?;
+    assert!(
+        axis(&editor)
+            .rows
+            .iter()
+            .all(|r| r.size == 2 && r.axes.len() == 1)
+    );
+    Ok(())
+}
+
+#[test]
+fn ordinary_bone_shapes_support_presets_and_explicit_row_keying() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("slider.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )?;
+    let mut doc = Document::open(&path)?;
+    let bone = ObjectRef::new(ObjectKind::Bone, &doc.skeletal_document().bone_order()[0]);
+    let parameter = doc.create_parameter(ParameterDraft {
+        runtime_id: "NewAxis".into(),
+        name: "NewAxis".into(),
+        minimum: -1.,
+        maximum: 1.,
+        default_value: 0.,
+        ..Default::default()
+    })?;
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &parameter)?;
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let plan = editor.document().unwrap().plan_parameter_sampling(
+        axis(&editor).source(),
+        std::slice::from_ref(&bone),
+        SamplingAction::Endpoints,
+    )?;
+    editor.execute_parameter_sampling(id, &plan)?;
+    let view = axis(&editor);
+    assert_eq!(view.rows[0].target, bone);
+    editor.select_parameter_row(
+        id,
+        view.source(),
+        ParameterRowId::Grid(view.rows[0].binding.clone()),
+        false,
+    )?;
+    let view = axis(&editor);
+    assert!(!view.has_keyform(0));
+    editor.key_parameter_rows(id, view.source())?;
+    assert!(axis(&editor).has_keyform(0));
+    editor.execute(EditorCommand::Undo)?;
+    assert!(!axis(&editor).has_keyform(0));
     Ok(())
 }

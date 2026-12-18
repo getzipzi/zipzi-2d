@@ -21,7 +21,7 @@ fn modeling_bone_keyform_moves_refresh_properties(cx: &mut TestAppContext) {
 fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     use std::{cell::Cell, rc::Rc};
     use zipzi_editor_core::{
-        EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope, property::bone,
+        EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction, property::bone,
     };
 
     let (document, assets) = document_fixture::animation_document().unwrap();
@@ -61,11 +61,16 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             view.editor
                 .inspect_authoring_object(document, ObjectRef::new(ObjectKind::Bone, &bone_id))
                 .unwrap();
+            let doc = view.editor.document().unwrap();
+            let plan = doc
+                .plan_parameter_sampling(
+                    doc.parameter_timeline().unwrap().source(),
+                    &doc.context().selections,
+                    SamplingAction::Three,
+                )
+                .unwrap();
             view.editor
-                .execute(EditorCommand::EditSelectedParameterKeyforms {
-                    parameter_id,
-                    action: ParameterKeyformAction::AddEndpointsAndMidpoint,
-                })
+                .execute_parameter_sampling(document, &plan)
                 .unwrap();
         }
         view.presentation.requests = Some(crate::preview::RequestSender::deferred());

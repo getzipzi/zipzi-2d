@@ -35,12 +35,12 @@ struct GridRows {
     properties: Arc<[super::ParameterPropertyRow]>,
     revision: u64,
     rows: Arc<[GridRow]>,
-    by_mesh: HashMap<String, Vec<usize>>,
+    by_target: HashMap<ObjectRef, Vec<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridRow {
-    pub mesh: ObjectRef,
+    pub target: ObjectRef,
     pub label: String,
     pub binding: String,
     pub extracted: bool,
@@ -50,6 +50,95 @@ pub struct GridRow {
     pub axes: Vec<BindingAxis>,
     pub horizontal: usize,
     pub size: usize,
+}
+
+impl GridRow {
+    pub fn binding_ref(&self) -> ObjectRef {
+        ObjectRef::new(
+            if self.target.kind == ObjectKind::Mesh {
+                ObjectKind::MeshBinding
+            } else {
+                ObjectKind::SceneBinding
+            },
+            &self.binding,
+        )
+    }
+}
+
+/// Borrow only the addressing metadata. Keep the typed shape payload with
+/// the model, including when checking a freshly resampled cell in a draft.
+pub(crate) struct OrdinaryGridSource<'a> {
+    pub call: &'a zipzi_core::function::Call,
+    pub output: &'a str,
+    pub size: usize,
+    pub slot: Option<usize>,
+}
+
+impl<'a> OrdinaryGridSource<'a> {
+    pub fn resolve(
+        model: &'a zipzi_core::state::DocumentState,
+        binding: &ObjectRef,
+        samples: Option<&BTreeMap<String, String>>,
+    ) -> Option<Self> {
+        use zipzi_core::state::SceneFunction;
+        fn from_table<'a>(
+            call: &'a zipzi_core::function::Call,
+            output: &'a str,
+            table: &'a zipzi_core::function::Grid<impl zipzi_core::function::GridRow>,
+            samples: Option<&BTreeMap<String, String>>,
+        ) -> Option<OrdinaryGridSource<'a>> {
+            let slot = samples
+                .map(|address| {
+                    zipzi_core::function::GridLayout::new(&table.axes).resolve(address, &table.rows)
+                })
+                .transpose()
+                .ok()?;
+            Some(OrdinaryGridSource {
+                call,
+                output,
+                size: table.rows.len(),
+                slot,
+            })
+        }
+        match binding.kind {
+            ObjectKind::MeshBinding => {
+                let f = model.mesh_grid(&binding.id)?;
+                from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                )
+            }
+            ObjectKind::SceneBinding => match model.scene_function(&binding.id)? {
+                SceneFunction::Part(f) => from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                ),
+                SceneFunction::Warp(f) => from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                ),
+                SceneFunction::Rotation(f) => from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                ),
+                SceneFunction::Bone(f) => from_table(
+                    &f.call,
+                    &f.definition.output_id,
+                    &f.definition.table,
+                    samples,
+                ),
+            },
+            _ => None,
+        }
+    }
 }
 
 /// Capture the stored identity where available and reserve new sample IDs
@@ -346,11 +435,13 @@ impl Document {
             .as_ref()
             .is_none_or(|cached| cached.revision != source.version.revision)
         {
-            let rows = model
-                .binding_order()
+            let index = snapshot.object_index();
+            let rows = index
+                .bindings
                 .iter()
-                .filter_map(|id| {
-                    let source = model.mesh_grid(id)?;
+                .filter_map(|binding| {
+                    let id = &binding.reference.id;
+                    let source = OrdinaryGridSource::resolve(model, &binding.reference, None)?;
                     if !source
                         .call
                         .arguments
@@ -359,7 +450,6 @@ impl Document {
                     {
                         return None;
                     }
-                    let binding = model.binding(id)?;
                     // The native projection preserves the grid for its owning
                     // tools. A remapped or fixed input isn't that grid's axis.
                     let mut extracted = false;
@@ -390,24 +480,23 @@ impl Document {
                     let horizontal = axes
                         .iter()
                         .position(|a| a.parameter_id == session.parameter)?;
-                    let mesh = model.mesh(&binding.mesh_id)?;
                     Some(GridRow {
-                        mesh: ObjectRef::new(ObjectKind::Mesh, &mesh.id),
-                        label: mesh.name.clone(),
+                        target: binding.target.clone(),
+                        label: index.name(&binding.target).to_owned(),
                         binding: id.clone(),
                         extracted,
                         call: source.call.id.clone(),
                         definition: source.call.function_id.clone(),
-                        output: source.definition.output_id.clone(),
+                        output: source.output.to_owned(),
                         axes,
                         horizontal,
-                        size: source.definition.table.rows.len(),
+                        size: source.size,
                     })
                 })
                 .collect::<Vec<_>>();
-            let mut by_mesh = HashMap::<String, Vec<usize>>::new();
+            let mut by_target = HashMap::<ObjectRef, Vec<usize>>::new();
             for (index, row) in rows.iter().enumerate() {
-                by_mesh.entry(row.mesh.id.clone()).or_default().push(index);
+                by_target.entry(row.target.clone()).or_default().push(index);
             }
             *cache = Some(GridRows {
                 properties: super::parameter_properties::projected_properties(
@@ -417,7 +506,7 @@ impl Document {
                 .into(),
                 revision: source.version.revision,
                 rows: rows.into(),
-                by_mesh,
+                by_target,
             });
         }
         let cached = cache.as_ref()?;
@@ -425,17 +514,24 @@ impl Document {
         let selection = &self.context().selections;
         let mut selected_rows: Vec<_> = selection
             .iter()
-            .filter(|mesh| mesh.kind == ObjectKind::Mesh)
-            .filter_map(|mesh| {
-                // Multiple rows for one mesh require an explicit binding.
-                match cached.by_mesh.get(&mesh.id)?.as_slice() {
+            .filter_map(|target| {
+                // Selecting a bone with independent curves cannot implicitly key its pose.
+                if cached
+                    .properties
+                    .iter()
+                    .any(|p| p.property.channel.object().as_ref() == Some(target))
+                {
+                    return None;
+                }
+                // Multiple rows for one object require an explicit binding.
+                match cached.by_target.get(target)?.as_slice() {
                     [index] => Some(*index),
                     indices => {
                         let binding = self.context().active_binding.as_ref()?;
-                        indices.iter().copied().find(|&index| {
-                            binding.kind == ObjectKind::MeshBinding
-                                && rows[index].binding == binding.id
-                        })
+                        indices
+                            .iter()
+                            .copied()
+                            .find(|&index| rows[index].binding_ref() == *binding)
                     }
                 }
             })
@@ -578,8 +674,8 @@ impl ParameterTimeline {
                 }
                 let sample = axis.samples.iter().find(|s| s.value == self.cursor)?;
                 Some(GridSampleChange {
-                    target: row.mesh.clone(),
-                    binding: ObjectRef::new(ObjectKind::MeshBinding, &row.binding),
+                    target: row.target.clone(),
+                    binding: row.binding_ref(),
                     sample: sample.id.clone(),
                     label: row.label.clone(),
                     before: row.size,

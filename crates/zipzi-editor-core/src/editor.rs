@@ -131,10 +131,6 @@ pub enum EditorCommand {
     SetPreviewParameters {
         values: Vec<(String, f32)>,
     },
-    EditSelectedParameterKeyforms {
-        parameter_id: String,
-        action: crate::ParameterKeyformAction,
-    },
     ToggleParameterLink {
         parameter_id: String,
     },
@@ -268,7 +264,6 @@ impl EditorCommand {
                 ..ACTIVE
             },
             SetObjectProperty { .. }
-            | EditSelectedParameterKeyforms { .. }
             | ToggleWeightBinding
             | StartWeightIslandBinding
             | PruneBoneWeights { .. }

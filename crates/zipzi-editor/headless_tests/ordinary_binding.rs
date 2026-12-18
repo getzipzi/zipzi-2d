@@ -71,17 +71,52 @@ fn create(h: &Harness, cx: &mut TestAppContext) -> R {
     b
 }
 fn add_axis(h: &Harness, b: &R, cx: &mut TestAppContext) -> R {
-    run(h, b.clone(), Control::AddAxis, cx);
-    let name = h.view.read_with(cx, |v, _| {
-        v.editor.document().unwrap().parameters()[0].name.clone()
+    h.update_view(cx, |v, window, cx| {
+        let doc = v.editor.document().unwrap();
+        let plan = doc
+            .plan_ordinary_binding(&A::AddAxis {
+                binding: b.clone(),
+                parameter: doc.parameters()[0].id.clone(),
+            })
+            .unwrap();
+        let id = v.editor.active_id().unwrap();
+        v.editor.execute_ordinary_binding(id, &plan).unwrap();
+        v.show_object_properties(id, plan.selection.clone(), window, cx)
+            .unwrap();
+        v.redraw(cx);
     });
-    choose(h, &name, cx);
-    click(h, "binding-review", cx);
-    click(h, "binding-dialog-submit", cx);
+    cx.run_until_parked();
     let axis = selected(h, cx);
     assert_eq!(axis.kind, K::BindingAxis);
     axis
 }
+fn first_sample(h: &Harness, axis: &R, cx: &mut TestAppContext) -> R {
+    h.view.read_with(cx, |v, _| {
+        let b = v.editor.document().unwrap().ordinary_binding(axis).unwrap();
+        R::new(
+            K::BindingSample,
+            &b.axes.iter().find(|a| a.id == axis.id).unwrap().samples[0].id,
+        )
+    })
+}
+
+#[gpui_kit::test]
+fn properties_open_the_exact_sample_in_the_parameter_tab(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    let b = create(&h, cx);
+    let axis = add_axis(&h, &b, cx);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample.clone(), Control::Inspect, cx);
+    click(&h, format!("binding-samples-{}", sample.id), cx);
+    h.view.read_with(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        let axis = doc.parameter_timeline().unwrap();
+        assert_eq!(axis.rows[axis.selected.unwrap()].binding, b.id);
+        assert_eq!(axis.cursor, 0.);
+        assert_eq!(doc.history_lengths(), (2, 0));
+    });
+}
+
 #[gpui_kit::test]
 fn properties_create_axis_samples_and_target_editing_form_a_workflow(cx: &mut TestAppContext) {
     let h = setup(cx);
@@ -93,12 +128,8 @@ fn properties_create_axis_samples_and_target_editing_form_a_workflow(cx: &mut Te
         assert_eq!(doc.history_lengths(), (2, 0));
         assert_eq!(doc.context().active_binding.as_ref(), Some(&b));
     });
-    click(&h, format!("binding-insert_sample-{}", axis.id), cx);
-    number(&h, "0.5", cx);
-    click(&h, "binding-review", cx);
-    click(&h, "binding-dialog-submit", cx);
-    let sample = selected(&h, cx);
-    assert_eq!(sample.kind, K::BindingSample);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample.clone(), Control::Inspect, cx);
     click(&h, format!("binding-move_sample-{}", sample.id), cx);
     number(&h, "0.4", cx);
     click(&h, "binding-review", cx);
@@ -135,7 +166,8 @@ fn reviewed_draft_edits_require_new_review_and_cancel_preserves_history(cx: &mut
     let h = setup(cx);
     let b = create(&h, cx);
     let axis = add_axis(&h, &b, cx);
-    run(&h, axis, Control::InsertSample, cx);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample, Control::MoveSample, cx);
     number(&h, "0.5", cx);
     click(&h, "binding-review", cx);
     number(&h, "0.4", cx);
@@ -199,7 +231,8 @@ fn structural_undo_invalidates_dialog_and_late_context_controls(cx: &mut TestApp
     let h = setup(cx);
     let b = create(&h, cx);
     let axis = add_axis(&h, &b, cx);
-    run(&h, axis.clone(), Control::InsertSample, cx);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample, Control::MoveSample, cx);
     number(&h, "0.5", cx);
     click(&h, "binding-review", cx);
     h.update_view(cx, |v, _, cx| {
@@ -214,7 +247,7 @@ fn structural_undo_invalidates_dialog_and_late_context_controls(cx: &mut TestApp
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 1))
     });
     click(&h, "binding-dialog-cancel", cx);
-    run(&h, axis, Control::RemoveAxis, cx); // The removed axis cannot be reused.
+    run(&h, axis, Control::Samples, cx); // The removed axis cannot be reused.
     h.view
         .read_with(cx, |v, _| assert!(v.feedback.error.is_some()));
 }
@@ -306,7 +339,7 @@ fn pending_axis_can_be_configured_invalid_values_rejected_and_reduction_reviewed
 ) {
     let h = setup(cx);
     let b = create(&h, cx);
-    run(&h, b.clone(), Control::AddAxis, cx);
+    run(&h, b.clone(), Control::PendingAxis, cx);
     click(&h, "binding-review", cx);
     click(&h, "binding-dialog-submit", cx);
     let axis = selected(&h, cx);
@@ -323,7 +356,8 @@ fn pending_axis_can_be_configured_invalid_values_rejected_and_reduction_reviewed
                 .is_empty()
         );
     });
-    run(&h, axis.clone(), Control::InsertSample, cx);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample, Control::MoveSample, cx);
     number(&h, "NaN", cx);
     click(&h, "binding-review", cx);
     click(&h, "binding-dialog-submit", cx);
@@ -331,10 +365,10 @@ fn pending_axis_can_be_configured_invalid_values_rejected_and_reduction_reviewed
         assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0))
     });
     click(&h, "binding-dialog-cancel", cx);
-    run(&h, axis, Control::RemoveAxis, cx);
-    number(&h, "0", cx);
-    click(&h, "binding-review", cx);
-    click(&h, "binding-dialog-submit", cx);
+    run(&h, axis, Control::Samples, cx);
+    click(&h, "grid-sampling", cx);
+    click(&h, "sampling-resample", cx);
+    click(&h, "sampling-apply", cx);
     h.view.read_with(cx, |v, _| {
         let d = v.editor.document().unwrap();
         assert!(d.ordinary_binding(&b).unwrap().axes.is_empty());
@@ -387,7 +421,8 @@ fn scrubbing_a_reviewed_binding_requires_a_new_review(cx: &mut TestAppContext) {
     let h = setup(cx);
     let b = create(&h, cx);
     let axis = add_axis(&h, &b, cx);
-    run(&h, axis, Control::InsertSample, cx);
+    let sample = first_sample(&h, &axis, cx);
+    run(&h, sample, Control::MoveSample, cx);
     number(&h, "0.5", cx);
     click(&h, "binding-review", cx);
     h.in_window(cx, |w, cx| {
