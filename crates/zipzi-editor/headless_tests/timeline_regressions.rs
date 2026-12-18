@@ -3,6 +3,7 @@ use super::slide_number_input::{press, release, slide};
 use super::{Harness, document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{Focusable, TestAppContext, VisualTestContext, point, px};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{CommandId, TimelineChannelId, TimelineCommand};
 
 fn animation(cx: &mut TestAppContext) -> Harness {
@@ -309,7 +310,7 @@ fn multi_track_shortcut_paste_ignores_single_channel_target(cx: &mut TestAppCont
                 .execute_timeline(
                     d,
                     TimelineCommand::WriteValue {
-                        channel: TimelineChannelId::Model("Opacity".into()),
+                        channel: TimelineChannelId::Property(StateProperty::ModelOpacity),
                         track_id: None,
                         selected_key: None,
                         value: 1.,

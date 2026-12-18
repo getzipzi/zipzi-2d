@@ -4,6 +4,7 @@ use gpui_kit::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{ParameterDraft, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
 
 #[gpui_kit::test]
@@ -49,7 +50,9 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                     .execute_timeline(document, TimelineCommand::SetKey { key, time, value })
                     .unwrap();
             }
-            let channel = TimelineChannelId::Parameter(second.clone());
+            let channel = TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: second.clone(),
+            });
             for (time, value) in [(0., 0.), (1., 100.)] {
                 view.editor.seek_timeline(document, time).unwrap();
                 view.editor
@@ -164,8 +167,18 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
     cx.run_until_parked();
     // Focusing a selected row changes ruler units, never the peer curves/camera.
     for (channel, bound) in [
-        (TimelineChannelId::Parameter(parameter.clone()), "30"),
-        (TimelineChannelId::Parameter(second.clone()), "100"),
+        (
+            TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: parameter.clone(),
+            }),
+            "30",
+        ),
+        (
+            TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: second.clone(),
+            }),
+            "100",
+        ),
     ] {
         harness.in_window(cx, |window, cx| {
             let projection = harness.editor(cx).timeline_projection().unwrap();
@@ -217,14 +230,18 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
             .iter()
             .find(|keys| {
                 projection.tracks[&keys.0.track_id].channel
-                    == TimelineChannelId::Parameter(parameter.clone())
+                    == TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: parameter.clone(),
+                    })
             })
             .unwrap();
         let second_keys = keys
             .iter()
             .find(|keys| {
                 projection.tracks[&keys.0.track_id].channel
-                    == TimelineChannelId::Parameter(second.clone())
+                    == TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: second.clone(),
+                    })
             })
             .unwrap();
         let timeline = harness
@@ -240,8 +257,18 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
         let on_curve = a + (b - a) * 0.4;
         let on_key = timeline.key_position(&second_keys.1).unwrap();
         for (position, channel) in [
-            (on_curve, TimelineChannelId::Parameter(parameter.clone())),
-            (on_key, TimelineChannelId::Parameter(second.clone())),
+            (
+                on_curve,
+                TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: parameter.clone(),
+                }),
+            ),
+            (
+                on_key,
+                TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: second.clone(),
+                }),
+            ),
         ] {
             window.dispatch_event(
                 MouseDownEvent {
@@ -446,7 +473,10 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 .rows
                 .iter()
                 .find(|row| {
-                    row.channel.as_ref() == Some(&TimelineChannelId::Parameter(parameter.clone()))
+                    row.channel.as_ref()
+                        == Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                            parameter: parameter.clone(),
+                        }))
                         && row.track_id.is_some()
                 })
                 .unwrap();

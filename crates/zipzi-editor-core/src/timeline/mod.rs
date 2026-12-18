@@ -1,4 +1,5 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
+use zipzi_core::function::PropertyKey as StateProperty;
 mod calls;
 mod tabs;
 pub use tabs::{DefinitionView, EditTarget, FunctionTab, SourceRoute};
@@ -37,28 +38,9 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TimelineChannelId {
-    Parameter(String),
+    Property(StateProperty),
     Model(String),
-    PartOpacity(String),
-    MeshAppearance {
-        mesh_id: String,
-        channel: zipzi_core::document::MeshAppearanceChannel,
-    },
-    Bone {
-        bone_id: String,
-        channel: zipzi_core::skeleton::BoneChannel,
-    },
-    Steps(zipzi_core::function::StepTarget),
-    SlotColor {
-        slot: String,
-        channel: zipzi_core::skeleton::SlotColorChannel,
-    },
-    Constraint {
-        id: String,
-        channel: zipzi_core::skeleton::ConstraintChannel,
-    },
     PhysicsReset(String),
-    MeshDeform(String),
     Skeletal(String),
     ObjectTrack {
         owner: crate::ObjectRef,
@@ -72,34 +54,7 @@ pub enum TimelineChannelId {
 
 impl From<zipzi_core::function::PropertyKey> for TimelineChannelId {
     fn from(key: zipzi_core::function::PropertyKey) -> Self {
-        use zipzi_core::function::PropertyKey as K;
-        match key {
-            K::Parameter { parameter } => Self::Parameter(parameter),
-            K::MeshAppearance { mesh, channel } => Self::MeshAppearance {
-                mesh_id: mesh,
-                channel,
-            },
-            K::MeshGeometry { mesh } => Self::MeshDeform(mesh),
-            K::MeshOrder { mesh } => Self::ObjectTrack {
-                owner: crate::ObjectRef::new(crate::ObjectKind::Mesh, &mesh),
-                track_id: "draw_order".into(),
-            },
-            K::SlotColor { slot, channel } => Self::SlotColor { slot, channel },
-            K::Bone { bone, channel } => Self::Bone {
-                bone_id: bone,
-                channel,
-            },
-            K::Constraint {
-                constraint,
-                channel,
-            } => Self::Constraint {
-                id: constraint,
-                channel,
-            },
-            K::Selection { member } => Self::Steps(member),
-            K::PartOpacity { part } => Self::PartOpacity(part),
-            K::ModelOpacity => Self::Model("Opacity".into()),
-        }
+        Self::Property(key)
     }
 }
 
@@ -112,13 +67,18 @@ impl TimelineChannelId {
         use crate::ObjectKind as K;
         let (kind, id) = match self {
             Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
-            Self::Steps(t) => return Some(steps::object(t)),
-            Self::SlotColor { slot, .. } => (K::Slot, slot),
-            Self::Bone { bone_id, .. } => (K::Bone, bone_id),
-            Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
-            Self::MeshAppearance { mesh_id: id, .. } | Self::MeshDeform(id) => (K::Mesh, id),
-            Self::PartOpacity(id) => (K::Part, id),
-            Self::Parameter(id) => (K::Parameter, id),
+            Self::Property(StateProperty::Selection { member: t }) => {
+                return Some(steps::object(t));
+            }
+            Self::Property(StateProperty::SlotColor { slot, .. }) => (K::Slot, slot),
+            Self::Property(StateProperty::Bone { bone: bone_id, .. }) => (K::Bone, bone_id),
+            Self::Property(StateProperty::Constraint { constraint: id, .. })
+            | Self::PhysicsReset(id) => (K::RigConstraint, id),
+            Self::Property(StateProperty::MeshOrder { mesh: id })
+            | Self::Property(StateProperty::MeshAppearance { mesh: id, .. })
+            | Self::Property(StateProperty::MeshGeometry { mesh: id }) => (K::Mesh, id),
+            Self::Property(StateProperty::PartOpacity { part: id }) => (K::Part, id),
+            Self::Property(StateProperty::Parameter { parameter: id }) => (K::Parameter, id),
             _ => return None,
         };
         Some(crate::ObjectRef::new(kind, id))
@@ -127,10 +87,10 @@ impl TimelineChannelId {
     pub fn has_scalar_value(&self) -> bool {
         !matches!(
             self,
-            Self::Steps(_)
+            Self::Property(StateProperty::Selection { .. })
                 | Self::Skeletal(_)
                 | Self::ObjectTrack { .. }
-                | Self::MeshDeform(_)
+                | Self::Property(StateProperty::MeshGeometry { .. })
                 | Self::PhysicsReset(_)
         )
     }
@@ -138,26 +98,33 @@ impl TimelineChannelId {
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
         use zipzi_core::document::MotionTrackTarget as T;
         Some(match self {
-            Self::Parameter(id) => T::Parameter {
+            Self::Property(StateProperty::Parameter { parameter: id }) => T::Parameter {
                 parameter_id: id.clone(),
+            },
+            Self::Property(StateProperty::ModelOpacity) => T::Model {
+                runtime_id: "Opacity".into(),
             },
             Self::Model(id) => T::Model {
                 runtime_id: id.clone(),
             },
-            Self::MeshAppearance { mesh_id, channel } => T::MeshAppearance {
+            Self::Property(StateProperty::MeshAppearance {
+                mesh: mesh_id,
+                channel,
+            }) => T::MeshAppearance {
                 mesh_id: mesh_id.clone(),
                 channel: *channel,
             },
-            Self::PartOpacity(id) => T::PartOpacity {
+            Self::Property(StateProperty::PartOpacity { part: id }) => T::PartOpacity {
                 part_id: id.clone(),
             },
-            Self::Bone { .. }
+            Self::Property(StateProperty::MeshOrder { .. })
+            | Self::Property(StateProperty::Bone { .. })
             | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
-            | Self::MeshDeform(_)
-            | Self::Steps(_)
-            | Self::SlotColor { .. }
-            | Self::Constraint { .. }
+            | Self::Property(StateProperty::MeshGeometry { .. })
+            | Self::Property(StateProperty::Selection { .. })
+            | Self::Property(StateProperty::SlotColor { .. })
+            | Self::Property(StateProperty::Constraint { .. })
             | Self::PhysicsReset(_) => return None,
             Self::Unresolved {
                 category,
@@ -175,13 +142,22 @@ impl TimelineChannelId {
                 category: "NeedsConfiguration".into(),
                 runtime_id: String::new(),
             },
-            T::Parameter { parameter_id } => Self::Parameter(parameter_id.clone()),
+            T::Parameter { parameter_id } => Self::Property(StateProperty::Parameter {
+                parameter: parameter_id.clone(),
+            }),
+            T::Model { runtime_id } if runtime_id == "Opacity" => {
+                Self::Property(StateProperty::ModelOpacity)
+            }
             T::Model { runtime_id } => Self::Model(runtime_id.clone()),
-            T::MeshAppearance { mesh_id, channel } => Self::MeshAppearance {
-                mesh_id: mesh_id.clone(),
-                channel: *channel,
-            },
-            T::PartOpacity { part_id } => Self::PartOpacity(part_id.clone()),
+            T::MeshAppearance { mesh_id, channel } => {
+                Self::Property(StateProperty::MeshAppearance {
+                    mesh: mesh_id.clone(),
+                    channel: *channel,
+                })
+            }
+            T::PartOpacity { part_id } => Self::Property(StateProperty::PartOpacity {
+                part: part_id.clone(),
+            }),
             T::Unresolved {
                 category,
                 runtime_id,
@@ -215,7 +191,9 @@ pub enum TimelineRowId {
 impl TimelineRowId {
     fn for_object(object: &crate::ObjectRef) -> Self {
         if object.kind == crate::ObjectKind::Parameter {
-            Self::Channel(TimelineChannelId::Parameter(object.id.clone()))
+            Self::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: object.id.clone(),
+            }))
         } else {
             Self::Object(object.clone())
         }
@@ -360,7 +338,9 @@ impl TimelineClipState {
         let expand_parameters = reveal
             && matches!(
                 id,
-                Some(TimelineRowId::Channel(TimelineChannelId::Parameter(_)))
+                Some(TimelineRowId::Channel(TimelineChannelId::Property(
+                    StateProperty::Parameter { .. }
+                )))
             )
             && self.view.search.trim().is_empty()
             && self.view.collapsed.remove(&TimelineRowId::Parameters);
@@ -516,11 +496,12 @@ impl TimelineClipState {
                 && (visible_tracks.contains(&key.track_id)
                     || (self.view.search.trim().is_empty()
                         && self.view.collapsed.contains(&TimelineRowId::Parameters)
-                        && self
-                            .projection
-                            .tracks
-                            .get(&key.track_id)
-                            .is_some_and(|t| matches!(t.channel, TimelineChannelId::Parameter(_)))))
+                        && self.projection.tracks.get(&key.track_id).is_some_and(|t| {
+                            matches!(
+                                t.channel,
+                                TimelineChannelId::Property(StateProperty::Parameter { .. })
+                            )
+                        })))
         });
         self.view
             .events

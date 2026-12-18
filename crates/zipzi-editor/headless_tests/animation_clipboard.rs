@@ -1,5 +1,6 @@
 use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::{TestAppContext, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{ObjectKind as K, PanelKind};
 
 fn setup(cx: &mut TestAppContext) -> Harness {
@@ -273,7 +274,9 @@ fn motion_clipboard_timeline_context_copies_the_entire_track(cx: &mut TestAppCon
             format!(
                 "timeline-row-{:?}",
                 zipzi_editor_core::TimelineRowId::Channel(
-                    zipzi_editor_core::TimelineChannelId::Parameter(parameter)
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter
+                    })
                 )
             )
         };

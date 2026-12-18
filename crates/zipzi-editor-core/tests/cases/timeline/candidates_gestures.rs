@@ -2,6 +2,7 @@ use super::common::*;
 use std::{collections::HashSet, sync::Arc};
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::MotionSegment;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
@@ -134,7 +135,7 @@ fn result_is_read_only_while_editing_samples_zero_time_candidates_directly() -> 
         let mut evaluator = AnimationEvaluator::default();
         let before = evaluate(&mut editor, &mut evaluator)?;
         let command = TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Parameter(id(2)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) }),
             track_id: Some(id(8)),
             selected_key: Some(key(10)),
             value: 0.8,
@@ -551,7 +552,9 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
     e.seek_timeline(d, 0.7)?;
     let projection = e.timeline_projection().unwrap();
     let part = projection
-        .channel(&TimelineChannelId::PartOpacity(id(7)))
+        .channel(&TimelineChannelId::Property(StateProperty::PartOpacity {
+            part: id(7),
+        }))
         .unwrap();
     assert!(part.editable);
     assert!(
@@ -559,8 +562,14 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
             .contains(&TimelineDiagnostic::PartOpacityWithoutPose)
     );
     for (channel, value) in [
-        (TimelineChannelId::PartOpacity(id(7)), 0.6),
-        (TimelineChannelId::Model("Opacity".into()), 0.4),
+        (
+            TimelineChannelId::Property(StateProperty::PartOpacity { part: id(7) }),
+            0.6,
+        ),
+        (
+            TimelineChannelId::Property(StateProperty::ModelOpacity),
+            0.4,
+        ),
     ] {
         e.execute_timeline(
             d,

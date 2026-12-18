@@ -1,6 +1,7 @@
 //! The inspector lifecycle is shared by object and transient selection editors.
 //! The adapter preserves each domain's existing preview/undo implementation.
 use super::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::property::PropertyPreview;
 use zipzi_editor_core::{PropertyEditToken, PropertyPatch, TimelineCandidateIdentity};
 
@@ -64,7 +65,9 @@ impl InspectorTarget {
             return None;
         }
         match channel {
-            zipzi_editor_core::TimelineChannelId::MeshDeform(_) => Some(timeline::MESH_X.key),
+            zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+                ..
+            }) => Some(timeline::MESH_X.key),
             _ => channel.property_key(),
         }
     }
@@ -79,7 +82,11 @@ impl InspectorTarget {
         {
             return [timeline::MESH_X.key, timeline::MESH_Y.key]
                 .contains(&key)
-                .then(|| zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.clone()));
+                .then(|| {
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    })
+                });
         }
         self.motion_object()
             .then(|| editor.motion_field_channel(&self.object, key))
@@ -377,8 +384,8 @@ impl InspectorTarget {
                 && editor.animation().is_some_and(|a| !a.playing)
                 && editor.timeline_projection().is_some_and(|projection| {
                     projection
-                        .channel(&zipzi_editor_core::TimelineChannelId::MeshDeform(
-                            mesh.clone(),
+                        .channel(&zipzi_editor_core::TimelineChannelId::Property(
+                            StateProperty::MeshGeometry { mesh: mesh.clone() },
                         ))
                         .is_some_and(|channel| channel.editable)
                 });

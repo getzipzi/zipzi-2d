@@ -4,6 +4,7 @@ use super::*;
 use crate::curve_authoring as curves;
 use zipzi_contract::kernel_commands::MotionInterpolation;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     Inspection, InspectionSource, TimelineChannelId, TimelineCommand, TimelineKeyRef,
     TimelineMixed, TimelineRowId,
@@ -75,7 +76,9 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     };
     let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
         let projection = editor.timeline_baseline_projection()?;
-        projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
+        projection.channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh: mesh.into(),
+        }))?;
         let (vertex, influence) = editor.mesh_deform_target(mesh, key.as_ref())?;
         let animation = editor.animation()?;
         let time = (!animation.playing && key.is_none()).then_some(animation.edit_time.to_bits());
@@ -104,7 +107,8 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         if let [key] = keys.as_slice()
             && let Some(projection) = editor.timeline_baseline_projection()
             && let Some(track) = projection.tracks.get(&key.track_id)
-            && let TimelineChannelId::MeshDeform(mesh) = &track.channel
+            && let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) =
+                &track.channel
         {
             return mesh_target(mesh, Some(key.clone()));
         }
@@ -114,7 +118,10 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         return Some(TimelineTarget::Events(events.clone()));
     }
     if channels.len() == 1 && channels[0] != TimelineRowId::Events {
-        if let TimelineRowId::Channel(TimelineChannelId::MeshDeform(mesh)) = &channels[0] {
+        if let TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh,
+        })) = &channels[0]
+        {
             return mesh_target(mesh, None);
         }
         return Some(TimelineTarget::Channel {
@@ -239,7 +246,9 @@ impl TimelineTarget {
                 ..
             } => {
                 let editable = projection
-                    .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
+                    .channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    }))
                     .is_some_and(|channel| channel.editable);
                 if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
                     let mut time =
@@ -370,7 +379,10 @@ impl TimelineTarget {
                     {
                         let end = &track.keys[index + 1].reference;
                         if let Some(handles) = projection.display_handles(end) {
-                            let bone = matches!(track.channel, TimelineChannelId::Bone { .. });
+                            let bone = matches!(
+                                track.channel,
+                                TimelineChannelId::Property(StateProperty::Bone { .. })
+                            );
                             for (mut spec, label, horizontal) in [
                                 (C1_TIME, "timeline.control1_time", true),
                                 (
@@ -873,7 +885,11 @@ impl TimelineTarget {
                 let projection = self.projection(editor);
                 let name = projection
                     .as_ref()
-                    .and_then(|p| p.channel(&TimelineChannelId::MeshDeform(mesh.clone())))
+                    .and_then(|p| {
+                        p.channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+                            mesh: mesh.clone(),
+                        }))
+                    })
                     .map(|c| c.name.clone())
                     .unwrap_or_else(|| t!("timeline.mesh_deforms").into_owned());
                 if let Some((p, key)) = projection.as_ref().zip(key.as_ref())
@@ -977,9 +993,8 @@ pub(crate) fn selected_constraint(
         _ => return None,
     };
     match id {
-        TimelineChannelId::Constraint { id, .. } | TimelineChannelId::PhysicsReset(id) => {
-            Some(id.clone())
-        }
+        TimelineChannelId::Property(StateProperty::Constraint { constraint: id, .. })
+        | TimelineChannelId::PhysicsReset(id) => Some(id.clone()),
         _ => None,
     }
 }

@@ -1,5 +1,6 @@
 //! Per-document navigation. The clip cache owns channel selection, zoom and
 //! curve settings. A tab keeps only the input and the route to the definition.
+use zipzi_core::function::PropertyKey as StateProperty;
 mod definition;
 mod sources;
 use super::calls::{ControlOrigin, Parent};
@@ -558,7 +559,9 @@ impl Editor {
                 .parameter_order()
                 .iter()
                 .filter_map(|id| {
-                    let channel = super::TimelineChannelId::Parameter(id.clone());
+                    let channel = super::TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: id.clone(),
+                    });
                     let parameter = model.parameter(id)?;
                     let value = self
                         .motion_field_value(&channel)

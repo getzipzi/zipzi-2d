@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     Harness, setup_with_document,
     slide_number_input::{press, release, slide},
@@ -78,7 +79,7 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
         let projection = h.editor(cx).timeline_projection().unwrap();
         let track_id = |component| {
             projection.tracks.values().find(|track| {
-                matches!(track.channel, TimelineChannelId::Bone { channel, .. } if channel == component)
+                matches!(track.channel, TimelineChannelId::Property(StateProperty::Bone { channel, .. }) if channel == component)
             }).unwrap().id.clone()
         };
         let track = &projection.tracks[&track_id(BoneChannel::X)];

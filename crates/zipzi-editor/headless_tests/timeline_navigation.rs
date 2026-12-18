@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::slide_number_input::{press, release, slide};
 use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
@@ -573,7 +574,11 @@ fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContex
                     .execute_timeline(
                         d,
                         TimelineCommand::WriteValue {
-                            channel: zipzi_editor_core::TimelineChannelId::Parameter(parameter.id),
+                            channel: zipzi_editor_core::TimelineChannelId::Property(
+                                StateProperty::Parameter {
+                                    parameter: parameter.id,
+                                },
+                            ),
                             track_id: None,
                             selected_key: None,
                             value: 0.,

@@ -1,5 +1,6 @@
 use super::common::*;
 use std::sync::Arc;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
@@ -140,7 +141,9 @@ fn first_channel_key_updates_layout_once_then_reuses_it_during_scrubbing() -> an
         editor
             .timeline_projection()
             .unwrap()
-            .channel(&TimelineChannelId::Parameter(id(3)))
+            .channel(&TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: id(3)
+            }))
             .unwrap()
             .tracks
             .len(),

@@ -1,6 +1,7 @@
 //! Timeline layout, header and shared input attachment.
 use super::*;
 use gpui_kit::base::StyledExt as _;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 impl FunctionEditor {
     // Header controls are siblings of the content now. Both regions must use
@@ -750,7 +751,9 @@ impl FunctionEditor {
                 || matches!(
                     reveal,
                     TimelineRowId::Object(_)
-                        | TimelineRowId::Channel(TimelineChannelId::Parameter(_))
+                        | TimelineRowId::Channel(TimelineChannelId::Property(
+                            StateProperty::Parameter { .. }
+                        ))
                 )
             {
                 let scrolled = scroll != current;
@@ -810,7 +813,12 @@ impl FunctionEditor {
             Some(input::Gesture::Handle { end, scale, .. }) if state.normalized => projection
                 .tracks
                 .get(&end.track_id)
-                .filter(|track| matches!(track.channel, TimelineChannelId::Bone { .. }))
+                .filter(|track| {
+                    matches!(
+                        track.channel,
+                        TimelineChannelId::Property(StateProperty::Bone { .. })
+                    )
+                })
                 .map(|track| (track.channel.clone(), *scale)),
             _ => None,
         };

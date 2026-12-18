@@ -1,5 +1,6 @@
 //! Frozen v48 inputs, opened through the same document and commands as the Editor.
 use super::support;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 fn open_v48(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
@@ -247,7 +248,9 @@ fn blink_separates_shape_edits_from_motion_keys() -> anyhow::Result<()> {
     let shape = doc.property_scope(&lid);
     let mut editor = blink_editor(doc)?;
     let id = editor.active_id().unwrap();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
     let mut evaluator = AnimationEvaluator::default();
     let mut at_head = |editor: &mut Editor| -> anyhow::Result<_> {
         let frame = evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;

@@ -4,6 +4,7 @@ use gpui_kit::{
     InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, TestAppContext, point, px,
 };
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     AnimationEvaluator, CommandId, PaletteProjection, SceneObjectType, ViewportInteractionKind,
 };
@@ -40,10 +41,10 @@ fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAp
             .bone_order()[0]
             .clone()
     });
-    let channel = TimelineChannelId::Bone {
-        bone_id: bone.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: bone.clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let value = |view: &crate::EditorView| view.editor.motion_field_value(&channel).unwrap();
     let mut evaluator = AnimationEvaluator::default();
     let (origin, baseline, history) = h.in_window(cx, |window, cx| {
@@ -191,7 +192,9 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
     let parameter_name = doc.parameters()[0].name.clone();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
     let row = TimelineRowId::Channel(channel.clone());
     let (expression, entry) = doc
         .expression_resources()
@@ -516,7 +519,9 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
     use zipzi_editor_core::{TimelineChannelId, TimelineDisplayMode, TimelineRowId};
     cx.update(|cx| cx.set_reduce_motion(true));
     let (doc, assets) = document_fixture::animation_document().unwrap();
-    let channel = TimelineChannelId::Parameter(doc.parameters()[0].id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: doc.parameters()[0].id.clone(),
+    });
     let expression = doc
         .expression_resources()
         .iter()
@@ -839,11 +844,12 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             .unwrap();
         assert!((rotation - 26.565).abs() < 0.002);
         let id = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
-        let row =
-            zipzi_editor_core::TimelineRowId::Channel(zipzi_editor_core::TimelineChannelId::Bone {
-                bone_id: id,
+        let row = zipzi_editor_core::TimelineRowId::Channel(
+            zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                bone: id,
                 channel: zipzi_core::skeleton::BoneChannel::Rotation,
-            });
+            }),
+        );
         let history = editor.document().unwrap().history_lengths();
         (origin, shaft, row, history)
     });
@@ -989,10 +995,10 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             .bone_order()[0]
             .clone()
     });
-    let channel = TimelineChannelId::Bone {
-        bone_id: bone.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: bone.clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let row = TimelineRowId::Channel(channel.clone());
     let bone_label = format!("bone-label-{bone}");
     let doc = h.in_window(cx, |w, cx| {
@@ -1217,7 +1223,9 @@ fn animation_effects_preview_is_read_only_and_exiting_restores_raw_field_edits(
     };
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
     let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     h.in_window(cx, |w, cx| {
@@ -1384,7 +1392,9 @@ fn function_editor_vertex_drag(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = super::super::setup_function_document(cx, document, assets);
     let mesh = document_fixture::object(ObjectKind::Mesh, 909);
-    let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+        mesh: mesh.id.clone(),
+    });
     let mut evaluator = AnimationEvaluator::default();
     let (worker, _results) = crate::animation::AnimationWorker::start();
     let (origin, start, vertex, scale, history) = h.in_window(cx, |window, cx| {

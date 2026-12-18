@@ -4,6 +4,7 @@ use super::runtime_ipc::{client, setup};
 use anyhow::{Context as _, ensure};
 use gpui_kit::{point, px, test::TestWindowExt};
 use std::path::Path;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     AnimationPreviewMode, CommandId, EditorCommand, TimelineChannelId, TimelineDisplayMode,
     TimelineRowId,
@@ -174,7 +175,9 @@ with zipzi.connect() as runtime:
         Ok(())
     })??;
     super::timeline::drain(&mut h)?;
-    let row = TimelineRowId::Channel(TimelineChannelId::Parameter(parameter.clone()));
+    let row = TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    }));
     let field = format!("timeline-number-RowValue({row:?})");
     let origin = h.cx.update_window(h.window, |_, window, cx| {
         window.blur(cx);

@@ -1,6 +1,7 @@
 use super::super::{document_fixture, setup_function_document};
 use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_contract::kernel_tasks::ClipSelectionMode;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{AnimationEvaluator, TimelineChannelId, TimelineRowId};
 
 #[gpui_kit::test]
@@ -14,7 +15,9 @@ fn clip_preview_buttons_compare_restore_and_switch_motion(cx: &mut TestAppContex
         w.render_frame(cx);
         w.click(("animation-motion", 0usize), cx);
         let parameter = h.document(cx).parameters()[0].clone();
-        let row = TimelineRowId::Channel(TimelineChannelId::Parameter(parameter.id.clone()));
+        let row = TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: parameter.id.clone(),
+        }));
         let history = h.document(cx).history_lengths();
         h.view.update(cx, |v, cx| {
             v.editor

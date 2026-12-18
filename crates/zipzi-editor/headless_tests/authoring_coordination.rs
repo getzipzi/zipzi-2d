@@ -1,6 +1,7 @@
 use super::{document_fixture, setup_with_document};
 use crate::authoring::{ActionAvailability, AuthoringContext, AuthoringPresentation};
 use gpui_kit::{TestAppContext, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{AuthoringAction as A, CommandId, Document, ObjectKind as K, ObjectRef};
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -296,7 +297,9 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
 fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut TestAppContext) {
     use zipzi_editor_core::{PanelKind, TimelineChannelId, TimelineRowId};
     let (d, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
-    let channel = TimelineChannelId::Parameter(d.parameters()[0].id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: d.parameters()[0].id.clone(),
+    });
     let parameter = channel.object().unwrap();
     let h = setup_with_document(cx, d, assets);
     h.in_window(cx, |w, cx| {

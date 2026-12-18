@@ -1,6 +1,7 @@
 //! Shared-form acceptance for transient animation selections.
 use super::*;
 use form::{PropertyForm, PropertyForms};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{EditorCommand, LayoutTemplate, TimelineCommand};
 
 fn fixture() -> (Editor, tempfile::TempDir) {
@@ -23,7 +24,9 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
     let model = editor.document().unwrap().skeletal_document();
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
     let row = zipzi_editor_core::TimelineRowId::Channel(
-        zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.id.clone()),
+        zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh: mesh.id.clone(),
+        }),
     );
     let vertex = mesh.vertex_ids[1];
     editor.seek_timeline(document, 0.5).unwrap();

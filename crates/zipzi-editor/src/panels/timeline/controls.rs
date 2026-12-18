@@ -1,6 +1,7 @@
 use super::{curve_settings::CurvePopoverTarget, *};
 use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
 use gpui_kit::base::StyledExt as _;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 impl FunctionEditor {
     pub(super) fn header_tools(
@@ -437,7 +438,7 @@ impl FunctionEditor {
                 TimelineRowId::Object(object) => editor.workspace_selection().contains(object),
                 TimelineRowId::Channel(channel) => editor.animation().is_some_and(|a| {
                     a.selection.inspected_field.as_ref() == Some(channel)
-                        || matches!(channel, TimelineChannelId::Parameter(id) if a.inspected_parameter() == Some(id.as_str()))
+                        || matches!(channel, TimelineChannelId::Property(StateProperty::Parameter { parameter: id }) if a.inspected_parameter() == Some(id.as_str()))
                 }),
                 _ => false,
             }

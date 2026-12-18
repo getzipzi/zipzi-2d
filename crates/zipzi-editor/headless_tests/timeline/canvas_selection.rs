@@ -3,6 +3,7 @@ use super::super::{document_fixture, setup_with_document};
 use gpui_kit::test::{ClickOptions, TestWindowExt};
 use gpui_kit::{Focusable as _, Modifiers, TestAppContext, point, px};
 use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_editor_core::{
     AnimationEvaluator, Document, ModelPoint, ObjectKind, PanelKind, TimelineChannelId,
@@ -270,7 +271,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
         assert!(window.find(mesh_element).visible());
         let editor = &h.view.read(cx).editor;
         let projection = editor.timeline_projection().unwrap();
-        let channel = TimelineChannelId::MeshDeform(mesh.id);
+        let channel = TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.id });
         assert!(
             window
                 .find(format!(

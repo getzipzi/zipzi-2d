@@ -1,5 +1,6 @@
 use super::common::id;
 use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneDisplay, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
@@ -237,10 +238,10 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
             for (channel, expected) in [(BoneChannel::X, 13.), (BoneChannel::Y, 7.)] {
                 let projection = editor.timeline_projection().unwrap();
                 let channel = projection
-                    .channel(&TimelineChannelId::Bone {
-                        bone_id: id(3),
+                    .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                        bone: id(3),
                         channel,
-                    })
+                    }))
                     .unwrap();
                 assert_eq!(
                     projection.tracks[&channel.tracks[0]].keys[0].value,
@@ -296,10 +297,10 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
             if workspace == LayoutTemplate::Animation {
                 let projection = editor.timeline_projection().unwrap();
                 let row = projection
-                    .channel(&TimelineChannelId::Bone {
-                        bone_id: id(3),
+                    .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                        bone: id(3),
                         channel,
-                    })
+                    }))
                     .unwrap();
                 let keys = &projection.tracks[&row.tracks[0]].keys;
                 assert_eq!(keys.len(), 1);
@@ -319,10 +320,10 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
         if workspace == LayoutTemplate::Animation {
             let projection = editor.timeline_projection().unwrap();
             let track = &projection
-                .channel(&TimelineChannelId::Bone {
-                    bone_id: id(3),
+                .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                    bone: id(3),
                     channel: BoneChannel::ScaleY,
-                })
+                }))
                 .unwrap()
                 .tracks[0];
             let host = editor.runtime_host();

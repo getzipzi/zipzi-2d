@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{Canvas, Vec2};
 use zipzi_editor_core::{DocumentView, HostedDocument, ObjectKind, ObjectRef};
 use zipzi_runtime::Runtime;
@@ -1103,7 +1104,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     editor.execute_timeline(
         document,
         TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Parameter(parameter),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter }),
             track_id: Some(track.id.clone()),
             selected_key: Some(TimelineKeyRef {
                 clip_id: motion.clip_id.clone(),

@@ -2,6 +2,7 @@
 //! They hold the last entered value and never interpolate or extend other axes.
 use super::TimelineChannelId;
 use crate::{Document, GridRow, ObjectKind as K, ObjectRef, ParameterGridKind as Kind};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     BindingAxis, BindingSample,
     function::{
@@ -73,7 +74,10 @@ impl Document {
                 && self.ensure_editable(&[object(&p)]).is_ok()
                 && let Some(name) = step_label(&model, &p)
             {
-                rows.push((name, TimelineChannelId::Steps(p)));
+                rows.push((
+                    name,
+                    TimelineChannelId::Property(StateProperty::Selection { member: p }),
+                ));
             }
         };
         for id in model.slot_order() {

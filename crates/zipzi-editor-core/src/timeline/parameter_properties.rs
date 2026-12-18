@@ -3,6 +3,7 @@
 use super::{ParameterTimeline, ParameterTimelineSource, TimelineChannelId};
 use crate::{Document, DocumentId, EditTarget, Editor, ObjectRef};
 use anyhow::{Result, anyhow, ensure};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     document::ExpressionBlend as Blend,
     function::{
@@ -62,8 +63,16 @@ fn property(
     blend: Blend,
 ) -> Option<ParameterProperty> {
     use super::projection::skeletal_channel_label;
-    let (name, runtime_id, range, address, unit, neutral) = match &channel {
-        TimelineChannelId::Parameter(id) => {
+    let TimelineChannelId::Property(key) = &channel else {
+        return None;
+    };
+    let address = PropertyAddress::State {
+        key: key.clone(),
+        application,
+        blend: matches!(key, StateProperty::Parameter { .. }).then_some(blend),
+    };
+    let (name, runtime_id, range, unit, neutral) = match key {
+        StateProperty::Parameter { parameter: id } => {
             let p = model.parameter(id)?;
             let (range, unit, neutral) = match blend {
                 Blend::Add => (
@@ -82,36 +91,27 @@ fn property(
                 },
                 p.runtime_id.clone(),
                 range,
-                PropertyAddress::State {
-                    key: zipzi_core::function::PropertyKey::Parameter {
-                        parameter: id.clone(),
-                    },
-                    application,
-                    blend: Some(blend),
-                },
                 unit,
                 neutral,
             )
         }
-        TimelineChannelId::MeshAppearance { mesh_id, channel } => {
+        StateProperty::MeshAppearance {
+            mesh: mesh_id,
+            channel,
+        } => {
             let mesh = model.mesh(mesh_id)?;
             (
                 format!("{} · Δ {}", mesh.name, channel.label()),
                 mesh.runtime_id.clone(),
                 (-f32::MAX, f32::MAX),
-                PropertyAddress::State {
-                    key: zipzi_core::function::PropertyKey::MeshAppearance {
-                        mesh: mesh_id.clone(),
-                        channel: *channel,
-                    },
-                    application,
-                    blend: None,
-                },
                 Unit::Ratio,
                 0.,
             )
         }
-        TimelineChannelId::Bone { bone_id, channel } => {
+        StateProperty::Bone {
+            bone: bone_id,
+            channel,
+        } => {
             let bone = model.bone(bone_id)?;
             (
                 format!(
@@ -121,19 +121,11 @@ fn property(
                 ),
                 bone_id.clone(),
                 (-f32::MAX, f32::MAX),
-                PropertyAddress::State {
-                    key: zipzi_core::function::PropertyKey::Bone {
-                        bone: bone_id.clone(),
-                        channel: *channel,
-                    },
-                    application,
-                    blend: None,
-                },
                 channel.unit(),
                 channel.neutral(),
             )
         }
-        TimelineChannelId::SlotColor { slot, channel } => {
+        StateProperty::SlotColor { slot, channel } => {
             let target = model.slot(slot)?;
             if !channel.available(target) {
                 return None;
@@ -146,19 +138,14 @@ fn property(
                 ),
                 slot.clone(),
                 (0., 1.),
-                PropertyAddress::State {
-                    key: zipzi_core::function::PropertyKey::SlotColor {
-                        slot: slot.clone(),
-                        channel: *channel,
-                    },
-                    application: None,
-                    blend: None,
-                },
                 Unit::Weight,
                 channel.setup_value(target),
             )
         }
-        TimelineChannelId::Constraint { id, channel } => {
+        StateProperty::Constraint {
+            constraint: id,
+            channel,
+        } => {
             let c = model.skeletal_constraint(id)?;
             let unit = constraint_input_unit(c, *channel)?;
             let range = match unit {
@@ -183,14 +170,6 @@ fn property(
                 ),
                 id.clone(),
                 range,
-                PropertyAddress::State {
-                    key: zipzi_core::function::PropertyKey::Constraint {
-                        constraint: id.clone(),
-                        channel: *channel,
-                    },
-                    application: None,
-                    blend: None,
-                },
                 unit,
                 setup,
             )
@@ -388,8 +367,10 @@ impl Editor {
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing axis"))?;
         let mesh_id = match channel {
-            TimelineChannelId::MeshAppearance { mesh_id, .. }
-            | TimelineChannelId::MeshDeform(mesh_id) => mesh_id,
+            TimelineChannelId::Property(StateProperty::MeshAppearance {
+                mesh: mesh_id, ..
+            })
+            | TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh_id }) => mesh_id,
             _ => anyhow::bail!("Choose a mesh channel"),
         };
         ensure!(source == view.source(), "The parameter selection changed");
@@ -403,7 +384,10 @@ impl Editor {
             (view.context.axis.id.as_str(), view.cursor),
             (second, view.inputs[second]),
         ];
-        if matches!(channel, TimelineChannelId::MeshDeform(_)) {
+        if matches!(
+            channel,
+            TimelineChannelId::Property(StateProperty::MeshGeometry { .. })
+        ) {
             use zipzi_core::BindingAxisEditing;
             let id = uuid::Uuid::new_v4().to_string();
             let axes = inputs
@@ -516,10 +500,10 @@ impl Editor {
         bone_id: &str,
         offset: f32,
     ) -> Result<()> {
-        let channel = TimelineChannelId::Bone {
-            bone_id: bone_id.into(),
+        let channel = TimelineChannelId::Property(StateProperty::Bone {
+            bone: bone_id.into(),
             channel: BoneChannel::Rotation,
-        };
+        });
         self.create_parameter_property(document, source, &channel, Some(offset))
     }
 
@@ -540,7 +524,8 @@ impl Editor {
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing parameter axis"))?;
         ensure!(source == view.source(), "The parameter selection changed");
-        if let TimelineChannelId::Steps(property) = channel {
+        if let TimelineChannelId::Property(StateProperty::Selection { member: property }) = channel
+        {
             ensure!(
                 doc.parameter_step_candidates()
                     .iter()
@@ -569,7 +554,7 @@ impl Editor {
                 false,
             );
         }
-        if let TimelineChannelId::MeshDeform(mesh) = channel {
+        if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = channel {
             use zipzi_core::{BindingAxis, BindingAxisEditing, document::GridOperation};
             ensure!(!view.linked_preview, "Choose the source axis");
             doc.ensure_editable(&[ObjectRef::new(crate::ObjectKind::Mesh, mesh)])?;

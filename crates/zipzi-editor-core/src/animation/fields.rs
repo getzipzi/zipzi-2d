@@ -2,6 +2,7 @@
 use crate::{property, *};
 use anyhow::{Result, anyhow, ensure};
 use property::PropertyMotionChannel as Channel;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 enum MotionFieldEdit {
     Write(f32),
@@ -12,15 +13,19 @@ enum MotionFieldEdit {
 impl TimelineChannelId {
     pub fn property_key(&self) -> Option<PropertyKey> {
         Some(match self {
-            Self::Bone { channel, .. } => {
+            Self::Property(StateProperty::Bone { channel, .. }) => {
                 property::bone::FIELDS
                     .iter()
                     .find(|spec| spec.motion == Some(Channel::Bone(*channel)))?
                     .key
             }
-            Self::Constraint { channel, .. } => property::constraint::channel_spec(*channel).key,
-            Self::PartOpacity(_) => property::part::MOTION_OPACITY.key,
-            Self::Parameter(_) => property::parameter::MOTION_VALUE.key,
+            Self::Property(StateProperty::Constraint { channel, .. }) => {
+                property::constraint::channel_spec(*channel).key
+            }
+            Self::Property(StateProperty::PartOpacity { .. }) => property::part::MOTION_OPACITY.key,
+            Self::Property(StateProperty::Parameter { .. }) => {
+                property::parameter::MOTION_VALUE.key
+            }
             _ => return None,
         })
     }
@@ -43,12 +48,16 @@ impl Editor {
             property::property_spec(key)?
         };
         let channel = match spec.motion? {
-            Channel::Bone(channel) => TimelineChannelId::Bone {
-                bone_id: object.id.clone(),
+            Channel::Bone(channel) => TimelineChannelId::Property(StateProperty::Bone {
+                bone: object.id.clone(),
                 channel,
-            },
-            Channel::Parameter => TimelineChannelId::Parameter(object.id.clone()),
-            Channel::PartOpacity => TimelineChannelId::PartOpacity(object.id.clone()),
+            }),
+            Channel::Parameter => TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: object.id.clone(),
+            }),
+            Channel::PartOpacity => TimelineChannelId::Property(StateProperty::PartOpacity {
+                part: object.id.clone(),
+            }),
             Channel::Constraint(channel) => {
                 let model = self.document()?.model();
                 if !model
@@ -59,10 +68,10 @@ impl Editor {
                 {
                     return None;
                 }
-                TimelineChannelId::Constraint {
-                    id: object.id.clone(),
+                TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: object.id.clone(),
                     channel,
-                }
+                })
             }
         };
         self.timeline_projection()?.channel(&channel)?;
@@ -165,15 +174,25 @@ impl Editor {
         if !self.motion_head_editable() {
             let (_, frame) = self.presented_motion_sample()?;
             match id {
-                TimelineChannelId::Parameter(id) => return frame.parameters.get(id).copied(),
-                TimelineChannelId::MeshAppearance { mesh_id, channel } => {
+                TimelineChannelId::Property(StateProperty::Parameter { parameter: id }) => {
+                    return frame.parameters.get(id).copied();
+                }
+                TimelineChannelId::Property(StateProperty::MeshAppearance {
+                    mesh: mesh_id,
+                    channel,
+                }) => {
                     return frame
                         .mesh_offsets
                         .get(mesh_id)
                         .map(|v| v[*channel as usize]);
                 }
-                TimelineChannelId::PartOpacity(id) => return frame.part_opacities.get(id).copied(),
-                TimelineChannelId::Constraint { id, channel } => {
+                TimelineChannelId::Property(StateProperty::PartOpacity { part: id }) => {
+                    return frame.part_opacities.get(id).copied();
+                }
+                TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: id,
+                    channel,
+                }) => {
                     let geometry = &self
                         .viewport_presentation(self.primary_viewport_id()?)?
                         .animation_geometry
@@ -194,7 +213,10 @@ impl Editor {
                                 .map(|(_, value)| value)
                         });
                 }
-                TimelineChannelId::Bone { bone_id, channel } => {
+                TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone_id,
+                    channel,
+                }) => {
                     let geometry = &self
                         .viewport_presentation(self.primary_viewport_id()?)?
                         .animation_geometry
@@ -533,7 +555,7 @@ impl Editor {
             (0. ..=projection.duration).contains(&time),
             "Move the playhead within the motion to edit"
         );
-        if let TimelineChannelId::MeshDeform(mesh) = id {
+        if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = id {
             ensure!(
                 !matches!(edit, MotionFieldEdit::Write(_)),
                 "Choose a mesh coordinate to edit"

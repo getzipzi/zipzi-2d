@@ -1,6 +1,7 @@
 use super::common::id;
 use zipzi_animation::skeletal::SkeletalClip;
 use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
@@ -120,10 +121,10 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     )?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
-    let channel = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let write = |value| TimelineCommand::WriteValue {
         channel: channel.clone(),
         track_id: None,
@@ -655,11 +656,11 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
             entry: None,
         },
     )?;
-    let parameter = TimelineChannelId::Parameter(id(4));
-    let rotation = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let parameter = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(4) });
+    let rotation = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let write = |channel, value| TimelineCommand::WriteValue {
         channel,
         track_id: None,
@@ -876,15 +877,21 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
         track_id: None,
         selected_key: None,
     };
-    editor.execute_timeline(document, write(TimelineChannelId::Parameter(id(4)), 1.))?;
+    editor.execute_timeline(
+        document,
+        write(
+            TimelineChannelId::Property(StateProperty::Parameter { parameter: id(4) }),
+            1.,
+        ),
+    )?;
     editor.seek_timeline(document, 0.5)?;
     editor.execute_timeline(
         document,
         write(
-            TimelineChannelId::Bone {
-                bone_id: id(3),
+            TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(3),
                 channel: BoneChannel::X,
-            },
+            }),
             9.,
         ),
     )?;
@@ -963,10 +970,10 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     editor.execute_timeline(
         document,
         write(
-            TimelineChannelId::Bone {
-                bone_id: id(3),
+            TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(3),
                 channel: BoneChannel::X,
-            },
+            }),
             10.,
         ),
     )?;
@@ -1166,10 +1173,10 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
     let animation = editor.primary_viewport_binding().unwrap();
     let mut evaluator = AnimationEvaluator::default();
-    let channel = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let keys = |editor: &Editor| {
         let projection = editor.timeline_projection().unwrap();
         let track = &projection.channel(&channel).unwrap().tracks[0];
@@ -1421,10 +1428,10 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     let baseline = editor.timeline_projection().unwrap();
     let track = |channel| {
         baseline
-            .channel(&TimelineChannelId::Bone {
-                bone_id: id(4),
+            .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(4),
                 channel,
-            })
+            }))
             .unwrap()
             .tracks[0]
             .clone()
@@ -1470,10 +1477,10 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let clip = editor.create_timeline_motion(document)?;
-    let channel = TimelineChannelId::Constraint {
-        id: constraint.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: constraint.clone(),
         channel: ConstraintChannel::Damping,
-    };
+    });
     for (time, val) in [(0., 0.1), (0.5, 0.7), (0.5, 0.9)] {
         editor.seek_timeline(document, time)?;
         editor.execute_timeline(
@@ -1491,10 +1498,10 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
         projection.channel(&channel).unwrap().input_range(),
         Some((0., f32::MAX))
     );
-    let mass = TimelineChannelId::Constraint {
-        id: constraint.clone(),
+    let mass = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: constraint.clone(),
         channel: ConstraintChannel::Mass,
-    };
+    });
     assert_eq!(
         projection.channel(&mass).unwrap().input_range(),
         Some((0.0_f32.next_up(), f32::MAX))

@@ -2,6 +2,7 @@ use super::*;
 use crate::headless_tests::slide_number_input::{press, release, slide};
 use gpui_kit::{point, px};
 use std::{cell::Cell, rc::Rc, sync::Arc};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{Document, EditorCommand, PanelKind};
 
 const X: &str = "54000000-0000-0000-0000-000000000001";
@@ -1736,7 +1737,9 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             .find(|r| {
                 matches!(
                     r.channel,
-                    Some(zipzi_editor_core::TimelineChannelId::Parameter(_))
+                    Some(zipzi_editor_core::TimelineChannelId::Property(
+                        StateProperty::Parameter { .. }
+                    ))
                 )
             })
             .unwrap();
@@ -3193,7 +3196,10 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
         w.click("function-add", cx);
         w.render_frame(cx);
         w.click(
-            if matches!(ch.id, zipzi_editor_core::TimelineChannelId::Parameter(_)) {
+            if matches!(
+                ch.id,
+                zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter { .. })
+            ) {
                 "track-add-parameter"
             } else {
                 "track-add-property"
@@ -4974,7 +4980,9 @@ fn add_parameter_property_and_shift_key_with_grid(cx: &mut TestAppContext) {
         let row = &view.properties[0];
         assert_eq!(
             row.property.channel,
-            zipzi_editor_core::TimelineChannelId::Parameter(smile)
+            zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: smile
+            })
         );
         let property = format!("property-row-{}", row.application);
         let key = format!("property-key-{}", row.application);
@@ -5088,15 +5096,20 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
         w.render_frame(cx);
         let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
         for c in [B::Rotation, B::X] {
-            let channel = TimelineChannelId::Bone {
-                bone_id: bone.clone(),
+            let channel = TimelineChannelId::Property(StateProperty::Bone {
+                bone: bone.clone(),
                 channel: c,
-            };
+            });
             let index = h
                 .document(cx)
                 .parameter_property_candidates(&view(cx))
                 .iter()
-                .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+                .filter(|p| {
+                    !matches!(
+                        p.channel,
+                        TimelineChannelId::Property(StateProperty::Parameter { .. })
+                    )
+                })
                 .position(|p| p.channel == channel)
                 .unwrap();
             w.click("function-add", cx);
@@ -5136,7 +5149,9 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
         w.render_frame(cx);
         let model = h.document(cx).skeletal_document();
         for row in view(cx).properties.iter() {
-            if let TimelineChannelId::Bone { channel, .. } = row.property.channel {
+            if let TimelineChannelId::Property(StateProperty::Bone { channel, .. }) =
+                row.property.channel
+            {
                 let Some(FunctionDef::Curve(c)) =
                     model.function_program().unwrap().definition(&row.source)
                 else {
@@ -5167,8 +5182,8 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
         w.render_frame(cx);
         let view=|cx:&gpui_kit::App|h.document(cx).parameter_timeline().unwrap();
         let i=h.document(cx).parameter_property_candidates(&view(cx)).iter()
-            .filter(|p|!matches!(p.channel,zipzi_editor_core::TimelineChannelId::Parameter(_)))
-            .position(|p|matches!(&p.channel,zipzi_editor_core::TimelineChannelId::MeshAppearance{mesh_id,channel:zipzi_core::document::MeshAppearanceChannel::Opacity} if mesh_id==&mesh)).unwrap();
+            .filter(|p|!matches!(p.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter { .. })))
+            .position(|p|matches!(&p.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshAppearance { mesh: mesh_id,channel:zipzi_core::document::MeshAppearanceChannel::Opacity }) if mesh_id==&mesh)).unwrap();
         for query in ["Opacity","Deform"]{
             w.click("function-add",cx);
             w.render_frame(cx);
@@ -5246,10 +5261,10 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
     let mut doc = Document::open(&path).unwrap();
     let first = doc.parameters()[0].id.clone();
     let second = doc.create_parameter(ParameterDraft::default()).unwrap();
-    let channel = TimelineChannelId::Bone {
-        bone_id: doc.skeletal_document().bone_order()[0].clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: doc.skeletal_document().bone_order()[0].clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
         w.activate_window();
@@ -5305,7 +5320,12 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
         let index = doc
             .parameter_property_candidates(&doc.parameter_timeline().unwrap())
             .iter()
-            .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+            .filter(|p| {
+                !matches!(
+                    p.channel,
+                    TimelineChannelId::Property(StateProperty::Parameter { .. })
+                )
+            })
             .position(|p| p.channel == channel && p.overrides_rotation)
             .unwrap();
         for button in ["function-cancel", "function-submit"] {
@@ -5367,14 +5387,19 @@ fn joint_picker_uses_inputs_without_an_ordinary_binding(cx: &mut TestAppContext)
             .document(cx)
             .parameter_property_candidates(&view(cx))
             .iter()
-            .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+            .filter(|p| {
+                !matches!(
+                    p.channel,
+                    TimelineChannelId::Property(StateProperty::Parameter { .. })
+                )
+            })
             .position(|p| {
                 matches!(
                     p.channel,
-                    TimelineChannelId::MeshAppearance {
+                    TimelineChannelId::Property(StateProperty::MeshAppearance {
                         channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
                         ..
-                    }
+                    })
                 )
             })
             .unwrap();

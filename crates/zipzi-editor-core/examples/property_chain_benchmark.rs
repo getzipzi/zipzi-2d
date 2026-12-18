@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{hint::black_box, io::Write, path::PathBuf, time::Instant};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{property as schema, *};
 
 struct Samples {
@@ -385,7 +386,9 @@ fn timeline_case(samples: &mut Samples, editor: &mut Editor, clip_id: &str) -> R
         values.iter().all(|v| *v != original),
         "no-op timeline input"
     );
-    let channel = TimelineChannelId::Parameter(parameter.id);
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.id,
+    });
     editor.seek_timeline(document, track.initial.time)?;
     editor.update_timeline_view(document, |view| view.snap = false)?;
     let mut evaluator = AnimationEvaluator::default();

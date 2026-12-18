@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use zipzi_core::document::MotionCurve;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     Canvas, Parameter, Part, Vec2,
     document::{
@@ -210,7 +211,9 @@ pub(super) fn key(n: u32) -> TimelineKeyRef {
 
 pub(super) fn write(channel: u32, track_id: Option<String>, value: f32) -> TimelineCommand {
     TimelineCommand::WriteValue {
-        channel: TimelineChannelId::Parameter(id(channel)),
+        channel: TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: id(channel),
+        }),
         track_id,
         selected_key: None,
         value,

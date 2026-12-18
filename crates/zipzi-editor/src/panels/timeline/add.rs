@@ -1,6 +1,7 @@
 //! One Add strip for the current editing target. Build the motion catalog only
 //! on opening it, and discard the snapshot when the target or playhead changes.
 use super::{calls::Address, *};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::function::{FunctionArgument, FunctionEdit, FunctionValue};
 
 pub(super) fn tool_group() -> Div {
@@ -286,10 +287,16 @@ impl FunctionEditor {
                 })
                 .collect();
             for mut property in doc.parameter_property_candidates(&view) {
-                let group =
-                    usize::from(!matches!(property.channel, TimelineChannelId::Parameter(_)));
+                let group = usize::from(!matches!(
+                    property.channel,
+                    TimelineChannelId::Property(StateProperty::Parameter { .. })
+                ));
                 let index = groups[group].choices.len();
-                if let TimelineChannelId::MeshAppearance { mesh_id, .. } = &property.channel {
+                if let TimelineChannelId::Property(StateProperty::MeshAppearance {
+                    mesh: mesh_id,
+                    ..
+                }) = &property.channel
+                {
                     if let Some(grid) = view.rows.iter().find(|r| {
                         r.kind == zipzi_editor_core::ParameterGridKind::Ordinary
                             && r.target.id == *mesh_id
@@ -308,7 +315,10 @@ impl FunctionEditor {
                         }
                     }
                 }
-                let action = if let TimelineChannelId::Bone { bone_id, .. } = &property.channel
+                let action = if let TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone_id,
+                    ..
+                }) = &property.channel
                     && property.overrides_rotation
                 {
                     property.runtime_id = format!(
@@ -357,7 +367,9 @@ impl FunctionEditor {
                     } else {
                         mesh.runtime_id.clone()
                     },
-                    action: Action::Property(TimelineChannelId::MeshDeform(id.clone())),
+                    action: Action::Property(TimelineChannelId::Property(
+                        StateProperty::MeshGeometry { mesh: id.clone() },
+                    )),
                 }));
             }
             for (i, (name, id)) in doc.parameter_step_candidates().into_iter().enumerate() {
@@ -373,10 +385,12 @@ impl FunctionEditor {
                     .choices
                     .iter()
                     .filter(|choice| match &choice.action {
-                        Action::Property(TimelineChannelId::MeshAppearance { .. }) => true,
-                        Action::Property(TimelineChannelId::MeshDeform(id)) => {
-                            !existing.contains(id.as_str())
-                        }
+                        Action::Property(TimelineChannelId::Property(
+                            StateProperty::MeshAppearance { .. },
+                        )) => true,
+                        Action::Property(TimelineChannelId::Property(
+                            StateProperty::MeshGeometry { mesh: id },
+                        )) => !existing.contains(id.as_str()),
                         _ => false,
                     })
                     .cloned()
@@ -468,7 +482,10 @@ impl FunctionEditor {
                 if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
                     continue;
                 }
-                let group = usize::from(!matches!(ch.id, TimelineChannelId::Parameter(_)));
+                let group = usize::from(!matches!(
+                    ch.id,
+                    TimelineChannelId::Property(StateProperty::Parameter { .. })
+                ));
                 let index = groups[group].choices.len();
                 groups[group].choices.push(Rc::new(Choice {
                     id: ("add-track", index).into(),

@@ -3,6 +3,7 @@ use crate::{AnimationSource, DocumentId, DocumentSession, Editor, MotionSelectio
 use anyhow::{Result, ensure};
 use std::borrow::Cow;
 use zipzi_core::document::{MotionClip, MotionEdit, MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_sdk::{MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -352,7 +353,9 @@ impl TimelineEdit {
                     } = write
                     && !self.mesh_poses.contains_key(mesh)
                 {
-                    let channel = TimelineChannelId::MeshDeform(mesh.clone());
+                    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    });
                     let time = self.mesh_deform_time(&channel, selected_key.as_ref(), snap)?;
                     let pose = zipzi_animation::MeshDeformPose::sample(
                         self.source.document(),
@@ -392,17 +395,19 @@ impl TimelineEdit {
             TimelineCommand::WriteValue { channel, .. }
             | TimelineCommand::InsertKey { channel, .. } => register(channel.clone()),
             TimelineCommand::WriteMeshDeform { mesh, .. } => {
-                register(TimelineChannelId::MeshDeform(mesh.clone()))
+                register(TimelineChannelId::Property(StateProperty::MeshGeometry {
+                    mesh: mesh.clone(),
+                }))
             }
             TimelineCommand::WriteBoneTranslation { bone, .. } => {
                 for channel in [
                     zipzi_core::skeleton::BoneChannel::X,
                     zipzi_core::skeleton::BoneChannel::Y,
                 ] {
-                    register(TimelineChannelId::Bone {
-                        bone_id: bone.clone(),
+                    register(TimelineChannelId::Property(StateProperty::Bone {
+                        bone: bone.clone(),
                         channel,
-                    });
+                    }));
                 }
             }
             _ => {}
@@ -473,10 +478,10 @@ impl TimelineEdit {
                             projection,
                             clip,
                             curves,
-                            &TimelineChannelId::Bone {
-                                bone_id: bone.clone(),
+                            &TimelineChannelId::Property(StateProperty::Bone {
+                                bone: bone.clone(),
                                 channel,
-                            },
+                            }),
                             None,
                             selected.as_ref(),
                             Some(*value),
@@ -806,7 +811,8 @@ impl TimelineEdit {
         else {
             unreachable!("mesh deform command required");
         };
-        let channel_id = TimelineChannelId::MeshDeform(mesh.clone());
+        let channel_id =
+            TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.clone() });
         let ids = self.ids_for(&channel_id);
         let time = self.mesh_deform_time(&channel_id, selected_key.as_ref(), snap)?;
         let single;
@@ -996,7 +1002,7 @@ impl TimelineEdit {
             |key| Ok(key.time as f32),
         )?;
         match channel_id {
-            TimelineChannelId::SlotColor { slot, channel } => {
+            TimelineChannelId::Property(StateProperty::SlotColor { slot, channel }) => {
                 curves.push(MotionCurveEdit::WriteSlotColorKey {
                     slot: slot.clone(),
                     channel: *channel,
@@ -1007,7 +1013,10 @@ impl TimelineEdit {
                 });
                 return Ok(());
             }
-            TimelineChannelId::Constraint { id, channel } => {
+            TimelineChannelId::Property(StateProperty::Constraint {
+                constraint: id,
+                channel,
+            }) => {
                 curves.push(MotionCurveEdit::WriteConstraintKey {
                     constraint: id.clone(),
                     channel: *channel,
@@ -1030,10 +1039,10 @@ impl TimelineEdit {
             }
             _ => {}
         }
-        if let TimelineChannelId::Bone {
-            bone_id,
+        if let TimelineChannelId::Property(StateProperty::Bone {
+            bone: bone_id,
             channel: component,
-        } = channel_id
+        }) = channel_id
         {
             let value = value
                 .map(|value| projection.bone_contribution(channel, time, value))

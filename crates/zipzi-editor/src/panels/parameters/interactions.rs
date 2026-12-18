@@ -1,5 +1,6 @@
 //! Slider gestures, numeric input and parameter focus commands.
 use super::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 impl ParametersPanel {
     pub(super) fn reset_defaults(
@@ -237,7 +238,10 @@ impl ParametersPanel {
                     return false;
                 }
                 let (id, value) = &values[0];
-                let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
+                let channel =
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: id.clone(),
+                    });
                 if let Some((doc, parameter, token)) = &mut self.number_edit {
                     if *doc != document_id || parameter != id {
                         return false;

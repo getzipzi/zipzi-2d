@@ -3,6 +3,7 @@
 use super::view::MotionRowState;
 use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 impl ParametersPanel {
     pub(crate) fn sync_with_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -234,7 +235,10 @@ impl ParametersPanel {
                 continue;
             };
             let editor = &owner.read(cx).editor;
-            let channel = zipzi_editor_core::TimelineChannelId::Parameter(row.parameter.id.clone());
+            let channel =
+                zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: row.parameter.id.clone(),
+                });
             let value = editor
                 .motion_field_value(&channel)
                 .unwrap_or(row.parameter.default_value);
@@ -382,8 +386,11 @@ impl ParametersPanel {
                         if !owner.editor.motion_head_editable() {
                             return;
                         }
-                        let channel =
-                            zipzi_editor_core::TimelineChannelId::Parameter(gesture_id.clone());
+                        let channel = zipzi_editor_core::TimelineChannelId::Property(
+                            StateProperty::Parameter {
+                                parameter: gesture_id.clone(),
+                            },
+                        );
                         let result = owner
                             .editor
                             .motion_field_command(&channel, None)

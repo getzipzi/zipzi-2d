@@ -1,6 +1,7 @@
 use super::*;
 use zipzi_animation::CompiledSegment;
 use zipzi_contract::kernel_commands::MotionBezierHandle;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::TimelineChannelId;
 
 #[derive(Clone)]
@@ -584,7 +585,7 @@ fn build_scene(
 
 fn curve_default(channel: &TimelineChannel) -> f32 {
     match channel.id {
-        TimelineChannelId::Bone { channel, .. } => channel.neutral(),
+        TimelineChannelId::Property(StateProperty::Bone { channel, .. }) => channel.neutral(),
         _ => channel.default_value,
     }
 }

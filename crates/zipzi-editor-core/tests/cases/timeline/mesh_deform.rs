@@ -1,5 +1,6 @@
 use super::common::id;
 use zipzi_animation::MotionEditingPreview;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{BindingAxis, BindingAxisEditing, MeshBinding, MeshKeyform, Parameter};
 use zipzi_editor_core::*;
 
@@ -53,7 +54,9 @@ fn mesh_vertex_write_uses_the_exact_pose_and_preserves_the_selected_key() -> any
     editor.sync_runtime()?;
     editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(document)?;
-    let channel = TimelineChannelId::MeshDeform(mesh_id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+        mesh: mesh_id.clone(),
+    });
     let row = TimelineRowId::Channel(channel.clone());
     assert!(
         editor
@@ -66,7 +69,9 @@ fn mesh_vertex_write_uses_the_exact_pose_and_preserves_the_selected_key() -> any
     );
     assert!(!editor.timeline_rows().unwrap().iter().any(|r| r.id == row));
     let parameter_key = |value| TimelineCommand::WriteValue {
-        channel: TimelineChannelId::Parameter(parameter.clone()),
+        channel: TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: parameter.clone(),
+        }),
         track_id: None,
         selected_key: None,
         value,
@@ -315,7 +320,9 @@ fn weighted_vertex_drag_preserves_subframes_and_only_updates_the_active_influenc
     assert_eq!(present(&mut editor, &mut eval)?, end);
     let projection = editor.timeline_projection().unwrap();
     let channel = projection
-        .channel(&TimelineChannelId::MeshDeform(mesh.id.clone()))
+        .channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh: mesh.id.clone(),
+        }))
         .unwrap();
     assert_eq!(projection.tracks[&channel.tracks[0]].keys.len(), 1);
     assert_eq!(
@@ -415,7 +422,9 @@ fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> 
     editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(document)?;
     editor.seek_timeline(document, 0.51)?;
-    let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+        mesh: mesh.id.clone(),
+    });
     assert!(
         editor
             .timeline_projection()

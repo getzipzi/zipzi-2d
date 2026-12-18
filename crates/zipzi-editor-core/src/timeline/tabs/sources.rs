@@ -4,6 +4,7 @@ use crate::{
     ExpressionTrigger, FunctionContribution, ObjectKind as K, ObjectRef, TimelineChannelId,
     TimelineRowId, TimelineViewState,
 };
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::function::{FunctionSource, SourceKind as S};
 use zipzi_core::state::{ContentId, DocumentState};
 
@@ -556,7 +557,11 @@ impl Editor {
                     self.enter_function(doc, &source.path[0])?;
                 } else if let Some(target) = &source.target {
                     let row = if self.document().unwrap().model().parameter(target).is_some() {
-                        TimelineRowId::Channel(TimelineChannelId::Parameter(target.clone()))
+                        TimelineRowId::Channel(TimelineChannelId::Property(
+                            StateProperty::Parameter {
+                                parameter: target.clone(),
+                            },
+                        ))
                     } else {
                         TimelineRowId::Track(source.record.clone())
                     };

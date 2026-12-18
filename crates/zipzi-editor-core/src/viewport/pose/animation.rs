@@ -1,5 +1,6 @@
 //! Motion writes use the displayed skeleton and the snapped editing frame.
 use super::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 impl AnimationSession {
     pub(in crate::viewport) fn shows_pose_handles(&self) -> bool {
@@ -93,7 +94,9 @@ impl Editor {
         shown_time: f32,
     ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
         self.pose_write_target(
-            &[TimelineChannelId::MeshDeform(object.id.clone())],
+            &[TimelineChannelId::Property(StateProperty::MeshGeometry {
+                mesh: object.id.clone(),
+            })],
             shown_time,
         )
     }
@@ -150,9 +153,11 @@ fn pose_channels(object: &ObjectRef, handle: BoneHandle) -> Vec<TimelineChannelI
     handle
         .channels()
         .iter()
-        .map(|channel| TimelineChannelId::Bone {
-            bone_id: object.id.clone(),
-            channel: *channel,
+        .map(|channel| {
+            TimelineChannelId::Property(StateProperty::Bone {
+                bone: object.id.clone(),
+                channel: *channel,
+            })
         })
         .collect()
 }

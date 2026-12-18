@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 mod call_fields;
 pub use call_fields::FunctionContribution;
 mod curves;
@@ -44,7 +45,7 @@ impl TimelineChannel {
     /// Physical input limits also apply to channels with no authored display range.
     pub fn input_range(&self) -> Option<(f32, f32)> {
         match self.id {
-            TimelineChannelId::Constraint { channel, .. } => {
+            TimelineChannelId::Property(StateProperty::Constraint { channel, .. }) => {
                 channel.minimum_key_value().map(|min| (min, f32::MAX))
             }
             _ => self.range,
@@ -493,7 +494,9 @@ impl TimelineProjection {
             let parameter = model.parameter(id).expect("ordered parameter");
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::Parameter(id.clone()),
+                TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: id.clone(),
+                }),
                 if parameter.name.is_empty() {
                     parameter.runtime_id.clone()
                 } else {
@@ -507,7 +510,7 @@ impl TimelineProjection {
         }
         result.add_channel(
             &mut tracks_by_channel,
-            TimelineChannelId::Model("Opacity".into()),
+            TimelineChannelId::Property(StateProperty::ModelOpacity),
             "Opacity".into(),
             "Opacity".into(),
             Some((0., 1.)),
@@ -536,7 +539,7 @@ impl TimelineProjection {
             let part = model.part(id).unwrap();
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::PartOpacity(id.clone()),
+                TimelineChannelId::Property(StateProperty::PartOpacity { part: id.clone() }),
                 part.name.clone(),
                 part.runtime_id.clone(),
                 Some((0., 1.)),
@@ -682,7 +685,9 @@ impl TimelineProjection {
             .filter(|c| c.tracks.iter().any(|t| !self.tracks[t].keys.is_empty()))
         {
             let (id, label) = match &channel.id {
-                TimelineChannelId::Parameter(_) => (TimelineRowId::Parameters, "Parameters".into()),
+                TimelineChannelId::Property(StateProperty::Parameter { .. }) => {
+                    (TimelineRowId::Parameters, "Parameters".into())
+                }
                 id if id.object().is_some() => {
                     let object = id.object().unwrap();
                     (
@@ -694,7 +699,8 @@ impl TimelineProjection {
                     TimelineRowId::Category(TimelineCategory::Unresolved),
                     "Unresolved channels".into(),
                 ),
-                TimelineChannelId::Model(_) => (
+                TimelineChannelId::Property(StateProperty::ModelOpacity)
+                | TimelineChannelId::Model(_) => (
                     TimelineRowId::Category(TimelineCategory::Model),
                     "Model channels".into(),
                 ),
@@ -784,12 +790,14 @@ impl TimelineProjection {
     fn append_channel(&mut self, id: &TimelineChannelId, depth: usize) {
         let channel = self.channel(id).unwrap();
         let name = match id {
-            TimelineChannelId::MeshDeform(_) => "Mesh deform".into(),
-            TimelineChannelId::PartOpacity(_) => "Opacity".into(),
-            TimelineChannelId::MeshAppearance { channel, .. } => format!("Δ {}", channel.label()),
-            TimelineChannelId::Bone { .. }
-            | TimelineChannelId::SlotColor { .. }
-            | TimelineChannelId::Constraint { .. }
+            TimelineChannelId::Property(StateProperty::MeshGeometry { .. }) => "Mesh deform".into(),
+            TimelineChannelId::Property(StateProperty::PartOpacity { .. }) => "Opacity".into(),
+            TimelineChannelId::Property(StateProperty::MeshAppearance { channel, .. }) => {
+                format!("Δ {}", channel.label())
+            }
+            TimelineChannelId::Property(StateProperty::Bone { .. })
+            | TimelineChannelId::Property(StateProperty::SlotColor { .. })
+            | TimelineChannelId::Property(StateProperty::Constraint { .. })
             | TimelineChannelId::ObjectTrack { .. }
             | TimelineChannelId::PhysicsReset(_) => channel
                 .name
@@ -846,7 +854,7 @@ impl TimelineProjection {
         self.key(end)?;
         let index = track.key_indices[&end.key_id].checked_sub(1)?;
         let start = &track.keys[index];
-        if let TimelineChannelId::Bone { .. } = track.channel {
+        if let TimelineChannelId::Property(StateProperty::Bone { .. }) = track.channel {
             let segment = &track.bone_curve()?.segments[index];
             let [control1, control2] = segment.spine_bezier?;
             let value_editable = track.editable
@@ -896,7 +904,7 @@ impl TimelineProjection {
     /// Convert an authored contribution into the local value shown by the Timeline.
     pub fn key_input_value(&self, key: &TimelineKey) -> Result<f32> {
         let track = &self.tracks[&key.reference.track_id];
-        if let TimelineChannelId::Bone { channel, .. } = track.channel {
+        if let TimelineChannelId::Property(StateProperty::Bone { channel, .. }) = track.channel {
             let base = self.bone_base(self.channel(&track.channel).unwrap(), key.time as f32)?;
             Ok(channel.compose(base, key.value))
         } else {
@@ -906,9 +914,13 @@ impl TimelineProjection {
 
     fn bone_base(&self, channel: &TimelineChannel, time: f32) -> Result<f32> {
         match (&channel.id, &self.bone_preview) {
-            (TimelineChannelId::Bone { bone_id, channel }, Some(preview)) => {
-                Ok(channel.value(preview.local(bone_id, time)?))
-            }
+            (
+                TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone_id,
+                    channel,
+                }),
+                Some(preview),
+            ) => Ok(channel.value(preview.local(bone_id, time)?)),
             _ => Ok(channel.default_value),
         }
     }
@@ -919,9 +931,9 @@ impl TimelineProjection {
         time: f32,
         value: f32,
     ) -> Result<f32> {
-        let TimelineChannelId::Bone {
+        let TimelineChannelId::Property(StateProperty::Bone {
             channel: component, ..
-        } = channel.id
+        }) = channel.id
         else {
             return Ok(value);
         };
@@ -961,9 +973,9 @@ impl TimelineProjection {
         match track_id {
             None => self.bone_base(channel, time as f32),
             Some(id) => {
-                if let TimelineChannelId::Bone {
+                if let TimelineChannelId::Property(StateProperty::Bone {
                     channel: component, ..
-                } = channel.id
+                }) = channel.id
                 {
                     let curve = self.tracks[id].bone_curve().expect("bone channel curve");
                     let sampled = zipzi_animation::skeletal::sample_scalar_curve(
@@ -975,7 +987,8 @@ impl TimelineProjection {
                 }
                 if matches!(
                     channel.id,
-                    TimelineChannelId::SlotColor { .. } | TimelineChannelId::Constraint { .. }
+                    TimelineChannelId::Property(StateProperty::SlotColor { .. })
+                        | TimelineChannelId::Property(StateProperty::Constraint { .. })
                 ) {
                     let curve = self.tracks[id]
                         .bone_curve()

@@ -1,4 +1,5 @@
 //! Bone and vertex gestures in Modeling and Animation.
+use zipzi_core::function::PropertyKey as StateProperty;
 mod animation;
 mod hit_test;
 mod mesh;
@@ -573,10 +574,10 @@ impl PoseDrag {
                         values,
                     },
                     PoseControl::Bone { handle, .. } => TimelineCommand::WriteValue {
-                        channel: TimelineChannelId::Bone {
-                            bone_id: self.object.id.clone(),
+                        channel: TimelineChannelId::Property(StateProperty::Bone {
+                            bone: self.object.id.clone(),
                             channel: handle.channels()[0],
-                        },
+                        }),
                         track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
                         selected_key: keys[0].clone(),
                         value: values[0].unwrap(),

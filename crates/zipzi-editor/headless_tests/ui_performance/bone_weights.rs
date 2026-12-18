@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     canvas::common::present_canvas,
     document_fixture, setup_with_document,
@@ -2316,10 +2317,10 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
                     .execute_timeline(
                         doc,
                         TimelineCommand::WriteValue {
-                            channel: TimelineChannelId::Bone {
-                                bone_id: bones[0].clone(),
+                            channel: TimelineChannelId::Property(StateProperty::Bone {
+                                bone: bones[0].clone(),
                                 channel: zipzi_core::skeleton::BoneChannel::X,
-                            },
+                            }),
                             track_id: None,
                             selected_key: None,
                             value: x,

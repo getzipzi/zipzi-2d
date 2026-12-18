@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{fixture, harness::Harness};
 use super::common::save;
 use crate::{i18n, theme};
@@ -282,7 +283,9 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
                     .execute_timeline(
                         document,
                         TimelineCommand::WriteValue {
-                            channel: TimelineChannelId::Parameter(second.clone()),
+                            channel: TimelineChannelId::Property(StateProperty::Parameter {
+                                parameter: second.clone(),
+                            }),
                             track_id: None,
                             selected_key: None,
                             value,
@@ -295,7 +298,10 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
                 .rows
                 .iter()
                 .find(|row| {
-                    row.channel.as_ref() == Some(&TimelineChannelId::Parameter(parameter.clone()))
+                    row.channel.as_ref()
+                        == Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                            parameter: parameter.clone(),
+                        }))
                         && row.track_id.is_some()
                 })
                 .unwrap()
@@ -337,7 +343,10 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
             .rows
             .iter()
             .find(|row| {
-                row.channel.as_ref() == Some(&TimelineChannelId::Parameter(parameter.clone()))
+                row.channel.as_ref()
+                    == Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: parameter.clone(),
+                    }))
                     && row.track_id.is_some()
             })
             .unwrap();

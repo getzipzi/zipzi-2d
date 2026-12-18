@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     Harness,
     canvas::common::present_canvas,
@@ -81,10 +82,10 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
                 )
                 .unwrap();
             view.redraw(cx);
-            TimelineChannelId::Constraint {
-                id,
+            TimelineChannelId::Property(StateProperty::Constraint {
+                constraint: id,
                 channel: ConstraintChannel::BendPositive,
-            }
+            })
         });
         w.render_frame(cx);
         let checkbox = "property-toggle-bend_positive";
@@ -1794,10 +1795,10 @@ fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
                 .find(|t| {
                     matches!(
                         t.channel,
-                        zipzi_editor_core::TimelineChannelId::Constraint {
+                        zipzi_editor_core::TimelineChannelId::Property(StateProperty::Constraint {
                             channel: zipzi_core::skeleton::ConstraintChannel::Mix,
                             ..
-                        }
+                        })
                     )
                 })
                 .unwrap();

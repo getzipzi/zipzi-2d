@@ -2,6 +2,7 @@ use super::super::slide_number_input::{press, release, slide};
 use super::super::{document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, point, px};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{CommandId, TimelineKeyRef};
 
 #[gpui_kit::test]
@@ -23,7 +24,9 @@ fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) 
                 .show(zipzi_editor_core::PanelKind::Parameters, None, w, cx);
             v.redraw(cx);
             (
-                zipzi_editor_core::TimelineChannelId::Parameter(p.id.clone()),
+                zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: p.id.clone(),
+                }),
                 p.id,
             )
         });

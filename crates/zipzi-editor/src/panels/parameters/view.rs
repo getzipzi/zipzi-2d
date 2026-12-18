@@ -2,6 +2,7 @@
 use super::track::parameter_pad_track;
 use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LinkedRole {
@@ -268,8 +269,10 @@ impl Render for ParameterRowView {
                                             return;
                                         }
                                         let channel =
-                                            zipzi_editor_core::TimelineChannelId::Parameter(
-                                                this.parameter.id.clone(),
+                                            zipzi_editor_core::TimelineChannelId::Property(
+                                                StateProperty::Parameter {
+                                                    parameter: this.parameter.id.clone(),
+                                                },
                                             );
                                         let result = owner
                                             .editor

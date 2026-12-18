@@ -1,5 +1,6 @@
 use super::support;
 use std::sync::Arc;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
@@ -206,11 +207,13 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     e.seek_timeline(doc, 1.)?;
     e.update_timeline_view(doc, |v| v.time_range = (0.1, 1.8))?;
     let before = e.document().unwrap().skeletal_document();
-    let eye = TimelineChannelId::Parameter(before.parameter_order()[0].clone());
-    let lid = TimelineChannelId::Bone {
-        bone_id: LID.into(),
+    let eye = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: before.parameter_order()[0].clone(),
+    });
+    let lid = TimelineChannelId::Property(StateProperty::Bone {
+        bone: LID.into(),
         channel: BoneChannel::Rotation,
-    };
+    });
     assert_eq!(e.motion_field_value(&eye), Some(0.));
     assert_eq!(e.motion_field_value(&lid), Some(18.));
     assert!(
@@ -236,10 +239,10 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     e.execute_timeline(
         doc,
         TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Bone {
-                bone_id: LID.into(),
+            channel: TimelineChannelId::Property(StateProperty::Bone {
+                bone: LID.into(),
                 channel: BoneChannel::Rotation,
-            },
+            }),
             track_id: Some("54000000-0000-4000-8000-000000000008".into()),
             selected_key: None,
             value: 24.,
@@ -300,8 +303,12 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
     );
     editor.set_workspace(LayoutTemplate::Animation)?;
     editor.enter_mapped_motion(id, &call)?;
-    let cmd =
-        editor.motion_field_command(&TimelineChannelId::Parameter(eye.clone()), Some(0.375))?;
+    let cmd = editor.motion_field_command(
+        &TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: eye.clone(),
+        }),
+        Some(0.375),
+    )?;
     editor.execute_timeline(id, cmd)?;
     editor.activate_function_tab(id, &format!("parameter/{smile}"))?;
     assert_eq!(editor.workspace(), LayoutTemplate::Animation);
@@ -624,10 +631,10 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
     )?;
     editor.set_timeline_visible(TimelineId::new(), true);
     editor.seek_timeline(id, 1.)?;
-    let lid = TimelineChannelId::Bone {
-        bone_id: LID.into(),
+    let lid = TimelineChannelId::Property(StateProperty::Bone {
+        bone: LID.into(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let measure = |editor: &Editor, clip: &str| -> anyhow::Result<_> {
         let model = editor.document().unwrap().skeletal_document();
         let mut preview = MotionEditingPreview::new(&model);
@@ -672,13 +679,13 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
     e.seek_timeline(id, 48. / 30.)?;
     e.update_timeline_view(id, |v| v.time_range = (0.2, 1.9))?;
     let happy = e.function_tabs()[0].definition.clone();
-    let eye = TimelineChannelId::Parameter(
-        e.document().unwrap().skeletal_document().parameter_order()[0].clone(),
-    );
-    let lid = TimelineChannelId::Bone {
-        bone_id: LID.into(),
+    let eye = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: e.document().unwrap().skeletal_document().parameter_order()[0].clone(),
+    });
+    let lid = TimelineChannelId::Property(StateProperty::Bone {
+        bone: LID.into(),
         channel: BoneChannel::Rotation,
-    };
+    });
     for (frame, angle) in [(5., 9.), (3.25, 5.85)] {
         let plan = e
             .document()
@@ -1394,7 +1401,7 @@ fn independent_property_and_grid_key_in_one_history_step() -> anyhow::Result<()>
     editor.open_character_axis(id, X)?;
     let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let original = axis(&editor);
-    let channel = TimelineChannelId::Parameter(extra);
+    let channel = TimelineChannelId::Property(StateProperty::Parameter { parameter: extra });
     editor.add_parameter_property(id, original.source(), &channel)?;
     let first = axis(&editor);
     let row = first
@@ -1470,18 +1477,18 @@ fn property_picker_resolves_rotation_constraint_and_existing_sources() -> anyhow
     let state = doc.skeletal_document();
     let axis = &state.parameter_order()[0];
     let slider = state.skeletal_constraint_order()[0].clone();
-    let time = TimelineChannelId::Constraint {
-        id: slider.clone(),
+    let time = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: slider.clone(),
         channel: ConstraintChannel::Time,
-    };
-    let mix = TimelineChannelId::Constraint {
-        id: slider,
+    });
+    let mix = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: slider,
         channel: ConstraintChannel::Mix,
-    };
-    let rotation = TimelineChannelId::Bone {
-        bone_id: state.bone_order()[0].clone(),
+    });
+    let rotation = TimelineChannelId::Property(StateProperty::Bone {
+        bone: state.bone_order()[0].clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
     editor.open_character_axis(id, axis)?;
@@ -1726,9 +1733,11 @@ fn seven_bone_channels_keep_separate_keys_on_one_axis_and_one_grid() -> anyhow::
         SamplingAction::Three,
     )?;
     editor.execute_parameter_sampling(id, &grid)?;
-    let channel = |c| TimelineChannelId::Bone {
-        bone_id: bone.id.clone(),
-        channel: c,
+    let channel = |c| {
+        TimelineChannelId::Property(StateProperty::Bone {
+            bone: bone.id.clone(),
+            channel: c,
+        })
     };
     let row = |e: &Editor, c| {
         axis(e)
@@ -1851,9 +1860,11 @@ fn face_independent_appearance_keeps_nine_ordinary_samples() -> anyhow::Result<(
     editor.open_character_axis(id, X)?;
     let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let mesh = axis(&editor).rows[0].target.id.clone();
-    let channel = |channel| TimelineChannelId::MeshAppearance {
-        mesh_id: mesh.clone(),
-        channel,
+    let channel = |channel| {
+        TimelineChannelId::Property(StateProperty::MeshAppearance {
+            mesh: mesh.clone(),
+            channel,
+        })
     };
     let opacity = |e: &mut Editor| -> anyhow::Result<f32> {
         Ok(e.preview()?.scene.runtime_frame.drawables[0].opacity)
@@ -1912,7 +1923,7 @@ fn face_independent_appearance_keeps_nine_ordinary_samples() -> anyhow::Result<(
     editor.add_parameter_property(
         id,
         axis(&editor).source(),
-        &TimelineChannelId::MeshDeform(mesh.clone()),
+        &TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.clone() }),
     )?;
     let v = axis(&editor);
     assert_eq!((v.rows[0].size, v.rows[1].size), (9, 1));
@@ -1969,7 +1980,7 @@ fn face_independent_deform_uses_vertex_ids_and_separate_slices() -> anyhow::Resu
     let mesh = view(&editor).rows[0].target.id.clone();
     let model = editor.document().unwrap().skeletal_document();
     let vertex_id = model.mesh(&mesh).unwrap().vertex_ids[0];
-    let channel = TimelineChannelId::MeshDeform(mesh.clone());
+    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.clone() });
     let before = editor.preview()?.scene.runtime_frame;
     editor.add_parameter_property(id, view(&editor).source(), &channel)?;
     let v = view(&editor);
@@ -2074,10 +2085,10 @@ fn face_independent_motion_offsets_are_local_and_signed() -> anyhow::Result<()> 
     editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(id)?;
     for c in C::ALL {
-        let channel = TimelineChannelId::MeshAppearance {
-            mesh_id: mesh.clone(),
+        let channel = TimelineChannelId::Property(StateProperty::MeshAppearance {
+            mesh: mesh.clone(),
             channel: c,
-        };
+        });
         assert!(
             editor
                 .timeline_projection()
@@ -2137,10 +2148,10 @@ fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::R
     e.open_character_axis(id, X)?;
     let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let mesh = view(&e).rows[0].target.id.clone();
-    let channel = TimelineChannelId::MeshAppearance {
-        mesh_id: mesh,
+    let channel = TimelineChannelId::Property(StateProperty::MeshAppearance {
+        mesh: mesh,
         channel: C::Opacity,
-    };
+    });
     e.add_joint_property(id, view(&e).source(), &channel, Y)?;
     let v = view(&e);
     assert_eq!(v.rows[1].size, 9);
@@ -2187,7 +2198,9 @@ fn parameter_order_steps_keep_grid_and_motion_ownership() -> anyhow::Result<()> 
     let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let mesh = view(&e).rows[0].target.id.clone();
     let target = StepTarget::MeshOrder { mesh: mesh.clone() };
-    let c = TimelineChannelId::Steps(target.clone());
+    let c = TimelineChannelId::Property(StateProperty::Selection {
+        member: target.clone(),
+    });
     e.locate_function_input(id, 0.)?;
     e.add_parameter_property(id, view(&e).source(), &c)?;
     let v = view(&e);
@@ -2267,10 +2280,10 @@ fn joint_appearance_with_two_consumers_requires_shared_editing() -> anyhow::Resu
     e.open_character_axis(id, X)?;
     let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let mesh = view(&e).rows[0].target.id.clone();
-    let channel = TimelineChannelId::MeshAppearance {
-        mesh_id: mesh.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::MeshAppearance {
+        mesh: mesh.clone(),
         channel: C::Opacity,
-    };
+    });
     e.locate_function_input(id, 0.)?;
     e.add_joint_property(id, view(&e).source(), &channel, Y)?;
     let row = view(&e).rows[1].clone();
@@ -2319,7 +2332,9 @@ fn step_key_identity_does_not_snap_to_a_nearby_key() -> anyhow::Result<()> {
     e.open_character_axis(id, X)?;
     let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
     let mesh = view(&e).rows[0].target.id.clone();
-    let channel = TimelineChannelId::Steps(StepTarget::MeshOrder { mesh });
+    let channel = TimelineChannelId::Property(StateProperty::Selection {
+        member: StepTarget::MeshOrder { mesh },
+    });
     e.locate_function_input(id, 0.0000005)?;
     e.add_parameter_property(id, view(&e).source(), &channel)?;
     let first = view(&e).rows[1].axes[0].samples[0].clone();
@@ -2381,7 +2396,11 @@ fn disconnecting_deform_releases_its_parameter() -> anyhow::Result<()> {
     let id = e.active_id().unwrap();
     e.open_character_axis(id, &axis)?;
     let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
-    e.add_parameter_property(id, view(&e).source(), &TimelineChannelId::MeshDeform(mesh))?;
+    e.add_parameter_property(
+        id,
+        view(&e).source(),
+        &TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }),
+    )?;
     let row = view(&e).rows[0].clone();
     let plan = e
         .document()
@@ -2468,10 +2487,10 @@ fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Resul
     editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(id)?;
     editor.seek_timeline(id, 0.5)?;
-    let channel = TimelineChannelId::MeshAppearance {
-        mesh_id: mesh.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::MeshAppearance {
+        mesh: mesh.clone(),
         channel: C::Opacity,
-    };
+    });
     let cmd = editor.motion_field_command(&channel, Some(-0.1))?;
     editor.execute_timeline(id, cmd)?;
     let model = editor.document().unwrap().skeletal_document();

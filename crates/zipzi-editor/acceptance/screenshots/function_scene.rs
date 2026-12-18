@@ -1,6 +1,7 @@
 //! Exercise the real renderer on an archived nested call and its source.
 use super::{Harness, common::save};
 use gpui_kit::test::TestWindowExt;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     AnimationPreviewMode, CommandId, Document, Editor, EditorCommand, TimelineChannelId,
 };
@@ -10,7 +11,9 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         .join("../../fixtures/function/calls/blink-v53.zipzi");
     let document = Document::open(&file)?;
     let eye_id = document.skeletal_document().parameter_order()[0].clone();
-    let eye = TimelineChannelId::Parameter(eye_id.clone());
+    let eye = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: eye_id.clone(),
+    });
     let mut h = Harness::with_size(1440., 922.)?;
     crate::i18n::activate(Some("zh-CN"));
     h.cx.update_window(h.window, |_, w, cx| {

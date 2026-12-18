@@ -1,6 +1,7 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, point, px};
+use zipzi_core::function::PropertyKey as StateProperty;
 
 fn show_keyforms(harness: &super::Harness, cx: &mut TestAppContext) {
     harness.in_window(cx, |window, cx| {
@@ -106,7 +107,9 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
 
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
     let harness = setup_with_document(cx, document, assets);
 
     harness.in_window(cx, |window, cx| {
@@ -179,8 +182,12 @@ fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestApp
 
     let (document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
     let parameters = document.parameters();
-    let keyed = TimelineChannelId::Parameter(parameters[0].id.clone());
-    let unkeyed = TimelineChannelId::Parameter(parameters[1].id.clone());
+    let keyed = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameters[0].id.clone(),
+    });
+    let unkeyed = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameters[1].id.clone(),
+    });
     let harness = setup_with_document(cx, document, assets);
     harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);

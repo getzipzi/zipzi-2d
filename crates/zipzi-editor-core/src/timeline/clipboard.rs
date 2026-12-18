@@ -2,6 +2,7 @@ use super::*;
 use anyhow::{Result, ensure};
 use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionPasteKey};
 use zipzi_core::document::{MotionClip, MotionEdit, MotionEvent, MotionKey, MotionSegment};
+use zipzi_core::function::PropertyKey as StateProperty;
 
 #[derive(Debug, Clone)]
 pub struct TimelinePasteTarget {
@@ -196,7 +197,10 @@ impl TimelineClipboard {
             } else {
                 ensure!(
                     channel.tracks.is_empty()
-                        && matches!(channel_id, TimelineChannelId::Parameter(_)),
+                        && matches!(
+                            channel_id,
+                            TimelineChannelId::Property(StateProperty::Parameter { .. })
+                        ),
                     "Choose an existing concrete target track"
                 );
                 uuid::Uuid::new_v4().to_string()

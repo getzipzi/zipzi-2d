@@ -1,12 +1,13 @@
 use super::common::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
 fn key_toggle_fills_a_mixed_selection_then_removes_its_keys_together() -> anyhow::Result<()> {
     let (mut editor, _temp) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
-    let x = TimelineChannelId::Parameter(id(2));
-    let y = TimelineChannelId::Parameter(id(3));
+    let x = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) });
+    let y = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(3) });
     editor.select_workspace_objects(document, vec![x.object().unwrap(), y.object().unwrap()])?;
     editor.seek_timeline(document, 0.6)?;
 
@@ -43,7 +44,7 @@ fn key_toggle_fills_a_mixed_selection_then_removes_its_keys_together() -> anyhow
 fn key_toggle_prefers_exact_imported_time_and_uses_the_chosen_source() -> anyhow::Result<()> {
     let (mut editor, _temp) = fixture(true, false)?;
     let document = editor.active_id().unwrap();
-    let channel = TimelineChannelId::Parameter(id(2));
+    let channel = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) });
     editor.update_timeline_view(document, |view| view.snap = true)?;
     editor.seek_timeline(document, 0.1137)?;
 
@@ -111,7 +112,7 @@ fn writing_or_pasting_the_first_key_after_reordering_appends_to_both_orders() ->
     editor.paste_timeline(
         doc,
         Some(TimelinePasteTarget {
-            channel: TimelineChannelId::Parameter(id(3)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(3) }),
             track_id: None,
         }),
     )?;
@@ -135,11 +136,15 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
     let projection = e.timeline_projection().unwrap();
     assert_eq!(
         projection.channels[0].id,
-        TimelineChannelId::Parameter(id(3))
+        TimelineChannelId::Property(StateProperty::Parameter { parameter: id(3) })
     ); // CDI order.
     assert_eq!(
         projection
-            .raw_value(&TimelineChannelId::Parameter(id(2)), None, 0.5)
+            .raw_value(
+                &TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) }),
+                None,
+                0.5
+            )
             .is_err(),
         true
     );
@@ -149,12 +154,10 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
             .iter()
             .any(|row| row.id == TimelineRowId::Track(id(8)))
     );
-    assert!(
-        !e.timeline_rows()
-            .unwrap()
-            .iter()
-            .any(|row| row.id == TimelineRowId::Channel(TimelineChannelId::Parameter(id(3))))
-    );
+    assert!(!e.timeline_rows().unwrap().iter().any(|row| row.id
+        == TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: id(3)
+        }))));
     e.reveal_timeline_keys(d, &[key(10)])?;
     e.update_timeline_view(d, |view| {
         view.collapsed.insert(TimelineRowId::Parameters);
@@ -173,7 +176,10 @@ fn shared_hierarchy_filter_search_summaries_and_hidden_selection() -> anyhow::Re
         e.timeline_rows()
             .unwrap()
             .iter()
-            .all(|row| row.channel.as_ref() != Some(&TimelineChannelId::Parameter(id(3))))
+            .all(|row| row.channel.as_ref()
+                != Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: id(3)
+                })))
     );
     assert_eq!(e.timeline_view().unwrap().collapsed, collapsed);
     e.update_timeline_view(d, |view| view.search.clear())?;
@@ -214,7 +220,10 @@ fn new_clips_have_defaults_unique_names_and_document_clip_view_isolation() -> an
         e.timeline_rows()
             .unwrap()
             .iter()
-            .all(|row| row.channel.as_ref() != Some(&TimelineChannelId::Parameter(id(3))))
+            .all(|row| row.channel.as_ref()
+                != Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: id(3)
+                })))
     );
     let second = e.create_timeline_motion(d)?;
     assert_ne!(
@@ -275,7 +284,9 @@ fn first_write_creates_only_current_key_and_candidates_are_detached_cancelable()
         e.timeline_view()
             .unwrap()
             .channels
-            .contains(&TimelineRowId::Channel(TimelineChannelId::Parameter(id(3))))
+            .contains(&TimelineRowId::Channel(TimelineChannelId::Property(
+                StateProperty::Parameter { parameter: id(3) }
+            )))
     );
     assert_eq!(
         e.document().unwrap().motion_definition(&id(4)).as_deref(),
@@ -406,7 +417,7 @@ fn explicitly_selected_subframe_key_keeps_exact_time_with_snap_enabled() -> anyh
     e.execute_timeline(
         d,
         TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Parameter(id(2)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) }),
             track_id: None,
             selected_key: Some(key(10)),
             value: 0.1,
@@ -419,7 +430,7 @@ fn explicitly_selected_subframe_key_keeps_exact_time_with_snap_enabled() -> anyh
     e.execute_timeline(
         d,
         TimelineCommand::InsertKey {
-            channel: TimelineChannelId::Parameter(id(3)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(3) }),
             track_id: None,
             selected_key: None,
         },

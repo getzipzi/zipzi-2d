@@ -1,4 +1,5 @@
 use super::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{BoneChannel, DeformKey, ScalarSegment, ScalarTrack, SkeletalKeyTrack};
 
 fn scalar_track_data(curve: ScalarCurve, channel: Channel) -> TimelineTrackData {
@@ -143,7 +144,9 @@ impl TimelineProjection {
         for mesh in meshes {
             let track = deforms.get(mesh.id.as_str()).copied();
             let channel = TimelineChannel {
-                id: TimelineChannelId::MeshDeform(mesh.id.clone()),
+                id: TimelineChannelId::Property(StateProperty::MeshGeometry {
+                    mesh: mesh.id.clone(),
+                }),
                 name: mesh.name.clone(),
                 runtime_id: mesh.runtime_id.clone(),
                 range: None,
@@ -257,10 +260,10 @@ impl TimelineProjection {
             let t = color_tracks.get(&(slot.id.as_str(), component)).copied();
             let default_value = descriptor.neutral;
             let channel = TimelineChannel {
-                id: TimelineChannelId::SlotColor {
+                id: TimelineChannelId::Property(StateProperty::SlotColor {
                     slot: slot.id.clone(),
                     channel: component,
-                },
+                }),
                 name: format!(
                     "{} · {}",
                     slot.name,
@@ -294,10 +297,10 @@ impl TimelineProjection {
                 && !model.editor_state().get(&c.id).locked;
             for (component, default_value) in c.setup_channels() {
                 let t = constraint_tracks.get(&(c.id.as_str(), component)).copied();
-                let id = TimelineChannelId::Constraint {
-                    id: c.id.clone(),
+                let id = TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: c.id.clone(),
                     channel: component,
-                };
+                });
                 let channel = TimelineChannel {
                     id: id.clone(),
                     name: format!("{} · {component:?}", c.name),
@@ -516,9 +519,15 @@ impl TimelineProjection {
             .collect();
         let data = if let Some(curve) = bone_curve {
             let scalar = match channel.id {
-                TimelineChannelId::Bone { channel, .. } => Channel::Bone(channel),
-                TimelineChannelId::SlotColor { channel, .. } => channel.into_channel(),
-                TimelineChannelId::Constraint { channel, .. } => Channel::Constraint(channel),
+                TimelineChannelId::Property(StateProperty::Bone { channel, .. }) => {
+                    Channel::Bone(channel)
+                }
+                TimelineChannelId::Property(StateProperty::SlotColor { channel, .. }) => {
+                    channel.into_channel()
+                }
+                TimelineChannelId::Property(StateProperty::Constraint { channel, .. }) => {
+                    Channel::Constraint(channel)
+                }
                 _ => unreachable!("scalar curve on a non-scalar row"),
             };
             for (index, segment) in curve.segments.iter().enumerate() {

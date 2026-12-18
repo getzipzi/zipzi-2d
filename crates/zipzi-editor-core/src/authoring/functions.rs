@@ -2,6 +2,7 @@
 use super::*;
 use anyhow::{Result, ensure};
 use zipzi_core::function::FunctionEdit;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 /// A hosted draft can survive a tab change without a document revision change.
 #[derive(Clone, Debug)]
@@ -29,9 +30,13 @@ impl Document {
         for edit in &edits {
             match edit {
                 FunctionEdit::SetStep { property, .. } => {
-                    self.ensure_editable(&[crate::TimelineChannelId::Steps(property.clone())
-                        .object()
-                        .unwrap()])?
+                    self.ensure_editable(&[crate::TimelineChannelId::Property(
+                        StateProperty::Selection {
+                            member: property.clone(),
+                        },
+                    )
+                    .object()
+                    .unwrap()])?
                 }
                 FunctionEdit::RemoveStep { id, .. } | FunctionEdit::RemoveDiscrete { id } => {
                     if let Some(zipzi_core::function::Target::Steps { property }) = model
@@ -39,9 +44,13 @@ impl Document {
                         .find(|a| a.id == *id)
                         .map(|a| &a.target)
                     {
-                        self.ensure_editable(&[crate::TimelineChannelId::Steps(property.clone())
-                            .object()
-                            .unwrap()])?
+                        self.ensure_editable(&[crate::TimelineChannelId::Property(
+                            StateProperty::Selection {
+                                member: property.clone(),
+                            },
+                        )
+                        .object()
+                        .unwrap()])?
                     }
                 }
                 FunctionEdit::SetSlotColor { slot, .. }

@@ -2,6 +2,7 @@
 //! with ordinary shapes. A plot retains the existing curve gesture owner.
 use super::{calls::Address, control_functions::grid_row, *};
 use crate::ui::keyframe_mark::KeyframeMark;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{function::FunctionDef, state::DocumentState};
 use zipzi_editor_core::ParameterTimeline;
 
@@ -127,23 +128,26 @@ impl FunctionEditor {
             let focus = self.focus.clone();
             let owner = self.owner.clone();
             let name = &row.property.name;
-            let local =
-                if let zipzi_editor_core::TimelineChannelId::MeshAppearance { mesh_id, channel } =
-                    &row.property.channel
-                {
-                    host.read(cx).editor.evaluated_frame().and_then(|frame| {
-                        frame.local_appearance.get(mesh_id).and_then(|local| {
-                            let result = channel.get(local.character);
-                            Some(format!(
-                                "{:+.3} → {:.3}",
-                                local.offsets[*channel as usize]?, result
-                            ))
-                        })
+            let local = if let zipzi_editor_core::TimelineChannelId::Property(
+                StateProperty::MeshAppearance {
+                    mesh: mesh_id,
+                    channel,
+                },
+            ) = &row.property.channel
+            {
+                host.read(cx).editor.evaluated_frame().and_then(|frame| {
+                    frame.local_appearance.get(mesh_id).and_then(|local| {
+                        let result = channel.get(local.character);
+                        Some(format!(
+                            "{:+.3} → {:.3}",
+                            local.offsets[*channel as usize]?, result
+                        ))
                     })
-                } else {
-                    None
-                };
-            let switch = matches!(row.property.channel,zipzi_editor_core::TimelineChannelId::Constraint{channel,..} if channel.is_discrete());
+                })
+            } else {
+                None
+            };
+            let switch = matches!(row.property.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::Constraint { channel,.. }) if channel.is_discrete());
             let toggle = switch.then(|| {
                 let owner = self.owner.clone();
                 let source = row.source.clone();

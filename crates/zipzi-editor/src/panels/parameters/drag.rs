@@ -2,6 +2,7 @@
 use super::{track, view::LinkedRole, *};
 use crate::frame_input::{FrameInput, Offer};
 use std::{cell::Cell, rc::Rc};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{PanelKind, ParameterPreviewInput};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -276,7 +277,10 @@ impl ParametersPanel {
             }
             if owner.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
             {
-                let channel = zipzi_editor_core::TimelineChannelId::Parameter(focused.clone());
+                let channel =
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: focused.clone(),
+                    });
                 let result = (|| {
                     anyhow::ensure!(
                         owner.editor.motion_head_editable(),
@@ -575,7 +579,11 @@ impl ParametersPanel {
                     );
                     if let DragSource::Motion(token) = &mut drag.source {
                         let (id, value) = &target.values[0];
-                        let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
+                        let channel = zipzi_editor_core::TimelineChannelId::Property(
+                            StateProperty::Parameter {
+                                parameter: id.clone(),
+                            },
+                        );
                         let result = owner
                             .editor
                             .motion_field_command(&channel, Some(*value))

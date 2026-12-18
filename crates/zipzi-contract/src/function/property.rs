@@ -3,7 +3,18 @@ use super::*;
 use crate::document::MeshAppearanceChannel;
 use crate::skeleton::{BoneChannel, Channel, ConstraintChannel, SlotColorChannel};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyKey {
     Parameter {

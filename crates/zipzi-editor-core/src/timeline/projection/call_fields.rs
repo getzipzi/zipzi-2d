@@ -2,6 +2,7 @@
 //! A concrete track stays editable using its own authored values.
 use super::*;
 use std::sync::Mutex;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     function::Target,
     state::{ContentId, DocumentState},
@@ -95,7 +96,7 @@ impl TimelineProjection {
         }
         let value = *cached.as_ref()?.values.get(id)?;
         Some(match id {
-            TimelineChannelId::Bone { channel, .. } => {
+            TimelineChannelId::Property(StateProperty::Bone { channel, .. }) => {
                 channel.compose(self.bone_base(self.channel(id)?, time).ok()?, value)
             }
             _ => value,
