@@ -1,6 +1,6 @@
 //! Structural operations change one sampled dimension or permute all of them.
 //! Store offsets per axis, never a Cartesian product of coordinates or weights.
-use super::{ConversionControl, ConversionLimits, ConversionWork};
+use super::{ConversionLimits, ConversionWork};
 use crate::{
     document::{valid_uuid, GridOperation},
     function::{GridAxis, GridDimension, GridLayout},
@@ -315,64 +315,6 @@ impl<A: GridDimension> GridEditPlan<A> {
                 Source::Between(i, j, t) => Source::Between(offset + i, offset + j, t),
             }
         })
-    }
-
-    /// For edits preserving the set of active axes each surviving row
-    /// has one destination. Construct the entire inserted slice before
-    /// taking any old row. Reordering swaps owned strings, without cloning.
-    pub(crate) fn relocate<R>(
-        &self,
-        old: &[A],
-        rows: &mut [R],
-        control: &ConversionControl,
-        mut take: impl FnMut(&mut R) -> R,
-        coordinates: impl Fn(&mut R) -> &mut [String],
-        mut interpolate: impl FnMut(&R, &R, Interval, Vec<String>) -> R,
-    ) -> Result<Vec<R>, Status> {
-        let mut order: Vec<_> = GridLayout::new(old).active().map(|a| a.id()).collect();
-        let mut swaps = Vec::new();
-        for (i, a) in GridLayout::new(&self.axes).active().enumerate() {
-            if order[i] != a.id() {
-                let j = order
-                    .iter()
-                    .position(|&id| id == a.id())
-                    .expect("retained axis");
-                order.swap(i, j);
-                swaps.push((i, j));
-            }
-        }
-        let mut slice = Vec::with_capacity(self.count.saturating_sub(rows.len()));
-        if self.count > rows.len() {
-            for (slot, source) in self.sources().enumerate() {
-                if slot % 256 == 0 {
-                    control.checkpoint()?;
-                }
-                if let Source::Between(lo, hi, r) = source {
-                    slice.push(interpolate(&rows[lo], &rows[hi], r, self.coordinates(slot)));
-                }
-            }
-        }
-        let mut slice = slice.into_iter();
-        // The builder owns this private working copy. Cancellation during a
-        // move discards the entire candidate, including already moved rows.
-        let mut next = Vec::with_capacity(self.count);
-        for (slot, source) in self.sources().enumerate() {
-            if slot % 256 == 0 {
-                control.checkpoint()?;
-            }
-            next.push(match source {
-                Source::Copy(i) => {
-                    let mut row = take(&mut rows[i]);
-                    for &(a, b) in &swaps {
-                        coordinates(&mut row).swap(a, b);
-                    }
-                    row
-                }
-                Source::Between(..) => slice.next().expect("prepared interior sample"),
-                Source::Base => unreachable!("relocation preserves axes"),
-            });
-        }
-        Ok(next)
     }
 
     pub(crate) fn coordinates(&self, slot: usize) -> Vec<String> {

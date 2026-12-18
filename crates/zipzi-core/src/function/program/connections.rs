@@ -30,10 +30,6 @@ impl FunctionProgram {
                 .active()
                 .map(|a| (a.id.as_str(), Unit::Control))
                 .collect(),
-            Some(FunctionDef::ScalarGrid(grid)) => GridLayout::new(&grid.table.axes)
-                .active()
-                .map(|a| (a.id.as_str(), Unit::Control))
-                .collect(),
             Some(FunctionDef::ScalarOp(op)) => op.ports().collect(),
             Some(FunctionDef::Composite(c)) => c
                 .inputs

@@ -524,10 +524,10 @@ fn grid_scalar_capacity() {
     let next = measure_edit("Scalar 255x256 + 256", || {
         support::prepare(&doc, |b| b.edit_function_batch(vec![insert(3000, 0.001)]))
     });
-    let Some(FunctionDef::ScalarGrid(g)) = next.function_definition("capacity") else {
+    let Some(FunctionDef::Table(g)) = next.function_definition("capacity") else {
         panic!()
     };
-    assert_eq!(g.table.rows.len(), 65536);
+    assert_eq!(g.scalar("value").unwrap().1.len(), 65536);
     // Interrupt first the interpolation pass and then the relocation pass.
     for at in [32, 300] {
         let control = zipzi_core::state::ConversionControl::with_progress(move |n| n < at);
@@ -551,10 +551,10 @@ fn grid_scalar_capacity() {
         "RESOURCE_LIMIT"
     );
     assert!(builder.freeze().is_err());
-    let Some(FunctionDef::ScalarGrid(original)) = doc.function_definition("capacity") else {
+    let Some(FunctionDef::Table(original)) = doc.function_definition("capacity") else {
         panic!()
     };
-    assert_eq!(original.table.rows.len(), 255 * 256);
+    assert_eq!(original.scalar("value").unwrap().1.len(), 255 * 256);
 }
 
 #[test]

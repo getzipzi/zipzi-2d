@@ -727,13 +727,18 @@ impl Document {
                                     "Deform".to_string(),
                                 )
                             }
-                            (Some(FunctionDef::ScalarGrid(g)), Some((_, c))) => (
-                                &g.table.axes,
-                                ParameterGridKind::Appearance(c),
-                                zipzi_core::function::ScalarGrid::OUTPUT,
-                                g.table.rows.len(),
-                                format!("Δ {}", c.label()),
-                            ),
+                            (Some(FunctionDef::Table(g)), Some((_, c))) => {
+                                let (_, _, port) = program
+                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
+                                    .ok()?;
+                                (
+                                    &*g.axes,
+                                    ParameterGridKind::Appearance(c),
+                                    port,
+                                    g.scalar(port)?.1.len(),
+                                    format!("Δ {}", c.label()),
+                                )
+                            }
                             _ => continue,
                         };
                     let Some(axes) = axes

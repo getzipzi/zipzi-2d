@@ -417,6 +417,7 @@ class FunctionEditSetScalarCell(FunctionEdit):
     """Set a cell by axis ID to sample ID. Addresses survive insertion.
     """
     _variant = 'set_scalar_cell'
+    output: str
     function: str
     samples: Mapping[str, str]
     value: float

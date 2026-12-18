@@ -932,6 +932,7 @@ Set a cell by axis ID to sample ID. Addresses survive insertion.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `output` | `str` | Required |  |
 | `function` | `str` | Required |  |
 | `samples` | `Mapping[str, str]` | Required |  |
 | `value` | `float` | Required |  |

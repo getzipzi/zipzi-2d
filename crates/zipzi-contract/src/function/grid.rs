@@ -1,5 +1,5 @@
 //! Native Function definitions use the same table for every row type.
-use super::{GridAxis, ScalarCell, Unit};
+use super::GridAxis;
 use serde::{Deserialize, Serialize};
 
 /// The first assigned axis varies fastest. With no assigned axis there are no rows.
@@ -15,15 +15,4 @@ pub struct Grid<R> {
 pub struct OrdinaryGrid<R> {
     pub output_id: String,
     pub table: Grid<R>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ScalarGrid {
-    pub unit: Unit,
-    pub table: Grid<ScalarCell>,
-}
-
-impl ScalarGrid {
-    pub const OUTPUT: &'static str = "value";
 }

@@ -1116,7 +1116,6 @@ fields! {
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     MeshFunction => [call,application,definition,ports];
     crate::function::SampleTable => [axes,outputs];
-    crate::function::ScalarGrid => [table];
     crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
@@ -1179,7 +1178,6 @@ impl Retained for crate::function::FunctionDef {
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
             Self::Table(v) => v.retained(cost),
-            Self::ScalarGrid(v) => v.retained(cost),
             Self::Steps(track) => {
                 cost.add(track.keys.capacity() * std::mem::size_of::<crate::function::StepKey>());
                 for k in &track.keys {

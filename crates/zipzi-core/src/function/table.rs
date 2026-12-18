@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     document::{validate_draw_order, AxisReduction, GridOperation},
     model_validation::conversion::{
-        grid_plan::{edit_axes, Change, GridEditPlan},
+        grid_plan::{edit_axes, Change, GridEditPlan, Source},
         lattice::points,
     },
     skeleton::MeshVertexOffset,
@@ -30,7 +30,7 @@ pub fn validate_table(id: &str, table: &SampleTable) -> Result<(), Status> {
         match column {
             Column::Scalar { unit, values } => {
                 if values.iter().any(|&v| !unit.accepts(v)) {
-                    return Err(Status::error("INVALID_FUNCTION_CONSTANT", port));
+                    return Err(Status::error("INVALID_GRID_VALUE", port));
                 }
             }
             Column::Positions { vertex_ids, values } => {
@@ -78,7 +78,7 @@ pub fn set_table_scalar(
         return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", port));
     };
     if !unit.accepts(value) {
-        return Err(Status::error("INVALID_FUNCTION_CONSTANT", port));
+        return Err(Status::error("INVALID_GRID_VALUE", port));
     }
     let slot = GridLayout::new(&table.axes).resolve_address(samples, values.len())?;
     if values[slot] != value {
@@ -184,6 +184,14 @@ pub fn edit_table(
     }
     let old = GridLayout::new(&table.axes).row_count()?;
     let count = GridLayout::new(&axes).validate("table")?;
+    if table.sampling == Sampling::Exact
+        && count > crate::evaluation::function_grid::MAX_SCALAR_CELLS
+    {
+        return Err(Status::error("RESOURCE_LIMIT", "table"));
+    }
+    if axes == *table.axes {
+        return Ok(table.clone());
+    }
     if (old == 0) != (count == 0) {
         return Err(Status::error("FUNCTION_SOURCE_REQUIRED", "Base value"));
     }
@@ -209,6 +217,26 @@ pub fn edit_table(
     let mut outputs = BTreeMap::new();
     for (id, c) in &table.outputs {
         let next = match c {
+            Column::Scalar { unit, values } if table.sampling == Sampling::Exact => {
+                let mut next = Vec::with_capacity(count);
+                for source in plan.sources() {
+                    control.checkpoint()?;
+                    next.push(match source {
+                        Source::Copy(i) => values[i],
+                        Source::Between(lo, hi, r) => {
+                            let t = (f64::from(r.value) - f64::from(r.lo))
+                                / (f64::from(r.hi) - f64::from(r.lo));
+                            let v = f64::from(values[lo]);
+                            (v + (f64::from(values[hi]) - v) * t) as f32
+                        }
+                        Source::Base => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", id)),
+                    });
+                }
+                Column::Scalar {
+                    unit: *unit,
+                    values: Arc::new(next),
+                }
+            }
             Column::Scalar { unit, values } => Column::Scalar {
                 unit: *unit,
                 values: remap(&plan, values, control, |w| {

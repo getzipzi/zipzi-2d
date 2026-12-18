@@ -96,14 +96,6 @@ fn serialize_body<S: serde::Serializer>(
         FunctionDef::RotationGrid(g) => ordinary!("rotation_grid", g),
         FunctionDef::BoneGrid(g) => ordinary!("bone_grid", g),
         FunctionDef::GlueGrid(g) => ordinary!("glue_grid", g),
-        FunctionDef::ScalarGrid(g) => {
-            let mut record = serializer.serialize_map(Some(4))?;
-            record.serialize_entry("kind", "scalar_grid")?;
-            record.serialize_entry("unit", &g.unit)?;
-            record.serialize_entry("axes", &g.table.axes)?;
-            record.serialize_entry("cells", &g.table.rows)?;
-            record.end()
-        }
         _ => body.serialize(serializer),
     }
 }

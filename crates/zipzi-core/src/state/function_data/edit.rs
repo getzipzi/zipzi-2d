@@ -117,7 +117,7 @@ fn edit_scalar(
     function: String,
     op: crate::document::GridOperation,
 ) -> Result<(), Status> {
-    let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
+    let Some(FunctionDef::Table(grid)) = graph.functions.get_mut(&function) else {
         return Err(Status::error("MISSING_SCALAR_GRID", function));
     };
     crate::evaluation::function_grid::edit_scalar_grid(control, &function, grid, op)
@@ -267,11 +267,7 @@ impl BatchWrites {
                 if unused.contains(&call.id)
                     && !matches!(
                         graph.functions.get(&call.function_id),
-                        Some(
-                            FunctionDef::Steps(_)
-                                | FunctionDef::Table(_)
-                                | FunctionDef::ScalarGrid(_)
-                        )
+                        Some(FunctionDef::Steps(_) | FunctionDef::Table(_))
                     )
                     && !matches!(
                         graph.functions.get(&call.function_id),
@@ -604,15 +600,18 @@ fn apply(
             grid,
             arguments,
         } => {
-            let grid = ScalarGrid {
-                unit: grid.unit,
-                table: Grid {
-                    axes: grid.axes,
-                    rows: grid.cells,
-                },
+            let cells = Grid {
+                axes: grid.axes,
+                rows: grid.cells,
             };
-            crate::evaluation::function_grid::validate_scalar_grid(&function, &grid)?;
-            insert(graph, function.clone(), FunctionDef::ScalarGrid(grid))?;
+            validate_cells(&function, &cells)?;
+            let grid = SampleTable::scalar_table(
+                cells.axes,
+                grid.unit,
+                cells.rows.into_iter().map(|r| r.value).collect(),
+            );
+            validate_table(&function, &grid)?;
+            insert(graph, function.clone(), FunctionDef::Table(grid))?;
             definition_mut(graph, &owner)?.calls.push(Call {
                 id,
                 function_id: function,
@@ -622,20 +621,17 @@ fn apply(
         }
         SetScalarCell {
             function,
+            output,
             samples,
             value,
         } => {
-            let address = crate::function::GridPoint {
-                function_id: function.clone(),
-                output_id: ScalarGrid::OUTPUT.into(),
-                samples,
-            };
-            let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut(&function) else {
+            let Some(FunctionDef::Table(grid)) = graph.functions.get_mut(&function) else {
                 return Err(Status::error("MISSING_SCALAR_GRID", function));
             };
-            address
-                .row_mut(&function, ScalarGrid::OUTPUT, &mut grid.table)?
-                .value = value;
+            if grid.sampling != Sampling::Exact {
+                return Err(Status::error("INVALID_GRID_OPERATION", function));
+            }
+            set_table_scalar(grid, &output, &samples, value)?;
         }
         InsertScalarSample {
             function,
@@ -757,7 +753,7 @@ fn apply(
         } => {
             if !matches!(
                 graph.functions.get(&function),
-                Some(FunctionDef::ScalarOp(_) | FunctionDef::ScalarGrid(_))
+                Some(FunctionDef::ScalarOp(_) | FunctionDef::Table(_))
             ) {
                 definition(graph, &function)?;
             }

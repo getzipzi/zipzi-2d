@@ -9,7 +9,7 @@ use zipzi_core::{
     BindingSample, ParameterKind,
     function::{
         Argument, CHARACTER_INSTANCE, FunctionArgument, FunctionDef, FunctionEdit, FunctionValue,
-        GridAxis, GridLayout, ScalarCell, ScalarGrid, Unit,
+        GridAxis, GridLayout, SampleTable, ScalarCell, Unit,
     },
     state::DocumentState,
 };
@@ -146,7 +146,7 @@ impl GridSetup {
             },
             binding.connect(FunctionValue::Output {
                 call,
-                output: ScalarGrid::OUTPUT.into(),
+                output: SampleTable::VALUE.into(),
             }),
         ];
         panel.stage_property(
@@ -248,10 +248,14 @@ fn references(model: &DocumentState, function: &str) -> String {
     )
 }
 
-fn table<'a>(doc: &'a DocumentState, function: &str) -> anyhow::Result<&'a ScalarGrid> {
-    let Some(FunctionDef::ScalarGrid(grid)) = doc.function_definition(function) else {
+fn table<'a>(doc: &'a DocumentState, function: &str) -> anyhow::Result<&'a SampleTable> {
+    let Some(FunctionDef::Table(grid)) = doc.function_definition(function) else {
         anyhow::bail!("MISSING_SCALAR_GRID")
     };
+    anyhow::ensure!(
+        grid.scalar(SampleTable::VALUE).is_some(),
+        "MISSING_SCALAR_GRID"
+    );
     Ok(grid)
 }
 
@@ -351,7 +355,7 @@ impl SampleAction {
                     field.clone(),
                     move |doc, text| {
                         let old = table(&batch.model, &function)?;
-                        let layout = GridLayout::new(&old.table.axes);
+                        let layout = GridLayout::new(&old.axes);
                         let axis = layout
                             .active()
                             .find(|a| a.id == axis_id)
@@ -420,7 +424,7 @@ impl SampleAction {
                         let plan = doc.plan_functions(next.edits.clone())?;
                         next.model = plan.snapshot().snapshot.document().clone();
                         let new = table(&next.model, &function)?;
-                        let target = new.table.axes.iter().find(|a| a.id == axis_id).unwrap();
+                        let target = new.axes.iter().find(|a| a.id == axis_id).unwrap();
                         let range = |a: &GridAxis| {
                             format!(
                                 "[{} … {}]",
@@ -432,8 +436,8 @@ impl SampleAction {
                             "{name} · {change}    {} → {}    {} → {}    {} {}",
                             range(axis),
                             range(target),
-                            old.table.rows.len(),
-                            new.table.rows.len(),
+                            old.outputs[SampleTable::VALUE].cells(),
+                            new.outputs[SampleTable::VALUE].cells(),
                             layout.slice_size(&axis_id).unwrap(),
                             t!("timeline.grid_affected_cells"),
                         ));
@@ -491,11 +495,13 @@ impl GridBatch {
         else {
             return menu;
         };
-        let Some(FunctionDef::ScalarGrid(grid)) = model.function_definition(&call.function_id)
-        else {
+        let Some(FunctionDef::Table(grid)) = model.function_definition(&call.function_id) else {
             return menu;
         };
-        let layout = GridLayout::new(&grid.table.axes);
+        let Some((_, values)) = grid.scalar(SampleTable::VALUE) else {
+            return menu;
+        };
+        let layout = GridLayout::new(&grid.axes);
         let active = layout.active().collect::<Vec<_>>();
         let uses = references(model, &call.function_id);
         let name = |axis: &GridAxis| match call.arguments.get(&axis.id) {
@@ -519,13 +525,8 @@ impl GridBatch {
                 );
             }
         }
-        for (i, axis) in grid.table.axes.iter().enumerate().skip(1) {
-            let mut axis_ids = grid
-                .table
-                .axes
-                .iter()
-                .map(|a| a.id.clone())
-                .collect::<Vec<_>>();
+        for (i, axis) in grid.axes.iter().enumerate().skip(1) {
+            let mut axis_ids = grid.axes.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
             axis_ids.swap(i - 1, i);
             let text = format!("{} · {}", t!("timeline.grid_reorder_axis"), name(axis));
             let key = SharedString::from(format!("weight-grid-reorder-{}", axis.id));
@@ -534,14 +535,14 @@ impl GridBatch {
                 function: call.function_id.clone(),
                 axis_ids,
             });
-            let mut names = grid.table.axes.iter().map(&name).collect::<Vec<_>>();
+            let mut names = grid.axes.iter().map(&name).collect::<Vec<_>>();
             let before = names.join(" × ");
             names.swap(i - 1, i);
             let mut changes = self.changes.clone();
             changes.push(format!(
                 "{before} → {}    {} {}",
                 names.join(" × "),
-                grid.table.rows.len(),
+                values.len(),
                 t!("timeline.grid_affected_cells")
             ));
             let summary = format!("{}    {uses}", changes.join("  /  "));
@@ -589,7 +590,7 @@ impl GridBatch {
         }
         // Bound the number of popup views. For large grids, enter a tuple
         // of one-based sample indices and resolve it to stable IDs on submit.
-        if grid.table.rows.len() > 64 {
+        if values.len() > 64 {
             let dims = active
                 .iter()
                 .map(|a| format!("{} (1…{})", name(a), a.samples.len()))
@@ -619,7 +620,7 @@ impl GridBatch {
                         label.clone(),
                         Field::Name(format!("{example} = 1")),
                         move |s| {
-                            let Some(FunctionDef::ScalarGrid(grid)) =
+                            let Some(FunctionDef::Table(grid)) =
                                 model.function_definition(&function)
                             else {
                                 anyhow::bail!("MISSING_FUNCTION")
@@ -632,10 +633,11 @@ impl GridBatch {
                                 .map(|n| n.trim().parse::<usize>().ok()?.checked_sub(1))
                                 .collect::<Option<Vec<_>>>()
                                 .ok_or_else(|| anyhow::anyhow!("INVALID_GRID_POINT"))?;
-                            let samples = GridLayout::new(&grid.table.axes)
+                            let samples = GridLayout::new(&grid.axes)
                                 .indexed_address(&indices)
                                 .ok_or_else(|| anyhow::anyhow!("INVALID_GRID_POINT"))?;
                             Ok(FunctionEdit::SetScalarCell {
+                                output: "value".into(),
                                 function: function.clone(),
                                 samples,
                                 value: value.trim().parse()?,
@@ -647,14 +649,13 @@ impl GridBatch {
                 }),
             );
         }
-        for (slot, cell) in grid.table.rows.iter().enumerate() {
+        for (slot, &value) in values.iter().enumerate() {
             let label = layout
                 .coordinates(slot)
                 .unwrap()
                 .map(|(a, s)| format!("{} {}", name(a), axis::number(s.value.into())))
                 .collect::<Vec<_>>()
                 .join(" · ");
-            let value = cell.value;
             let text = format!("{label}   = {}", axis::number(value.into()));
             let samples = layout.address(slot).unwrap();
             let desc = format!("{}    {uses}", t!("timeline.control_weight"));
@@ -674,6 +675,7 @@ impl GridBatch {
                         Field::Number(value, 0., 1.),
                         move |s| {
                             Ok(FunctionEdit::SetScalarCell {
+                                output: "value".into(),
                                 function: function.clone(),
                                 samples: samples.clone(),
                                 value: s.parse()?,

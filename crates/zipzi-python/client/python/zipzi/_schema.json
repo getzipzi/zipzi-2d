@@ -10592,6 +10592,15 @@
           "fields": [
             {
               "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
               "name": "function",
               "rust_name": "function",
               "shape": {

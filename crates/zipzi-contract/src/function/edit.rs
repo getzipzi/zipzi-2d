@@ -216,6 +216,7 @@ pub enum FunctionEdit {
     },
     /// Set a cell by axis ID to sample ID. Addresses survive insertion.
     SetScalarCell {
+        output: String,
         function: String,
         samples: std::collections::BTreeMap<String, String>,
         value: f32,

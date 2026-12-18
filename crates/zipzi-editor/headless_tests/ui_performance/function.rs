@@ -3876,10 +3876,14 @@ fn weight_grid_insert_y_and_edit_cell_by_sample_id(cx: &mut TestAppContext) {
     let h = weight_grid_view(cx);
     let cells = |doc: &Document| {
         let state = doc.skeletal_document();
-        let Some(FunctionDef::ScalarGrid(grid)) = state.function_definition("eye-weight") else {
+        let Some(FunctionDef::Table(grid)) = state.function_definition("eye-weight") else {
             panic!()
         };
-        grid.table.rows.clone()
+        let layout = zipzi_core::function::GridLayout::new(&grid.axes);
+        grid.scalar("value").unwrap().1.iter().enumerate().map(|(slot, &value)| zipzi_core::function::ScalarCell {
+            samples: layout.coordinates(slot).unwrap().map(|(_, s)| s.id.clone()).collect(),
+            value,
+        }).collect::<Vec<_>>()
     };
     let before = cx.update(|cx| cells(h.document(cx)));
     let mut inserted = None;
@@ -3974,11 +3978,11 @@ fn weight_grid_review_axes_and_replace_source_atomically(cx: &mut TestAppContext
         .function_calls(CHARACTER_INSTANCE)
         .find(|c| c.id == call)
         .unwrap();
-    let Some(FunctionDef::ScalarGrid(grid)) = state.function_definition(&c.function_id) else {
+    let Some(FunctionDef::Table(grid)) = state.function_definition(&c.function_id) else {
         panic!()
     };
-    assert_eq!(grid.table.rows.len(), 4);
-    for (axis, name) in grid.table.axes.iter().zip(["AngleX", "AngleY"]) {
+    assert_eq!(grid.scalar("value").unwrap().1.len(), 4);
+    for (axis, name) in grid.axes.iter().zip(["AngleX", "AngleY"]) {
         assert_eq!(
             c.arguments[&axis.id].input(),
             Some(state.parameter_by_runtime_id(name).unwrap().id.as_str())
@@ -4629,18 +4633,18 @@ fn expression_mapping_disconnects_one_entry_and_reconnects_both(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn weight_grid_move_delete_and_reorder_preview_the_published_slices(cx: &mut TestAppContext) {
-    use zipzi_core::function::{FunctionDef, ScalarGrid};
+    use zipzi_core::function::{FunctionDef, SampleTable};
     let h = weight_grid_view(cx);
-    let grid = |doc: &Document| -> ScalarGrid {
+    let grid = |doc: &Document| -> SampleTable {
         let model = doc.skeletal_document();
-        let Some(FunctionDef::ScalarGrid(grid)) = model.function_definition("eye-weight") else {
+        let Some(FunctionDef::Table(grid)) = model.function_definition("eye-weight") else {
             panic!()
         };
         grid.clone()
     };
     let before = cx.update(|cx| grid(h.document(cx)));
-    let x = before.table.axes[0].id.clone();
-    let y = before.table.axes[1].id.clone();
+    let x = before.axes[0].id.clone();
+    let y = before.axes[1].id.clone();
     for (action, axis, input, button, count) in [
         ("insert", &x, Some("0"), "function-cancel", 0),
         ("insert", &x, Some("0"), "function-submit", 1),
@@ -4682,17 +4686,17 @@ fn weight_grid_move_delete_and_reorder_preview_the_published_slices(cx: &mut Tes
                 assert_eq!(g, before);
             }
             if count >= 3 {
-                assert_eq!(g.table.axes[0].id, y);
+                assert_eq!(g.axes[0].id, y);
                 if count < 5 {
-                    assert_eq!(g.table.rows[6].value, 0.2);
-                    assert!((g.table.rows[4].value - 0.4).abs() < 1e-6);
+                    assert_eq!(g.scalar("value").unwrap().1[6], 0.2);
+                    assert!((g.scalar("value").unwrap().1[4] - 0.4).abs() < 1e-6);
                     assert_eq!(
-                        g.table.axes[1].samples[1].value,
+                        g.axes[1].samples[1].value,
                         if count == 4 { 10. } else { 0. }
                     );
                 } else {
-                    assert_eq!(g.table.rows.len(), 6);
-                    assert_eq!(g.table.rows[3].value, 0.2);
+                    assert_eq!(g.scalar("value").unwrap().1.len(), 6);
+                    assert_eq!(g.scalar("value").unwrap().1[3], 0.2);
                 }
             }
         });
@@ -4700,11 +4704,11 @@ fn weight_grid_move_delete_and_reorder_preview_the_published_slices(cx: &mut Tes
     h.view.update(cx, |v, _| {
         v.editor.execute(EditorCommand::Undo).unwrap();
         assert_eq!(
-            grid(v.editor.document().unwrap()).table.axes[1].samples[1].value,
+            grid(v.editor.document().unwrap()).axes[1].samples[1].value,
             10.
         );
         v.editor.execute(EditorCommand::Redo).unwrap();
-        assert_eq!(grid(v.editor.document().unwrap()).table.rows.len(), 6);
+        assert_eq!(grid(v.editor.document().unwrap()).scalar("value").unwrap().1.len(), 6);
     });
 }
 
@@ -4714,10 +4718,10 @@ fn weight_grid_continued_edits_publish_one_draft(cx: &mut TestAppContext) {
     let h = weight_grid_view(cx);
     let grid = |doc: &Document| {
         let model = doc.skeletal_document();
-        let Some(FunctionDef::ScalarGrid(grid)) = model.function_definition("eye-weight") else {
+        let Some(FunctionDef::Table(grid)) = model.function_definition("eye-weight") else {
             panic!()
         };
-        grid.table.clone()
+        grid.clone()
     };
     let old = cx.update(|cx| grid(h.document(cx)));
     let x = &old.axes[0].id;
@@ -4770,13 +4774,13 @@ fn weight_grid_continued_edits_publish_one_draft(cx: &mut TestAppContext) {
     h.view.update(cx, |v, _| {
         let new = grid(v.editor.document().unwrap());
         assert_eq!(&new.axes[0].id, y);
-        assert_eq!(new.rows.len(), 9);
-        for (row, expected) in new
-            .rows
+        let values = new.scalar("value").unwrap().1;
+        assert_eq!(values.len(), 9);
+        for (row, expected) in values
             .iter()
             .zip([0., 0.3, 0.6, 0.1, 0.4, 0.7, 0.2, 0.5, 0.8])
         {
-            assert!((row.value - expected).abs() < 1e-6);
+            assert!((row - expected).abs() < 1e-6);
         }
         v.editor.execute(EditorCommand::Undo).unwrap();
         assert_eq!(grid(v.editor.document().unwrap()), old);
@@ -4853,12 +4857,12 @@ fn weight_grid_selection_change_invalidates_non_mesh_preview(cx: &mut TestAppCon
         let doc = h.document(cx);
         assert_eq!(doc.history_lengths(), (0, 0));
         let model = doc.skeletal_document();
-        let Some(zipzi_core::function::FunctionDef::ScalarGrid(grid)) =
+        let Some(zipzi_core::function::FunctionDef::Table(grid)) =
             model.function_definition("eye-weight")
         else {
             panic!("missing weight grid")
         };
-        assert_eq!(grid.table.rows.len(), 4);
+        assert_eq!(grid.scalar("value").unwrap().1.len(), 4);
     });
 }
 

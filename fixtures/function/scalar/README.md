@@ -41,7 +41,7 @@ The first axis varies fastest. The four weights are 0, 0.2, 0.6 and 0.8.
 At the center the weight is 0.4. With Joy and EyeOpen both at 1 the
 resulting values are EyeOpen 0.92 and Cheek 0.4.
 
-SHA-256 is `29318f42b764b327dc510d0cf2d1036de5061176b93c45f0b95d35e1d4276c5e`.
+SHA-256 is `99d0dd225c04bc8725044dbef7cf2d455c60ed213282d0f2d6e5a1c5af7f2149`.
 Use the example's `grid` operation with the smile fixture and a fresh path
 to recreate the graph. Run `edit-narrow` on that copy, then `center` on
 a second copy. The latter inserts both center samples, changes the center

@@ -442,9 +442,29 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
     let mut raw = project_json(seed);
     let functions = &mut raw["document"]["function_graph"]["functions"];
     let scalar = functions["eye-weight"].clone();
-    let cells = scalar["table"]["rows"].as_array().unwrap();
+    assert_eq!(scalar["sampling"], "exact");
+    let axes = scalar["axes"].as_array().unwrap();
+    let cells = scalar["outputs"]["value"]["values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(mut i, _)| {
+            let samples = axes
+                .iter()
+                .filter(|a| a["unassigned"] != true)
+                .map(|a| {
+                    let keys = a["samples"].as_array().unwrap();
+                    let key = &keys[i % keys.len()];
+                    i /= keys.len();
+                    key["id"].clone()
+                })
+                .collect::<Vec<_>>();
+            json!({"samples":samples})
+        })
+        .collect::<Vec<_>>();
     let mut names = vec!["eye-weight"];
-    functions["dormant"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["table"]["axes"],"outputs":{"draw":{"kind":"optional_order","values":vec![None::<f32>;cells.len()]}}});
+    functions["dormant"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["axes"],"outputs":{"draw":{"kind":"optional_order","values":vec![None::<f32>;cells.len()]}}});
     // Inject dormant definitions using the actual v53 field names. Deliberately
     // do not serialize a Grid here: a simultaneous reader/writer rename must fail.
     for (name, mut payload) in [
@@ -461,7 +481,8 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
                 payload.clone()
             })
             .collect::<Vec<_>>();
-        functions[name] = json!({"kind":name,"output_id":"value","table":{"axes":scalar["table"]["axes"],"rows":rows}});
+        functions[name] =
+            json!({"kind":name,"output_id":"value","table":{"axes":scalar["axes"],"rows":rows}});
         names.push(name);
     }
     let mut corrupt = raw.clone();
@@ -487,11 +508,15 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
                     .collect::<BTreeSet<_>>()
             };
             assert_eq!(keys(actual), keys(expected));
+            if *name == "eye-weight" {
+                assert_eq!(actual, expected);
+                continue;
+            }
             assert_eq!(
                 keys(&actual["table"]),
                 BTreeSet::from(["axes".into(), "rows".into()])
             );
-            assert_eq!(actual["table"]["axes"], scalar["table"]["axes"]);
+            assert_eq!(actual["table"]["axes"], scalar["axes"]);
             for (i, cell) in cells.iter().enumerate() {
                 assert_eq!(actual["table"]["rows"][i]["samples"], cell["samples"]);
             }
@@ -501,6 +526,18 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
         let mut corrupt = raw.clone();
         let defs = &mut corrupt["document"]["function_graph"]["functions"];
         defs["unused"] = defs[name].clone();
+        if name == "eye-weight" {
+            defs["unused"]["outputs"]["value"]["values"]
+                .as_array_mut()
+                .unwrap()
+                .pop();
+            assert!(load_native(&replace_project_json(seed, &corrupt)).is_err());
+            let mut mixed = raw.clone();
+            mixed["document"]["function_graph"]["functions"][name]["table"] =
+                json!({"axes":axes,"rows":cells});
+            assert!(load_native(&replace_project_json(seed, &mixed)).is_err());
+            continue;
+        }
         defs["unused"]["table"]["rows"]
             .as_array_mut()
             .unwrap()
@@ -512,11 +549,7 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
         let mut mixed = raw.clone();
         let def = &mut mixed["document"]["function_graph"]["functions"][name];
         def["axes"] = def["table"]["axes"].clone();
-        def[if name == "eye-weight" {
-            "cells"
-        } else {
-            "keyforms"
-        }] = def["table"]["rows"].clone();
+        def["keyforms"] = def["table"]["rows"].clone();
         assert!(
             load_native(&replace_project_json(seed, &mixed)).is_err(),
             "{name}"

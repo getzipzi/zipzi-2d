@@ -467,6 +467,7 @@ impl FunctionEditor {
                     let editor = &host.read(cx).editor;
                     let model = editor.document()?.skeletal_document();
                     let function = row.definition.clone();
+                    let output = row.output.clone();
                     let application = row.binding.clone();
                     let samples = view
                         .cell(n)?
@@ -475,12 +476,6 @@ impl FunctionEditor {
                         .map(|c| (c.axis.clone(), c.sample.clone()))
                         .collect();
                     let value = match model.function_definition(&function)? {
-                        FunctionDef::ScalarGrid(g) => {
-                            let slot = GridLayout::new(&g.table.axes)
-                                .resolve(&samples, &g.table.rows)
-                                .ok()?;
-                            g.table.rows[slot].value
-                        }
                         FunctionDef::Table(t) => {
                             let zipzi_core::function::Column::Scalar { values, .. } =
                                 &t.outputs[&row.output]
@@ -516,6 +511,7 @@ impl FunctionEditor {
                             .on_click(move |_, w, cx| {
                                 let (function, samples) = (function.clone(), samples.clone());
                                 let application = application.clone();
+                                let output = output.clone();
                                 confirm(
                                     owner.clone(),
                                     address.clone(),
@@ -531,6 +527,7 @@ impl FunctionEditor {
                                             });
                                         }
                                         Ok(FunctionEdit::SetScalarCell {
+                                            output: output.clone(),
                                             function: function.clone(),
                                             samples: samples.clone(),
                                             value: s.parse()?,

@@ -360,7 +360,7 @@ impl Editor {
         second: &str,
     ) -> Result<()> {
         use zipzi_core::function::{
-            FunctionArgument, GridAxis, GridLayout, ScalarCell, ScalarGrid,
+            FunctionArgument, GridAxis, GridLayout, SampleTable, ScalarCell,
         };
         self.ensure_authoring_session(document, "Function")?;
         ensure!(
@@ -461,7 +461,7 @@ impl Editor {
         }];
         edits.extend(slot.edits(Some(FunctionValue::Output {
             call: call.clone(),
-            output: ScalarGrid::OUTPUT.into(),
+            output: SampleTable::VALUE.into(),
         }))?);
         let plan = doc.plan_functions(edits)?;
         self.execute_function(document, &plan)?;

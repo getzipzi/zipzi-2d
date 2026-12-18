@@ -508,14 +508,7 @@ fn weighted_grid() -> FunctionGraph {
         ],
     };
     let (x, y) = (axis(20), axis(10));
-    let cells = [0., 0.2, 0.6, 0.8]
-        .into_iter()
-        .enumerate()
-        .map(|(i, value)| ScalarCell {
-            samples: vec![x.samples[i % 2].id.clone(), y.samples[i / 2].id.clone()],
-            value,
-        })
-        .collect();
+    let cells = [0., 0.2, 0.6, 0.8].into_iter().collect();
     let root = edit(&mut graph, CHARACTER_INSTANCE);
     root.calls.push(op_call(
         "table",
@@ -524,7 +517,7 @@ fn weighted_grid() -> FunctionGraph {
     root.outputs.push(Export {
         id: "intensity".into(),
         call_id: "table".into(),
-        output_id: ScalarGrid::OUTPUT.into(),
+        output_id: SampleTable::VALUE.into(),
     });
     for key in ["AngleX", "AngleY"] {
         root.inputs.push(Input {
@@ -539,17 +532,11 @@ fn weighted_grid() -> FunctionGraph {
     }
     instance.applications[0].control.as_mut().unwrap().weight = Argument::Output {
         call_id: "table".into(),
-        output_id: ScalarGrid::OUTPUT.into(),
+        output_id: SampleTable::VALUE.into(),
     };
     graph.functions.insert(
         "table".into(),
-        FunctionDef::ScalarGrid(ScalarGrid {
-            unit: Unit::Weight,
-            table: Grid {
-                axes: vec![x, y],
-                rows: cells,
-            },
-        }),
+        FunctionDef::Table(SampleTable::scalar_table(vec![x, y], Unit::Weight, cells)),
     );
     graph
 }
@@ -604,25 +591,26 @@ fn scalar_grid_rejects_invalid_cells_and_units_before_sampling() {
     for (code, change) in [
         (
             "INVALID_GRID_VALUE",
-            (|g: &mut ScalarGrid| g.table.rows[0].value = 1.01) as fn(&mut ScalarGrid),
+            (|_: &mut Unit, v: &mut Vec<f32>| v[0] = 1.01) as fn(&mut Unit, &mut Vec<f32>),
         ),
-        ("INVALID_GRID_VALUE", |g| g.table.rows[0].value = f32::NAN),
-        ("INVALID_LENGTH", |g| {
-            g.table.rows.pop();
+        ("INVALID_GRID_VALUE", |_, v| v[0] = f32::NAN),
+        ("INVALID_LENGTH", |_, v| {
+            v.pop();
         }),
-        ("INVALID_KEY_COMBINATION", |g| g.table.rows.swap(1, 2)),
-        // Seconds is a legal grid unit but cannot drive a control weight.
-        ("INVALID_CONTROL_WEIGHT", |g| g.unit = Unit::Seconds),
-        ("INVALID_GRID_VALUE", |g| {
-            g.unit = Unit::Seconds;
-            g.table.rows[0].value = -1.;
+        ("INVALID_CONTROL_WEIGHT", |u, _| *u = Unit::Seconds),
+        ("INVALID_GRID_VALUE", |u, v| {
+            *u = Unit::Seconds;
+            v[0] = -1.;
         }),
     ] {
         let mut graph = weighted_grid();
-        let Some(FunctionDef::ScalarGrid(grid)) = graph.functions.get_mut("table") else {
+        let Some(FunctionDef::Table(grid)) = graph.functions.get_mut("table") else {
             unreachable!()
         };
-        change(grid);
+        let Column::Scalar { unit, values } = grid.outputs.get_mut("value").unwrap() else {
+            unreachable!()
+        };
+        change(unit, Arc::make_mut(values));
         assert_eq!(
             FunctionProgram::compile(Arc::new(graph)).unwrap_err().code,
             code

@@ -255,7 +255,6 @@ pub enum FunctionDef {
     Constant(Constant),
     ScalarOp(ScalarOp),
     Table(SampleTable),
-    ScalarGrid(ScalarGrid),
     Mapping(ScalarMapping),
     AutoEyeBlink(AutoEyeBlinkDef),
     RigSolver(std::sync::Arc<RigSolverDef>),

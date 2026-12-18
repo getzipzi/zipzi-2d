@@ -82,7 +82,7 @@ fn ports(def: &FunctionDef) -> Vec<(&str, Unit)> {
             .map(|p| (p.id.as_str(), p.domain.unit()))
             .collect(),
         FunctionDef::ScalarOp(op) => op.ports().collect(),
-        FunctionDef::ScalarGrid(g) => GridLayout::new(&g.table.axes)
+        FunctionDef::Table(g) => GridLayout::new(&g.axes)
             .active()
             .map(|a| (a.id.as_str(), Unit::Control))
             .collect(),
@@ -125,7 +125,8 @@ fn verify_boundary(
                 }
                 return Ok(());
             }
-            Some(FunctionDef::ScalarGrid(_) | FunctionDef::ScalarOp(_)) => return Ok(()),
+            Some(FunctionDef::Table(t)) if t.scalar(output).is_some() => return Ok(()),
+            Some(FunctionDef::ScalarOp(_)) => return Ok(()),
             Some(FunctionDef::Constant(c)) if unit.accepts(c.value) => return Ok(()),
             _ => {
                 return Err(Status::error(
@@ -202,9 +203,12 @@ fn plan(
                     signature: Some(_), ..
                 })
                 | FunctionDef::ScalarOp(_)
-                | FunctionDef::ScalarGrid(_)
                 | FunctionDef::Constant(_),
             ) => {}
+            Some(FunctionDef::Table(t))
+                if t.outputs
+                    .values()
+                    .all(|c| matches!(c, Column::Scalar { .. })) => {}
             Some(FunctionDef::Composite(body))
                 if catalog.contains_key(id) && body.calls.iter().all(|c| c.weights.is_none()) =>
             {

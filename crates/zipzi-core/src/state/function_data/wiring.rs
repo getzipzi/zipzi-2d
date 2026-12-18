@@ -91,7 +91,6 @@ impl FunctionWiring {
                                     | FunctionDef::Table(_)
                                     | FunctionDef::ScalarOp(_)
                                     | FunctionDef::Steps(_)
-                                    | FunctionDef::ScalarGrid(_)
                                     | FunctionDef::Curve(_)
                                     | FunctionDef::Timeline(_)
                             )
@@ -484,7 +483,6 @@ impl DocumentState {
                         | FunctionDef::ScalarOp(_)
                         | FunctionDef::Steps(_)
                         | FunctionDef::Table(_)
-                        | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_),
                             ..
@@ -853,12 +851,12 @@ impl DocumentState {
             };
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
-                let path = program.output_path(root, &app.output_id)?;
-                let leaf = program.definition_at(root, &path)?;
+                let (path, leaf, port) = program.output_source(root, &app.output_id)?;
                 let source = match program.definition(leaf) {
-                    Some(FunctionDef::ScalarGrid(grid)) => {
-                        format!(" ({leaf}, scalar grid {:?})", grid.unit)
-                    }
+                    Some(FunctionDef::Table(grid)) => grid.scalar(port).map_or_else(
+                        || format!(" ({leaf}, {port})"),
+                        |(unit, _)| format!(" ({leaf}, scalar grid {unit:?})"),
+                    ),
                     Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
                     _ => String::new(),
                 };

@@ -1942,8 +1942,11 @@ class Lifecycle(AnimationCases, ObservationCases):
                 job.wait(timeout=15)
             mesh = session.query(v.QueryFunctionDefinition(
                 definition='mesh/1d234209-b6fe-4dfe-b2d2-a3b798f93be5')).value['body']
-            self.assertEqual(set(mesh), {'kind', 'output_id', 'vertex_ids', 'axes', 'keyforms'})
-            self.assertEqual(mesh['keyforms'][0]['samples'][0], mesh['axes'][0]['samples'][0]['id'])
+            self.assertEqual(set(mesh), {'kind', 'sampling', 'axes', 'outputs'})
+            self.assertEqual(mesh['sampling'], 'ordinary')
+            positions = mesh['outputs']['positions']
+            self.assertEqual(len(positions['values'][0]), len(positions['vertex_ids']))
+            self.assertEqual(len(positions['values']), len(mesh['outputs']['opacity']['values']))
             axis, sample = str(uuid4()), str(uuid4())
             grid = v.ScalarGrid(unit=v.Unit.WEIGHT, axes=(v.GridAxis(
                 id=axis, samples=(v.BindingSample(id=sample, value=0.),)),),
@@ -1955,9 +1958,10 @@ class Lifecycle(AnimationCases, ObservationCases):
             with session.draft('Create a scalar grid') as draft:
                 draft.apply(v.CommandFunction(edits=(add,)))
                 body = draft.query(v.QueryFunctionDefinition(definition='constant-weight')).value['body']
-                self.assertEqual(set(body), {'kind', 'unit', 'axes', 'cells'})
-                self.assertEqual(body['cells'][0]['samples'], (sample,))
-                self.assertEqual(body['cells'][0]['value'], .25)
+                self.assertEqual(set(body), {'kind', 'sampling', 'axes', 'outputs'})
+                self.assertEqual(body['sampling'], 'exact')
+                self.assertEqual(body['axes'][0]['samples'][0]['id'], sample)
+                self.assertEqual(body['outputs']['value']['values'], (.25,))
 
     def test_scalar_grid_expands_a_slice_and_reopens_by_sample_identity(self):
         def gid(n):
@@ -1969,23 +1973,24 @@ class Lifecycle(AnimationCases, ObservationCases):
                 job.wait(timeout=15)
             table = v.QueryFunctionDefinition(definition='eye-weight')
             before = session.query(table).value['body']
-            self.assertEqual(len(before['cells']), 4)
+            self.assertEqual(len(before['outputs']['value']['values']), 4)
             edits = [v.FunctionEditInsertScalarSample(function='eye-weight', axis=gid(n+1),
                      sample=v.BindingSample(id=gid(n+4), value=0.)) for n in (10, 20)]
             with session.draft('Add center samples') as draft:
                 draft.apply(v.CommandFunction(edits=tuple(edits)))
-                cells = draft.query(table).value['body']['cells']
+                cells = draft.query(table).value['body']['outputs']['value']['values']
                 self.assertEqual(len(cells), 9)
-                self.assertAlmostEqual(cells[4]['value'], .4)
+                self.assertAlmostEqual(cells[4], .4)
                 draft.apply(v.CommandFunction(edits=(v.FunctionEditReorderScalarAxes(
                     function='eye-weight', axis_ids=(gid(21), gid(11))),)))
                 body = draft.query(table).value['body']
-                self.assertEqual(set(body), {'kind', 'axes', 'unit', 'cells'})
+                self.assertEqual(set(body), {'kind', 'axes', 'sampling', 'outputs'})
                 self.assertEqual([a['id'] for a in body['axes']], [gid(21), gid(11)])
-                self.assertEqual(body['cells'][6]['samples'], (gid(22), gid(13)))
-                self.assertAlmostEqual(body['cells'][6]['value'], .2)
+                self.assertEqual(body['axes'][0]['samples'][0]['id'], gid(22))
+                self.assertEqual(body['axes'][1]['samples'][2]['id'], gid(13))
+                self.assertAlmostEqual(body['outputs']['value']['values'][6], .2)
                 draft.apply(v.CommandFunction(edits=(v.FunctionEditSetScalarCell(
-                    function='eye-weight', samples={gid(11): gid(14), gid(21): gid(24)},
+                    function='eye-weight', output='value', samples={gid(11): gid(14), gid(21): gid(24)},
                     value=.75),)))
             session.undo()
             self.assertEqual(session.query(table).value['body'], before)
@@ -1995,18 +2000,18 @@ class Lifecycle(AnimationCases, ObservationCases):
                 job.wait(timeout=15)
             with session.open(path) as job:
                 job.wait(timeout=15)
-            self.assertEqual(session.query(table).value['body']['cells'][4]['value'], .75)
+            self.assertEqual(session.query(table).value['body']['outputs']['value']['values'][4], .75)
             with session.draft('Move and delete a slice') as draft:
                 draft.apply(v.CommandFunction(edits=(v.FunctionEditMoveScalarSample(
                     function='eye-weight', sample_id=gid(14), value=10.),)))
                 body = draft.query(table).value['body']
                 self.assertEqual(body['axes'][1]['samples'][1]['value'], 10.)
-                self.assertEqual(body['cells'][4]['value'], .75)
+                self.assertEqual(body['outputs']['value']['values'][4], .75)
                 draft.apply(v.CommandFunction(edits=(v.FunctionEditDeleteScalarSample(
                     function='eye-weight', sample_id=gid(14)),)))
-            cells = session.query(table).value['body']['cells']
+            cells = session.query(table).value['body']['outputs']['value']['values']
             self.assertEqual(len(cells), 6)
-            self.assertTrue(all(gid(14) not in c['samples'] for c in cells))
+            self.assertTrue(all(s['id'] != gid(14) for a in session.query(table).value['body']['axes'] for s in a['samples']))
 
     def test_stage_upgrade_copy_preserves_original_and_history(self):
         import shutil

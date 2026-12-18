@@ -276,9 +276,6 @@ fn routes<'a>(
             }
             FunctionDef::Mapping(_) => {}
             FunctionDef::Table(grid) => validate_table(id, grid)?,
-            FunctionDef::ScalarGrid(grid) => {
-                crate::evaluation::function_grid::validate_scalar_grid(id, grid)?
-            }
             FunctionDef::ScalarOp(op) => scalar::validate(id, *op)?,
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
@@ -496,9 +493,7 @@ fn link<'a>(
                     }
                     continue;
                 };
-                if matches!(def, FunctionDef::ScalarGrid(_) | FunctionDef::Table(_))
-                    && !input.domain.is_axis()
-                {
+                if matches!(def, FunctionDef::Table(_)) && !input.domain.is_axis() {
                     continue;
                 }
                 let Domain::Control(ControlDomain {
@@ -631,11 +626,7 @@ fn link<'a>(
                 1
             }
             FunctionDef::Table(table) => validate_axes(&table.axes)?,
-            FunctionDef::ScalarGrid(ScalarGrid {
-                table: Grid { axes, .. },
-                ..
-            })
-            | FunctionDef::WarpGrid(OrdinaryGrid {
+            FunctionDef::WarpGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
             })
@@ -732,16 +723,6 @@ fn link<'a>(
                         .collect(),
                 }
             }
-            FunctionDef::ScalarGrid(grid) if output == ScalarGrid::OUTPUT => Route {
-                computed: true,
-                weights: None,
-                source_id: target,
-                port: output,
-                inputs: GridLayout::new(&grid.table.axes)
-                    .active()
-                    .filter_map(|a| direct(call, &a.id))
-                    .collect(),
-            },
             FunctionDef::ScalarOp(op) if output == ScalarOp::OUTPUT => Route {
                 computed: true,
                 weights: None,
@@ -1122,7 +1103,6 @@ impl<'a> FunctionPlan<'a> {
                     (
                         FunctionDef::ScalarOp(_)
                         | FunctionDef::Table(_)
-                        | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..
                         }),
@@ -1215,7 +1195,6 @@ impl<'a> FunctionPlan<'a> {
                     (
                         FunctionDef::ScalarOp(_)
                         | FunctionDef::Table(_)
-                        | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..
                         }),
@@ -1278,9 +1257,7 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Timeline(body)
                     }
                     (
-                        FunctionDef::ScalarOp(_)
-                        | FunctionDef::Table(_)
-                        | FunctionDef::ScalarGrid(_),
+                        FunctionDef::ScalarOp(_) | FunctionDef::Table(_),
                         Target::Control {
                             instance_id,
                             input_id,
@@ -1298,7 +1275,6 @@ impl<'a> FunctionPlan<'a> {
                     (
                         FunctionDef::ScalarOp(_)
                         | FunctionDef::Table(_)
-                        | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_), ..
                         }),

@@ -530,6 +530,7 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
         },
     };
     let stale = FunctionEdit::SetScalarCell {
+        output: "value".into(),
         function: "eye-weight".into(),
         samples: [(grid_id(11), grid_id(14)), (grid_id(21), grid_id(24))].into(),
         value: 1.,
@@ -546,17 +547,23 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     let expanded = session.snapshot().document();
     check(expanded);
     let graph = expanded.function_data().unwrap();
-    let Some(FunctionDef::ScalarGrid(table)) = graph.function_graph.functions.get("eye-weight")
-    else {
+    let Some(FunctionDef::Table(table)) = graph.function_graph.functions.get("eye-weight") else {
         panic!()
     };
-    assert_eq!(table.table.rows.len(), 9);
-    for cell in &table.table.rows {
-        if let FunctionDef::ScalarGrid(old) = &original.function_graph.functions["eye-weight"] {
-            if let Some(prior) = old.table.rows.iter().find(|c| c.samples == cell.samples) {
-                assert_eq!(prior, cell);
-            }
-        }
+    let values = table.scalar("value").unwrap().1;
+    assert_eq!(values.len(), 9);
+    let FunctionDef::Table(old) = &original.function_graph.functions["eye-weight"] else {
+        panic!()
+    };
+    let layout = zipzi_core::function::GridLayout::new(&table.axes);
+    for (i, value) in old.scalar("value").unwrap().1.iter().enumerate() {
+        let key = zipzi_core::function::GridLayout::new(&old.axes)
+            .address(i)
+            .unwrap();
+        assert_eq!(
+            values[layout.resolve_address(&key, values.len()).unwrap()],
+            *value
+        );
     }
     session.undo(session.version()).unwrap();
     assert_eq!(
@@ -573,11 +580,11 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
         reopened.document_version,
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    let Some(FunctionDef::ScalarGrid(table)) = reopened.document.function_definition("eye-weight")
+    let Some(FunctionDef::Table(table)) = reopened.document.function_definition("eye-weight")
     else {
         panic!()
     };
-    assert_eq!(table.table.rows[4].value, 1.);
+    assert_eq!(table.scalar("value").unwrap().1[4], 1.);
     assert_eq!(
         reopened.document.function_data().unwrap(),
         session.snapshot().document().function_data().unwrap()
@@ -1530,12 +1537,12 @@ fn scalar_grid_draft_preserves_addresses_and_rejects_stale_and_shared_edits() {
     let inspect = |doc: &DocumentState, slot: usize, expected: &[f32]| {
         let graph = doc.function_program().unwrap().graph();
         assert_eq!(point.resolve_slot(graph).unwrap(), slot);
-        let FunctionDef::ScalarGrid(g) = &graph.functions["eye-weight"] else {
+        let FunctionDef::Table(g) = &graph.functions["eye-weight"] else {
             panic!()
         };
-        assert_eq!(g.table.rows.len(), expected.len());
-        for (row, &value) in g.table.rows.iter().zip(expected) {
-            assert!((row.value - value).abs() < 1e-6);
+        assert_eq!(g.scalar("value").unwrap().1.len(), expected.len());
+        for (row, &value) in g.scalar("value").unwrap().1.iter().zip(expected) {
+            assert!((row - value).abs() < 1e-6);
         }
         let joy = doc.parameter_by_runtime_id("Joy").unwrap().id.clone();
         let eye = doc.parameter_by_runtime_id("EyeOpen").unwrap().id.clone();
@@ -1630,6 +1637,7 @@ fn scalar_grid_draft_preserves_addresses_and_rejects_stale_and_shared_edits() {
         &[0., 0.3, 0.6, 0.2, 0.5, 0.8],
     );
     let gone = FunctionEdit::SetScalarCell {
+        output: "value".into(),
         function: "eye-weight".into(),
         samples: [(id(11), id(14)), (id(21), id(24))].into(),
         value: 1.,

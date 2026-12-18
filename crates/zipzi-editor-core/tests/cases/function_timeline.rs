@@ -2155,6 +2155,7 @@ fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::R
         .document()
         .unwrap()
         .plan_function(FunctionEdit::SetScalarCell {
+            output: "value".into(),
             function: v.rows[1].definition.clone(),
             samples: address,
             value: -0.5,

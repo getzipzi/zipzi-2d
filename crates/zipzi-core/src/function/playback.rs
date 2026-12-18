@@ -521,7 +521,7 @@ impl ControlWorkspace {
                                 })
                                 .map_err(|error| scalar::at(error, &layout.path(p, i)))?
                             } else {
-                                p.leaf(scope, call, def, &mut self.grid, |port| {
+                                p.leaf(scope, call, def, |port| {
                                     let index = call
                                         .arguments
                                         .keys()

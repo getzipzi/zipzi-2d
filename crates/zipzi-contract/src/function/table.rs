@@ -54,6 +54,29 @@ impl Column {
 }
 
 impl SampleTable {
+    pub const VALUE: &'static str = "value";
+
+    pub fn scalar_table(axes: Vec<GridAxis>, unit: Unit, values: Vec<f32>) -> Self {
+        Self {
+            axes: Arc::new(axes),
+            sampling: Sampling::Exact,
+            outputs: BTreeMap::from([(
+                Self::VALUE.into(),
+                Column::Scalar {
+                    unit,
+                    values: Arc::new(values),
+                },
+            )]),
+        }
+    }
+
+    pub fn scalar(&self, port: &str) -> Option<(Unit, &[f32])> {
+        match self.outputs.get(port)? {
+            Column::Scalar { unit, values } => Some((*unit, values)),
+            _ => None,
+        }
+    }
+
     /// Derived from the selection shared by the outputs of an ordinary table.
     pub const DOMAIN: &'static str = "$domain";
     pub const OFFSETS: &'static str = "offsets";

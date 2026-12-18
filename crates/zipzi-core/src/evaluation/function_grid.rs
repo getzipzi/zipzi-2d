@@ -2,13 +2,12 @@
 //! character. Only the derived numeric keys and sampling precision are cached.
 use super::{parameters, prepared::SelectionAxis, selection, PreviewValues};
 use crate::document::GridOperation;
-use crate::function::{validate_cells, Grid, GridLayout, GridRow, MeshPorts};
-use crate::model_validation::conversion::grid_plan::{edit_axes, GridEditPlan};
+use crate::function::{Grid, GridLayout, GridRow, MeshPorts};
 use crate::state::{ConversionControl, ConversionLimits};
 use crate::{Appearance, BindingSample, Parameter, ParameterKind, Status, Vec2};
 pub(crate) use selection::Selection as GridScratch;
 use std::collections::{BTreeMap, HashSet};
-use zipzi_contract::function::{FunctionDef, FunctionGraph, SampleTable, ScalarCell, ScalarGrid};
+use zipzi_contract::function::{Column, FunctionDef, FunctionGraph, SampleTable, Sampling};
 
 /// A source address is independent of the currently displayed axis order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +34,6 @@ impl GridPoint {
                     .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &self.output_id))?;
                 GridLayout::new(&t.axes).resolve_address(&self.samples, c.cells())
             }
-            Some(FunctionDef::ScalarGrid(grid)) => self.slot(ScalarGrid::OUTPUT, &grid.table),
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
             Some(FunctionDef::WarpGrid(grid)) => resolve!(grid),
@@ -77,17 +75,6 @@ pub struct MeshSample {
 
 pub(crate) const MAX_SCALAR_CELLS: usize = 65_536;
 
-pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), Status> {
-    if grid.table.rows.len() > MAX_SCALAR_CELLS {
-        return Err(Status::error("RESOURCE_LIMIT", id));
-    }
-    validate_cells(id, &grid.table)?;
-    if grid.table.rows.iter().any(|c| !grid.unit.accepts(c.value)) {
-        return Err(Status::error("INVALID_GRID_VALUE", id));
-    }
-    Ok(())
-}
-
 pub(super) fn exact_segment<T>(
     keys: &[T],
     value: f32,
@@ -119,62 +106,24 @@ pub(super) fn exact_segment<T>(
     )
 }
 
-#[derive(Debug)]
-pub(crate) struct ScalarSelection(Vec<(usize, Vec<f32>)>);
-
-impl ScalarSelection {
-    pub(crate) fn new(grid: &ScalarGrid) -> Self {
-        Self(
-            GridLayout::new(&grid.table.axes)
-                .active_indexed()
-                .map(|(index, a)| (index, a.samples.iter().map(|s| s.value).collect()))
-                .collect(),
-        )
-    }
-    pub(crate) fn sample(
-        &self,
-        grid: &ScalarGrid,
-        out: &mut GridScratch,
-        input: impl Fn(&str) -> f32,
-    ) -> Option<f32> {
-        if self.0.is_empty() {
-            return None;
-        }
-        // Pure calls have no host slider precision. Resolve exact keys even
-        // at large magnitudes or when two samples are less than 1e-6 apart.
-        selection::expand_grid(
-            self.0.iter().map(|(i, keys)| {
-                let value = input(&grid.table.axes[*i].id);
-                exact_segment(keys, value, |x| *x)
-            }),
-            out,
-        );
-        if !out.enabled {
-            return None;
-        }
-        // Normalize the rounded Cartesian weights to preserve constant
-        // tables and avoid a spurious overflow at the finite f32 limits.
-        let mut sum = 0f64;
-        let mut total = 0f64;
-        for (&i, &w) in out.indices.iter().zip(&out.weights) {
-            sum += f64::from(w) * f64::from(grid.table.rows[i].value);
-            total += f64::from(w);
-        }
-        Some((sum / total) as f32)
-    }
-}
-
 /// Scalar calls have no host parameter or base shape. Only an interior
 /// insertion can synthesize a value. All other rows retain their payload.
 pub(crate) fn edit_scalar_grid(
     control: &ConversionControl,
     id: &str,
-    grid: &mut ScalarGrid,
+    grid: &mut SampleTable,
     op: GridOperation,
 ) -> Result<(), Status> {
-    validate_scalar_grid(id, grid)?;
-    let old = &mut grid.table;
-    let layout = GridLayout::new(&old.axes);
+    crate::function::validate_table(id, grid)?;
+    if grid.sampling != Sampling::Exact
+        || !grid
+            .outputs
+            .values()
+            .all(|c| matches!(c, Column::Scalar { .. }))
+    {
+        return Err(Status::error("MISSING_SCALAR_GRID", id));
+    }
+    let layout = GridLayout::new(&grid.axes);
     match &op {
         GridOperation::InsertSample { axis_id, value, .. } => {
             let a = layout
@@ -199,39 +148,8 @@ pub(crate) fn edit_scalar_grid(
         GridOperation::ReorderAxes { .. } => {}
         _ => return Err(Status::error("INVALID_GRID_OPERATION", id)),
     }
-    let mut axes = old.axes.clone();
-    edit_axes(&mut axes, op)?;
-    let count = GridLayout::new(&axes).validate(id)?;
-    if count > MAX_SCALAR_CELLS {
-        return Err(Status::error("RESOURCE_LIMIT", id));
-    }
-    if axes == old.axes {
-        return Ok(());
-    }
-    let plan = GridEditPlan::new(&old.axes, axes, None, count)?;
-    let rows = plan.relocate(
-        &old.axes,
-        &mut old.rows,
-        control,
-        |row| ScalarCell {
-            samples: std::mem::take(&mut row.samples),
-            value: row.value,
-        },
-        |row| &mut row.samples,
-        |lo, hi, r, samples| {
-            let t = (f64::from(r.value) - f64::from(r.lo)) / (f64::from(r.hi) - f64::from(r.lo));
-            let v = f64::from(lo.value);
-            ScalarCell {
-                samples,
-                value: (v + (f64::from(hi.value) - v) * t) as f32,
-            }
-        },
-    )?;
-    *old = Grid {
-        axes: plan.axes,
-        rows,
-    };
-    validate_scalar_grid(id, grid)
+    *grid = crate::function::edit_table(grid, op, 0., ConversionLimits::default(), control)?;
+    Ok(())
 }
 
 /// Prepared numeric selection for one mesh application. Definition data stays borrowed.
@@ -420,6 +338,23 @@ impl<'a> PreparedMeshGrid<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::function::validate_table;
+    use std::sync::Arc;
+    fn values(g: &SampleTable) -> &[f32] {
+        g.scalar("value").unwrap().1
+    }
+    fn values_mut(g: &mut SampleTable) -> &mut Vec<f32> {
+        let Column::Scalar { values, .. } = g.outputs.get_mut("value").unwrap() else {
+            unreachable!()
+        };
+        Arc::make_mut(values)
+    }
+    fn unit_mut(g: &mut SampleTable) -> &mut Unit {
+        let Column::Scalar { unit, .. } = g.outputs.get_mut("value").unwrap() else {
+            unreachable!()
+        };
+        unit
+    }
     use zipzi_contract::{
         function::{GridAxis, OrdinaryGrid, Unit},
         model::{BoneKeyform, GlueKeyform, PartKeyform, RotationKeyform, WarpKeyform},
@@ -523,19 +458,11 @@ mod tests {
             );
             insert(
                 "scalar",
-                FunctionDef::ScalarGrid(ScalarGrid {
-                    unit: Unit::Control,
-                    table: Grid {
-                        axes: axes.clone(),
-                        rows: cells
-                            .iter()
-                            .map(|samples| crate::function::ScalarCell {
-                                samples: samples.clone(),
-                                value: 1.,
-                            })
-                            .collect(),
-                    },
-                }),
+                FunctionDef::Table(SampleTable::scalar_table(
+                    axes.clone(),
+                    Unit::Control,
+                    vec![1.; cells.len()],
+                )),
             );
             crate::function::FunctionProgram::compile(std::sync::Arc::new(graph.clone())).unwrap();
             for id in graph.functions.keys() {
@@ -565,20 +492,15 @@ mod tests {
             Unit::Seconds,
             Unit::Ratio,
         ] {
-            g.unit = unit;
+            *unit_mut(&mut g) = unit;
             for value in [-1., 0., 0.5, 2., f32::NAN] {
-                for cell in &mut g.table.rows {
-                    cell.value = value;
-                }
-                assert_eq!(
-                    validate_scalar_grid("grid", &g).is_ok(),
-                    unit.accepts(value)
-                );
+                values_mut(&mut g).fill(value);
+                assert_eq!(validate_table("grid", &g).is_ok(), unit.accepts(value));
             }
         }
     }
 
-    fn scalar(dims: &[usize]) -> ScalarGrid {
+    fn scalar(dims: &[usize]) -> SampleTable {
         let axes = dims
             .iter()
             .enumerate()
@@ -597,20 +519,10 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let layout = GridLayout::new(&axes);
-        let rows = (0..layout.row_count().unwrap())
-            .map(|i| crate::function::ScalarCell {
-                samples: layout
-                    .coordinates(i)
-                    .unwrap()
-                    .map(|(_, s)| s.id.clone())
-                    .collect(),
-                value: if i == 0 { -0. } else { i as f32 },
-            })
+        let values = (0..layout.row_count().unwrap())
+            .map(|i| if i == 0 { -0. } else { i as f32 })
             .collect();
-        ScalarGrid {
-            unit: Unit::Control,
-            table: Grid { axes, rows },
-        }
+        SampleTable::scalar_table(axes, Unit::Control, values)
     }
 
     #[test]
@@ -630,9 +542,8 @@ mod tests {
                 axes.swap(start, i);
             }
         }
-        permutations(&mut base.table.axes.clone(), 0, &mut |permutation| {
+        permutations(&mut base.axes.as_ref().clone(), 0, &mut |permutation| {
             let mut g = base.clone();
-            let ptrs: Vec<_> = g.table.rows.iter().map(|r| r.samples.as_ptr()).collect();
             edit_scalar_grid(
                 &ConversionControl::default(),
                 "g",
@@ -640,19 +551,18 @@ mod tests {
                 order(permutation),
             )
             .unwrap();
-            let current = GridLayout::new(&g.table.axes);
-            for (slot, row) in base.table.rows.iter().enumerate() {
-                let address = GridLayout::new(&base.table.axes).address(slot).unwrap();
-                let dest = current.resolve(&address, &g.table.rows).unwrap();
+            let current = GridLayout::new(&g.axes);
+            for (slot, row) in values(&base).iter().enumerate() {
+                let address = GridLayout::new(&base.axes).address(slot).unwrap();
+                let dest = current.resolve_address(&address, values(&g).len()).unwrap();
                 assert_eq!(current.address(dest).unwrap(), address);
-                assert_eq!(g.table.rows[dest].value.to_bits(), row.value.to_bits());
-                assert_eq!(g.table.rows[dest].samples.as_ptr(), ptrs[slot]);
+                assert_eq!(values(&g)[dest].to_bits(), row.to_bits());
             }
             edit_scalar_grid(
                 &ConversionControl::default(),
                 "g",
                 &mut g,
-                order(&base.table.axes),
+                order(&base.axes),
             )
             .unwrap();
             assert_eq!(g, base);
@@ -662,49 +572,70 @@ mod tests {
     #[test]
     fn grid_invalid_addresses_layouts_and_operations_are_rejected() {
         let base = scalar(&[2, 0, 3]);
-        let layout = GridLayout::new(&base.table.axes);
+        let layout = GridLayout::new(&base.axes);
         let address = layout.address(1).unwrap();
         for keys in [vec![], vec![0], vec![0, 1, 2], vec![0, 2]] {
             let mut invalid = BTreeMap::new();
             for i in keys {
-                invalid.insert(
-                    base.table.axes[i].id.clone(),
-                    base.table.axes[0].samples[0].id.clone(),
-                );
+                invalid.insert(base.axes[i].id.clone(), base.axes[0].samples[0].id.clone());
             }
-            assert!(layout.resolve(&invalid, &base.table.rows).is_err());
+            assert!(layout
+                .resolve_address(&invalid, values(&base).len())
+                .is_err());
         }
         assert!(layout.address(6).is_none());
         let mut bad = base.clone();
-        bad.table.rows[1].samples.reverse();
-        assert!(layout.resolve(&address, &bad.table.rows).is_err());
-        assert!(validate_scalar_grid("g", &bad).is_err());
+        values_mut(&mut bad).pop();
+        assert!(layout
+            .resolve_address(&address, values(&bad).len())
+            .is_err());
+        let mut cells = Grid {
+            axes: base.axes.as_ref().clone(),
+            rows: (0..6)
+                .map(|slot| crate::function::ScalarCell {
+                    samples: layout
+                        .coordinates(slot)
+                        .unwrap()
+                        .map(|(_, s)| s.id.clone())
+                        .collect(),
+                    value: 0.,
+                })
+                .collect(),
+        };
+        cells.rows[1].samples.reverse();
+        assert!(layout.resolve(&address, &cells.rows).is_err());
+        assert_eq!(
+            crate::function::validate_cells("g", &cells)
+                .unwrap_err()
+                .code,
+            "INVALID_KEY_COMBINATION"
+        );
+        assert!(validate_table("g", &bad).is_err());
         for change in [
-            (|g: &mut Grid<crate::function::ScalarCell>| g.axes[0].samples[0].value = 1.)
-                as fn(&mut Grid<crate::function::ScalarCell>),
-            |g| g.axes[2].samples[0].id = g.axes[1].id.clone(),
-            |g| g.axes[0].samples.clear(),
-            |g| g.axes[1].samples[0].value = f32::NAN,
-            |g| g.axes[1].id = g.axes[0].id.clone(),
+            (|g: &mut [GridAxis]| g[0].samples[0].value = 1.) as fn(&mut [GridAxis]),
+            |g| g[2].samples[0].id = g[1].id.clone(),
+            |g| g[0].samples.clear(),
+            |g| g[1].samples[0].value = f32::NAN,
+            |g| g[1].id = g[0].id.clone(),
         ] {
             let mut g = base.clone();
-            change(&mut g.table);
-            assert!(validate_scalar_grid("g", &g).is_err());
+            change(Arc::make_mut(&mut g.axes).as_mut_slice());
+            assert!(validate_table("g", &g).is_err());
         }
         let mut g = base.clone();
         for op in [
             GridOperation::ReorderAxes {
-                axis_ids: vec![g.table.axes[0].id.clone(); 3],
+                axis_ids: vec![g.axes[0].id.clone(); 3],
             },
             GridOperation::ReorderAxes {
-                axis_ids: vec![g.table.axes[0].id.clone(), g.table.axes[2].id.clone()],
+                axis_ids: vec![g.axes[0].id.clone(), g.axes[2].id.clone()],
             },
             GridOperation::MoveSample {
-                sample_id: g.table.axes[0].samples[1].id.clone(),
+                sample_id: g.axes[0].samples[1].id.clone(),
                 value: 0.,
             },
             GridOperation::DeleteSample {
-                sample_id: g.table.axes[1].samples[0].id.clone(),
+                sample_id: g.axes[1].samples[0].id.clone(),
             },
         ] {
             assert!(edit_scalar_grid(&ConversionControl::default(), "g", &mut g, op).is_err());
@@ -714,29 +645,40 @@ mod tests {
 
     #[test]
     fn scalar_grid_exact_extremes_crossing_moves_and_empty_storage() {
-        let sample = |g: &ScalarGrid, x| {
-            validate_scalar_grid("g", g).unwrap();
-            ScalarSelection::new(g).sample(g, &mut GridScratch::default(), |_| x)
+        let sample = |g: &SampleTable, x| {
+            use crate::evaluation::table::{sample_port, TableAxes};
+            validate_table("g", g).unwrap();
+            let mut scratch = GridScratch::default();
+            TableAxes::new(g).select(
+                g,
+                &Default::default(),
+                &Default::default(),
+                &mut scratch,
+                |_| x,
+            );
+            match sample_port(g, "value", &scratch).unwrap() {
+                crate::function::SampleValue::Scalar { value, .. } => Some(value),
+                crate::function::SampleValue::Inactive => None,
+                _ => panic!(),
+            }
         };
         assert_eq!(sample(&scalar(&[0]), 0.), None);
         let mut g = scalar(&[0, 2]);
-        g.unit = Unit::Ratio;
-        g.table.axes[1].samples[0].value = 1.;
-        g.table.axes[1].samples[1].value = 1f32.next_up();
+        *unit_mut(&mut g) = Unit::Ratio;
+        Arc::make_mut(&mut g.axes)[1].samples[0].value = 1.;
+        Arc::make_mut(&mut g.axes)[1].samples[1].value = 1f32.next_up();
         assert_eq!(sample(&g, 1.), Some(0.));
         assert_eq!(sample(&g, 1f32.next_up()), Some(1.));
         assert_eq!(sample(&g, 1f32.next_down()), None);
         let mut g = scalar(&[2, 2]);
-        for r in &mut g.table.rows {
-            r.value = f32::MAX;
-        }
+        values_mut(&mut g).fill(f32::MAX);
         assert_eq!(sample(&g, 0.33), Some(f32::MAX));
         let mut g = scalar(&[2]);
-        g.table.axes[0].samples[0].value = -f32::MAX;
-        g.table.axes[0].samples[1].value = f32::MAX;
-        g.table.rows[0].value = -f32::MAX;
-        g.table.rows[1].value = f32::MAX;
-        let axis_id = g.table.axes[0].id.clone();
+        Arc::make_mut(&mut g.axes)[0].samples[0].value = -f32::MAX;
+        Arc::make_mut(&mut g.axes)[0].samples[1].value = f32::MAX;
+        values_mut(&mut g)[0] = -f32::MAX;
+        values_mut(&mut g)[1] = f32::MAX;
+        let axis_id = g.axes[0].id.clone();
         let id = uuid::Uuid::from_u128(99).to_string();
         edit_scalar_grid(
             &ConversionControl::default(),
@@ -749,9 +691,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(g.table.rows[1].value, 0.);
+        assert_eq!(values(&g)[1], 0.);
         let mut g = scalar(&[3]);
-        let first = g.table.axes[0].samples[0].id.clone();
+        let first = g.axes[0].samples[0].id.clone();
         edit_scalar_grid(
             &ConversionControl::default(),
             "g",
@@ -762,9 +704,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(g.table.rows[2].value.to_bits(), (-0f32).to_bits());
+        assert_eq!(values(&g)[2].to_bits(), (-0f32).to_bits());
         for _ in 0..2 {
-            let sample_id = g.table.axes[0].samples[0].id.clone();
+            let sample_id = g.axes[0].samples[0].id.clone();
             edit_scalar_grid(
                 &ConversionControl::default(),
                 "g",
@@ -775,7 +717,7 @@ mod tests {
         }
         assert_eq!(sample(&g, 3.), Some(0.));
         assert_eq!(sample(&g, 2.), None);
-        let sample_id = g.table.axes[0].samples[0].id.clone();
+        let sample_id = g.axes[0].samples[0].id.clone();
         assert!(edit_scalar_grid(
             &ConversionControl::default(),
             "g",

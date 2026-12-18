@@ -209,7 +209,7 @@ pub fn grid(c: &mut Commands) -> Result<(), Status> {
         },
         binding.connect(FunctionValue::Output {
             call: "eye-table".into(),
-            output: ScalarGrid::OUTPUT.into(),
+            output: SampleTable::VALUE.into(),
         }),
     ])
 }
@@ -227,6 +227,7 @@ pub fn center(c: &mut Commands) -> Result<(), Status> {
         });
     }
     edits.push(FunctionEdit::SetScalarCell {
+        output: "value".into(),
         function: "eye-weight".into(),
         samples: [(grid_id(11), grid_id(14)), (grid_id(21), grid_id(24))].into(),
         value: 0.75,
