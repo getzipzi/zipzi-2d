@@ -707,7 +707,14 @@ impl Document {
                                 .entry(id.clone())
                                 .or_insert_with(|| model.parameter(id).unwrap().name.clone());
                         }
-                        stored_keyform_slot(&*model, &values, std::slice::from_ref(axis))
+                        if row.kind == ParameterGridKind::Ordinary {
+                            stored_keyform_slot(&*model, &values, std::slice::from_ref(axis))
+                        } else {
+                            // Direct tracks and grids do not snap to slider precision.
+                            let value = values[id];
+                            let i = axis.keys.partition_point(|&key| key < value);
+                            (axis.keys.get(i) == Some(&value)).then_some(i)
+                        }
                     })
                     .collect()
             })

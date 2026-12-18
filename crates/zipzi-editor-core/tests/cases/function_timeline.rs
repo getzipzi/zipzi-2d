@@ -2303,3 +2303,27 @@ fn joint_appearance_with_two_consumers_requires_shared_editing() -> anyhow::Resu
     assert!(!remaining.rows[1].extracted);
     Ok(())
 }
+
+#[test]
+fn step_key_identity_does_not_snap_to_a_nearby_key() -> anyhow::Result<()> {
+    use zipzi_core::function::StepTarget;
+    let (doc, _dir) = open("face")?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = view(&e).rows[0].target.id.clone();
+    let channel = TimelineChannelId::Steps(StepTarget::MeshOrder { mesh });
+    e.locate_function_input(id, 0.0000005)?;
+    e.add_parameter_property(id, view(&e).source(), &channel)?;
+    let first = view(&e).rows[1].axes[0].samples[0].clone();
+    e.locate_function_input(id, 0.)?;
+    assert!(!view(&e).has_keyform(1));
+    e.key_function_selection(id)?;
+    assert!(view(&e).has_keyform(1));
+    assert_eq!(view(&e).rows[1].axes[0].samples[1], first);
+    e.locate_function_input(id, first.value)?;
+    assert!(view(&e).has_keyform(1));
+    assert_eq!(view(&e).cell(1).unwrap().coordinates()[0].sample, first.id);
+    Ok(())
+}
