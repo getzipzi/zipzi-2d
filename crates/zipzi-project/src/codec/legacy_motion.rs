@@ -152,22 +152,50 @@ impl From<MotionTrack> for Curve {
 }
 
 #[derive(Deserialize)]
-#[serde(try_from = "Value")]
-pub(super) struct Clip(MotionClip);
-
-impl TryFrom<Value> for Clip {
-    type Error = serde_json::Error;
-    fn try_from(mut value: Value) -> Result<Self, Self::Error> {
-        if let Some(tracks) = value.get_mut("tracks").and_then(Value::as_array_mut) {
-            for track in tracks {
-                upgrade(track)?;
-            }
-        }
-        MotionClip::deserialize(value).map(Self)
-    }
+#[serde(deny_unknown_fields)]
+pub(super) struct Clip {
+    id: String,
+    name: String,
+    duration: f32,
+    fps: f32,
+    looping: bool,
+    restricted_beziers: bool,
+    fade_in: Option<f32>,
+    fade_out: Option<f32>,
+    track_order: Vec<String>,
+    tracks: Vec<Curve>,
+    events: zipzi_contract::SharedVec<zipzi_core::document::MotionEvent>,
+    extensions: std::collections::BTreeMap<String, Value>,
+    meta_extensions: zipzi_core::document::MotionMetadata,
+    opaque_source_ids: Option<std::collections::BTreeMap<String, String>>,
+    opaque_source_content_hash: Option<String>,
+    skeletal: Option<zipzi_core::skeleton::SkeletalMotion>,
 }
+
 impl From<Clip> for MotionClip {
-    fn from(clip: Clip) -> Self {
-        clip.0
+    fn from(c: Clip) -> Self {
+        Self {
+            id: c.id,
+            name: c.name,
+            duration: c.duration,
+            fps: c.fps,
+            looping: c.looping,
+            restricted_beziers: c.restricted_beziers,
+            fade_in: c.fade_in,
+            fade_out: c.fade_out,
+            track_order: c.track_order,
+            tracks: c
+                .tracks
+                .into_iter()
+                .map(Into::into)
+                .collect::<Vec<_>>()
+                .into(),
+            events: c.events,
+            extensions: c.extensions,
+            meta_extensions: c.meta_extensions,
+            opaque_source_ids: c.opaque_source_ids,
+            opaque_source_content_hash: c.opaque_source_content_hash,
+            skeletal: c.skeletal,
+        }
     }
 }

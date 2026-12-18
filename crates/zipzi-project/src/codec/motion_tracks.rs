@@ -188,7 +188,7 @@ pub(super) fn decode_expression(
 ) -> Result<ExpressionAsset, Status> {
     if version < 43 {
         return ExpressionAsset::decode_payload(payload, |id, scene| {
-            super::legacy_motion::Clip::try_from(scene)
+            serde_json::from_value::<super::legacy_motion::Clip>(scene)
                 .map(Into::into)
                 .map_err(|_| Status::error("INVALID_EXPRESSION_SOURCE_SCENE", id))
         });
