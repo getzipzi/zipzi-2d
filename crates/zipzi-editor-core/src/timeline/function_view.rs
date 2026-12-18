@@ -3,7 +3,7 @@
 use crate::{Document, ObjectKind, ObjectRef};
 use anyhow::Result;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex},
 };
 use uuid::Uuid;
@@ -28,7 +28,13 @@ pub(crate) struct ParameterAxis {
     id: Uuid,
     pub(super) parameter: String,
     linked_preview: bool,
-    rows: Mutex<Option<(u64, Arc<[GridRow]>)>>,
+    rows: Mutex<Option<GridRows>>,
+}
+
+struct GridRows {
+    revision: u64,
+    rows: Arc<[GridRow]>,
+    by_mesh: HashMap<String, Vec<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +109,7 @@ pub struct ParameterTimeline {
     pub cursor: f32,
     pub rows: Arc<[GridRow]>,
     pub selected: Option<usize>,
+    pub(crate) selected_rows: Vec<usize>,
     pub fixed_names: BTreeMap<String, String>,
     source: ParameterTimelineSource,
     // One entry for each active dimension, in row order; no mesh data.
@@ -165,6 +172,26 @@ impl ParameterTimeline {
             coordinates,
             new_size: size,
         })
+    }
+
+    pub fn row_selected(&self, index: usize) -> bool {
+        self.selected_rows.binary_search(&index).is_ok()
+    }
+
+    pub(crate) fn selected_cell_edits(&self) -> Result<Vec<GridCellEdit>> {
+        self.missing_selected_rows()
+            .map(|index| {
+                self.cell(index)
+                    .ok_or_else(|| anyhow::anyhow!("Invalid grid coordinate"))
+            })
+            .collect()
+    }
+
+    pub fn missing_selected_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        self.selected_rows
+            .iter()
+            .copied()
+            .filter(|&index| !self.has_keyform(index))
     }
 
     pub fn value_at(&self, fraction: f32) -> f32 {
@@ -268,6 +295,17 @@ impl Document {
         })
     }
 
+    pub(crate) fn keyform_grid_selection(
+        &self,
+        parameter: &str,
+    ) -> Option<crate::ParameterTimeline> {
+        if !self.character_axis_active() || self.parameter_timeline.as_ref()?.parameter != parameter
+        {
+            return None;
+        }
+        self.parameter_timeline()
+    }
+
     pub fn parameter_timeline(&self) -> Option<ParameterTimeline> {
         let session = self.parameter_timeline.as_ref()?;
         let source = self.parameter_timeline_source()?;
@@ -279,7 +317,7 @@ impl Document {
         let mut cache = session.rows.lock().ok()?;
         if cache
             .as_ref()
-            .is_none_or(|(revision, _)| *revision != source.version.revision)
+            .is_none_or(|cached| cached.revision != source.version.revision)
         {
             let rows = model
                 .binding_order()
@@ -340,9 +378,41 @@ impl Document {
                     })
                 })
                 .collect::<Vec<_>>();
-            *cache = Some((source.version.revision, rows.into()));
+            let mut by_mesh = HashMap::<String, Vec<usize>>::new();
+            for (index, row) in rows.iter().enumerate() {
+                by_mesh.entry(row.mesh.id.clone()).or_default().push(index);
+            }
+            *cache = Some(GridRows {
+                revision: source.version.revision,
+                rows: rows.into(),
+                by_mesh,
+            });
         }
-        let rows = cache.as_ref()?.1.clone();
+        let cached = cache.as_ref()?;
+        let rows = cached.rows.clone();
+        let selection = &self.context().selections;
+        let mut selected_rows: Vec<_> = selection
+            .iter()
+            .filter(|mesh| mesh.kind == ObjectKind::Mesh)
+            .filter_map(|mesh| {
+                // Multiple rows for one mesh require an explicit binding.
+                match cached.by_mesh.get(&mesh.id)?.as_slice() {
+                    [index] => Some(*index),
+                    indices => {
+                        let binding = self.context().active_binding.as_ref()?;
+                        indices.iter().copied().find(|&index| {
+                            binding.kind == ObjectKind::MeshBinding
+                                && rows[index].binding == binding.id
+                        })
+                    }
+                }
+            })
+            .collect();
+        selected_rows.sort_unstable();
+        let selected = selected_rows
+            .first()
+            .copied()
+            .filter(|_| selection.len() == 1);
         drop(cache);
         let mut fixed = BTreeMap::new();
         let mut fixed_names = BTreeMap::new();
@@ -373,25 +443,6 @@ impl Document {
                     .map(|(id, v)| (id.clone(), *v)),
             );
         }
-        let selected = if self.context().selections.len() == 1 {
-            let mut matches = rows
-                .iter()
-                .enumerate()
-                .filter(|(_, r)| self.context().selection.as_ref() == Some(&r.mesh));
-            match (matches.next(), matches.next()) {
-                (Some((i, _)), None) => Some(i),
-                (Some(_), Some(_)) => self.context().active_binding.as_ref().and_then(|binding| {
-                    rows.iter().position(|row| {
-                        binding.kind == ObjectKind::MeshBinding
-                            && row.binding == binding.id
-                            && Some(&row.mesh) == self.context().selection.as_ref()
-                    })
-                }),
-                _ => None,
-            }
-        } else {
-            None
-        };
         Some(ParameterTimeline {
             context: FunctionView {
                 instance: Some(CHARACTER_INSTANCE.into()),
@@ -417,6 +468,7 @@ impl Document {
             cursor: values[&session.parameter],
             rows,
             selected,
+            selected_rows,
             fixed_names,
             source,
             samples,

@@ -124,6 +124,7 @@ impl Document {
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
         ensure!(!self.linked_preview(), "Switch to shape editing first");
+        self.ensure_editable(&self.context().selections)?;
         let source = self.session.capture_authoring();
         let document = source.captured.snapshot.document();
         let parameter = document
@@ -133,7 +134,7 @@ impl Document {
             parameter.kind == zipzi_core::ParameterKind::Normal,
             "Only normal parameters support ordinary keyforms"
         );
-        let targets: Vec<_> = self
+        let mut targets: Vec<_> = self
             .context()
             .selections
             .iter()
@@ -146,6 +147,27 @@ impl Document {
             .map(|t| t.id.clone())
             .collect();
         ensure!(!targets.is_empty(), "Select an editable object first");
+
+        let mut cells = Vec::new();
+        if action == ParameterKeyformAction::AddCurrent
+            && let Some(view) = self.keyform_grid_selection(parameter_id)
+        {
+            // A selected grid owns the entire coordinate, including its fixed axes.
+            // Only targets outside the grid need ordinary binding creation.
+            let grids: std::collections::HashSet<_> = view
+                .selected_rows
+                .iter()
+                .map(|&index| view.rows[index].mesh.id.as_str())
+                .collect();
+            targets.retain(|id| !grids.contains(id.as_str()));
+            cells = view.selected_cell_edits()?;
+            for cell in &cells {
+                self.ensure_editable(&[ObjectRef::new(
+                    ObjectKind::MeshBinding,
+                    &cell.row.binding,
+                )])?;
+            }
+        }
 
         // An unlinked repeat axis can still be keyed at its upper endpoint.
         let linked = document.function_applications(CHARACTER_INSTANCE).any(|app| {
@@ -171,14 +193,21 @@ impl Document {
             ParameterKeyformAction::DeleteAll => "Delete all parameter keyforms",
         })?;
         let changed = edit.apply(|candidate| {
-            Ok(candidate.edit_parameter_keyforms(
-                &targets,
-                parameter_id,
-                value,
-                action,
-                Default::default(),
-                &Default::default(),
-            )?)
+            for cell in &cells {
+                cell.apply(candidate, None)?;
+            }
+            if targets.is_empty() {
+                return Ok(cells.len());
+            }
+            Ok(cells.len()
+                + candidate.edit_parameter_keyforms(
+                    &targets,
+                    parameter_id,
+                    value,
+                    action,
+                    Default::default(),
+                    &Default::default(),
+                )?)
         })?;
         ensure!(
             changed > 0,

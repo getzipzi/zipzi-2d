@@ -412,6 +412,8 @@ impl Document {
             return SelectTarget;
         }
 
+        let grid = self.keyform_grid_selection(parameter_id);
+        let current = grid.as_ref().map_or(current, |view| view.cursor);
         let content = model.content_id();
         let mut coverage = self.projections.parameter_keyforms.lock().unwrap();
         if coverage.content != Some(content)
@@ -461,7 +463,13 @@ impl Document {
             .filter(|axis| axis.as_ref().is_some_and(|keys| keys.contains(&current)))
             .count();
         Actions {
-            add_current: covered != coverage.axes.len(),
+            add_current: grid
+                .as_ref()
+                .map_or(covered != coverage.axes.len(), |view| {
+                    view.missing_selected_rows().next().is_some()
+                        || (view.selected_rows.len() < coverage.axes.len()
+                            && covered != coverage.axes.len())
+                }),
             delete_current: covered != 0,
             add_endpoints: !coverage.endpoints_present,
             add_three: !(coverage.endpoints_present && coverage.midpoints_present),

@@ -58,7 +58,7 @@ fn keyform_edit_hint(
 #[cfg(test)]
 mod hint_tests {
     use super::keyform_edit_hint;
-    use zipzi_core::{BindingAxis, Canvas, Parameter, PreviewValues};
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Canvas, Parameter, PreviewValues};
 
     #[test]
     fn keyform_hint_names_only_parameters_away_from_keys() -> anyhow::Result<()> {
@@ -89,11 +89,7 @@ mod hint_tests {
         })?;
         let axes: Vec<_> = ids
             .iter()
-            .map(|id| BindingAxis {
-                parameter_id: id.clone(),
-                keys: vec![0., 1.],
-                ..Default::default()
-            })
+            .map(|id| BindingAxis::new(id.clone(), vec![0., 1.]))
             .collect();
         let mut parameters = PreviewValues::from([(ids[0].clone(), 0.5), (ids[1].clone(), 0.)]);
         let hint = keyform_edit_hint(session.snapshot().document(), &parameters, &axes);

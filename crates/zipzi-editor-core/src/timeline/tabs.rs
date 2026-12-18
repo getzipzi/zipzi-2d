@@ -311,6 +311,16 @@ impl Editor {
         }
     }
 
+    pub fn active_parameter_axis(&self) -> Option<&str> {
+        if self.edit_target() != EditTarget::Character {
+            return None;
+        }
+        match &self.active_session()?.document.tabs.current()?.source {
+            Source::Character(axis) => Some(axis),
+            _ => None,
+        }
+    }
+
     /// Both previews allow time navigation and selection, never authoring.
     pub fn read_only_preview(&self) -> bool {
         match self.edit_target() {

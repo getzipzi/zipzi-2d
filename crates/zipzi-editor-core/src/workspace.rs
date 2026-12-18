@@ -302,7 +302,7 @@ impl Editor {
         // the timeline clock before we remember the previous tab's cursor.
         self.set_physics_manual(id, false)?;
         if let Some(s) = self.active_session_mut()
-            && !s.document.shape_slice().is_empty()
+            && (s.document.linked_preview() || !s.document.shape_slice().is_empty())
         {
             s.document.clear_shape_slice();
             s.invalidate_scene();
@@ -440,6 +440,13 @@ impl Editor {
                 .document()
                 .is_some_and(|d| d.history_lengths().1 > 0 && !d.has_pending_edit())
     }
+    pub fn parameter_keyforms_editable(&self) -> bool {
+        matches!(
+            self.edit_target(),
+            crate::EditTarget::Setup | crate::EditTarget::Character
+        ) && self.document().is_some_and(|doc| !doc.linked_preview())
+    }
+
     pub fn execute(&mut self, command: EditorCommand) -> Result<()> {
         self.execute_for(
             self.active.ok_or_else(|| anyhow!("No active document"))?,
@@ -460,7 +467,6 @@ impl Editor {
                     EditorCommand::AdjustDeformer { .. }
                         | EditorCommand::AdjustWarp { .. }
                         | EditorCommand::WarpShape { .. }
-                        | EditorCommand::EditSelectedParameterKeyforms { .. }
                 ),
                 "Switch to shape editing first"
             );
@@ -509,8 +515,8 @@ impl Editor {
             );
         } else if matches!(command, EditorCommand::EditSelectedParameterKeyforms { .. }) {
             ensure!(
-                target == T::Character,
-                "Open a character axis to edit keyforms"
+                self.parameter_keyforms_editable(),
+                "Choose Setup or an editable character axis to edit keyforms"
             );
         } else if matches!(
             policy.effect,

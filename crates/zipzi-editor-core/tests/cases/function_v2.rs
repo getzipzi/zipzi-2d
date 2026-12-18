@@ -384,7 +384,11 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
         0.3
     );
     assert!(editor.write_grid_cell(id, &cell, None).is_err());
-    editor.set_linked_preview(id, false)?;
+    assert!(!editor.parameter_keyforms_editable());
+    editor.enter_setup(id)?;
+    assert!(editor.parameter_keyforms_editable());
+    editor.resume_function(id)?;
+    assert!(editor.parameter_keyforms_editable());
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         editor
@@ -1268,5 +1272,49 @@ fn mesh_cell_rejects_a_changed_selection_even_with_the_same_primary() -> anyhow:
     doc.select_object(mesh)?;
     assert!(doc.write_grid_cell(&edit, Some(0.25)).is_err());
     assert_eq!(doc.history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn parameter_row_shortcut_and_toolbar_respect_mixed_selection_scope() -> anyhow::Result<()> {
+    let (doc, _assets) = support::sample_document_with_bound_and_unbound_layers()?;
+    let parameter = doc.parameters()[0].id.clone();
+    let meshes = doc
+        .skeletal_document()
+        .mesh_order()
+        .iter()
+        .map(|id| ObjectRef::new(ObjectKind::Mesh, id))
+        .collect();
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &parameter)?;
+    editor.execute(EditorCommand::SelectObjects(meshes))?;
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: parameter.clone(),
+        value: 0.5,
+    })?;
+    let axis = |editor: &Editor| editor.document().unwrap().parameter_timeline().unwrap();
+    let before = axis(&editor);
+    assert_eq!(before.rows.len(), 1);
+    editor.key_selected_grid_rows(id, &before)?;
+    let keyed = axis(&editor);
+    assert_eq!(keyed.rows.len(), 1);
+    assert!(keyed.has_keyform(0));
+    assert!(editor.key_selected_grid_rows(id, &before).is_err());
+    editor.execute(EditorCommand::Undo)?;
+    assert!(!axis(&editor).has_keyform(0));
+
+    editor.execute(EditorCommand::EditSelectedParameterKeyforms {
+        parameter_id: parameter,
+        action: ParameterKeyformAction::AddCurrent,
+    })?;
+    let keyed = axis(&editor);
+    assert_eq!(keyed.rows.len(), 2);
+    assert!(keyed.has_keyform(0) && keyed.has_keyform(1));
+    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    editor.execute(EditorCommand::Undo)?;
+    let restored = axis(&editor);
+    assert_eq!(restored.rows.len(), 1);
+    assert!(!restored.has_keyform(0));
     Ok(())
 }
