@@ -124,12 +124,14 @@ fn sparse_input_does_not_turn_into_a_zero_or_disable_a_sibling() {
             output_id: "value".into(),
         },
     );
-    let values = compile(g)
-        .sample(
-            "smile",
-            &Arguments::from([("strength".into(), 0.), ("x".into(), 0.8)]),
-        )
-        .unwrap();
+    let program = compile(g);
+    let args = Arguments::from([("strength".into(), 0.), ("x".into(), 0.8)]);
+    let values = program.sample("smile", &args).unwrap();
+    let plan = ScalarPlan::compile(&program, "smile", &["lift", "ratio", "lift"], &[]).unwrap();
+    assert_eq!(
+        plan.sample(&program, "smile", &args).unwrap(),
+        [None, Some(1.), None]
+    );
     assert_eq!(values["lift"].value, SampleValue::Inactive);
     assert_eq!(values["ratio"].scalar(), Some(1.));
 }
@@ -435,6 +437,40 @@ fn dormant_reader_does_not_activate_an_unrequested_eye_branch() {
 }
 
 #[test]
+fn prepared_outputs_match_demand_and_nested_errors() {
+    let p = compile(character_with_dynamic_eye_range());
+    let plan = ScalarPlan::compile(&p, CHARACTER_INSTANCE, &["cheeks"], &[]).unwrap();
+    let both = ScalarPlan::compile(&p, CHARACTER_INSTANCE, &["eyes", "cheeks"], &[]).unwrap();
+    let mut args = x(0.);
+    args.extend([
+        ("drive".into(), 0.5),
+        ("cheek".into(), 0.),
+        ("eye".into(), 0.),
+    ]);
+    let expected = p
+        .sample_outputs(CHARACTER_INSTANCE, &args, &["cheeks"])
+        .unwrap();
+    assert_eq!(
+        plan.sample(&p, CHARACTER_INSTANCE, &args).unwrap(),
+        [expected["cheeks"].scalar()]
+    );
+    for x in [0., 0.8, 1., f32::NAN] {
+        args.insert("x".into(), x);
+        let actual = both.sample(&p, CHARACTER_INSTANCE, &args);
+        match p.sample_outputs(CHARACTER_INSTANCE, &args, &["eyes", "cheeks"]) {
+            Ok(out) => assert_eq!(
+                actual.unwrap(),
+                [out["eyes"].scalar(), out["cheeks"].scalar()]
+            ),
+            Err(error) => {
+                let got = actual.unwrap_err();
+                assert_eq!((got.code, got.message), (error.code, error.message));
+            }
+        }
+    }
+}
+
+#[test]
 fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
     let program = compile(character_with_dynamic_eye_range());
     let mut work = ControlWorkspace::default();
@@ -658,13 +694,26 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
         "twenty, mix, smile, eye and cheek each run once"
     );
     let app = &p.instances()[CHARACTER_INSTANCE].applications[0];
+    // Unretained bone outputs can use fixed slots, including the local
+    // weight producer. Each call must read the current inputs.
+    for drive in [0.25, 0.5, 1.] {
+        args.insert("drive".into(), drive);
+        INVOCATIONS.set(0);
+        let rows = p.sample_bone_applications(&args, vec![app], None).unwrap();
+        assert_eq!((rows[0].1, rows[0].2), (Some(20. * drive), Some(drive)));
+        assert_eq!(INVOCATIONS.get(), 0);
+    }
+    let repeated = p
+        .sample_bone_applications(&args, vec![app, app], None)
+        .unwrap();
+    assert_eq!(repeated[0], repeated[1]);
     args.insert("drive".into(), 0.);
     for f in [compact.as_ref().unwrap(), &detailed] {
         INVOCATIONS.set(0);
         let rows = p
-            .sample_bone_applications(CHARACTER_INSTANCE, &args, vec![app], Some(f))
+            .sample_bone_applications(&args, vec![app], Some(f))
             .unwrap();
-        assert_eq!((rows[0].1.scalar(), rows[0].2), (Some(10.), Some(0.5)));
+        assert_eq!((rows[0].1, rows[0].2), (Some(10.), Some(0.5)));
         assert_eq!(INVOCATIONS.get(), 0);
     }
 }

@@ -12,6 +12,7 @@ pub use properties::{DisconnectPolicy, PropertySlot, ReadPosition};
 mod controls;
 pub use connections::{ConnectionSource, FunctionBinding, FunctionConnections};
 pub(super) use controls::ControlPlan;
+pub(crate) use controls::ScalarPlan;
 pub use controls::{ControlContribution, ControlFrame, ControlWorkspace};
 
 pub type Arguments = BTreeMap<String, f32>;
@@ -78,6 +79,22 @@ fn coordinate(domain: Domain, v: f32) -> f32 {
         Domain::Weight => v.clamp(0., 1.),
         Domain::Seconds { duration, .. } => v.clamp(0., duration),
     }
+}
+
+fn checked_coordinate(id: &str, port: &Input, v: f32, path: &[String]) -> Result<f32, Status> {
+    if !port.domain.is_axis() && !port.domain.contains(v) {
+        return Err(Status::error(
+            "INVALID_FUNCTION_VALUE",
+            format!("{id}/{} via {}", port.id, path.join("/")),
+        ));
+    }
+    if !v.is_finite() || (path.is_empty() && !port.domain.contains(v)) {
+        return Err(Status::error(
+            "INVALID_FUNCTION_COORDINATE",
+            format!("{id}/{}", port.id),
+        ));
+    }
+    Ok(coordinate(port.domain, v))
 }
 
 fn timing(scope: &Composite, call: &Call, curve: &Curve) -> (f32, bool) {
@@ -617,16 +634,7 @@ impl FunctionProgram {
                 }
                 return Err(err("MISSING_FUNCTION_INPUT"));
             };
-            if !port.domain.is_axis() && !port.domain.contains(v) {
-                return Err(Status::error(
-                    "INVALID_FUNCTION_VALUE",
-                    format!("{id}/{} via {}", port.id, path.join("/")),
-                ));
-            }
-            if !v.is_finite() || (path.is_empty() && !port.domain.contains(v)) {
-                return Err(err("INVALID_FUNCTION_COORDINATE"));
-            }
-            local.insert(port.id.clone(), coordinate(port.domain, v));
+            local.insert(port.id.clone(), checked_coordinate(id, port, v, path)?);
         }
         if local.len() != inputs.len() {
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", id));

@@ -763,6 +763,15 @@ pub(crate) struct SkeletalState {
 }
 
 impl SkeletalState {
+    pub(crate) fn estimated_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.history.heap_bytes()
+            + self.output.capacity()
+                * size_of::<(String, zipzi_core::skeleton::BonePhysicsOffset)>()
+            + self.output.keys().map(String::capacity).sum::<usize>()
+            + 128
+    }
+
     pub(crate) fn next_tick(&self) -> f64 {
         self.time.map_or(0., |t| t + 1. / 60.)
     }
@@ -775,12 +784,23 @@ impl SkeletalState {
         skin: Option<&str>,
         drivers: Option<&zipzi_core::skeleton::CharacterInputs>,
     ) -> Result<(), Status> {
+        let sample = clip.sample_rig(clip.document.rig(), next as f32, base, None)?;
+        self.step_sample(clip, next, &sample, skin, drivers)
+    }
+
+    fn step_sample(
+        &mut self,
+        clip: &SkeletalClip,
+        next: f64,
+        sample: &SkeletalSample<'_>,
+        skin: Option<&str>,
+        drivers: Option<&zipzi_core::skeleton::CharacterInputs>,
+    ) -> Result<(), Status> {
         let prepared = clip
             .document
             .prepared_rig()
             .map_err(Clone::clone)?
             .expect("bound rig");
-        let sample = clip.sample_rig(clip.document.rig(), next as f32, base, None)?;
         for (id, track) in &clip.channels.physics_resets {
             if reset_in_range(&track.keys, self.time.map(|t| t as f32), next as f32) {
                 self.history.reset_constraint(id);
@@ -847,6 +867,19 @@ impl<'a> SkeletalPlayer<'a> {
                 .clip
                 .sample_rig(rig, time, base, trace.map(|t| (t, 0, 1.)));
         }
+        let drivers = zipzi_core::evaluation::sample_character_inputs(self.document, value, None)?;
+        self.advance_physics(time, skin, base, drivers.as_ref(), trace)
+    }
+
+    pub(crate) fn advance_physics(
+        &mut self,
+        time: f32,
+        skin: Option<&str>,
+        base: &[BoneLocal],
+        drivers: Option<&zipzi_core::skeleton::CharacterInputs>,
+        trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<SkeletalSample<'a>, Status> {
+        let rig = self.document.rig();
         let end = f64::from(time.min(self.clip.duration()));
         crate::replay::ReplaySteps::new(end as f32)
             .map_err(|e| Status::error("SKELETAL_SEEK", e.to_string()))?;
@@ -854,15 +887,22 @@ impl<'a> SkeletalPlayer<'a> {
             self.reset();
             self.skin = skin.map(str::to_owned);
         }
-        let drivers = zipzi_core::evaluation::sample_character_inputs(self.document, value, None)?;
+        // The final integration and display read the same authored channels.
+        // A display past the clip end still samples its own unclamped time.
         while self.state.time != Some(end) {
             let next = self.state.next_tick().min(end);
-            self.state
-                .step(self.clip, next, base, skin, drivers.as_ref())?;
+            if next == f64::from(time) {
+                break;
+            }
+            self.state.step(self.clip, next, base, skin, drivers)?;
         }
         let mut sample = self
             .clip
             .sample_rig(rig, time, base, trace.map(|t| (t, 0, 1.)))?;
+        if self.state.time != Some(end) {
+            self.state
+                .step_sample(self.clip, end, &sample, skin, drivers)?;
+        }
         sample.channels.physics.clone_from(&self.state.output);
         Ok(sample)
     }

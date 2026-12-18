@@ -77,6 +77,7 @@ pub(super) struct EvaluationLayout {
     pub(super) selections: Vec<Vec<SelectionAxis>>,
     pub(super) mesh_selections: Vec<Option<usize>>,
     pub(super) scene_selections: HashMap<String, usize>,
+    pub(super) bone_slots: HashMap<String, usize>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     /// Active delta applications in authoring order. Only IDs and weight
@@ -170,12 +171,7 @@ impl PreparedEvaluation {
         let bone_slots: HashMap<_, _> = doc
             .rig()
             .into_iter()
-            .flat_map(|rig| {
-                rig.bones
-                    .iter()
-                    .enumerate()
-                    .map(|(i, b)| (b.id.as_str(), i))
-            })
+            .flat_map(|rig| rig.bones.iter().enumerate().map(|(i, b)| (b.id.clone(), i)))
             .collect();
         let parents = |part: &str, parent: Option<&crate::SpaceParentId>| {
             let space = match parent {
@@ -413,6 +409,7 @@ impl PreparedEvaluation {
             selections,
             mesh_selections,
             scene_selections,
+            bone_slots,
             bone_selections,
             blend_selections,
             delta_targets,

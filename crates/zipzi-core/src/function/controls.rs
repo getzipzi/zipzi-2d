@@ -6,11 +6,28 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 #[path = "playback.rs"]
 mod playback;
 pub use playback::ControlWorkspace;
+pub(crate) use playback::ScalarPlan;
 
 #[derive(Debug, Default, Clone)]
 pub(in crate::function) struct ControlPlan {
     steps: Arc<[Step]>,
     layout: Arc<std::sync::OnceLock<Option<playback::Layout>>>,
+    bones: Arc<std::sync::OnceLock<Option<BonePlan>>>,
+}
+
+#[derive(Debug)]
+struct BonePlan {
+    ports: Vec<(String, Option<Argument>)>,
+    scalar: ScalarPlan,
+}
+
+impl BonePlan {
+    fn matches(&self, apps: &[&Application]) -> bool {
+        self.ports.len() == apps.len()
+            && self.ports.iter().zip(apps).all(|((port, weight), app)| {
+                port == &app.output_id && weight == &app.rotation_weight
+            })
+    }
 }
 
 #[derive(Debug)]
@@ -391,7 +408,7 @@ impl ControlPlan {
         }
         Ok(Self {
             steps: steps.into(),
-            layout: Default::default(),
+            ..Default::default()
         })
     }
 }
@@ -544,48 +561,82 @@ impl FunctionProgram {
         self.sample_after_controls(&actor.function_id, inputs, &ids, Some(frame))
     }
 
+    /// All character bone applications in the frozen document's application order.
     pub(crate) fn sample_bone_applications<'a>(
         &self,
-        root: &str,
         inputs: &Arguments,
         apps: Vec<&'a Application>,
         frame: Option<&ControlFrame>,
-    ) -> Result<Vec<(&'a Application, FunctionSample, Option<f32>)>, Status> {
+    ) -> Result<Vec<(&'a Application, Option<f32>, Option<f32>)>, Status> {
+        let root = CHARACTER_INSTANCE;
         if let Some(frame) = frame {
             frame.validate(Some(self))?;
         }
-        let outputs = apps
-            .iter()
-            .map(|a| a.output_id.as_str())
-            .collect::<Vec<_>>();
-        self.check_outputs(root, &outputs)?;
-        let schedule = &self.schedules[root];
-        let weights = apps
-            .iter()
-            .filter_map(|a| match &a.rotation_weight {
-                Some(Argument::Output { call_id, output_id }) => {
-                    Some((schedule.calls[call_id], output_id.as_str()))
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let mut trace = Trace {
-            controls: frame,
-            weights: &weights,
-            ..frame.map(ControlFrame::trace).unwrap_or_default()
+        let outputs = || {
+            apps.iter()
+                .map(|a| a.output_id.as_str())
+                .collect::<Vec<_>>()
         };
-        let samples = self.eval(root, inputs, &outputs, &mut vec![], &mut trace)?;
-        let mut values = trace.weight_values.into_iter();
+        let weights = || {
+            let schedule = &self.schedules[root];
+            apps.iter()
+                .filter_map(|a| match &a.rotation_weight {
+                    Some(Argument::Output { call_id, output_id }) => {
+                        Some((schedule.calls[call_id], output_id.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Retained ports and occurrence overrides come from this particular
+        // control frame. Their demand is not fixed by the document alone.
+        let plan = if frame.is_none() {
+            self.controls
+                .bones
+                .get_or_init(|| {
+                    Some(BonePlan {
+                        scalar: ScalarPlan::compile(self, root, &outputs(), &weights())?,
+                        ports: apps
+                            .iter()
+                            .map(|a| (a.output_id.clone(), a.rotation_weight.clone()))
+                            .collect(),
+                    })
+                })
+                .as_ref()
+                .filter(|plan| plan.matches(&apps))
+        } else {
+            None
+        };
+        let values = if let Some(plan) = plan {
+            plan.scalar.sample(self, root, inputs)?
+        } else {
+            let outputs = outputs();
+            self.check_outputs(root, &outputs)?;
+            let weights = weights();
+            let mut trace = Trace {
+                controls: frame,
+                weights: &weights,
+                ..frame.map(ControlFrame::trace).unwrap_or_default()
+            };
+            let samples = self.eval(root, inputs, &outputs, &mut vec![], &mut trace)?;
+            outputs
+                .iter()
+                .map(|id| samples[*id].scalar())
+                .chain(trace.weight_values)
+                .collect()
+        };
+        let mut weights = values[apps.len()..].iter().copied();
         Ok(apps
             .into_iter()
-            .map(|a| {
+            .zip(&values)
+            .map(|(a, &value)| {
                 let weight = match &a.rotation_weight {
                     None => Some(1.),
                     Some(Argument::Constant { value, .. }) => Some(*value),
-                    Some(Argument::Output { .. }) => values.next().expect("sampled local weight"),
+                    Some(Argument::Output { .. }) => weights.next().expect("sampled local weight"),
                     _ => unreachable!("validated rotation weight"),
                 };
-                (a, samples[&a.output_id].clone(), weight)
+                (a, value, weight)
             })
             .collect())
     }

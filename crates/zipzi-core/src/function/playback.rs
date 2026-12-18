@@ -1,5 +1,6 @@
-//! The pre-physics pass has a fixed demand set. Resolve it once into local
-//! slots. Only an explicit consumer of a retained port needs an owned sample.
+//! Resolve fixed demand sets into local slots once. Control playback, character
+//! bones and ordered rig functions share the same execution engine. Only an
+//! explicit consumer of a retained port needs an owned sample.
 use super::*;
 use std::ops::Range;
 
@@ -199,10 +200,31 @@ impl Layout {
             };
             self.args[slot].1 = Some(input.domain);
         }
+        let exports = requested
+            .iter()
+            .map(|&port| {
+                let e = &c.outputs[schedule.outputs[port]];
+                (schedule.calls[&e.call_id], e.output_id.as_str())
+            })
+            .collect::<Vec<_>>();
+        self.composite(p, id, Some(index), &local, &exports)
+    }
+
+    fn composite(
+        &mut self,
+        p: &FunctionProgram,
+        id: &str,
+        parent: Option<usize>,
+        local: &Inputs<'_>,
+        exports: &[(usize, &str)],
+    ) -> Option<Vec<usize>> {
+        let FunctionDef::Composite(c) = p.definition(id)? else {
+            return None;
+        };
+        let schedule = &p.schedules[id];
         let mut demand = vec![HashSet::new(); c.calls.len()];
-        for &port in requested {
-            let e = &c.outputs[schedule.outputs[port]];
-            demand[schedule.calls[&e.call_id]].insert(e.output_id.as_str());
+        for &(i, port) in exports {
+            demand[i].insert(port);
         }
         schedule.propagate_demand(c, &mut demand, &p.schedules, |_, _| {});
         let mut results = Ports::new();
@@ -211,20 +233,86 @@ impl Layout {
                 continue;
             }
             let ids: Vec<_> = demand[j].iter().copied().collect();
-            let slots = self.call(p, id, j, Some(index), &local, &results, &ids)?;
+            let slots = self.call(p, id, j, parent, local, &results, &ids)?;
             for (port, slot) in ids.into_iter().zip(slots) {
                 results.insert((&c.calls[j].id, port), slot);
             }
         }
         Some(
-            requested
+            exports
                 .iter()
-                .map(|&port| {
-                    let e = &c.outputs[schedule.outputs[port]];
-                    results[&(e.call_id.as_str(), e.output_id.as_str())]
-                })
+                .map(|&(i, port)| results[&(c.calls[i].id.as_str(), port)])
                 .collect(),
         )
+    }
+}
+
+/// Pure numerical outputs in caller order, followed by any local weight ports.
+/// Bind only to a fixed request. A partial rig or retained control inputs still
+/// need demand propagation for that specific evaluation.
+#[derive(Debug)]
+pub(crate) struct ScalarPlan {
+    layout: Layout,
+    slots: Vec<usize>,
+}
+
+impl ScalarPlan {
+    pub(crate) fn compile(
+        p: &FunctionProgram,
+        root: &str,
+        outputs: &[&str],
+        weights: &[(usize, &str)],
+    ) -> Option<Self> {
+        p.check_outputs(root, outputs).ok()?;
+        let FunctionDef::Composite(c) = p.definition(root)? else {
+            return None;
+        };
+        let schedule = &p.schedules[root];
+        let mut exports = Vec::with_capacity(outputs.len() + weights.len());
+        for &port in outputs {
+            let e = &c.outputs[*schedule.outputs.get(port)?];
+            exports.push((schedule.calls[&e.call_id], e.output_id.as_str()));
+        }
+        exports.extend_from_slice(weights);
+        let inputs = c
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(i, port)| (port.id.as_str(), Operand::Parameter(i)))
+            .collect();
+        let mut layout = Layout::default();
+        let slots = layout.composite(p, root, None, &inputs, &exports)?;
+        Some(Self { layout, slots })
+    }
+
+    pub(crate) fn sample(
+        &self,
+        p: &FunctionProgram,
+        root: &str,
+        inputs: &Arguments,
+    ) -> Result<Vec<Option<f32>>, Status> {
+        let FunctionDef::Composite(c) = &p.graph.functions[root] else {
+            unreachable!()
+        };
+        let mut workspace = ControlWorkspace::default();
+        for port in &c.inputs {
+            let err = |code: &str| Status::error(code, format!("{root}/{}", port.id));
+            let &v = inputs
+                .get(&port.id)
+                .ok_or_else(|| err("MISSING_FUNCTION_INPUT"))?;
+            workspace
+                .parameters
+                .push(checked_coordinate(root, port, v, &[])?);
+        }
+        if inputs.len() != c.inputs.len() {
+            return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", root));
+        }
+        workspace.execute(p, &self.layout)?;
+        Ok(self
+            .slots
+            .iter()
+            .map(|&slot| workspace.next.slots[slot].value.scalar())
+            .collect())
     }
 }
 
@@ -300,6 +388,36 @@ impl ControlWorkspace {
         for port in &c.inputs {
             self.parameters.push(control_input(port, values)?);
         }
+        self.execute(p, layout)?;
+        let results = &mut self.next;
+        // Commit only after the last application succeeds. Keep an existing
+        // parameter map and its owned IDs on a warmed preview.
+        for (port, &value) in c.inputs.iter().zip(&self.parameters) {
+            if let Some(v) = values.get_mut(&port.id) {
+                *v = value;
+            } else {
+                values.insert(port.id.clone(), value);
+            }
+        }
+        let published = match frame.as_mut().and_then(Arc::get_mut) {
+            Some(f) if Arc::ptr_eq(&f.plan, &p.controls) && f.compact.is_some() => f,
+            _ => Arc::get_mut(frame.insert(Arc::new(ControlFrame {
+                compact: Some(Results::default()),
+                ..ControlFrame::new(&p.controls)
+            })))
+            .unwrap(),
+        };
+        std::mem::swap(results, published.compact.as_mut().unwrap());
+        // Prime both sides on the first pass, including after a checkpoint
+        // retains the previous publication.
+        results.args.clear();
+        results.args.reserve(layout.args.len());
+        results.slots.clear();
+        results.slots.reserve(layout.nodes.len());
+        Ok(())
+    }
+
+    fn execute(&mut self, p: &FunctionProgram, layout: &Layout) -> Result<(), Status> {
         let results = &mut self.next;
         results.args.resize(layout.args.len(), None);
         results.slots.clear();
@@ -395,7 +513,7 @@ impl ControlWorkspace {
                         _ => results.read(weight, &self.parameters),
                     };
                     self.parameters[target] = blend_control(
-                        &instance.applications[app],
+                        &p.instances()[CHARACTER_INSTANCE].applications[app],
                         domain,
                         self.parameters[target],
                         results.slots[source].contribution,
@@ -404,30 +522,6 @@ impl ControlWorkspace {
                 }
             }
         }
-        // Commit only after the last application succeeds. Keep an existing
-        // parameter map and its owned IDs on a warmed preview.
-        for (port, &value) in c.inputs.iter().zip(&self.parameters) {
-            if let Some(v) = values.get_mut(&port.id) {
-                *v = value;
-            } else {
-                values.insert(port.id.clone(), value);
-            }
-        }
-        let published = match frame.as_mut().and_then(Arc::get_mut) {
-            Some(f) if Arc::ptr_eq(&f.plan, &p.controls) && f.compact.is_some() => f,
-            _ => Arc::get_mut(frame.insert(Arc::new(ControlFrame {
-                compact: Some(Results::default()),
-                ..ControlFrame::new(&p.controls)
-            })))
-            .unwrap(),
-        };
-        std::mem::swap(results, published.compact.as_mut().unwrap());
-        // Prime both sides on the first pass, including after a checkpoint
-        // retains the previous publication.
-        results.args.clear();
-        results.args.reserve(layout.args.len());
-        results.slots.clear();
-        results.slots.reserve(layout.nodes.len());
         Ok(())
     }
 }

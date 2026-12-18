@@ -1,5 +1,6 @@
 use crate::parameter_values::{repeat_value, set_value};
 use crate::MotionSnapshot;
+use std::borrow::Cow;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
     function::Target,
@@ -7,33 +8,31 @@ use zipzi_core::{
     Parameter,
 };
 
-/// Overrides are produced by the stateless editing preview for a single
-/// occurrence. Runtime playback always evaluates the authored arguments.
+/// The editing preview shares one set of samples between parameter and
+/// skeletal channels. Runtime playback owns its samples for this call only.
 pub(crate) fn motion_calls<'a>(
     document: &'a DocumentState,
     clip: &str,
     time: f32,
-    overrides: Option<&zipzi_core::function::Samples>,
+    overrides: Option<&'a zipzi_core::function::Samples>,
 ) -> Result<
     Vec<(
         &'a zipzi_core::function::Application,
-        zipzi_core::function::FunctionSample,
+        Cow<'a, zipzi_core::function::FunctionSample>,
     )>,
     zipzi_core::Status,
 > {
-    let Some(samples) = overrides else {
-        return document.sample_motion_calls(clip, time);
-    };
-    document
-        .function_applications(clip)
-        .filter(|app| samples.contains_key(&app.output_id))
-        .map(|app| {
-            let sample = samples.get(&app.output_id).ok_or_else(|| {
-                zipzi_core::Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id)
-            })?;
-            Ok((app, sample.clone()))
-        })
-        .collect()
+    if let Some(samples) = overrides {
+        return Ok(document
+            .function_applications(clip)
+            .filter_map(|app| Some((app, Cow::Borrowed(samples.get(&app.output_id)?))))
+            .collect());
+    }
+    Ok(document
+        .sample_motion_calls(clip, time)?
+        .into_iter()
+        .map(|(app, sample)| (app, Cow::Owned(sample)))
+        .collect())
 }
 
 pub(crate) fn apply_motion_tracks(

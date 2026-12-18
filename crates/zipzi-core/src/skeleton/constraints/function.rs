@@ -1,12 +1,13 @@
 //! Ordered, pure scalar calls. Read all sources from the incoming pose, check
 //! every result, then publish the offsets and propagate the updated matrices.
 use super::*;
-use crate::function::{Arguments, FunctionProgram, Unit};
+use crate::function::{Arguments, FunctionProgram, ScalarPlan, Unit};
 use std::{collections::HashSet, sync::Arc};
 
 #[derive(Clone, Debug)]
 pub(super) struct Step {
     program: Arc<FunctionProgram>,
+    plan: Option<Arc<ScalarPlan>>,
     root: String,
     reads: BTreeMap<String, usize>,
     defaults: Arguments,
@@ -110,8 +111,11 @@ impl Step {
                     .collect(),
             );
         }
+        let ports = c.bones.iter().map(String::as_str).collect::<Vec<_>>();
+        let plan = ScalarPlan::compile(&program, &root, &ports, &[]).map(Arc::new);
         Ok(Self {
             program,
+            plan,
             root,
             reads,
             defaults,
@@ -185,15 +189,25 @@ impl Step {
             .filter(|(n, _)| active[bones[*n]] && self.enabled(*n, active))
             .map(|(_, id)| id.as_str())
             .collect::<Vec<_>>();
-        let samples = if request.is_empty() {
-            Default::default()
+        // Do not evaluate outputs excluded by a skin or zero weight. A
+        // disabled branch can contain a calculation invalid for this pose.
+        let values = if let Some(plan) = self.plan.as_ref().filter(|_| request.len() == bones.len())
+        {
+            plan.sample(&self.program, &self.root, &args)?
         } else {
-            self.program.sample_outputs(&self.root, &args, &request)?
+            let samples = if request.is_empty() {
+                Default::default()
+            } else {
+                self.program.sample_outputs(&self.root, &args, &request)?
+            };
+            c.bones
+                .iter()
+                .map(|id| samples.get(id).and_then(|v| v.scalar()))
+                .collect()
         };
         let mut writes = Vec::new();
-        for ((&i, id), out) in bones.iter().zip(&c.bones).zip(outputs) {
+        for (((&i, id), out), value) in bones.iter().zip(&c.bones).zip(outputs).zip(values) {
             let before = s.locals[i].rotation;
-            let value = samples.get(id).and_then(|v| v.scalar());
             let mut after = before;
             if let Some(v) = value {
                 after += v * out.weight;

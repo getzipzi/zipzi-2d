@@ -422,7 +422,6 @@ pub(super) fn apply_calls(
             .function_program()
             .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", CHARACTER_INSTANCE))?
             .sample_bone_applications(
-                CHARACTER_INSTANCE,
                 &inputs,
                 state
                     .function_applications(CHARACTER_INSTANCE)
@@ -454,7 +453,7 @@ pub fn sample_template_bones(
     let outputs = template
         .applications
         .iter()
-        .filter_map(|a| Some((a, samples.get(&a.output_id)?.clone(), Some(1.))));
+        .filter_map(|a| Some((a, samples.get(&a.output_id)?.scalar(), Some(1.))));
     apply_bone_outputs(doc, &mut locals, outputs, None)?;
     Ok(locals)
 }
@@ -462,20 +461,21 @@ pub fn sample_template_bones(
 fn apply_bone_outputs<'a>(
     doc: &impl EvaluationModel,
     locals: &mut [BoneLocal],
-    outputs: impl IntoIterator<
-        Item = (
-            &'a crate::function::Application,
-            crate::function::FunctionSample,
-            Option<f32>,
-        ),
-    >,
+    outputs: impl IntoIterator<Item = (&'a crate::function::Application, Option<f32>, Option<f32>)>,
     mut observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
     use crate::function::{Target, TimelineTarget};
     use crate::skeleton::Channel;
-    let Some(rig) = doc.rig() else { return Ok(()) };
+    if doc.rig().is_none() {
+        return Ok(());
+    }
+    let slots = &doc
+        .prepared_evaluation()
+        .map_err(Clone::clone)?
+        .layout
+        .bone_slots;
     let mut bases = std::collections::HashMap::new();
-    for (application, sample, weight) in outputs {
+    for (application, value, weight) in outputs {
         let Some(weight) = weight else { continue };
         if !(0.0..=1.).contains(&weight) {
             return Err(Status::error("INVALID_ROTATION_WEIGHT", &application.id));
@@ -489,14 +489,12 @@ fn apply_bone_outputs<'a>(
                     },
             },
             Some(value),
-        ) = (&application.target, sample.scalar())
+        ) = (&application.target, value)
         else {
             continue;
         };
-        let i = rig
-            .bones
-            .iter()
-            .position(|b| b.id == *target)
+        let &i = slots
+            .get(target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
         let base = *bases.entry(i).or_insert(locals[i]);
         let after = if weight == 0. {

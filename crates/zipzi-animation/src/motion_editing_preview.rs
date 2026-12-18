@@ -4,6 +4,7 @@
 //! springs replay on a clip-local grid independent of the display cadence.
 use crate::motion_tracks::apply_motion_tracks;
 use crate::pose::PoseRuntime;
+use crate::skeletal::SkeletalState;
 use crate::{
     sample_motion_curve, AnimationError, CompiledCurve, MotionPlaybackPosition, MotionSnapshot,
 };
@@ -11,6 +12,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     sync::{Arc, Mutex},
 };
+use zipzi_core::skeleton::{BoneLocal, CharacterInputs};
 use zipzi_core::{
     document::{MotionClip, MotionTrack},
     state::DocumentState,
@@ -40,16 +42,87 @@ struct Geometry {
     values: PreviewValues,
     evaluator: FrameEvaluator,
     replay: Option<EditingReplay>,
+    // Raw editing uses the frozen document defaults for the spring solver.
+    drivers: std::sync::OnceLock<Result<Option<CharacterInputs>, zipzi_core::Status>>,
 }
 
-/// One full-step checkpoint. The scratch sampler only reads controls and bone
-/// inputs, never evaluates geometry or constructs a replay of its own.
+/// Retain full steps across loops and backward seeks. Thin the entire range
+/// uniformly as it grows so the start of a long clip also stays reachable.
+struct SpringCache {
+    states: Vec<SkeletalState>,
+    stride: usize,
+    bytes: usize,
+}
+
+impl SpringCache {
+    const BUDGET: usize = 4 * 1024 * 1024;
+
+    fn new() -> Self {
+        Self {
+            states: Vec::new(),
+            stride: 1,
+            bytes: 0,
+        }
+    }
+
+    fn resume(&self, state: &mut SkeletalState, end: f64) {
+        if state.time.is_some_and(|t| t > end) {
+            *state = Default::default();
+        }
+        if state.next_tick() > end {
+            return;
+        }
+        let n = self.states.partition_point(|s| s.time.unwrap() <= end);
+        if let Some(saved) = self.states[..n].last().filter(|s| s.time > state.time) {
+            state.clone_from(saved);
+        }
+    }
+
+    fn remember(&mut self, state: &SkeletalState, budget: usize) {
+        if self.states.last().is_some_and(|s| s.time >= state.time) {
+            return;
+        }
+        // The rounded index only chooses retention. Resume compares the exact
+        // integrated f64 time, including samples adjacent to a tick boundary.
+        let tick = (state.time.unwrap() * 60.).round() as usize;
+        if !tick.is_multiple_of(self.stride) {
+            return;
+        }
+        let cost = state.estimated_bytes();
+        if cost > budget {
+            return;
+        }
+        while self.bytes + cost > budget {
+            if self.states.len() <= 1 {
+                return;
+            }
+            self.stride *= 2;
+            self.bytes = 0;
+            self.states.retain(|s| {
+                let keep = ((s.time.unwrap() * 60.).round() as usize).is_multiple_of(self.stride);
+                if keep {
+                    self.bytes += s.estimated_bytes();
+                }
+                keep
+            });
+            if !tick.is_multiple_of(self.stride) {
+                return;
+            }
+        }
+        self.states.push(state.clone());
+        self.bytes += cost;
+    }
+}
+
+/// The scratch sampler only reads controls and bone inputs. It never
+/// evaluates geometry or constructs a replay of its own.
 struct EditingReplay {
     motion: MotionClip,
     expression: Option<String>,
     filter: Option<Arc<crate::ClipFilter>>,
     sampler: Option<Box<MotionEditingPreview>>,
-    state: crate::skeletal::SkeletalState,
+    state: SkeletalState,
+    cache: SpringCache,
     #[cfg(test)]
     steps: usize,
 }
@@ -81,49 +154,50 @@ impl EditingReplay {
         &mut self,
         clip: &crate::skeletal::SkeletalClip,
         time: f32,
+        displayed_base: &[BoneLocal],
+        drivers: Option<&CharacterInputs>,
     ) -> Result<(), AnimationError> {
         let end = time.min(clip.duration());
         crate::replay::ReplaySteps::new(end)?;
-        if self.state.time.is_some_and(|t| t > f64::from(end)) {
-            self.state = Default::default();
-        }
+        let end = f64::from(end);
+        self.cache.resume(&mut self.state, end);
         let doc = clip.document();
         let error = |s: zipzi_core::Status| AnimationError::Evaluation(s.message);
-        // Sample each tick's own controls. Reusing the requested pose for the
-        // whole interval would make spring history depend on which frames drew.
-        if self.state.next_tick() > f64::from(end) {
-            return Ok(());
-        }
-        let drivers =
-            zipzi_core::evaluation::sample_character_inputs(doc, |_| None, None).map_err(error)?;
-        while self.state.next_tick() <= f64::from(end) {
+        while self.state.next_tick() <= end {
             let next = self.state.next_tick();
-            let sampler = self
-                .sampler
-                .get_or_insert_with(|| Box::new(MotionEditingPreview::new(doc)));
-            sampler.set_clip_filter(clip.filter.clone());
-            sampler.sample_inputs(
-                Some(&self.motion),
-                next as f32,
-                None,
-                self.expression.as_deref(),
-            )?;
-            let base = zipzi_core::evaluation::sample_bone_base_with_controls(
-                doc,
-                |id| sampler.snapshot.parameters.get(id).copied(),
-                sampler.control_frame(),
-            )
-            .map_err(error)?;
-            if let Err(status) = self.state.step(
-                sampler.skeletal.as_ref().unwrap(),
-                next,
-                &base,
-                None,
-                drivers.as_ref(),
-            ) {
+            // Only an exact match can share the display's sampled controls.
+            let result = if next as f32 == time {
+                self.state.step(clip, next, displayed_base, None, drivers)
+            } else {
+                let sampler = self
+                    .sampler
+                    .get_or_insert_with(|| Box::new(MotionEditingPreview::new(doc)));
+                sampler.set_clip_filter(clip.filter.clone());
+                sampler.sample_inputs(
+                    Some(&self.motion),
+                    next as f32,
+                    None,
+                    self.expression.as_deref(),
+                )?;
+                let base = zipzi_core::evaluation::sample_bone_base_with_controls(
+                    doc,
+                    |id| sampler.snapshot.parameters.get(id).copied(),
+                    sampler.control_frame(),
+                )
+                .map_err(error)?;
+                self.state.step(
+                    sampler.skeletal.as_ref().unwrap(),
+                    next,
+                    &base,
+                    None,
+                    drivers,
+                )
+            };
+            if let Err(status) = result {
                 self.state = Default::default();
                 return Err(error(status));
             }
+            self.cache.remember(&self.state, SpringCache::BUDGET);
             #[cfg(test)]
             {
                 self.steps += 1;
@@ -388,6 +462,7 @@ impl MotionEditingPreview {
                     filter: self.selected.clone(),
                     sampler: None,
                     state: Default::default(),
+                    cache: SpringCache::new(),
                     #[cfg(test)]
                     steps: 0,
                 });
@@ -440,20 +515,22 @@ impl MotionEditingPreview {
         } else {
             self.skeletal = None;
         }
-        let overrides =
-            if let Some(motion) = clip.filter(|_| self.trace.is_some() && overrides.is_none()) {
-                let samples = document
-                    .sample_motion_calls(&motion.id, time)
-                    .map_err(|s| AnimationError::Evaluation(s.message))?;
-                Some(Arc::new(
-                    samples
-                        .into_iter()
-                        .map(|(app, s)| (app.output_id.clone(), s))
-                        .collect(),
-                ))
-            } else {
-                overrides
-            };
+        let overrides = if let Some(motion) = clip.filter(|motion| {
+            overrides.is_none()
+                && (self.trace.is_some() || crate::skeletal::has_rig_calls(document, &motion.id))
+        }) {
+            let samples = document
+                .sample_motion_calls(&motion.id, time)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            Some(Arc::new(
+                samples
+                    .into_iter()
+                    .map(|(app, s)| (app.output_id.clone(), s))
+                    .collect(),
+            ))
+        } else {
+            overrides
+        };
         if let (Some(t), Some(motion), Some(samples)) = (&mut self.trace, clip, &overrides) {
             for app in document.function_applications(&motion.id) {
                 if let Some(&seconds) = samples
@@ -716,6 +793,7 @@ impl MotionEditingPreview {
             values,
             evaluator,
             replay,
+            drivers,
         } = &mut *workspace;
         for (id, value) in &self.snapshot.parameters {
             if let Some(slot) = values.get_mut(id) {
@@ -755,13 +833,25 @@ impl MotionEditingPreview {
             sampled = Some(if let Some(clip) = &self.skeletal {
                 let mut player = clip.player();
                 if let Some(replay) = replay {
-                    replay.advance(clip, self.snapshot.time)?;
+                    let drivers = drivers
+                        .get_or_init(|| {
+                            zipzi_core::evaluation::sample_character_inputs(
+                                clip.document(),
+                                |_| None,
+                                None,
+                            )
+                        })
+                        .as_ref()
+                        .map_err(|s| AnimationError::Evaluation(s.message.clone()))?
+                        .as_ref();
+                    replay.advance(clip, self.snapshot.time, &base, drivers)?;
                     // A fractional display sample must never seed the next tick.
                     player.state = replay.state.clone();
+                    player.advance_physics(self.snapshot.time, None, &base, drivers, writes)
+                } else {
+                    player.advance_on_base(self.snapshot.time, None, &base, |_| None, writes)
                 }
-                player
-                    .advance_on_base(self.snapshot.time, None, &base, |_| None, writes)
-                    .map_err(|s| AnimationError::Evaluation(s.message))?
+                .map_err(|s| AnimationError::Evaluation(s.message))?
             } else {
                 crate::skeletal::SkeletalSample::from_base(base)
             });
@@ -884,6 +974,39 @@ mod tests {
     }
 
     #[test]
+    fn spring_cache_thins_to_budget_and_never_rounds_a_seek_up() {
+        let mut cache = SpringCache::new();
+        let mut state = SkeletalState::default();
+        let bytes = state.estimated_bytes();
+        let budget = 5 * bytes;
+        let mut ticks = Vec::new();
+        for _ in 0..65 {
+            let time = state.next_tick();
+            state.time = Some(time);
+            ticks.push(time);
+            cache.remember(&state, budget);
+            assert!(cache.bytes <= budget);
+        }
+        assert_eq!(cache.stride, 16);
+        assert_eq!(cache.states.len(), 5);
+        for (end, expected) in [
+            (ticks[48].next_down(), 32),
+            (ticks[48], 48),
+            (ticks[48].next_up(), 48),
+            (ticks[0], 0),
+            (ticks[64], 64),
+        ] {
+            cache.resume(&mut state, end);
+            assert_eq!(state.time, Some(ticks[expected]));
+            cache.remember(&state, budget);
+            assert_eq!(cache.bytes, budget);
+        }
+        let mut small = SpringCache::new();
+        small.remember(&state, bytes - 1);
+        assert!(small.states.is_empty());
+    }
+
+    #[test]
     fn editing_springs_resume_full_steps_and_match_direct_seeks() {
         use zipzi_core::skeleton::{
             ConstraintChannel, ConstraintKind, PhysicsConfig, RigConstraint,
@@ -937,9 +1060,16 @@ mod tests {
         assert_eq!(steps(&preview), 31);
         assert_eq!(draw(&mut preview, &clip, 0.5), end);
         assert_eq!(steps(&preview), 31);
+        for t in [0.25f32.next_down(), 0.25, 0.25f32.next_up(), 0.137, 0.41] {
+            assert_eq!(
+                draw(&mut preview, &clip, t),
+                draw(&mut MotionEditingPreview::new(&doc), &clip, t)
+            );
+        }
         assert_eq!(draw(&mut preview, &clip, 0.), start);
-        assert_eq!(steps(&preview), 32);
+        assert_eq!(steps(&preview), 31);
         assert_eq!(draw(&mut preview, &clip, 0.5), end);
+        assert_eq!(steps(&preview), 31);
         Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels).scalars[0]
             .curve
             .initial
