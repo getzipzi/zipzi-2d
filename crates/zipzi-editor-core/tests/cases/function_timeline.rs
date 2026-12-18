@@ -2011,21 +2011,39 @@ fn face_independent_deform_uses_vertex_ids_and_separate_slices() -> anyhow::Resu
         ParameterRowId::Grid(app.clone()),
         false,
     )?;
+    let outside = editor.preview()?.scene.runtime_frame;
     editor.key_function_selection(id)?;
     assert_eq!(view(&editor).rows[1].size, 2);
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.drawables,
+        outside.drawables
+    );
+    editor.locate_function_input(id, 15.)?;
     editor.open_character_axis(id, Y)?;
+    editor.locate_function_input(id, 0.)?;
+    let other_slice = editor.preview()?.scene.runtime_frame;
+    editor.locate_function_input(id, 15.)?;
     editor.add_parameter_property(id, view(&editor).source(), &channel)?;
     assert_eq!(view(&editor).rows[1].axes.len(), 2);
+    assert_eq!(view(&editor).rows[1].size, 6);
     editor.locate_function_input(id, 0.)?;
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.drawables,
+        other_slice.drawables
+    );
     editor.key_function_selection(id)?;
-    assert_eq!(view(&editor).rows[1].size, 4);
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.drawables,
+        other_slice.drawables
+    );
+    assert_eq!(view(&editor).rows[1].size, 8);
     assert_eq!(view(&editor).rows[0].size, 9);
     let task = editor.prepare_save(id, &dir.path().join("deformed.zipzi"), false)?;
     let saved = editor.finish_save(&mut task.run())?;
     let mut reopened = Document::open(&saved.path)?;
     reopened.open_parameter_timeline(X)?;
     reopened.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
-    assert_eq!(reopened.parameter_timeline().unwrap().rows[1].size, 4);
+    assert_eq!(reopened.parameter_timeline().unwrap().rows[1].size, 8);
     assert_eq!(
         reopened.snapshot()?.runtime_frame.drawables,
         shifted.drawables
@@ -2037,7 +2055,7 @@ fn face_independent_deform_uses_vertex_ids_and_separate_slices() -> anyhow::Resu
     editor.execute_function(id, &plan)?;
     assert_eq!(view(&editor).rows.len(), 1);
     editor.execute(EditorCommand::Undo)?;
-    assert_eq!(view(&editor).rows[1].size, 4);
+    assert_eq!(view(&editor).rows[1].size, 8);
     Ok(())
 }
 

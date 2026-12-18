@@ -408,6 +408,15 @@ impl Document {
     }
 }
 
+fn joint_samples(model: &DocumentState, axis: &str, cursor: f32) -> Result<Vec<f32>> {
+    let p = model
+        .parameter(axis)
+        .ok_or_else(|| anyhow!("Missing axis"))?;
+    let mut keys = vec![p.minimum, cursor, p.maximum];
+    keys.dedup();
+    Ok(keys)
+}
+
 impl Editor {
     /// Create a separate two-axis table at the domain bounds and cursor. This
     /// does not convert the ordinary table or discard an existing curve.
@@ -456,12 +465,8 @@ impl Editor {
                     .ok_or_else(|| anyhow!("Missing axis"))?,
             ),
         ] {
-            let p = model
-                .parameter(input)
-                .ok_or_else(|| anyhow!("Missing axis"))?;
             let port = uuid();
-            let mut keys = vec![p.minimum, value, p.maximum];
-            keys.dedup();
+            let keys = joint_samples(&model, input, value)?;
             axes.push(GridAxis {
                 id: port.clone(),
                 unassigned: false,
@@ -593,8 +598,11 @@ impl Editor {
                     false,
                 );
             }
-            let axis = BindingAxis::new(&view.context.axis.id, vec![view.cursor]);
+            // Preserve the old slices throughout a newly added dimension.
+            // A single sample would turn Deform off everywhere else.
             let edit = if existing.is_some() {
+                let input = &view.context.axis.id;
+                let axis = BindingAxis::new(input, joint_samples(&model, input, view.cursor)?);
                 FunctionEdit::EditDeformGrid {
                     id: id.clone(),
                     operation: GridOperation::AddAxis { axis },
@@ -603,7 +611,7 @@ impl Editor {
                 FunctionEdit::AddDeformGrid {
                     id: id.clone(),
                     mesh: mesh.clone(),
-                    axes: vec![axis],
+                    axes: vec![BindingAxis::new(&view.context.axis.id, vec![view.cursor])],
                 }
             };
             let plan = doc.plan_function(edit)?;

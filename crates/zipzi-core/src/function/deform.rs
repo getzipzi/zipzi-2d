@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     document::{AxisReduction, GridOperation},
-    model_validation::conversion::grid_plan::{edit_axes, GridEditPlan},
+    model_validation::conversion::grid_plan::{edit_axes, Change, GridEditPlan},
     skeleton::MeshVertexOffset,
     state::ConversionControl,
     BindingAxis, Vec2,
@@ -88,6 +88,7 @@ pub(crate) fn edit(
     let old = &grid.table;
     let mut axes = old.axes.clone();
     let mut removed = None;
+    let mut neutral_slice = None;
     match op {
         GridOperation::AddAxis { axis } => axes.push(bind(&mut call.arguments, axis)?),
         GridOperation::RemoveAxis {
@@ -114,7 +115,15 @@ pub(crate) fn edit(
             axes.remove(i);
         }
         _ => {
-            edit_axes(&mut axes, op)?;
+            if let Change::Insert(i, value) = edit_axes(&mut axes, op)? {
+                // Deform is inactive outside its domain. Extending it must
+                // not copy the endpoint offset into the newly keyed slice.
+                let previous = &old.axes[i].samples;
+                if value < previous[0].value || value > previous.last().unwrap().value {
+                    let index = axes[i].samples.partition_point(|s| s.value < value);
+                    neutral_slice = Some((i, axes[i].samples[index].id.clone()));
+                }
+            }
         }
     }
     let n = count(&call.id, &axes)?;
@@ -127,6 +136,17 @@ pub(crate) fn edit(
     limits.check_conversion(n, bytes)?;
     for (slot, source) in plan.sources().enumerate() {
         control.checkpoint()?;
+        let samples = plan.coordinates(slot);
+        if neutral_slice
+            .as_ref()
+            .is_some_and(|(i, id)| &samples[*i] == id)
+        {
+            rows.push(DeformCell {
+                samples,
+                offsets: vec![],
+            });
+            continue;
+        }
         let mut values = BTreeMap::<u32, (f64, f64)>::new();
         for &(index, w) in source.weights().slice() {
             for o in &old.rows[index].offsets {
@@ -142,7 +162,7 @@ pub(crate) fn edit(
         );
         limits.check_conversion(n, bytes)?;
         rows.push(DeformCell {
-            samples: plan.coordinates(slot),
+            samples,
             offsets: values
                 .into_iter()
                 .map(|(vertex_id, (x, y))| MeshVertexOffset {
