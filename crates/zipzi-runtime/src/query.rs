@@ -564,7 +564,7 @@ pub(crate) fn read(
                 }
             };
             functions::page(
-                s.scalar_properties(host)?.into_iter(),
+                s.properties(host)?.into_iter(),
                 offset,
                 limit,
                 &mut remaining,

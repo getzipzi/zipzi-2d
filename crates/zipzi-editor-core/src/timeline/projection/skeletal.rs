@@ -134,14 +134,17 @@ impl TimelineProjection {
         &mut self,
         model: &zipzi_core::state::DocumentState,
         clip: &MotionClip,
+        properties: &[zipzi_core::state::PropertyDescriptor],
         deforms: &HashMap<&str, &SkeletalKeyTrack<DeformKey>>,
     ) {
-        let meshes = model
-            .mesh_order()
-            .iter()
-            .filter_map(|id| model.mesh(id))
-            .filter(|mesh| !mesh.vertex_ids.is_empty());
-        for mesh in meshes {
+        for descriptor in properties {
+            let StateProperty::MeshGeometry { mesh: id } = &descriptor.key else {
+                continue;
+            };
+            if descriptor.unavailable == Some("EMPTY_MESH") {
+                continue;
+            }
+            let mesh = model.mesh(id).unwrap();
             let track = deforms.get(mesh.id.as_str()).copied();
             let channel = TimelineChannel {
                 id: TimelineChannelId::Property(StateProperty::MeshGeometry {
@@ -154,6 +157,7 @@ impl TimelineProjection {
                 default_value: 0.,
                 tracks: track.into_iter().map(|track| track.id.clone()).collect(),
                 editable: self.editable
+                    && descriptor.unavailable != Some("OBJECT_LOCKED")
                     && !model.editor_state().get(&clip.id).locked
                     && track.is_none_or(|track| !model.editor_state().get(&track.id).locked),
                 diagnostics: vec![],
@@ -258,7 +262,7 @@ impl TimelineProjection {
             let component = *component;
             let editable = self.editable && descriptor.unavailable != Some("OBJECT_LOCKED");
             let t = color_tracks.get(&(slot.id.as_str(), component)).copied();
-            let default_value = descriptor.neutral;
+            let default_value = descriptor.neutral.expect("slot color neutral");
             let channel = TimelineChannel {
                 id: TimelineChannelId::Property(StateProperty::SlotColor {
                     slot: slot.id.clone(),

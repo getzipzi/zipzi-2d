@@ -263,41 +263,64 @@ pub(crate) fn parameter_sources<'a>(
     sources
 }
 
+#[derive(Default)]
+pub struct ParameterCandidates {
+    pub scalars: Vec<ParameterProperty>,
+    pub steps: Vec<(String, TimelineChannelId)>,
+    pub geometry: Vec<(String, bool)>,
+}
+
 impl Document {
     /// Build only when the picker opens. A pre-existing constraint input
     /// belongs to its current source and cannot be implicitly replaced.
-    pub fn parameter_property_candidates(
-        &self,
-        view: &ParameterTimeline,
-    ) -> Vec<ParameterProperty> {
+    pub fn parameter_property_candidates(&self, view: &ParameterTimeline) -> ParameterCandidates {
+        let mut candidates = ParameterCandidates::default();
         if view.linked_preview || self.parameter_timeline_source() != Some(view.source()) {
-            return vec![];
+            return candidates;
         }
         let model = self.model();
-        let Ok(catalog) = model.scalar_properties(zipzi_core::state::PropertyHost::Parameter(
+        let Ok(catalog) = model.properties(zipzi_core::state::PropertyHost::Parameter(
             &view.context.axis.id,
         )) else {
-            return vec![];
+            return candidates;
         };
-        let mut candidates = catalog
-            .into_iter()
-            .filter(|d| d.unavailable.is_none())
-            .filter_map(|d| {
-                let channel = TimelineChannelId::from(d.key);
-                if view
-                    .properties
-                    .iter()
-                    .any(|r| r.property.channel == channel)
-                    || self.ensure_editable(&[channel.object()?]).is_err()
-                {
-                    return None;
+        for d in catalog {
+            let channel = TimelineChannelId::from(d.key);
+            let Some(object) = channel.object() else {
+                continue;
+            };
+            if self.ensure_editable(&[object]).is_err() {
+                continue;
+            }
+            if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = &channel {
+                if matches!(d.unavailable, None | Some("BINDING_CONFLICT")) {
+                    candidates
+                        .geometry
+                        .push((mesh.clone(), !d.applications.is_empty()));
                 }
-                let mut p = property(&model, channel, None, Blend::Add)?;
-                p.overrides_rotation = d.requires_confirmation;
-                Some(p)
-            })
-            .collect::<Vec<_>>();
-        candidates.sort_by_key(|p| {
+                continue;
+            }
+            if d.unavailable.is_some() {
+                continue;
+            }
+            if let TimelineChannelId::Property(StateProperty::Selection { member }) = &channel {
+                if let Some(name) = super::steps::step_label(&model, member) {
+                    candidates.steps.push((name, channel));
+                }
+                continue;
+            }
+            if !view
+                .properties
+                .iter()
+                .any(|r| r.property.channel == channel)
+            {
+                if let Some(mut p) = property(&model, channel, None, Blend::Add) {
+                    p.overrides_rotation = d.requires_confirmation;
+                    candidates.scalars.push(p);
+                }
+            }
+        }
+        candidates.scalars.sort_by_key(|p| {
             !p.channel
                 .object()
                 .is_some_and(|o| self.context().selections.contains(&o))
@@ -527,7 +550,8 @@ impl Editor {
         if let TimelineChannelId::Property(StateProperty::Selection { member: property }) = channel
         {
             ensure!(
-                doc.parameter_step_candidates()
+                doc.parameter_property_candidates(&view)
+                    .steps
                     .iter()
                     .any(|(_, c)| c == channel),
                 "Property already driven or unavailable"
@@ -610,6 +634,7 @@ impl Editor {
         }
         let p = doc
             .parameter_property_candidates(&view)
+            .scalars
             .into_iter()
             .find(|p| &p.channel == channel)
             .ok_or_else(|| anyhow!("Property already driven or unavailable"))?;

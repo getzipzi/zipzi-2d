@@ -286,7 +286,8 @@ impl FunctionEditor {
                     (id, name, cells)
                 })
                 .collect();
-            for mut property in doc.parameter_property_candidates(&view) {
+            let candidates = doc.parameter_property_candidates(&view);
+            for mut property in candidates.scalars {
                 let group = usize::from(!matches!(
                     property.channel,
                     TimelineChannelId::Property(StateProperty::Parameter { .. })
@@ -340,21 +341,14 @@ impl FunctionEditor {
                     action,
                 }));
             }
-            let existing = model
-                .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
-                .filter_map(|a| a.mesh_deform())
+            let existing = candidates
+                .geometry
+                .iter()
+                .filter(|(_, used)| *used)
+                .map(|(id, _)| id.as_str())
                 .collect::<std::collections::HashSet<_>>();
-            for id in model.mesh_order() {
+            for (id, _) in &candidates.geometry {
                 let mesh = model.mesh(id)?;
-                if doc
-                    .ensure_editable(&[zipzi_editor_core::ObjectRef::new(
-                        zipzi_editor_core::ObjectKind::Mesh,
-                        id,
-                    )])
-                    .is_err()
-                {
-                    continue;
-                }
                 let joint = existing.contains(id.as_str())
                     && !view.rows.iter().any(|r| {
                         r.kind == zipzi_editor_core::ParameterGridKind::Deform && r.target.id == *id
@@ -372,7 +366,7 @@ impl FunctionEditor {
                     )),
                 }));
             }
-            for (i, (name, id)) in doc.parameter_step_candidates().into_iter().enumerate() {
+            for (i, (name, id)) in candidates.steps.into_iter().enumerate() {
                 groups[1].choices.push(Rc::new(Choice {
                     id: ("add-step", i).into(),
                     name,

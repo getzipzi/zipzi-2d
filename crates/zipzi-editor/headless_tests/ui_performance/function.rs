@@ -5102,7 +5102,7 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
             });
             let index = h
                 .document(cx)
-                .parameter_property_candidates(&view(cx))
+                .parameter_property_candidates(&view(cx)).scalars
                 .iter()
                 .filter(|p| {
                     !matches!(
@@ -5181,7 +5181,7 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
         h.view.update(cx,|v,cx|v.show_parameter_axis(v.editor.active_id().unwrap(),&axis,w,cx));
         w.render_frame(cx);
         let view=|cx:&gpui_kit::App|h.document(cx).parameter_timeline().unwrap();
-        let i=h.document(cx).parameter_property_candidates(&view(cx)).iter()
+        let i=h.document(cx).parameter_property_candidates(&view(cx)).scalars.iter()
             .filter(|p|!matches!(p.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter { .. })))
             .position(|p|matches!(&p.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshAppearance { mesh: mesh_id,channel:zipzi_core::document::MeshAppearanceChannel::Opacity }) if mesh_id==&mesh)).unwrap();
         for query in ["Opacity","Deform"]{
@@ -5318,7 +5318,7 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
         let doc = h.document(cx);
         let history = doc.history_lengths();
         let index = doc
-            .parameter_property_candidates(&doc.parameter_timeline().unwrap())
+            .parameter_property_candidates(&doc.parameter_timeline().unwrap()).scalars
             .iter()
             .filter(|p| {
                 !matches!(
@@ -5385,7 +5385,7 @@ fn joint_picker_uses_inputs_without_an_ordinary_binding(cx: &mut TestAppContext)
         let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
         let index = h
             .document(cx)
-            .parameter_property_candidates(&view(cx))
+            .parameter_property_candidates(&view(cx)).scalars
             .iter()
             .filter(|p| {
                 !matches!(

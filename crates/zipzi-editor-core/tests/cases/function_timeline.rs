@@ -1497,6 +1497,7 @@ fn property_picker_resolves_rotation_constraint_and_existing_sources() -> anyhow
         e.document()
             .unwrap()
             .parameter_property_candidates(&view(e))
+            .scalars
     };
     assert!(!candidates(&editor).iter().any(|c| c.channel == time));
     for property in [rotation, mix] {

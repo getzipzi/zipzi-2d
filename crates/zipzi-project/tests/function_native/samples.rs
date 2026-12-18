@@ -142,16 +142,32 @@ fn property_catalog_agrees_across_hosts_and_traces() {
     };
     let face = load_native(FACE).unwrap();
     let properties = face
-        .scalar_properties(PropertyHost::Parameter(&face.parameter_order()[0]))
+        .properties(PropertyHost::Parameter(&face.parameter_order()[0]))
         .unwrap();
     let nose = PropertyKey::MeshAppearance {
         mesh: face.mesh_order()[0].clone(),
         channel: MeshAppearanceChannel::Opacity,
     };
+    for key in [
+        PropertyKey::MeshGeometry {
+            mesh: face.mesh_order()[0].clone(),
+        },
+        PropertyKey::Selection {
+            member: zipzi_core::function::StepTarget::MeshOrder {
+                mesh: face.mesh_order()[0].clone(),
+            },
+        },
+    ] {
+        let entry = properties.iter().find(|p| p.key == key).unwrap();
+        assert_eq!(
+            (entry.unit, entry.neutral, entry.unavailable),
+            (None, None, None)
+        );
+    }
     let opacity = properties.iter().find(|p| p.key == nose).unwrap();
-    assert_eq!(opacity.unit, Unit::Ratio);
+    assert_eq!(opacity.unit, Some(Unit::Ratio));
     assert_eq!(opacity.contribution, Contribution::Offset);
-    assert_eq!(opacity.neutral, 0.);
+    assert_eq!(opacity.neutral, Some(0.));
     let absolute = format!("{}/opacity", face.binding_order()[0]);
     assert_eq!(opacity.absolute_application.as_ref(), Some(&absolute));
     let detached = prepare(&face, |b| {
@@ -160,7 +176,7 @@ fn property_catalog_agrees_across_hosts_and_traces() {
         })
     });
     let independent = detached
-        .scalar_properties(PropertyHost::Parameter(&face.parameter_order()[0]))
+        .properties(PropertyHost::Parameter(&face.parameter_order()[0]))
         .unwrap()
         .into_iter()
         .find(|p| p.key == nose)
@@ -174,14 +190,12 @@ fn property_catalog_agrees_across_hosts_and_traces() {
     ))
     .unwrap();
     let axis = &doc.parameter_order()[0];
-    let parameters = doc
-        .scalar_properties(PropertyHost::Parameter(axis))
-        .unwrap();
+    let parameters = doc.properties(PropertyHost::Parameter(axis)).unwrap();
     assert!(parameters
         .iter()
         .any(|p| p.key.object() == Some(axis) && p.unavailable == Some("FUNCTION_CYCLE")));
     for motion in doc.motion_order() {
-        let time = doc.scalar_properties(PropertyHost::Motion(motion)).unwrap();
+        let time = doc.properties(PropertyHost::Motion(motion)).unwrap();
         assert!(parameters
             .iter()
             .map(|p| (&p.key, p.unit))
@@ -199,7 +213,7 @@ fn property_catalog_agrees_across_hosts_and_traces() {
             ) && p.requires_confirmation
         })
         .unwrap();
-    assert_eq!(rotation.unit, Unit::Degrees);
+    assert_eq!(rotation.unit, Some(Unit::Degrees));
     assert!(doc
         .function_sources(rotation.key.object().unwrap())
         .unwrap()

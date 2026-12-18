@@ -484,7 +484,7 @@ impl TimelineProjection {
         }
         use zipzi_core::{function::PropertyKey, state::PropertyHost};
         let properties = model
-            .scalar_properties(PropertyHost::Motion(&clip.id))
+            .properties(PropertyHost::Motion(&clip.id))
             .expect("projected motion");
         for descriptor in &properties {
             let PropertyKey::Parameter { parameter: id } = &descriptor.key else {
@@ -562,7 +562,7 @@ impl TimelineProjection {
                 format!("{} · Δ {}", mesh.name, channel.label()),
                 mesh.runtime_id.clone(),
                 None,
-                descriptor.neutral,
+                descriptor.neutral.expect("appearance neutral"),
                 vec![],
             );
         }
@@ -636,7 +636,7 @@ impl TimelineProjection {
                 track.keys().map(|k| (k.id, k.time, 0.)),
             );
         }
-        result.append_mesh_deforms(model, clip, &mesh_deforms);
+        result.append_mesh_deforms(model, clip, &properties, &mesh_deforms);
         result.bind_call_fields(model);
         result.build_authored_rows(&view.object_index(), &selectable);
         if !result.events.is_empty() {

@@ -1,4 +1,4 @@
-//! Enumerate the scalar properties once, then apply the chosen host's rules.
+//! Enumerate the properties once, then apply the chosen host's rules.
 use super::DocumentState;
 use crate::document::MeshAppearanceChannel;
 use crate::function::{constraint_input_unit, Contribution, PropertyKey, Unit, CHARACTER_INSTANCE};
@@ -10,9 +10,9 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Serialize)]
 pub struct PropertyDescriptor {
     pub key: PropertyKey,
-    pub unit: Unit,
+    pub unit: Option<Unit>,
     pub contribution: Contribution,
-    pub neutral: f32,
+    pub neutral: Option<f32>,
     /// The character's absolute table remains visible from a motion track.
     pub absolute_application: Option<String>,
     /// Applications in the selected host and contribution layer.
@@ -28,10 +28,7 @@ pub enum PropertyHost<'a> {
 }
 
 impl DocumentState {
-    pub fn scalar_properties(
-        &self,
-        host: PropertyHost<'_>,
-    ) -> Result<Vec<PropertyDescriptor>, Status> {
+    pub fn properties(&self, host: PropertyHost<'_>) -> Result<Vec<PropertyDescriptor>, Status> {
         use Contribution::*;
         use PropertyKey as K;
         let (owner, axis) = match host {
@@ -97,7 +94,10 @@ impl DocumentState {
         }
         let model = self.content.model();
         let mut properties = Vec::new();
-        let mut push = |key: PropertyKey, unit, contribution, neutral| {
+        let mut push = |key: PropertyKey,
+                        unit: Option<Unit>,
+                        contribution,
+                        neutral: Option<f32>| {
             let applications = writers.remove(&key).unwrap_or_default();
             let rotation = axis.is_some()
                 && matches!(
@@ -115,6 +115,9 @@ impl DocumentState {
                 Some("OBJECT_LOCKED")
             } else if matches!(&key, K::Parameter {parameter} if Some(parameter.as_str()) == axis) {
                 Some("FUNCTION_CYCLE")
+            } else if matches!(&key, K::MeshGeometry{mesh} if self.mesh(mesh).is_none_or(|m|m.vertex_ids.is_empty()))
+            {
+                Some("EMPTY_MESH")
             } else if !applications.is_empty()
                 && !rotation
                 && !(axis.is_some() && matches!(key, K::Parameter { .. }))
@@ -134,6 +137,39 @@ impl DocumentState {
                 unavailable,
             });
         };
+        use crate::function::StepTarget as T;
+        for slot in self.slot_order() {
+            for member in [
+                T::Attachment { slot: slot.clone() },
+                T::SlotOrder { slot: slot.clone() },
+            ] {
+                push(K::Selection { member }, None, Selection, None);
+            }
+        }
+        for mesh in self.mesh_order() {
+            push(K::MeshGeometry { mesh: mesh.clone() }, None, Offset, None);
+            if self.slot_for_mesh(mesh).is_none() {
+                push(
+                    K::Selection {
+                        member: T::MeshOrder { mesh: mesh.clone() },
+                    },
+                    None,
+                    Selection,
+                    None,
+                );
+            }
+            if self.sequence_source(mesh).is_ok_and(|(id, _)| id == mesh) {
+                push(
+                    K::Selection {
+                        member: T::Sequence { mesh: mesh.clone() },
+                    },
+                    None,
+                    Selection,
+                    None,
+                );
+            }
+        }
+        let mut push = |key, unit, mode, neutral| push(key, Some(unit), mode, Some(neutral));
         for parameter in self.ordered_parameter_ids() {
             let default = self.parameter(&parameter).unwrap().default_value;
             let (mode, neutral) = if axis.is_some() {

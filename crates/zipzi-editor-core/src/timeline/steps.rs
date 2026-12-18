@@ -1,13 +1,11 @@
 //! Sparse choices share row selection and diamonds with shape tables.
 //! They hold the last entered value and never interpolate or extend other axes.
-use super::TimelineChannelId;
-use crate::{Document, GridRow, ObjectKind as K, ObjectRef, ParameterGridKind as Kind};
-use zipzi_core::function::PropertyKey as StateProperty;
+use crate::{GridRow, ObjectKind as K, ObjectRef, ParameterGridKind as Kind};
 use zipzi_core::{
     BindingAxis, BindingSample,
     function::{
         CHARACTER_INSTANCE as ROOT, Call, FunctionDef, FunctionEdit, StepTarget as T, StepTrack,
-        StepValue as V, Target, TimelineTarget,
+        StepValue as V, Target,
     },
     state::DocumentState,
 };
@@ -45,58 +43,6 @@ pub(super) fn setup(model: &DocumentState, property: &T) -> Option<V> {
             frame: model.mesh_sequence(mesh)?.setup,
         },
     })
-}
-
-impl Document {
-    pub fn parameter_step_candidates(&self) -> Vec<(String, TimelineChannelId)> {
-        if self.linked_preview() {
-            return vec![];
-        }
-        let model = self.model();
-        let occupied = model
-            .function_applications(ROOT)
-            .filter_map(|a| match &a.target {
-                Target::Steps { property } => Some(property.clone()),
-                Target::Timeline {
-                    channel: TimelineTarget::Attachment { slot },
-                } => Some(T::Attachment { slot: slot.clone() }),
-                Target::Timeline {
-                    channel: TimelineTarget::Sequence { attachment },
-                } => Some(T::Sequence {
-                    mesh: attachment.clone(),
-                }),
-                _ => None,
-            })
-            .collect::<std::collections::HashSet<_>>();
-        let mut rows = vec![];
-        let mut add = |p: T| {
-            if !occupied.contains(&p)
-                && self.ensure_editable(&[object(&p)]).is_ok()
-                && let Some(name) = step_label(&model, &p)
-            {
-                rows.push((
-                    name,
-                    TimelineChannelId::Property(StateProperty::Selection { member: p }),
-                ));
-            }
-        };
-        for id in model.slot_order() {
-            add(T::Attachment { slot: id.clone() });
-            add(T::SlotOrder { slot: id.clone() });
-        }
-        for id in model.mesh_order() {
-            if model.slot_for_mesh(id).is_none() {
-                add(T::MeshOrder { mesh: id.clone() });
-            }
-            if model
-                .sequence_source(id)
-                .is_ok_and(|(source, _)| source == id)
-            {
-                add(T::Sequence { mesh: id.clone() });
-            }
-        }
-        rows
-    }
 }
 
 pub(super) fn row(
