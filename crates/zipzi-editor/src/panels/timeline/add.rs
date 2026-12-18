@@ -47,6 +47,10 @@ pub(super) enum Action {
         value: i32,
     },
     Property(TimelineChannelId),
+    RotationOverride {
+        bone: String,
+        name: String,
+    },
     Joint(TimelineChannelId, String),
     Mapping(Rc<zipzi_editor_core::MotionMapping>, bool),
     Call {
@@ -64,6 +68,24 @@ impl Action {
         cx: &mut App,
     ) {
         match self {
+            Self::RotationOverride { bone, name } => {
+                let Some(source) = address.parameter_source else {
+                    return;
+                };
+                let bone = bone.clone();
+                calls::confirm_action(
+                    owner.clone(),
+                    address.clone(),
+                    name.clone(),
+                    t!("timeline.rotation_override").into_owned(),
+                    calls::Field::Number(0., -f32::MAX, f32::MAX),
+                    move |editor, document, text| {
+                        editor.add_rotation_override(document, source, &bone, text.parse()?)
+                    },
+                    w,
+                    cx,
+                )
+            }
             Self::Mapping(mapping, reverse) => {
                 FunctionEditor::apply_mapping_choice(owner, address, mapping, *reverse, w, cx)
             }
@@ -288,11 +310,26 @@ impl FunctionEditor {
                         }
                     }
                 }
+                let action = if let TimelineChannelId::Bone { bone_id, .. } = &property.channel
+                    && property.overrides_rotation
+                {
+                    property.runtime_id = format!(
+                        "{} · {}",
+                        t!("timeline.rotation_override"),
+                        property.runtime_id
+                    );
+                    Action::RotationOverride {
+                        bone: bone_id.clone(),
+                        name: property.name.clone(),
+                    }
+                } else {
+                    Action::Property(property.channel)
+                };
                 groups[group].choices.push(Rc::new(Choice {
                     id: ("add-property", index).into(),
                     name: property.name,
                     detail: property.runtime_id,
-                    action: Action::Property(property.channel),
+                    action,
                 }));
             }
             let existing = model

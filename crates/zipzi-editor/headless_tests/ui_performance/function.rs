@@ -5227,3 +5227,106 @@ fn parameter_shared_table_requires_its_own_review(cx: &mut TestAppContext) {
         assert_eq!(h.document(cx).history_lengths().0, initial.0 + 1);
     });
 }
+
+#[gpui_kit::test]
+fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
+    use zipzi_core::{evaluation::sample_bone_base, function::FunctionDef, skeleton::BoneChannel};
+    use zipzi_editor_core::{FunctionCurveEdit, ParameterDraft, TimelineChannelId};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axis.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let first = doc.parameters()[0].id.clone();
+    let second = doc.create_parameter(ParameterDraft::default()).unwrap();
+    let channel = TimelineChannelId::Bone {
+        bone_id: doc.skeletal_document().bone_order()[0].clone(),
+        channel: BoneChannel::Rotation,
+    };
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.show_parameter_axis(id, &first, w, cx);
+            let view = v.editor.document().unwrap().parameter_timeline().unwrap();
+            v.editor
+                .add_parameter_property(id, view.source(), &channel)
+                .unwrap();
+            let doc = v.editor.document().unwrap();
+            let view = doc.parameter_timeline().unwrap();
+            let row = view
+                .properties
+                .iter()
+                .find(|p| p.property.channel == channel)
+                .unwrap();
+            let model = doc.skeletal_document();
+            let Some(FunctionDef::Curve(curve)) = model.function_definition(&row.source) else {
+                panic!()
+            };
+            v.editor
+                .edit_function_curve(
+                    id,
+                    &row.source,
+                    &curve.initial.id,
+                    FunctionCurveEdit::Move {
+                        coordinate: view.cursor,
+                        value: 25.,
+                    },
+                )
+                .unwrap();
+            v.show_parameter_axis(id, &second, w, cx);
+            let source = v
+                .editor
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap()
+                .source();
+            assert!(
+                v.editor
+                    .add_parameter_property(id, source, &channel)
+                    .is_err()
+            );
+        });
+        w.render_frame(cx);
+        let rotation = |cx: &gpui_kit::App| {
+            sample_bone_base(&h.document(cx).skeletal_document(), |_| None).unwrap()[0].rotation
+        };
+        let doc = h.document(cx);
+        let history = doc.history_lengths();
+        let index = doc
+            .parameter_property_candidates(&doc.parameter_timeline().unwrap())
+            .iter()
+            .filter(|p| !matches!(p.channel, TimelineChannelId::Parameter(_)))
+            .position(|p| p.channel == channel && p.overrides_rotation)
+            .unwrap();
+        for button in ["function-cancel", "function-submit"] {
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click("track-add-property", cx);
+            w.render_frame(cx);
+            w.click("track-search", cx);
+            w.input("Rotation", cx);
+            w.render_frame(cx);
+            w.click(("add-property", index), cx);
+            w.render_frame(cx);
+            assert_eq!(rotation(cx), 25.);
+            assert_eq!(h.document(cx).history_lengths(), history);
+            w.click("function-value", cx);
+            w.press("cmd-a", cx);
+            w.input("12", cx);
+            w.render_frame(cx);
+            w.click(button, cx);
+            w.render_frame(cx);
+        }
+        assert_eq!(rotation(cx), 12.);
+        assert_eq!(h.document(cx).history_lengths().0, history.0 + 1);
+        w.press("cmd-z", cx);
+        w.render_frame(cx);
+        assert_eq!(rotation(cx), 25.);
+    });
+}

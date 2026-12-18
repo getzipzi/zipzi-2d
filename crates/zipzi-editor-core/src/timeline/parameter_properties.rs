@@ -32,6 +32,7 @@ pub struct ParameterProperty {
     pub address: PropertyAddress,
     pub unit: Unit,
     pub neutral: f32,
+    pub overrides_rotation: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -181,6 +182,7 @@ fn property(
         _ => return None,
     };
     Some(ParameterProperty {
+        overrides_rotation: false,
         channel,
         name,
         runtime_id,
@@ -407,7 +409,18 @@ impl Document {
                     .object()
                     .is_some_and(|o| self.ensure_editable(&[o]).is_ok())
             })
-            .filter_map(|channel| property(&model, channel, None, Blend::Add))
+            .filter_map(|channel| {
+                let mut p = property(&model, channel, None, Blend::Add)?;
+                if let TimelineChannelId::Bone {
+                    bone_id,
+                    channel: BoneChannel::Rotation,
+                } = &p.channel
+                {
+                    p.overrides_rotation =
+                        driven.contains(&(bone_id.as_str(), BoneChannel::Rotation));
+                }
+                Some(p)
+            })
             .collect::<Vec<_>>();
         candidates.sort_by_key(|p| {
             !p.channel
@@ -545,6 +558,31 @@ impl Editor {
         source: ParameterTimelineSource,
         channel: &TimelineChannelId,
     ) -> Result<()> {
+        self.create_parameter_property(document, source, channel, None)
+    }
+
+    /// Only the explicit override form may start a second rotation writer.
+    pub fn add_rotation_override(
+        &mut self,
+        document: DocumentId,
+        source: ParameterTimelineSource,
+        bone_id: &str,
+        offset: f32,
+    ) -> Result<()> {
+        let channel = TimelineChannelId::Bone {
+            bone_id: bone_id.into(),
+            channel: BoneChannel::Rotation,
+        };
+        self.create_parameter_property(document, source, &channel, Some(offset))
+    }
+
+    fn create_parameter_property(
+        &mut self,
+        document: DocumentId,
+        source: ParameterTimelineSource,
+        channel: &TimelineChannelId,
+        rotation_override: Option<f32>,
+    ) -> Result<()> {
         self.ensure_authoring_session(document, "Function")?;
         ensure!(
             self.edit_target() == EditTarget::Character,
@@ -643,6 +681,10 @@ impl Editor {
             .into_iter()
             .find(|p| &p.channel == channel)
             .ok_or_else(|| anyhow!("Property already driven or unavailable"))?;
+        ensure!(
+            p.overrides_rotation == rotation_override.is_some(),
+            "Review the existing rotation sources before overriding them"
+        );
         let model = doc.skeletal_document();
         let slot = model.property_slot(&p.address)?;
         ensure!(
@@ -656,7 +698,7 @@ impl Editor {
             axis: view.context.axis.id,
             unit: p.unit,
             coordinate: view.cursor,
-            value: p.neutral,
+            value: rotation_override.unwrap_or(p.neutral),
         }];
         edits.extend(slot.edits(Some(FunctionValue::Output {
             call: call.clone(),
