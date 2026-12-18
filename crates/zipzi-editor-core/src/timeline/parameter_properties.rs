@@ -196,7 +196,7 @@ fn property(
 #[derive(Default)]
 pub(crate) struct ParameterSources<'a> {
     pub properties: Vec<ParameterPropertyRow>,
-    pub local_calls: std::collections::HashSet<&'a str>,
+    pub local_applications: std::collections::HashSet<&'a str>,
 }
 
 pub(crate) fn parameter_sources<'a>(
@@ -209,10 +209,8 @@ pub(crate) fn parameter_sources<'a>(
     let Some(FunctionDef::Composite(root)) = program.definition(ROOT) else {
         return ParameterSources::default();
     };
-    // Index consumers once. Sharing one call among multiple application
-    // outputs or other arguments is as significant as sharing a definition.
     use std::collections::HashMap;
-    use zipzi_core::function::Argument;
+    let readers = program.output_readers();
     let exports = root
         .outputs
         .iter()
@@ -223,34 +221,18 @@ pub(crate) fn parameter_sources<'a>(
         .iter()
         .map(|c| (&c.id, c))
         .collect::<HashMap<_, _>>();
-    let mut uses = HashMap::<&str, usize>::new();
-    for app in model.function_applications(ROOT) {
-        if let Some(export) = exports.get(&app.output_id) {
-            *uses.entry(&export.call_id).or_default() += 1;
-        }
-        if let Some(Argument::Output { call_id, .. }) = app.weight() {
-            *uses.entry(call_id).or_default() += 1;
-        }
-    }
-    for arg in root.calls.iter().flat_map(|c| c.arguments.values()) {
-        if let Argument::Output { call_id, .. } = arg {
-            *uses.entry(call_id).or_default() += 1;
-        }
-    }
     let mut sources = ParameterSources::default();
-    for call in &root.calls {
-        if program.caller_count(&call.function_id) == 1 && uses.get(call.id.as_str()) == Some(&1) {
-            sources.local_calls.insert(&call.id);
-        }
-    }
     for app in model.function_applications(ROOT) {
-        let Some(channel) = app.target.property_key().map(TimelineChannelId::from) else {
-            continue;
-        };
         let Some(output) = exports.get(&app.output_id) else {
             continue;
         };
         let Some(call) = calls.get(&output.call_id) else {
+            continue;
+        };
+        if readers.private_to(&call.function_id, &output.output_id, ROOT, &app.id) {
+            sources.local_applications.insert(&app.id);
+        }
+        let Some(channel) = app.target.property_key().map(TimelineChannelId::from) else {
             continue;
         };
         let Some(FunctionDef::Curve(curve)) = program.definition(&call.function_id) else {
@@ -280,7 +262,7 @@ pub(crate) fn parameter_sources<'a>(
             application: app.id.clone(),
             call: call.id.clone(),
             source: call.function_id.clone(),
-            local: sources.local_calls.contains(call.id.as_str()),
+            local: sources.local_applications.contains(app.id.as_str()),
         });
     }
     sources

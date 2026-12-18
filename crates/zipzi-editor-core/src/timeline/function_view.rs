@@ -552,7 +552,7 @@ impl Document {
                             &app.id,
                             call,
                             &session.parameter,
-                            sources.local_calls.contains(call.id.as_str()),
+                            sources.local_applications.contains(app.id.as_str()),
                         ) {
                             rows.push(row);
                         }
@@ -615,7 +615,7 @@ impl Document {
                         target,
                         binding: app.id.clone(),
                         kind,
-                        extracted: !sources.local_calls.contains(call.id.as_str()),
+                        extracted: !sources.local_applications.contains(app.id.as_str()),
                         call: id.clone(),
                         definition: call.function_id.clone(),
                         output: output.into(),

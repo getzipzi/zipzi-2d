@@ -931,3 +931,27 @@ fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
 }
 
 mod value_inputs;
+
+#[test]
+fn ports_follow_nested_forwarding_and_count_distinct_consumers() {
+    let p = compile(graph());
+    let (path, definition, port) = p.output_source("Performance", "lid").unwrap();
+    assert_eq!(path, ["happy", "blink", "rotate"]);
+    assert_eq!((definition, port), ("lid", "y"));
+    let uses = p.output_readers();
+    assert_eq!(uses.consumers("Blink", Some("lid")).len(), 2);
+    assert_eq!(uses.consumers("Blink", Some("open")).len(), 3);
+    assert_eq!(uses.consumers("Blink", None).len(), 5);
+    assert_eq!(
+        uses.direct("double", "y"),
+        [Reader::Argument {
+            owner: "Happy",
+            call: "blink",
+            input: "x"
+        }]
+    );
+    assert_eq!(
+        uses.consumers("lid", Some("y")),
+        uses.consumers("Blink", Some("lid"))
+    );
+}

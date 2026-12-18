@@ -60,6 +60,7 @@ pub struct FunctionSource {
     pub path: Vec<String>,
     pub definition: Option<String>,
     pub output: Option<String>,
+    pub port: Option<String>,
     pub weight: Option<Argument>,
     pub node: Option<String>,
     pub status: SourceStatus,
@@ -80,6 +81,7 @@ impl FunctionSource {
             path: vec![],
             definition: None,
             output: None,
+            port: None,
             weight: None,
             node: None,
             status: SourceStatus::Available,
@@ -444,8 +446,10 @@ impl Index {
                     }
                 }
                 row.output = Some(app.output_id.clone());
-                row.path = program.output_path(root, &app.output_id)?;
-                row.definition = Some(program.definition_at(root, &row.path)?.into());
+                let (path, definition, port) = program.output_source(root, &app.output_id)?;
+                row.path = path;
+                row.definition = Some(definition.into());
+                row.port = Some(port.into());
                 row.weight = app.weight().cloned();
                 if id == CHARACTER_INSTANCE {
                     let (source, export) = schedule.export(body, &app.output_id)?;

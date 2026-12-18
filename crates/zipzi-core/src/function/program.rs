@@ -7,7 +7,9 @@ use crate::evaluation::function_grid::{GridScratch, ScalarSelection};
 use std::sync::Arc;
 mod connections;
 mod properties;
+mod readers;
 pub use properties::{DisconnectPolicy, PropertySlot, ReadPosition};
+pub use readers::{OutputReaders, Reader};
 #[path = "controls.rs"]
 mod controls;
 pub use connections::{ConnectionSource, FunctionBinding, FunctionConnections};
@@ -966,18 +968,29 @@ impl FunctionProgram {
     /// Trace export forwarding only. Input producers remain distinct from
     /// the leaf that actually owns the requested channel.
     pub fn output_path(&self, root: &str, output: &str) -> Result<Vec<String>, Status> {
-        let mut result = Vec::new();
-        let (mut id, mut port) = (root, output);
+        Ok(self.output_source(root, output)?.0)
+    }
+
+    /// Resolve the complete forwarding path and the final definition-local
+    /// port. A root export name alone cannot identify a table column.
+    pub fn output_source(
+        &self,
+        root: &str,
+        output: &str,
+    ) -> Result<(Vec<String>, &str, &str), Status> {
+        let Some(FunctionDef::Composite(body)) = self.graph.functions.get(root) else {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        };
+        let (first, export) = self.schedules[root].export(body, output)?;
+        let mut result = vec![first.id.clone()];
+        let (mut id, mut port) = (first.function_id.as_str(), export.output_id.as_str());
         while let Some(FunctionDef::Composite(c)) = self.graph.functions.get(id) {
             let (call, e) = self.schedules[id].export(c, port)?;
             result.push(call.id.clone());
             id = &call.function_id;
             port = &e.output_id;
         }
-        if result.is_empty() {
-            return Err(Status::error("MISSING_COMPOSITE", root));
-        }
-        Ok(result)
+        Ok((result, id, port))
     }
 }
 
