@@ -209,9 +209,11 @@ pub(crate) fn inspect_with_animation(
 
         let fractional = mesh.draw_order.is_some_and(|v| v.fract() != 0.0)
             || doc.binding_for_mesh(id).is_some_and(|b| {
-                b.keyforms
+                b.columns
+                    .order
                     .iter()
-                    .any(|f| f.draw_order.is_some_and(|v| v.fract() != 0.0))
+                    .flat_map(|v| v.iter().flatten())
+                    .any(|v| v.fract() != 0.)
             });
         if fractional {
             loss(

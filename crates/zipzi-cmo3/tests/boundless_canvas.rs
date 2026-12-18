@@ -111,11 +111,15 @@ fn fixture_with_hierarchy(kind: u8, flag: u8) -> (DocumentState, Vec<u8>) {
         ];
         doc = prepare(&doc, |builder| builder.replace_mesh(mesh.clone()));
         let mut binding = doc.binding_for_mesh(MESH).unwrap().clone();
-        for form in &mut binding.keyforms {
-            form.positions = mesh
+        for (row, sample) in binding
+            .columns
+            .position_rows_mut()
+            .zip(&binding.axes[0].samples)
+        {
+            *row = mesh
                 .base_positions
                 .iter()
-                .map(|p| Vec2::new(p.x + form.keys[0] * 0.05, p.y))
+                .map(|p| Vec2::new(p.x + sample.value * 0.05, p.y))
                 .collect();
         }
         doc = prepare(&doc, |builder| builder.replace_binding(binding));

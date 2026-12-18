@@ -473,10 +473,10 @@ fn mesh_binding_samples_are_remapped_and_locked_external_driver_is_shared() -> a
     assert_eq!(copy.mesh_id, map[&mesh.id]);
     assert_eq!(copy.axes[0].parameter_id, driver.id);
     assert_ne!(copy.axes[0].id, binding.axes[0].id);
-    for (old, new) in binding.keyforms.iter().zip(&copy.keyforms) {
-        assert_eq!(new.samples[0], map[&old.samples[0]]);
-        assert_eq!(new.positions, old.positions);
+    for (old, new) in binding.axes[0].samples.iter().zip(&copy.axes[0].samples) {
+        assert_eq!(new.id, map[&old.id]);
     }
+    assert_eq!(binding.columns, copy.columns);
     Ok(())
 }
 

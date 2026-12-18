@@ -41,6 +41,7 @@ impl DocumentBuilder {
             if let BindingGridEdit::Edit { owner, .. } = &edit {
                 control.check()?;
                 this.normalize_grid_source(owner)?;
+                this.publish_mesh_binding(owner)?;
             }
             let changes = this
                 .content
@@ -87,14 +88,7 @@ impl DocumentBuilder {
                 match a.owner {
                     GridOwner::Mesh => {
                         let mut b = this.binding(&a.id).unwrap().clone();
-                        let dimension = b.axes[..a.axis]
-                            .iter()
-                            .filter(|a| !a.parameter_id.is_empty())
-                            .count();
                         b.axes[a.axis].set_values(a.keys);
-                        for f in &mut b.keyforms {
-                            map(&mut f.keys[dimension]);
-                        }
                         this.replace_binding(b)?;
                     }
                     GridOwner::Scene => {

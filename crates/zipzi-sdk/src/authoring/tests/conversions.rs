@@ -36,12 +36,18 @@ fn inserted_grid_sample_interpolates_and_range_mapping_keeps_sample_ids() {
         for p in &mut positions {
             p.x += 10.;
         }
-        c.set_mesh_keyform(
+        let samples = vec![
+            c.read_document()?.binding(&id(10)).unwrap().axes[0].samples[1]
+                .id
+                .clone(),
+        ];
+        c.set_mesh_cell(
             &id(10),
-            zipzi_core::MeshKeyform {
-                keys: vec![1.],
-                positions,
-                ..Default::default()
+            crate::MeshCellEdit {
+                samples,
+                value: zipzi_core::MeshCellValue::Positions {
+                    positions: positions,
+                },
             },
         )
     });
@@ -65,7 +71,7 @@ fn inserted_grid_sample_interpolates_and_range_mapping_keeps_sample_ids() {
         Ok(())
     });
     let b = s.snapshot().document().binding(&id(10)).unwrap();
-    assert_eq!(b.keyforms[1].positions[0].x, 5.);
+    assert_eq!(b.columns.positions(1).unwrap()[0].x, 5.);
     let samples = b.axes[0]
         .samples
         .iter()

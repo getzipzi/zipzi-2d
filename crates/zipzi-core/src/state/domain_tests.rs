@@ -110,18 +110,12 @@ fn owned() -> OwnedDocument {
         id: id(8),
         mesh_id: id(6),
         axes: vec![BindingAxis::new(id(4), vec![0., 1.])],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![0.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-        ],
+        columns: vec![
+            (mesh(6).base_positions, Default::default(), None),
+            (mesh(6).base_positions, Default::default(), None),
+        ]
+        .into_iter()
+        .collect(),
     });
     input.scene_bindings.push(SceneBinding {
         id: id(9),
@@ -463,7 +457,13 @@ fn owned_construction_covers_every_persistent_domain_and_moves_geometry() {
             .as_slice(),
         &[1, 2, 3]
     );
-    assert_eq!(state.binding(&id(8)).unwrap().keyforms[1].samples.len(), 1);
+    assert_eq!(
+        crate::function::GridLayout::new(&state.binding(&id(8)).unwrap().axes)
+            .sample_ids(1)
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(state.blend_key_table(&id(10)).unwrap().samples.len(), 2);
     assert_eq!(state.blend_constraint(&id(11)).unwrap().samples.len(), 2);
     assert!(state.builder().freeze().unwrap().writes.is_empty());

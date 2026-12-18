@@ -19,8 +19,7 @@ pub use history::{HistoryLimits, HistoryState};
 pub use session::{AuthoringSession, Publication, PublicationKind};
 pub use snapshot::{ObjectClipboard, Snapshot, SourcedSnapshot};
 pub use zipzi_contract::authoring::{
-    MeshBindingAxisSpec, MeshBindingCreateSpec, MeshKeyformSpec, ParameterCreateSpec,
-    ParameterPatch,
+    MeshBindingAxisSpec, MeshBindingCreateSpec, MeshCellEdit, ParameterCreateSpec, ParameterPatch,
 };
 pub use zipzi_contract::document::AttachmentEdit;
 pub use zipzi_contract::document::{ExpressionEdit, ExpressionEntryFields};

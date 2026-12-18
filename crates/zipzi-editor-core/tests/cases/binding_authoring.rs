@@ -121,7 +121,7 @@ fn pending_axes_keep_stable_rows_and_properties_target_active_samples() -> anyho
     );
     d.set_preview_parameter(&old_axis.parameter_id, 0.)?;
     assert!(
-        matches!(d.property_scope(&target), PropertyScope::MeshKeyform { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
+        matches!(d.property_scope(&target), PropertyScope::MeshCell { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
     );
     let plan = d.plan_binding_authoring(E::Grid(BindingGridEdit::Edit {
         owner: binding_id.clone(),
@@ -131,7 +131,7 @@ fn pending_axes_keep_stable_rows_and_properties_target_active_samples() -> anyho
     }))?;
     d.execute_binding_authoring(&plan)?;
     assert!(
-        matches!(d.property_scope(&target), PropertyScope::MeshKeyform { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
+        matches!(d.property_scope(&target), PropertyScope::MeshCell { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
     );
     d.undo()?;
     d.undo()?;

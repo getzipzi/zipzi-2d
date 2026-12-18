@@ -161,8 +161,8 @@ impl Model<'_> {
         let mut bounds = Bounds::point(base.first().copied().unwrap_or_default());
         bounds.include_points(base, control)?;
         if let Some(binding) = self.binding_for_mesh(id) {
-            for form in &binding.keyforms {
-                bounds.include_points(&form.positions, control)?;
+            for points in binding.columns.position_rows() {
+                bounds.include_points(points, control)?;
             }
         }
         if let Some(binding) = self.binding_for_scene(id) {

@@ -231,7 +231,7 @@ fn grid_report_names_stable_addresses_and_reconstruction_weights() {
             .sum::<f32>(),
         1.
     );
-    assert!(reconstructed.sources.iter().all(|(a,_)|matches!(&a.element,A::Keyform(samples) if old.keyforms.iter().any(|f|f.samples==*samples))));
+    assert!(reconstructed.sources.iter().all(|(a,_)|matches!(&a.element,A::Keyform(samples) if zipzi_core::function::GridLayout::new(&old.axes).column_slot(samples).is_some())));
     assert!(report.grid_guarantee.is_some());
     s.publish(p.1).unwrap();
     let moved = crate::support::binding(

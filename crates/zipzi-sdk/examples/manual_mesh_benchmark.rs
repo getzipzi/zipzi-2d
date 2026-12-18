@@ -87,14 +87,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 keys: (0..49).map(|i| i as f32 / 48.).collect(),
                 ..Default::default()
             }],
-            keyforms: (0..49)
-                .map(|i| MeshKeyform {
-                    keys: vec![i as f32 / 48.],
-                    positions: positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + i as f32 * 0.01 * p.y, p.y))
-                        .collect(),
-                    ..Default::default()
+            columns: (0..49)
+                .map(|i| {
+                    (
+                        positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + i as f32 * 0.01 * p.y, p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })?;

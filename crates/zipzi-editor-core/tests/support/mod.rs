@@ -322,7 +322,7 @@ fn sample_document_with_options(
             insert_fixture_mesh(edit, second)?;
         }
         if bound {
-            use zipzi_core::{BindingAxis, MeshBinding, MeshKeyform, Parameter};
+            use zipzi_core::{BindingAxis, MeshBinding, Parameter};
             let parameter_id = Uuid::new_v4().to_string();
             edit.create_parameter(Parameter {
                 id: parameter_id.clone(),
@@ -341,13 +341,9 @@ fn sample_document_with_options(
                     parameter_id,
                     keys: vec![0., 1.],
                 }],
-                keyforms: vec![0., 1.]
+                columns: vec![0., 1.]
                     .into_iter()
-                    .map(|key| MeshKeyform {
-                        keys: vec![key],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    })
+                    .map(|_| (mesh.base_positions.clone(), Default::default(), None))
                     .collect(),
                 ..Default::default()
             })?;

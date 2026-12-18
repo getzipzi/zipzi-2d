@@ -44,7 +44,7 @@ fn mesh_properties_revisit_interpolated_and_stored_meshes(cx: &mut TestAppContex
         .find(|object| {
             matches!(
                 doc.property_scope(object),
-                zipzi_editor_core::PropertyScope::MeshKeyform { .. }
+                zipzi_editor_core::PropertyScope::MeshCell { .. }
             )
         })
         .unwrap()
@@ -85,13 +85,9 @@ fn mesh_properties_revisit_interpolated_and_stored_meshes(cx: &mut TestAppContex
                 keys: vec![0., 1.],
                 ..Default::default()
             }],
-            keyforms: [0., 1.]
+            columns: [0., 1.]
                 .into_iter()
-                .map(|key| zipzi_core::MeshKeyform {
-                    keys: vec![key],
-                    positions: mesh.base_positions.clone(),
-                    ..Default::default()
-                })
+                .map(|_| (mesh.base_positions.clone(), Default::default(), None))
                 .collect(),
         })
     })
@@ -117,7 +113,7 @@ fn mesh_properties_revisit_interpolated_and_stored_meshes(cx: &mut TestAppContex
                 } else {
                     assert!(matches!(
                         scope,
-                        zipzi_editor_core::PropertyScope::MeshKeyform { .. }
+                        zipzi_editor_core::PropertyScope::MeshCell { .. }
                     ));
                 }
             });
@@ -297,7 +293,7 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
                 if index == 0 {
                     assert!(matches!(
                         scope,
-                        zipzi_editor_core::PropertyScope::MeshKeyform { .. }
+                        zipzi_editor_core::PropertyScope::MeshCell { .. }
                     ));
                 } else {
                     assert_eq!(scope, zipzi_editor_core::PropertyScope::Interpolated);

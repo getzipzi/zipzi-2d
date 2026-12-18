@@ -186,12 +186,8 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateBinding { spec } => Some(this.create_mesh_binding_spec(spec)?),
-                Command::PutBinding { value } => {
-                    this.replace_binding(value)?;
-                    None
-                }
-                Command::MeshKeyform { binding, value } => {
-                    this.set_mesh_keyform_spec(&binding, value)?;
+                Command::MeshCell { binding, value } => {
+                    this.set_mesh_cell(&binding, value)?;
                     None
                 }
                 Command::CreateSceneBinding { value } => {

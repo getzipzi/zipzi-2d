@@ -564,3 +564,73 @@ fn face_grid_edits_preserve_private_columns_and_existing_vertex_buffers() {
         reopened.mesh(mesh).unwrap().base_positions
     );
 }
+
+#[test]
+fn ordinary_cell_writes_respect_readers_and_draft_membership() {
+    use std::sync::Arc;
+    use zipzi_contract::authoring::MeshCellEdit;
+    use zipzi_core::{document::MeshAppearanceChannel as Ch, function::*, MeshCellValue};
+    let mut wire = project_json(FACE);
+    let ports = wire["document"]["function_graph"]["functions"]["character"]["outputs"]
+        .as_array_mut()
+        .unwrap();
+    let other = ports
+        .iter_mut()
+        .find(|e| e["output_id"] == "multiply_r")
+        .unwrap();
+    other["output_id"] = json!("opacity");
+    let opened = load_native_with_resources(&replace_project_json(FACE, &wire)).unwrap();
+    let doc = opened.document;
+    let id = &doc.binding_order()[0];
+    let b = doc.binding(id).unwrap();
+    let samples = GridLayout::new(&b.axes).sample_ids(8).unwrap();
+    let edit = |channel| MeshCellEdit {
+        samples: samples.clone(),
+        value: MeshCellValue::Scalar {
+            channel,
+            value: 0.5,
+        },
+    };
+    for channel in [Ch::Opacity, Ch::MultiplyRed] {
+        let mut d = doc.builder();
+        let err = d
+            .set_mesh_cell(id, edit(channel))
+            .and_then(|_| d.freeze())
+            .unwrap_err();
+        assert_eq!(err.code, "SHARED_FUNCTION_SOURCE");
+    }
+    let mut d = doc.builder();
+    let application = format!("{id}/opacity");
+    d.edit_function(FunctionEdit::IsolateColumn {
+        application: application.clone(),
+    })
+    .unwrap();
+    d.set_mesh_cell(id, edit(Ch::ScreenBlue)).unwrap();
+    let detached = d.freeze().unwrap().state;
+    let result = detached.binding(id).unwrap();
+    assert!(result.columns.components[0].is_none());
+    assert_eq!(
+        result.columns.appearance(8, Default::default()).screen[2],
+        0.5
+    );
+    assert_eq!(
+        result.columns.appearance(8, Default::default()).multiply[0],
+        0.
+    );
+    assert!(Arc::ptr_eq(
+        b.columns.positions.as_ref().unwrap(),
+        result.columns.positions.as_ref().unwrap()
+    ));
+    let mut invalid = detached.builder();
+    invalid.replace_binding(b.clone()).unwrap();
+    assert_eq!(
+        invalid.freeze().unwrap_err().code,
+        "FUNCTION_SOURCE_REQUIRED"
+    );
+    let saved = load_native(&upgrade(&detached, &opened.resources)).unwrap();
+    assert_eq!(
+        saved.function_data().unwrap(),
+        detached.function_data().unwrap()
+    );
+    assert_eq!(saved.binding(id), Some(result));
+}

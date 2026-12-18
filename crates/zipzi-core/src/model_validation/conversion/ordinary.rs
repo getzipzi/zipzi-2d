@@ -220,7 +220,7 @@ impl Model<'_> {
                             id: id.clone(),
                             mesh_id: t.clone(),
                             axes: vec![],
-                            keyforms: vec![],
+                            columns: crate::MeshSamples::full(),
                         }
                     } else {
                         self.get_binding(&id).unwrap().clone()

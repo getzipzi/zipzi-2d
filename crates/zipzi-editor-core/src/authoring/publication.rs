@@ -256,21 +256,8 @@ pub(in crate::document) fn refresh_index(
                     .binding(id)
                     .zip(after.binding(id))
                     .is_some_and(|(old, new)| {
-                        let preserve = old.mesh_id == new.mesh_id
-                            && old.axes == new.axes
-                            && old.keyforms.len() == new.keyforms.len()
-                            && old
-                                .keyforms
-                                .iter()
-                                .zip(&new.keyforms)
-                                .all(|(a, b)| a.keys == b.keys && a.samples == b.samples);
-                        if preserve
-                            && old
-                                .keyforms
-                                .iter()
-                                .zip(&new.keyforms)
-                                .any(|(a, b)| a.draw_order != b.draw_order)
-                        {
+                        let preserve = old.mesh_id == new.mesh_id && old.axes == new.axes;
+                        if preserve && old.columns.order != new.columns.order {
                             index.refresh_draw_groups(after);
                         }
                         preserve

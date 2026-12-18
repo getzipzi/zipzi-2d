@@ -344,8 +344,7 @@ fields! {
         motion_sync,
     ];
     BindingAxis => [id, samples, parameter_id, keys];
-    MeshKeyform => [samples, keys, positions];
-    MeshBinding => [id, mesh_id, axes, keyforms];
+    MeshBinding => [id, mesh_id, axes, columns];
     RotationKeyform => [samples, keys];
     PartKeyform => [samples, keys];
     BoneKeyform => [samples, keys];
@@ -588,6 +587,15 @@ impl Retained for ExpressionTarget {
             Self::Unresolved { runtime_id } => {
                 runtime_id.retained(cost);
             }
+        }
+    }
+}
+impl Retained for MeshSamples {
+    fn retained(&self, cost: &mut Footprint) {
+        self.positions.retained(cost);
+        self.order.retained(cost);
+        for v in &self.components {
+            v.retained(cost)
         }
     }
 }

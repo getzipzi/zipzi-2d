@@ -111,7 +111,7 @@ impl Model<'_> {
             .bindings
             .values()
             .filter(|b| b.axes.iter().any(|a| a.parameter_id == p.id))
-            .map(|b| b.keyforms.len())
+            .map(|b| b.columns.len())
             .chain(
                 self.content
                     .scene_bindings

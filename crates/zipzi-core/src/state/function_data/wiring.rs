@@ -662,9 +662,12 @@ impl DocumentBuilder {
                         )?;
                     }
                 }
+                let source = Arc::new(source);
+                this.edited_mesh_sources
+                    .insert(binding.clone(), source.clone());
                 let record = this.content.bindings.get_mut(binding).unwrap();
                 *record = FunctionRecord::Published {
-                    source: Arc::new(source),
+                    source,
                     view: Default::default(),
                 };
                 this.touched

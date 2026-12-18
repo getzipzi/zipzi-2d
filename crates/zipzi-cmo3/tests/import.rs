@@ -487,18 +487,19 @@ fn morph_roundtrip_uses_interpolated_default_pose_and_appearance() {
         parameter_id: uuid(9),
         keys: vec![-1., 1.],
     });
-    binding.keyforms = [-1., 1.]
+    let old = &binding.columns;
+    binding.columns = [-1., 1.]
         .into_iter()
         .flat_map(|y| {
-            binding.keyforms.iter().cloned().map(move |mut form| {
-                form.keys.push(y);
-                form.samples.clear(); // External numeric grid input; derive new coordinates.
-                for p in &mut form.positions {
-                    p.y += y * 8.;
-                }
-                form.appearance.multiply = [0.8, 0.8 - y * 0.1, 1.];
-                form.appearance.screen = [0.1 + y * 0.1, 0., 0.];
-                form
+            old.position_rows().enumerate().map(move |(i, p)| {
+                let mut a = old.appearance(i, Default::default());
+                a.multiply = [0.8, 0.8 - y * 0.1, 1.];
+                a.screen = [0.1 + y * 0.1, 0., 0.];
+                (
+                    p.iter().map(|p| Vec2::new(p.x, p.y + y * 8.)).collect(),
+                    a,
+                    old.draw_order(i),
+                )
             })
         })
         .collect();

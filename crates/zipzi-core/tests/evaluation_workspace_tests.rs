@@ -223,11 +223,13 @@ fn binding_index_tracks_retarget_delete_and_restore() {
             parameter_id: parameter,
             keys: vec![0.],
         }],
-        keyforms: vec![MeshKeyform {
-            keys: vec![0.],
-            positions: doc.mesh(&id(3)).unwrap().base_positions.clone(),
-            ..Default::default()
-        }],
+        columns: vec![(
+            doc.mesh(&id(3)).unwrap().base_positions.clone(),
+            Default::default(),
+            None,
+        )]
+        .into_iter()
+        .collect(),
     };
     let doc = prepare(&doc, |b| b.create_binding(binding.clone()))
         .unwrap()
@@ -327,12 +329,11 @@ fn keyform_order_edit_invalidates_prepared_group_bounds() {
     })
     .unwrap()
     .state;
-    let mut form = MeshKeyform {
-        keys: vec![0.],
-        positions: doc.mesh(&id(3)).unwrap().base_positions.clone(),
-        draw_order: Some(0.),
-        ..Default::default()
-    };
+    let form = (
+        doc.mesh(&id(3)).unwrap().base_positions.clone(),
+        Default::default(),
+        Some(0.),
+    );
     let doc = prepare(&doc, |b| {
         b.create_binding(MeshBinding {
             id: id(11),
@@ -343,7 +344,7 @@ fn keyform_order_edit_invalidates_prepared_group_bounds() {
                 parameter_id: id(10),
                 keys: vec![0.],
             }],
-            keyforms: vec![form.clone()],
+            columns: vec![form.clone()].into_iter().collect(),
         })
     })
     .unwrap()
@@ -354,10 +355,18 @@ fn keyform_order_edit_invalidates_prepared_group_bounds() {
         .evaluate(&doc, &PreviewValues::new(), &mut frame)
         .is_ok());
     assert!(frame.drawables[0].render_order < frame.drawables[1].render_order);
-    form.draw_order = Some(10.);
-    let doc = prepare(&doc, |b| b.set_mesh_keyform(&id(11), form))
-        .unwrap()
-        .state;
+    let samples = vec![doc.binding(&id(11)).unwrap().axes[0].samples[0].id.clone()];
+    let doc = prepare(&doc, |b| {
+        b.set_mesh_cell(
+            &id(11),
+            zipzi_contract::authoring::MeshCellEdit {
+                samples,
+                value: zipzi_core::MeshCellValue::Order { value: Some(10.) },
+            },
+        )
+    })
+    .unwrap()
+    .state;
     assert!(evaluator
         .evaluate(&doc, &PreviewValues::new(), &mut frame)
         .is_ok());
@@ -435,15 +444,16 @@ fn prepared_selection_tracks_precision_axes_and_restored_documents() {
                     parameter_id: parameter.clone(),
                     keys: vec![-1., 0., 1.],
                 }],
-                keyforms: [-1., 0., 1.]
+                columns: [-1., 0., 1.]
                     .into_iter()
-                    .map(|key| MeshKeyform {
-                        keys: vec![key],
-                        positions: base
-                            .iter()
-                            .map(|p| Vec2::new(p.x + 20. * key, p.y))
-                            .collect(),
-                        ..Default::default()
+                    .map(|key| {
+                        (
+                            base.iter()
+                                .map(|p| Vec2::new(p.x + 20. * key, p.y))
+                                .collect(),
+                            Default::default(),
+                            None,
+                        )
                     })
                     .collect(),
             })
@@ -470,7 +480,16 @@ fn prepared_selection_tracks_precision_axes_and_restored_documents() {
     let mut b = doc.binding(&id(13)).unwrap().clone();
     b.axes[0].keys.remove(1);
     b.axes[0].samples.remove(1);
-    b.keyforms.remove(1);
+    b.columns = [0, 2]
+        .map(|i| {
+            (
+                b.columns.positions(i).unwrap().to_vec(),
+                b.columns.appearance(i, Default::default()),
+                b.columns.draw_order(i),
+            )
+        })
+        .into_iter()
+        .collect();
     let doc = prepare(&doc, |builder| builder.replace_binding(b))
         .unwrap()
         .state;

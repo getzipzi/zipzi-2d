@@ -19,19 +19,18 @@ fn binding(c: &mut Commands<'_>) -> Result<(), Status> {
             parameter_id: id(2),
             keys: vec![0., 1.],
         }],
-        keyforms: [0., 1.]
+        columns: [0., 1.]
             .into_iter()
-            .map(|v| MeshKeyformSpec {
-                keys: vec![v],
-                positions: mesh()
-                    .base_positions
-                    .iter()
-                    .map(|p| Vec2::new(p.x + 10. * v, p.y))
-                    .collect(),
-                opacity: None,
-                multiply: None,
-                screen: None,
-                draw_order: None,
+            .map(|v| {
+                (
+                    mesh()
+                        .base_positions
+                        .iter()
+                        .map(|p| Vec2::new(p.x + 10. * v, p.y))
+                        .collect(),
+                    Default::default(),
+                    None,
+                )
             })
             .collect(),
     })?;
@@ -166,7 +165,7 @@ fn deleting_sample_keeps_other_stable_identities() {
     let b = session.snapshot().document().binding(&id(20)).unwrap();
     assert_eq!(b.axes[0].id, axis.id);
     assert_eq!(b.axes[0].samples[0].id, axis.samples[0].id);
-    assert_eq!(b.keyforms.len(), 1);
+    assert_eq!(b.columns.len(), 1);
 }
 
 #[test]

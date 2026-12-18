@@ -73,22 +73,19 @@ fn rectangle_with_texture(
                     parameter_id: id(904),
                     keys: vec![0., 1.],
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: mesh
-                            .base_positions
+                columns: vec![
+                    (mesh.base_positions.clone(), Default::default(), None),
+                    (
+                        mesh.base_positions
                             .iter()
                             .map(|p| Vec2::new(p.x + 10., p.y + 5.))
                             .collect(),
-                        ..Default::default()
-                    },
-                ],
+                        Default::default(),
+                        None,
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             })?;
             edit.create_parameter(Parameter {
                 id: id(906),

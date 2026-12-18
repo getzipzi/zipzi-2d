@@ -126,7 +126,10 @@ fn driver_remapping_is_atomic_and_preserves_sample_identity() {
     assert_eq!(new.axes[0].id, old.axes[0].id);
     assert_eq!(new.axes[0].samples[0].id, old.axes[0].samples[0].id);
     assert_eq!(new.axes[0].keys, vec![10., 20.]);
-    assert_eq!(new.keyforms[1].samples, old.keyforms[1].samples);
+    assert_eq!(
+        zipzi_core::function::GridLayout::new(&new.axes).sample_ids(1),
+        zipzi_core::function::GridLayout::new(&old.axes).sample_ids(1)
+    );
     roundtrip(&s);
 }
 
@@ -182,9 +185,7 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
         axis.id.clear();
         axis.samples.clear();
     }
-    for form in &mut numeric.keyforms {
-        form.samples.clear();
-    }
+
     let (_, receipt) = s
         .edit("numeric import adapter", |e| e.replace_binding(numeric))
         .unwrap();
@@ -259,9 +260,15 @@ fn keyform_setters_resolve_stable_combinations_after_axis_reorder() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    let mut form = source.keyforms[1].clone();
-    form.keys.clear();
-    form.appearance.opacity = 0.7;
+    let form = zipzi_sdk::MeshCellEdit {
+        samples: zipzi_core::function::GridLayout::new(&source.axes)
+            .sample_ids(1)
+            .unwrap(),
+        value: zipzi_core::MeshCellValue::Scalar {
+            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+            value: 0.7,
+        },
+    };
     op(
         &mut s,
         BINDING_ID,
@@ -269,7 +276,7 @@ fn keyform_setters_resolve_stable_combinations_after_axis_reorder() {
             axis_ids: source.axes.iter().rev().map(|a| a.id.clone()).collect(),
         },
     );
-    s.edit("stable pose", |e| e.set_mesh_keyform(BINDING_ID, form))
+    s.edit("stable pose", |e| e.set_mesh_cell(BINDING_ID, form))
         .unwrap();
     let after = s
         .snapshot()
@@ -277,14 +284,19 @@ fn keyform_setters_resolve_stable_combinations_after_axis_reorder() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    let f = after
-        .keyforms
-        .iter()
-        .find(|f| f.keys == vec![-1., 1.])
+    let layout = zipzi_core::function::GridLayout::new(&after.axes);
+    let i = (0..after.columns.len())
+        .find(|&i| {
+            layout
+                .coordinates(i)
+                .unwrap()
+                .map(|(_, s)| s.value)
+                .eq([-1., 1.])
+        })
         .unwrap();
-    assert_eq!(f.appearance.opacity, 0.7);
+    assert_eq!(after.columns.components[0].as_ref().unwrap()[i], 0.7);
     assert_eq!(
-        f.samples,
+        layout.sample_ids(i).unwrap(),
         vec![
             source.axes[1].samples[0].id.clone(),
             source.axes[0].samples[1].id.clone()
@@ -362,34 +374,38 @@ fn keyform_setter_rejects_duplicate_sample_coordinates() {
             axis: BindingAxis::new(id(1600), vec![-1., 1.]),
         },
     );
-    let f = s
-        .snapshot()
-        .document()
-        .binding(BINDING_ID)
-        .unwrap()
-        .keyforms[0]
-        .clone();
+    let b = s.snapshot().document().binding(BINDING_ID).unwrap();
+    let f = zipzi_sdk::MeshCellEdit {
+        samples: zipzi_core::function::GridLayout::new(&b.axes)
+            .sample_ids(0)
+            .unwrap(),
+        value: zipzi_core::MeshCellValue::Scalar {
+            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+            value: 0.25,
+        },
+    };
     let mut invalid = f.clone();
-    invalid.keys.clear();
+
     invalid.samples = vec![f.samples[0].clone(); 2];
-    invalid.appearance.opacity = 0.25;
+
     let before = s.read_snapshot().source;
-    assert!(crate::support::prepared(&s, |c| c.set_mesh_keyform(BINDING_ID, invalid)).is_err());
+    assert!(crate::support::prepared(&s, |c| c.set_mesh_cell(BINDING_ID, invalid)).is_err());
     assert_eq!(s.read_snapshot().source, before);
     let mut valid = f;
-    valid.keys.clear();
+
     valid.samples.reverse();
-    valid.appearance.opacity = 0.25;
-    let (_, p) = crate::support::prepared(&s, |c| c.set_mesh_keyform(BINDING_ID, valid)).unwrap();
+
+    let (_, p) = crate::support::prepared(&s, |c| c.set_mesh_cell(BINDING_ID, valid)).unwrap();
     s.publish(p).unwrap();
     assert_eq!(
         s.snapshot()
             .document()
             .binding(BINDING_ID)
             .unwrap()
-            .keyforms[0]
-            .appearance
-            .opacity,
+            .columns
+            .components[0]
+            .as_ref()
+            .unwrap()[0],
         0.25
     );
 }

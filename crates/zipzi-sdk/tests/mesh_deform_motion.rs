@@ -5,8 +5,8 @@ use zipzi_core::document::{
 };
 use zipzi_core::state::RecordDomain;
 use zipzi_core::{
-    BindingAxis, BindingAxisEditing, DrawableFrame, FrameEvaluator, MeshBinding, MeshKeyform,
-    Parameter, RotationPose, RotationTransform, Transform, TransformData, Vec2,
+    BindingAxis, BindingAxisEditing, DrawableFrame, FrameEvaluator, MeshBinding, Parameter,
+    RotationPose, RotationTransform, Transform, TransformData, Vec2,
 };
 use zipzi_sdk::{
     AuthoringSession, Commands, MotionCurveEdit, MotionKeyRef, ProjectIo, ResourceStore, Status,
@@ -206,21 +206,22 @@ fn transfer_weights_uses_parameter_defaults_for_both_meshes() {
             let keyforms = axis
                 .samples
                 .iter()
-                .map(|sample| MeshKeyform {
-                    samples: vec![sample.id.clone()],
-                    positions: mesh
-                        .base_positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + displacement * sample.value, p.y))
-                        .collect(),
-                    ..Default::default()
+                .map(|sample| {
+                    (
+                        mesh.base_positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + displacement * sample.value, p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect();
             c.create_binding(MeshBinding {
                 id: id(binding),
                 mesh_id: mesh.id.clone(),
                 axes: vec![axis],
-                keyforms,
+                columns: keyforms,
             })?;
         }
         Ok(())
@@ -864,21 +865,22 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
         let keyforms = axis
             .samples
             .iter()
-            .map(|sample| MeshKeyform {
-                samples: vec![sample.id.clone()],
-                positions: mesh
-                    .base_positions
-                    .iter()
-                    .map(|p| Vec2::new(p.x + 3. * sample.value, p.y))
-                    .collect(),
-                ..Default::default()
+            .map(|sample| {
+                (
+                    mesh.base_positions
+                        .iter()
+                        .map(|p| Vec2::new(p.x + 3. * sample.value, p.y))
+                        .collect(),
+                    Default::default(),
+                    None,
+                )
             })
             .collect();
         commands.create_binding(MeshBinding {
             id: id(32),
             mesh_id: mesh.id.clone(),
             axes: vec![axis],
-            keyforms,
+            columns: keyforms,
         })
     });
     let empty_skin = id(34);
@@ -1078,18 +1080,14 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
             .map(|sample| {
                 let mut positions = mesh.base_positions.clone();
                 positions[0].x += 3. * sample.value;
-                MeshKeyform {
-                    samples: vec![sample.id.clone()],
-                    positions,
-                    ..Default::default()
-                }
+                (positions, Default::default(), None)
             })
             .collect();
         commands.create_binding(MeshBinding {
             id: id(32),
             mesh_id: mesh.id.clone(),
             axes: vec![axis],
-            keyforms,
+            columns: keyforms,
         })?;
         commands.edit_motion(MotionEdit::Create {
             id: id(10),
@@ -1213,8 +1211,8 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     let skin = std::sync::Arc::make_mut(reordered.skinning.as_mut().unwrap());
     skin.vertices[0].influences.reverse();
     let mut keyforms = document.binding_for_mesh(&mesh.id).unwrap().clone();
-    for shape in &mut keyforms.keyforms {
-        shape.positions.rotate_left(1);
+    for row in keyforms.columns.position_rows_mut() {
+        row.rotate_left(1);
     }
     edit(&mut session, |commands| {
         commands.replace_mesh(reordered.clone())?;

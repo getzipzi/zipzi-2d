@@ -896,8 +896,11 @@ fn parts_panel_reverses_nested_render_ties_without_reversing_draw_order_values()
         d = prepare(&d, |builder| builder.create_mesh(mesh.clone()));
     }
     let mut binding = d.binding_for_mesh(MESH).unwrap().clone();
-    for (form, order) in binding.keyforms.iter_mut().zip([0., 5., 10.]) {
-        form.draw_order = Some(order);
+    for (form, order) in std::sync::Arc::make_mut(binding.columns.order.as_mut().unwrap())
+        .iter_mut()
+        .zip([0., 5., 10.])
+    {
+        *form = Some(order);
     }
     d = prepare(&d, |builder| builder.replace_binding(binding));
     d = prepare(&d, |builder| {

@@ -516,8 +516,11 @@ fn bound_generation_migrates_keyforms_blends_and_glue_atomically() -> anyhow::Re
         .document()
         .binding_for_mesh(&id(902))
         .unwrap();
-    assert!(binding.keyforms.iter().all(|f| f.positions.len() == 25));
-    assert_eq!(binding.keyforms[1].positions[12], Vec2::new(138., 133.));
+    assert!(binding.columns.position_rows().all(|p| p.len() == 25));
+    assert_eq!(
+        binding.columns.positions(1).unwrap()[12],
+        Vec2::new(138., 133.)
+    );
     let DeltaKeyforms::Mesh(forms) = &session
         .snapshot()
         .document()
@@ -2402,7 +2405,13 @@ fn manual_mesh_mixed_generation_preserves_glue_and_rejects_rebuild() -> anyhow::
         model.binding(&id(6)).unwrap().axes
     );
     assert_eq!(
-        model.binding(&id(6)).unwrap().keyforms[0].positions.len(),
+        model
+            .binding(&id(6))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()
+            .len(),
         model.mesh(&id(2)).unwrap().vertex_ids.len()
     );
     doc.undo()?;
@@ -2629,8 +2638,9 @@ fn manual_mesh_alpha_rebuild_transfers_bound_shapes_and_enforces_domain() -> any
             .document()
             .binding_for_mesh(&object.id)
             .unwrap()
-            .keyforms[1]
-            .positions
+            .columns
+            .positions(1)
+            .unwrap()
             .len(),
         count
     );
@@ -2943,18 +2953,10 @@ fn manual_mesh_model_glue_point_drag_inverts_mixed_pose_from_one_frozen_source()
             before.binding(&id(6)).unwrap().axes,
             after.binding(&id(6)).unwrap().axes
         );
-        for (a, b) in before
-            .binding(&id(6))
-            .unwrap()
-            .keyforms
-            .iter()
-            .zip(&after.binding(&id(6)).unwrap().keyforms)
-        {
-            assert_eq!(
-                (&a.keys, &a.samples, a.appearance, a.draw_order),
-                (&b.keys, &b.samples, b.appearance, b.draw_order)
-            );
-        }
+        let a = &before.binding(&id(6)).unwrap().columns;
+        let b = &after.binding(&id(6)).unwrap().columns;
+        assert_eq!(a.components, b.components);
+        assert_eq!(a.order, b.order);
         assert_eq!(
             editor.document().unwrap().history_lengths(),
             (history.0 + 1, 0)
@@ -2973,15 +2975,10 @@ fn manual_mesh_model_glue_point_drag_inverts_mixed_pose_from_one_frozen_source()
     }
     assert_eq!(final_models[0].mesh(&id(2)), final_models[1].mesh(&id(2)));
     // Each independently installed fixture owns fresh sample identities.
-    for (a, b) in final_models[0]
-        .binding(&id(6))
-        .unwrap()
-        .keyforms
-        .iter()
-        .zip(&final_models[1].binding(&id(6)).unwrap().keyforms)
-    {
-        assert_eq!(a.positions, b.positions);
-    }
+    assert_eq!(
+        final_models[0].binding(&id(6)).unwrap().columns,
+        final_models[1].binding(&id(6)).unwrap().columns
+    );
     for n in [12, 22] {
         let DeltaKeyforms::Mesh(a) = &final_models[0].blend_binding(&id(n)).unwrap().keyforms
         else {
@@ -3024,7 +3021,13 @@ fn manual_mesh_model_insertion_maps_displayed_pose_back_to_uv() -> anyhow::Resul
         assert_eq!(before.glue(&id(n)), after.glue(&id(n)));
     }
     assert_eq!(
-        after.binding(&id(6)).unwrap().keyforms[1].positions.len(),
+        after
+            .binding(&id(6))
+            .unwrap()
+            .columns
+            .positions(1)
+            .unwrap()
+            .len(),
         6
     );
     for n in [12, 22] {

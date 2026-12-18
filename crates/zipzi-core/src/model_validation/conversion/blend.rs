@@ -679,17 +679,24 @@ impl Model<'_> {
                             w.mesh_bindings.push(old.clone());
                             w.mesh_bindings.len() - 1
                         });
-                    for f in &mut w.mesh_bindings[i].keyforms {
+                    let columns = &mut w.mesh_bindings[i].columns;
+                    for slot in 0..columns.len() {
                         control.checkpoint()?;
-                        order_shift(f.draw_order.unwrap_or(previous_order), order)?;
-                        positions(&mut f.positions);
-                        f.appearance.opacity += offset[n * 2];
-                        for c in 0..3 {
-                            f.appearance.multiply[c] += offset[n * 2 + 2 + c];
-                            f.appearance.screen[c] += offset[n * 2 + 5 + c];
+                        order_shift(columns.draw_order(slot).unwrap_or(previous_order), order)?;
+                        if let Some(row) = columns.positions_mut(slot) {
+                            positions(row)
                         }
-                        if let Some(o) = &mut f.draw_order {
-                            *o += order;
+                        let mut a = columns.appearance(slot, Default::default());
+                        a.opacity += offset[n * 2];
+                        for c in 0..3 {
+                            a.multiply[c] += offset[n * 2 + 2 + c];
+                            a.screen[c] += offset[n * 2 + 5 + c];
+                        }
+                        columns.set_appearance(slot, a);
+                        if let Some(z) = &mut columns.order {
+                            if let Some(o) = &mut std::sync::Arc::make_mut(z)[slot] {
+                                *o += order
+                            }
                         }
                     }
                 }

@@ -2,8 +2,7 @@
 use std::fs;
 use std::path::Path;
 use zipzi_core::{
-    BindingAxis, Canvas, Document, ImageAsset, ImageContent, Mesh, MeshBinding, MeshKeyform,
-    Parameter, Vec2,
+    BindingAxis, Canvas, Document, ImageAsset, ImageContent, Mesh, MeshBinding, Parameter, Vec2,
 };
 use zipzi_project::{content_sha256, encode_project};
 
@@ -103,16 +102,17 @@ fn geometry(document: &mut Document) -> super::Result<()> {
                         keys: vec![-1., 0., 1.],
                         ..Default::default()
                     }],
-                    keyforms: [-1., 0., 1.]
+                    columns: [-1., 0., 1.]
                         .iter()
-                        .map(|&key| MeshKeyform {
-                            keys: vec![key],
-                            positions: mesh
-                                .base_positions
-                                .iter()
-                                .map(|p| Vec2::new(p.x + key, p.y))
-                                .collect(),
-                            ..Default::default()
+                        .map(|&key| {
+                            (
+                                mesh.base_positions
+                                    .iter()
+                                    .map(|p| Vec2::new(p.x + key, p.y))
+                                    .collect(),
+                                Default::default(),
+                                None,
+                            )
                         })
                         .collect(),
                     ..Default::default()

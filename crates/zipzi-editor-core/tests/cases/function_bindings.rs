@@ -185,7 +185,7 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     assert_eq!(forms[1].positions[12], zipzi_core::Vec2::new(2., 3.));
     let ordinary = after.binding_for_mesh(&target.id).unwrap();
     assert_eq!(
-        ordinary.keyforms[1].positions[12],
+        ordinary.columns.positions(1).unwrap()[12],
         zipzi_core::Vec2::new(138., 133.)
     );
     assert_eq!(after.glue(&id(910)).unwrap().pairs[0].vertex_a, Some(0));

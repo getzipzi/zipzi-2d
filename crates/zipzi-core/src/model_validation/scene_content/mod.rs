@@ -176,7 +176,7 @@ impl Model<'_> {
     fn content_growth(&self, edit: &SceneContentEdit) -> Result<(usize, usize), Status> {
         use SceneContentEdit as E;
         let shapes = |id: &str| {
-            1 + self.binding_for_mesh(id).map_or(0, |b| b.keyforms.len())
+            1 + self.binding_for_mesh(id).map_or(0, |b| b.columns.len())
                 + self.binding_for_scene(id).map_or(0, |b| b.track.len())
                 + self
                     .iter_blend_bindings_for_target(id)

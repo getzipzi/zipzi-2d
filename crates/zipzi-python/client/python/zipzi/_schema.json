@@ -4357,23 +4357,6 @@
           "fields": [
             {
               "doc": "",
-              "name": "value",
-              "rust_name": "value",
-              "shape": {
-                "kind": "ref",
-                "name": "MeshBinding"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "put_binding",
-          "rust_name": "PutBinding"
-        },
-        {
-          "fields": [
-            {
-              "doc": "",
               "name": "binding",
               "rust_name": "binding",
               "shape": {
@@ -4387,14 +4370,14 @@
               "rust_name": "value",
               "shape": {
                 "kind": "ref",
-                "name": "MeshKeyformSpec"
+                "name": "MeshCellEdit"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "mesh_keyform",
-          "rust_name": "MeshKeyform"
+          "name": "mesh_cell",
+          "rust_name": "MeshCell"
         },
         {
           "fields": [
@@ -13509,59 +13492,6 @@
         }
       ]
     },
-    "MeshBinding": {
-      "doc": "Ordinary parameter grid that drives mesh shapes and appearance.",
-      "fields": [
-        {
-          "doc": "Stable document object ID used by references; it is distinct from the exported runtime_id.",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Stable ID of the target mesh in this document.",
-          "name": "mesh_id",
-          "rust_name": "mesh_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Ordered parameter axes; keyform coordinates follow this order and samples retain their\nown identities.",
-          "name": "axes",
-          "rust_name": "axes",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "BindingAxis"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "One shape per Cartesian combination of active axis samples, with the first axis varying\nfastest. Empty when no axis is active; the mesh base shape is then used.",
-          "name": "keyforms",
-          "rust_name": "keyforms",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "MeshKeyform"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::MeshBinding",
-      "transparent": false,
-      "tuple": false
-    },
     "MeshBindingAxisSpec": {
       "doc": "One driving parameter and its ordered sample coordinates for a new ordinary mesh binding.",
       "fields": [
@@ -13618,15 +13548,12 @@
           "skip": false
         },
         {
-          "doc": "For driven axes, supply exactly one shape per Cartesian key combination; input order\nis normalized with the first axis varying fastest. With no active axes this must be empty.",
-          "name": "keyforms",
-          "rust_name": "keyforms",
+          "doc": "Supply columns in first-axis-fastest order. Each present column covers the full grid.",
+          "name": "columns",
+          "rust_name": "columns",
           "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "MeshKeyformSpec"
-            },
-            "kind": "sequence"
+            "kind": "ref",
+            "name": "MeshSamples"
           },
           "skip": false
         },
@@ -13871,6 +13798,111 @@
           "form": "unit",
           "name": "update",
           "rust_name": "Update"
+        }
+      ]
+    },
+    "MeshCellEdit": {
+      "doc": "A write to one member column at stable active-axis sample IDs.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "samples",
+          "rust_name": "samples",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "value",
+          "rust_name": "value",
+          "shape": {
+            "kind": "ref",
+            "name": "MeshCellValue"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::MeshCellEdit",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshCellValue": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::model::MeshCellValue",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "positions",
+              "rust_name": "positions",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "Vec2"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "positions",
+          "rust_name": "Positions"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshAppearanceChannel"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "scalar",
+          "rust_name": "Scalar"
+        },
+        {
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "order",
+          "rust_name": "Order"
         }
       ]
     },
@@ -14141,168 +14173,6 @@
       "transparent": false,
       "tuple": false
     },
-    "MeshKeyform": {
-      "doc": "Ordinary mesh shape at a combination of binding sample identities; positions are absolute.",
-      "fields": [
-        {
-          "doc": "Import-only numeric coordinates; canonical documents derive these from samples.",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "kind": "opaque",
-            "name": "__skipped"
-          },
-          "skip": true
-        },
-        {
-          "default": [],
-          "doc": "Stable sample IDs, one per active binding axis in axis order; not numeric sample\ncoordinates.",
-          "name": "samples",
-          "rust_name": "samples",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Absolute mesh-local shape positions in target mesh vertex order; not displacement vectors.",
-          "name": "positions",
-          "rust_name": "positions",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "Vec2"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Opacity and multiply/screen color factors for this object or shape.",
-          "name": "appearance",
-          "rust_name": "appearance",
-          "shape": {
-            "kind": "ref",
-            "name": "Appearance"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional keyform drawing-order coordinate; None lets native evaluation use its\nunoverridden order.",
-          "name": "draw_order",
-          "rust_name": "draw_order",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::MeshKeyform",
-      "transparent": false,
-      "tuple": false
-    },
-    "MeshKeyformSpec": {
-      "doc": "An ordinary mesh shape at one combination of parameter coordinates, using absolute vertex positions.",
-      "fields": [
-        {
-          "doc": "One actual parameter sample value per binding axis, in axis order; each must match a\ndeclared axis sample.",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Absolute mesh-local positions, one per target mesh vertex in vertex_ids order; not\ndisplacement vectors.",
-          "name": "positions",
-          "rust_name": "positions",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "Vec2"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional finite nonnegative opacity factor; None uses the native neutral default 1.\nValues above 1 are retained for import roundtrips.",
-          "name": "opacity",
-          "rust_name": "opacity",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional RGB multiply factors; None uses neutral (1, 1, 1).",
-          "name": "multiply",
-          "rust_name": "multiply",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "f32"
-              },
-              "kind": "array",
-              "length": 3
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional RGB screen factors; None uses neutral (0, 0, 0).",
-          "name": "screen",
-          "rust_name": "screen",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "f32"
-              },
-              "kind": "array",
-              "length": 3
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional keyform drawing-order coordinate; None leaves the order unspecified for native\nevaluation.",
-          "name": "draw_order",
-          "rust_name": "draw_order",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::authoring::MeshKeyformSpec",
-      "transparent": false,
-      "tuple": false
-    },
     "MeshMeshing": {
       "doc": "A canonical counterclockwise outer boundary and the internal edges retained by remeshing.",
       "fields": [
@@ -14383,6 +14253,85 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::kernel_commands::MeshPoseDisplacement",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshSamples": {
+      "doc": "Ordinary columns in first-active-axis-fastest order. A missing column\nbelongs to another source. An absent order within a column uses base order.",
+      "fields": [
+        {
+          "default": null,
+          "doc": "",
+          "name": "positions",
+          "rust_name": "positions",
+          "shape": {
+            "item": {
+              "item": {
+                "item": {
+                  "item": {
+                    "item": {
+                      "kind": "ref",
+                      "name": "Vec2"
+                    },
+                    "kind": "sequence"
+                  },
+                  "kind": "shared"
+                },
+                "kind": "sequence"
+              },
+              "kind": "shared"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Opacity, Multiply RGB and Screen RGB, in MeshAppearanceChannel order.",
+          "name": "components",
+          "rust_name": "components",
+          "shape": {
+            "item": {
+              "item": {
+                "item": {
+                  "item": {
+                    "kind": "f32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "kind": "optional"
+            },
+            "kind": "array",
+            "length": 7
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "order",
+          "rust_name": "order",
+          "shape": {
+            "item": {
+              "item": {
+                "item": {
+                  "item": {
+                    "kind": "f32"
+                  },
+                  "kind": "optional"
+                },
+                "kind": "sequence"
+              },
+              "kind": "shared"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::model::MeshSamples",
       "transparent": false,
       "tuple": false
     },

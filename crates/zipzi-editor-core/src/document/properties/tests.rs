@@ -385,13 +385,9 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
                     parameter.clone(),
                     vec![0., 1.],
                 )],
-                keyforms: [0., 1.]
+                columns: [0., 1.]
                     .into_iter()
-                    .map(|key| zipzi_core::MeshKeyform {
-                        keys: vec![key],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    })
+                    .map(|_| (positions.clone(), Default::default(), None))
                     .collect(),
             })?;
         }
@@ -400,7 +396,7 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     doc.invalidate_projection(true);
     assert!(matches!(
         doc.property_scope(&object),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     let retained = doc.session.read_snapshot();
     for preview in [false, true] {
@@ -449,9 +445,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         }
         assert_eq!(doc.session.history_lengths().0, history + 1);
         assert_eq!(
-            doc.session.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            doc.session
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             0.4
         );
         assert_eq!(
@@ -468,9 +469,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
             retained.document().binding(&peer_binding)
         );
         assert_eq!(
-            retained.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            retained
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             1.
         );
         assert_eq!(old_view.object_details_json(&object).unwrap(), old_payload);
@@ -495,9 +501,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         );
         doc.undo()?;
         assert_eq!(
-            doc.session.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            doc.session
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             1.
         );
         assert_eq!(

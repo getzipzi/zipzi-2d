@@ -75,15 +75,9 @@ fn fixture() -> AuthoringSession {
                     parameter_id: id(3),
                     keys: vec![0., 1.],
                 }],
-                keyforms: [0., 1.]
+                columns: [0., 1.]
                     .into_iter()
-                    .map(|v| MeshKeyform {
-                        keys: vec![v],
-                        samples: vec![],
-                        positions: positions.clone(),
-                        appearance: Appearance::default(),
-                        draw_order: None,
-                    })
+                    .map(|_| (positions.clone(), Appearance::default(), None))
                     .collect(),
             })?;
         }

@@ -1,8 +1,6 @@
 use super::common::*;
 use zipzi_animation::MotionPreview;
-use zipzi_core::{
-    evaluate_frame, BindingAxis, DrawableFrame, Mesh, MeshBinding, MeshKeyform, Vec2,
-};
+use zipzi_core::{evaluate_frame, BindingAxis, DrawableFrame, Mesh, MeshBinding, Vec2};
 
 #[test]
 fn cached_seek_matches_cold_replay_for_complete_runtime_state() {
@@ -124,15 +122,17 @@ fn geometry_workspace_preserves_owned_frames_and_shared_reads() {
                 parameter_id: PARAM.into(),
                 keys: vec![0., 1.],
             }],
-            keyforms: [0., 1.]
+            columns: [0., 1.]
                 .into_iter()
-                .map(|key| MeshKeyform {
-                    keys: vec![key],
-                    positions: positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + key * 20., p.y))
-                        .collect(),
-                    ..Default::default()
+                .map(|key| {
+                    (
+                        positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + key * 20., p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })

@@ -2,24 +2,20 @@ use zipzi_core::{ModelSetup, Parameter, PreviewValues, Vec2};
 
 use zipzi_sdk::{
     AuthoringSession, MeshBindingAxisSpec, MeshBindingCreateSpec, MeshCreateSpec, MeshGeometry,
-    MeshKeyformSpec,
 };
 fn id(n: u32) -> String {
     format!("79700000-0000-4000-8000-{n:012x}")
 }
-fn keyform(value: f32, shift: f32) -> MeshKeyformSpec {
-    MeshKeyformSpec {
-        keys: vec![value],
-        positions: vec![
+fn keyform(shift: f32) -> (Vec<Vec2>, zipzi_core::Appearance, Option<f32>) {
+    (
+        vec![
             Vec2::new(shift, 0.),
             Vec2::new(shift + 1., 0.),
             Vec2::new(shift, 1.),
         ],
-        opacity: None,
-        multiply: None,
-        screen: None,
-        draw_order: None,
-    }
+        Default::default(),
+        None,
+    )
 }
 fn spec() -> MeshBindingCreateSpec {
     MeshBindingCreateSpec {
@@ -28,7 +24,7 @@ fn spec() -> MeshBindingCreateSpec {
             parameter_id: id(3),
             keys: vec![0., 1.],
         }],
-        keyforms: vec![keyform(0., 0.), keyform(1., 10.)],
+        columns: vec![keyform(0.), keyform(10.)].into_iter().collect(),
         id: None,
     }
 }
@@ -57,7 +53,7 @@ fn setup() -> (AuthoringSession, zipzi_sdk::Draft) {
                 texture_asset_id: String::new(),
                 geometry: MeshGeometry {
                     vertex_ids: vec![42, 7, 99],
-                    positions: keyform(0., 0.).positions,
+                    positions: keyform(0.).0,
                     uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
                     triangles: vec![[42, 7, 99]],
                     meshing: None,
@@ -78,13 +74,29 @@ fn numeric_specs_allocate_canonical_identities_and_interpolate_without_preview()
         .unwrap();
     uuid::Uuid::parse_str(&id).unwrap();
     let binding = e.document().unwrap().binding(&id).unwrap().clone();
-    assert_eq!(binding.keyforms[0].appearance, Default::default());
     assert_eq!(
-        binding.keyforms[0].samples,
+        binding.columns.appearance(0, Default::default()),
+        Default::default()
+    );
+    assert_eq!(
+        zipzi_core::function::GridLayout::new(&binding.axes)
+            .sample_ids(0)
+            .unwrap(),
         [binding.axes[0].samples[0].id.clone()]
     );
     e.batch(e.source(), |c| {
-        c.set_mesh_keyform_spec(&id, keyform(1., 20.))
+        let samples = vec![c.read_document()?.binding(&id).unwrap().axes[0].samples[1]
+            .id
+            .clone()];
+        c.set_mesh_cell(
+            &id,
+            zipzi_sdk::MeshCellEdit {
+                samples,
+                value: zipzi_core::MeshCellValue::Positions {
+                    positions: keyform(20.).0,
+                },
+            },
+        )
     })
     .unwrap();
     assert_eq!(
@@ -117,11 +129,22 @@ fn caught_invalid_grid_or_keyform_failure_cannot_publish_partial_creation() {
         if invalid_grid {
             assert!(created.is_err());
         } else {
-            let mut bad = keyform(1., 10.);
-            bad.positions.pop();
+            let mut bad = keyform(10.);
+            bad.0.pop();
             assert!(e
-                .batch(e.source(), |c| c
-                    .set_mesh_keyform_spec(&created.unwrap(), bad))
+                .batch(e.source(), |c| {
+                    let id = created.unwrap();
+                    let samples = vec![c.read_document()?.binding(&id).unwrap().axes[0].samples[1]
+                        .id
+                        .clone()];
+                    c.set_mesh_cell(
+                        &id,
+                        zipzi_sdk::MeshCellEdit {
+                            samples,
+                            value: zipzi_core::MeshCellValue::Positions { positions: bad.0 },
+                        },
+                    )
+                })
                 .is_err());
         }
         assert!(e.prepare("failed binding").is_err());

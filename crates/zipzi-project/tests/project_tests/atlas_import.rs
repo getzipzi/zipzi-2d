@@ -95,15 +95,16 @@ fn fixture(tmp: &TestDirectory) -> (DocumentState, Vec<u8>, TextureData) {
                 keys: vec![-1., 1.],
                 ..Default::default()
             }],
-            keyforms: [-1., 1.]
+            columns: [-1., 1.]
                 .into_iter()
-                .map(|key| zipzi_core::MeshKeyform {
-                    keys: vec![key],
-                    positions: base
-                        .iter()
-                        .map(|p| Vec2::new(p.x + key * p.y * 0.2, p.y))
-                        .collect(),
-                    ..Default::default()
+                .map(|key| {
+                    (
+                        base.iter()
+                            .map(|p| Vec2::new(p.x + key * p.y * 0.2, p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
             ..Default::default()

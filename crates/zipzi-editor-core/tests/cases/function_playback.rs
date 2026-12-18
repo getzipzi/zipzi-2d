@@ -50,7 +50,19 @@ fn pending_request_never_explains_an_older_frame() -> anyhow::Result<()> {
     let (mut e, _dir, mesh) = open()?;
     let static_rows = e.function_contributions(&mesh)?;
     assert!(static_rows.iter().all(|r| r.after.is_none()));
-    assert_eq!(static_rows.len(), 5);
+    // The domain and the other four upstream sources remain visible.
+    // Each ordinary member also has its own address, even before playback.
+    let members = static_rows
+        .iter()
+        .filter_map(|r| {
+            let source = &r.route.as_ref()?.source;
+            (source.kind == K::Shape)
+                .then_some(source.property.as_ref()?)
+                .filter(|key| key.object() == Some(mesh.id.as_str()))
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(members.len(), 9);
+    assert_eq!(static_rows.len() - members.len(), 5);
     let id = start(&mut e, &mesh)?;
     let shown = present(&mut e)?;
     let rows = e.function_contributions(&mesh)?;

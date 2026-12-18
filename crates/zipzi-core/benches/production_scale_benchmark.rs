@@ -10,8 +10,8 @@ use zipzi_core::state::DocumentState;
 use zipzi_core::{RotationTransform, TransformData, WarpTransform};
 
 use zipzi_core::{
-    BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, MeshKeyform, Parameter,
-    Part, RotationPose, Transform, Vec2, VertexId,
+    BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, Parameter, Part,
+    RotationPose, Transform, Vec2, VertexId,
 };
 
 fn make_id(kind: u32, n: u32) -> String {
@@ -240,6 +240,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
 
         // Multi-axis 2D keyforms on mesh (Params 0 and 1)
         if m % 2 == 0 {
+            let mut cells = Vec::new();
             let mut mb = MeshBinding {
                 id: make_id(0x0007, m + 1),
                 mesh_id: mesh_id.clone(),
@@ -257,23 +258,20 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
                         keys: vec![-1.0, 1.0],
                     },
                 ],
-                keyforms: Vec::new(),
+                columns: zipzi_core::MeshSamples::full(),
             };
 
             for &y in &[-1.0f32, 1.0] {
                 for &x in &[-1.0f32, 0.0, 1.0] {
-                    let mut kf = MeshKeyform {
-                        keys: vec![x, y],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    };
-                    for p in &mut kf.positions {
+                    let mut kf = (mesh.base_positions.clone(), Default::default(), None);
+                    for p in &mut kf.0 {
                         p.x += x * 8.0;
                         p.y += y * 6.0;
                     }
-                    mb.keyforms.push(kf);
+                    cells.push(kf);
                 }
             }
+            mb.columns = cells.into_iter().collect();
             doc.create_binding(mb).unwrap();
         }
     }

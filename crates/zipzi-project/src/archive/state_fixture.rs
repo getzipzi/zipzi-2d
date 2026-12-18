@@ -112,18 +112,12 @@ pub(super) fn owned() -> OwnedDocument {
         id: id(8),
         mesh_id: id(6),
         axes: vec![BindingAxis::new(id(4), vec![0., 1.])],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![0.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-        ],
+        columns: vec![
+            (mesh(6).base_positions, Default::default(), None),
+            (mesh(6).base_positions, Default::default(), None),
+        ]
+        .into_iter()
+        .collect(),
     });
     input.scene_bindings.push(SceneBinding {
         id: id(9),

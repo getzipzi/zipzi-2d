@@ -50,10 +50,7 @@ impl DocumentBuilder {
                 };
                 if old.mesh_id != new.mesh_id
                     || old.axes != new.axes
-                    || old.keyforms.len() != new.keyforms.len()
-                    || !old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
-                        a.keys == b.keys && a.samples == b.samples && a.positions == b.positions
-                    })
+                    || old.columns.positions != new.columns.positions
                 {
                     return Ok(None);
                 }
@@ -342,12 +339,7 @@ impl DocumentBuilder {
                         if old.id != new.id
                             || old.mesh_id != new.mesh_id
                             || old.axes != new.axes
-                            || old.keyforms.len() != new.keyforms.len()
-                            || !old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
-                                a.keys == b.keys
-                                    && a.samples == b.samples
-                                    && a.draw_order == b.draw_order
-                            })
+                            || old.columns.order != new.columns.order
                         {
                             return Ok(false);
                         }

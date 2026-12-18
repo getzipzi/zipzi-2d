@@ -211,21 +211,19 @@ fn fixture_with_setup(
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: positions
+                columns: vec![
+                    (positions.clone(), Default::default(), None),
+                    (
+                        positions
                             .iter()
                             .map(|p| Vec2::new(p.x + 20., p.y))
                             .collect(),
-                        ..Default::default()
-                    },
-                ],
+                        Default::default(),
+                        None,
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             })?;
             crate::test_sdk::insert_blend_table(
                 e,
@@ -660,17 +658,23 @@ fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<
             assert_eq!(doc.model().blend_binding(&b.id), Some(b));
         }
         assert_eq!(
-            doc.model().binding(&id(9)).unwrap().keyforms[1],
-            ordinary.keyforms[1]
+            doc.model().binding(&id(9)).unwrap().columns.positions(1),
+            ordinary.columns.positions(1)
         );
         doc.finish_edit()?;
         assert_eq!(doc.history_lengths(), (1, 0));
         doc.undo()?;
         assert_eq!(doc.model().binding(&id(9)), Some(&ordinary));
         doc.redo()?;
-        let moved = doc.model().binding(&id(9)).unwrap().keyforms[0].positions[0];
-        close(moved.x, ordinary.keyforms[0].positions[0].x + 20.);
-        close(moved.y, ordinary.keyforms[0].positions[0].y + 8.);
+        let moved = doc
+            .model()
+            .binding(&id(9))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()[0];
+        close(moved.x, ordinary.columns.positions(0).unwrap()[0].x + 20.);
+        close(moved.y, ordinary.columns.positions(0).unwrap()[0].y + 8.);
         // The ordinary destination still has to be an actual stored form.
         doc.set_preview_parameter(&id(4), 0.35)?;
         let off_key = capture_scene(&mut doc)?;

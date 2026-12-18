@@ -2,6 +2,64 @@
 //! binding and motion APIs. Publish both sides in the same frozen snapshot.
 use super::*;
 
+fn check_group_writes(
+    program: &FunctionProgram,
+    readers: &OutputReaders<'_>,
+    old: &MeshFunction,
+    new: &MeshFunction,
+) -> Result<(), Status> {
+    let id = &old.call.function_id;
+    let layout = old.definition.axes != new.definition.axes;
+    let shared = || Status::error("SHARED_FUNCTION_SOURCE", id);
+    if layout
+        && !readers.private_to(
+            id,
+            SampleTable::DOMAIN,
+            CHARACTER_INSTANCE,
+            &old.application.id,
+        )
+    {
+        return Err(shared());
+    }
+    let Target::MeshDomain { mesh_id } = &old.application.target else {
+        unreachable!()
+    };
+    let root = &program.instances()[CHARACTER_INSTANCE];
+    for (e, app) in old.ports.edges(&old.application.id, mesh_id) {
+        let port = &e.output_id;
+        let Some(next) = new.definition.outputs.get(port) else {
+            continue;
+        };
+        if !layout && old.definition.outputs.get(port) == Some(next) {
+            continue;
+        }
+        let uses = readers.consumers(id, Some(port));
+        let [Reader::Application {
+            instance: CHARACTER_INSTANCE,
+            application,
+        }] = uses.as_slice()
+        else {
+            return Err(shared());
+        };
+        if !readers.private_to(id, port, CHARACTER_INSTANCE, application)
+            || !root
+                .applications
+                .iter()
+                .any(|a| a.id == *application && a.target == app.target)
+        {
+            return Err(shared());
+        }
+    }
+    if layout
+        && old.definition.outputs.keys().any(|port| {
+            !old.ports.0.values().any(|p| p == port) && !readers.direct(id, port).is_empty()
+        })
+    {
+        return Err(shared());
+    }
+    Ok(())
+}
+
 impl Content {
     pub(in crate::state) fn sync_function_inputs(
         &mut self,
@@ -11,13 +69,26 @@ impl Content {
         if self.function_wiring.roots.is_empty() {
             return Ok(());
         }
+        let mut readers = None;
         for write in &writes.records {
             if write.change != RecordChange::Replaced {
                 continue;
             }
             let id = &write.id;
             let changed = match write.domain {
-                RecordDomain::Binding => self.sync_projected_grid(base, id)?,
+                RecordDomain::Binding => {
+                    // Canonical groups alone cannot share. A graph with additional
+                    // edges can consume a single port or the whole layout.
+                    if let (Some(program), Some(old), Some(new)) = (
+                        base.function_program(),
+                        base.mesh_shape(id),
+                        self.bindings.get(id).and_then(FunctionRecord::source),
+                    ) {
+                        let index = readers.get_or_insert_with(|| program.output_readers());
+                        check_group_writes(program, index, old, new)?;
+                    }
+                    self.sync_projected_grid(base, id)?
+                }
                 RecordDomain::Motion => self.sync_motion_time(base, id),
                 _ => false,
             };

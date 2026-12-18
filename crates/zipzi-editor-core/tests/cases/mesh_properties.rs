@@ -332,7 +332,7 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
         .clone();
     assert!(matches!(
         editor.document().unwrap().property_scope(&object),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     for (spec, value) in [
         (fields::OPACITY, PropertyValue::Float(0.4)),

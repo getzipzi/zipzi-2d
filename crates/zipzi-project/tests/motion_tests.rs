@@ -615,7 +615,7 @@ fn event_only_motion_reports_native_payload_before_asset_resolution() {
 fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
     use std::{fs, path::PathBuf, process::Command};
     use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
-    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform};
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding};
     let uid = || uuid::Uuid::new_v4().to_string();
     let base = document();
     let asset = uid();
@@ -650,15 +650,16 @@ fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
             id: uid(),
             mesh_id: target.clone(),
             axes: vec![axis.clone()],
-            keyforms: axis
+            columns: axis
                 .samples
                 .iter()
                 .zip([(0., 0.), (12., 50.), (0., 100.)])
-                .map(|(s, (x, order))| MeshKeyform {
-                    samples: vec![s.id.clone()],
-                    positions: p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
-                    draw_order: Some(order),
-                    ..Default::default()
+                .map(|(_, (x, order))| {
+                    (
+                        p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
+                        Default::default(),
+                        Some(order),
+                    )
                 })
                 .collect(),
         })

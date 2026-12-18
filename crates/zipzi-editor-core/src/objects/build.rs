@@ -245,7 +245,18 @@ impl ObjectIndex {
                     reference: ObjectRef::new(K::MeshBinding, id),
                     target: ObjectRef::new(K::Mesh, &x.mesh_id),
                     axes: x.axes.clone().into(),
-                    points: x.keyforms.iter().map(|f| f.keys.clone()).collect(),
+                    points: {
+                        let layout = zipzi_core::function::GridLayout::new(&x.axes);
+                        (0..layout.row_count().unwrap())
+                            .map(|i| {
+                                layout
+                                    .coordinates(i)
+                                    .unwrap()
+                                    .map(|(_, s)| s.value)
+                                    .collect()
+                            })
+                            .collect()
+                    },
                     blend: false,
                 });
             }

@@ -221,8 +221,8 @@ impl Model<'_> {
                     add(p);
                 }
                 if let Some(binding) = self.binding_for_mesh(id) {
-                    for form in &binding.keyforms {
-                        for &p in &form.positions {
+                    for points in binding.columns.position_rows() {
+                        for &p in points {
                             add(p);
                         }
                     }

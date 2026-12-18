@@ -323,18 +323,12 @@ mod tests {
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                ],
+                columns: vec![
+                    (positions.clone(), Default::default(), None),
+                    (positions.clone(), Default::default(), None),
+                ]
+                .into_iter()
+                .collect(),
             })?;
             Ok(())
         })?;

@@ -5,7 +5,7 @@ use zipzi_core::types::{
     Appearance, BindingAxis, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
     BlendShapeTargetKind, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform,
     DeltaPartKeyform, DeltaRotationKeyform, DeltaWarpKeyform, Glue, GlueVertexPair, MeshBinding,
-    MeshKeyform, Offscreen, OffscreenKeyform, SceneBinding, Status, TransformKind, Vec2,
+    Offscreen, OffscreenKeyform, SceneBinding, Status, TransformKind, Vec2,
 };
 use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
 
@@ -423,23 +423,39 @@ pub(super) fn decode_wire<
     }
     input.assets = asset_records(&doc.assets)?;
     for b in doc.bindings {
-        let axes = b.axes.into_iter().map(BindingAxis::from).collect();
-        let keyforms = b
-            .keyforms
+        let axes: Vec<_> = b.axes.into_iter().map(BindingAxis::from).collect();
+        let layout = zipzi_core::function::GridLayout::new(&axes);
+        if layout.row_count()? != b.keyforms.len() {
+            return Err(Status::error("INCOMPLETE_KEYFORMS", &b.id));
+        }
+        let mut rows: Vec<_> = (0..b.keyforms.len()).map(|_| None).collect();
+        for f in b.keyforms {
+            let slot = layout
+                .column_slot(&f.samples)
+                .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", &b.id))?;
+            if rows[slot].replace(f).is_some() {
+                return Err(Status::error("DUPLICATE_KEYFORM", &b.id));
+            }
+        }
+        let columns = rows
             .into_iter()
-            .map(|f| MeshKeyform {
-                samples: f.samples,
-                keys: vec![],
-                positions: f.positions.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
-                appearance: f.appearance.map(Appearance::from).unwrap_or_default(),
-                draw_order: f.draw_order,
+            .flatten()
+            .map(|f| {
+                (
+                    f.positions
+                        .into_iter()
+                        .map(|p| Vec2::new(p[0], p[1]))
+                        .collect(),
+                    f.appearance.map(Appearance::from).unwrap_or_default(),
+                    f.draw_order,
+                )
             })
             .collect();
         input.bindings.push(MeshBinding {
             id: b.id,
             mesh_id: b.mesh_id,
             axes,
-            keyforms,
+            columns,
         });
     }
 

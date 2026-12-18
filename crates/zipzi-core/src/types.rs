@@ -64,7 +64,9 @@ impl BindingAxisEditing for BindingAxis {
         self.keys = values;
     }
 }
-pub use zipzi_contract::model::{MeshBinding, MeshKeyform, Offscreen, OffscreenKeyform};
+pub use zipzi_contract::model::{
+    MeshBinding, MeshCellValue, MeshSamples, Offscreen, OffscreenKeyform,
+};
 
 /// Immutable inputs to compositing. The scene owns metadata and masks, while
 /// the mapped appearance function owns its selection table and samples.

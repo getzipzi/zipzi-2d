@@ -190,19 +190,18 @@ pub(crate) fn keyform<'a>(
     model: &'a zipzi_core::state::DocumentState,
     id: &str,
     scope: &PropertyScope,
-) -> Result<Option<(&'a str, &'a zipzi_core::MeshKeyform)>> {
-    let PropertyScope::MeshKeyform { binding, samples } = scope else {
+) -> Result<Option<(&'a zipzi_core::MeshBinding, usize)>> {
+    let PropertyScope::MeshCell { binding, samples } = scope else {
         return Ok(None);
     };
     let b = model
         .binding_for_mesh(id)
         .filter(|b| b.id == *binding)
         .ok_or_else(|| anyhow::anyhow!("Mesh binding changed"))?;
-    let form = zipzi_core::function::GridLayout::new(&b.axes)
-        .sample_slot(samples, &b.keyforms)
-        .and_then(|slot| b.keyforms.get(slot))
-        .ok_or_else(|| anyhow::anyhow!("Keyform no longer exists"))?;
-    Ok(Some((&b.id, form)))
+    let slot = zipzi_core::function::GridLayout::new(&b.axes)
+        .column_slot(samples)
+        .ok_or_else(|| anyhow!("Cell no longer exists"))?;
+    Ok(Some((b, slot)))
 }
 
 pub(crate) fn values(
@@ -214,8 +213,11 @@ pub(crate) fn values(
         .mesh(id)
         .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
     let form = keyform(model, id, scope)?;
-    let (appearance, draw_order) = form.map_or((mesh.appearance, mesh.draw_order), |(_, form)| {
-        (form.appearance, form.draw_order)
+    let (appearance, draw_order) = form.map_or((mesh.appearance, mesh.draw_order), |(b, slot)| {
+        (
+            b.columns.appearance(slot, mesh.appearance),
+            b.columns.draw_order(slot),
+        )
     });
     let (color, alpha) = blend_names(mesh);
     let mut values: PropertyValues = [
@@ -317,8 +319,11 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
         .mesh(id)
         .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
     let form = keyform(model, id, &patch.scope)?;
-    let (appearance, draw_order) = form.map_or((mesh.appearance, mesh.draw_order), |(_, form)| {
-        (form.appearance, form.draw_order)
+    let (appearance, draw_order) = form.map_or((mesh.appearance, mesh.draw_order), |(b, slot)| {
+        (
+            b.columns.appearance(slot, mesh.appearance),
+            b.columns.draw_order(slot),
+        )
     });
     let mut shape = MeshShape {
         appearance,
@@ -381,7 +386,14 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
     if patch.uses_scalar_patch(ObjectKind::Mesh) {
         return Ok(Edit::Scalar(ScalarPatch::Mesh {
             id: id.into(),
-            keyform: form.map(|(binding, form)| (binding.into(), form.samples.clone())),
+            keyform: form.map(|(b, i)| {
+                (
+                    b.id.clone(),
+                    zipzi_core::function::GridLayout::new(&b.axes)
+                        .sample_ids(i)
+                        .unwrap(),
+                )
+            }),
             appearance: shape.appearance,
             draw_order: shape.draw_order,
         }));
@@ -435,11 +447,31 @@ pub(crate) fn apply(
                 }
             }
             if let Some(shape) = shape {
-                if let Some((binding, form)) = keyform(&current, id, scope)? {
-                    let mut form = form.clone();
-                    form.appearance = shape.appearance;
-                    form.draw_order = shape.draw_order;
-                    commands.set_mesh_keyform(binding, form)?;
+                if let Some((b, i)) = keyform(&current, id, scope)? {
+                    let samples = zipzi_core::function::GridLayout::new(&b.axes)
+                        .sample_ids(i)
+                        .unwrap();
+                    let mut write = |value| {
+                        commands.set_mesh_cell(
+                            &b.id,
+                            zipzi_sdk::MeshCellEdit {
+                                samples: samples.clone(),
+                                value,
+                            },
+                        )
+                    };
+                    let old = b.columns.appearance(i, original.appearance);
+                    for channel in zipzi_contract::document::MeshAppearanceChannel::ALL {
+                        let value = channel.get(shape.appearance);
+                        if value != channel.get(old) {
+                            write(zipzi_core::MeshCellValue::Scalar { channel, value })?;
+                        }
+                    }
+                    if b.columns.draw_order(i) != shape.draw_order {
+                        write(zipzi_core::MeshCellValue::Order {
+                            value: shape.draw_order,
+                        })?;
+                    }
                 } else {
                     next.appearance = shape.appearance;
                     next.draw_order = shape.draw_order;

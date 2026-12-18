@@ -302,9 +302,6 @@ fn joy_chain_is_topological_and_new_eye_binding_automatically_follows() {
         grid.mesh_id = lashes.into();
         grid.axes[0].id.clear();
         grid.axes[0].samples.clear();
-        for k in &mut grid.keyforms {
-            k.samples.clear();
-        }
         b.canonicalize_binding(&mut grid)?;
         b.create_binding(grid)
     });

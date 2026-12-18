@@ -6,8 +6,8 @@ use zipzi_core::document::{SceneContentEdit, ShapeTarget, VertexContentPatch};
 use zipzi_core::state::{DocumentState, RecordDomain};
 
 use zipzi_core::{
-    evaluate_frame, BindingAxis, Canvas, DrawableFrame, Mesh, MeshBinding, MeshKeyform, Parameter,
-    Vec2, VertexId,
+    evaluate_frame, BindingAxis, Canvas, DrawableFrame, Mesh, MeshBinding, Parameter, Vec2,
+    VertexId,
 };
 
 fn id(n: i32) -> String {
@@ -67,19 +67,18 @@ fn test_keyform_data_editing_and_evaluation() {
             parameter_id: id(4),
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        keyforms: Vec::new(),
+        columns: zipzi_core::MeshSamples::full(),
     };
-    for key in [1.0f32, 0.0, -1.0] {
-        let mut positions = m.base_positions.clone();
-        for p in &mut positions {
-            p.x += key * 20.0;
-        }
-        b.keyforms.push(MeshKeyform {
-            keys: vec![key],
-            positions,
-            ..Default::default()
-        });
-    }
+    b.columns = [-1.0f32, 0.0, 1.0]
+        .map(|key| {
+            let mut positions = m.base_positions.clone();
+            for p in &mut positions {
+                p.x += key * 20.0;
+            }
+            (positions, Default::default(), None)
+        })
+        .into_iter()
+        .collect();
     builder.create_binding(b).unwrap();
     let prepared = builder.freeze().unwrap();
     assert!(prepared
@@ -88,7 +87,7 @@ fn test_keyform_data_editing_and_evaluation() {
         .iter()
         .any(|w| w.domain == RecordDomain::Parameter && w.id == id(4)));
     let d = prepared.state;
-    assert_eq!(d.binding(&id(5)).unwrap().keyforms[0].keys[0], -1.0);
+    assert_eq!(d.binding(&id(5)).unwrap().axes[0].samples[0].value, -1.0);
 
     let content = d.content_id();
     let mut frame = DrawableFrame::default();
@@ -141,7 +140,7 @@ fn test_keyform_data_editing_and_evaluation() {
     invalid.axes[0].keys = vec![-1.0, 0.0, 0.0];
     assert!(prepare(&d, |b| b.replace_binding(invalid)).is_err());
     let mut invalid = binding.clone();
-    invalid.keyforms[1].positions.pop();
+    invalid.columns.positions_mut(1).unwrap().pop();
     assert_eq!(
         prepare(&d, |b| b.replace_binding(invalid))
             .unwrap_err()

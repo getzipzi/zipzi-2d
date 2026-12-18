@@ -39,7 +39,7 @@ fn parameter_default_reduces_all_ordinary_grids_and_cleans_animation_in_one_undo
         p.default_value = 0.4;
         e.replace_parameter(p)?;
         let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
-        for v in &mut b.keyforms[1].positions {
+        for v in b.columns.positions_mut(1).unwrap() {
             v.x += 10.;
         }
         e.replace_binding(b)
@@ -52,7 +52,7 @@ fn parameter_default_reduces_all_ordinary_grids_and_cleans_animation_in_one_undo
     for n in 20..=22 {
         let b = s.snapshot().document().binding(&id(n)).unwrap();
         assert!(b.axes.is_empty());
-        assert!(b.keyforms.is_empty());
+        assert!(b.columns.is_empty());
     }
     assert!(s
         .snapshot()
@@ -784,17 +784,16 @@ fn multiple_axes_reduce_at_frozen_defaults_and_keep_the_other_parameter_domain()
             .unwrap()
             .base_positions
             .clone();
-        b.keyforms = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)]
+        b.columns = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)]
             .into_iter()
-            .map(|(x, y)| MeshKeyform {
-                keys: vec![x, y],
-                samples: vec![],
-                positions: base
-                    .iter()
-                    .map(|p| Vec2::new(p.x + x * 10. + y * 5., p.y))
-                    .collect(),
-                appearance: Appearance::default(),
-                draw_order: None,
+            .map(|(x, y)| {
+                (
+                    base.iter()
+                        .map(|p| Vec2::new(p.x + x * 10. + y * 5., p.y))
+                        .collect(),
+                    Appearance::default(),
+                    None,
+                )
             })
             .collect();
         e.replace_binding(b)
@@ -1038,7 +1037,7 @@ fn native_repeat_and_decimal_snapping_are_frozen_instead_of_raw_interpolation() 
             p.default_value = value;
             e.replace_parameter(p)?;
             let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
-            for v in &mut b.keyforms[1].positions {
+            for v in b.columns.positions_mut(1).unwrap() {
                 v.x += 10.;
             }
             e.replace_binding(b)

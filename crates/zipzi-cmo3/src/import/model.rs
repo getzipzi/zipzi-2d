@@ -466,23 +466,40 @@ pub(super) fn read(
             deferred_masks.push((target.clone(), masks));
         }
         if !axes.is_empty() {
-            let keyforms = forms
-                .iter()
-                .map(|(keys, n)| {
-                    Ok(MeshKeyform {
-                        samples: Default::default(),
-                        keys: keys.clone(),
-                        positions: positions(g, *n, &parent, canvas)?,
-                        appearance: appearance(g, *n)?,
-                        draw_order: Some(g.number(*n, "drawOrder")?),
+            let mut cells = vec![None; forms.len()];
+            for (keys, n) in &forms {
+                let slot = axes
+                    .iter()
+                    .zip(keys)
+                    .rev()
+                    .try_fold(0usize, |slot, (a, k)| {
+                        slot.checked_mul(a.keys.len())?
+                            .checked_add(a.keys.iter().position(|v| v == k)?)
                     })
+                    .ok_or_else(|| invalid("Invalid mesh grid address"))?;
+                let entry = cells
+                    .get_mut(slot)
+                    .ok_or_else(|| invalid("Incomplete mesh grid"))?;
+                if entry.replace(*n).is_some() {
+                    return Err(invalid("Duplicate mesh coordinate"));
+                }
+            }
+            let columns = cells
+                .into_iter()
+                .map(|n| {
+                    let n = n.ok_or_else(|| invalid("Missing mesh coordinate"))?;
+                    Ok((
+                        positions(g, n, &parent, canvas)?,
+                        appearance(g, n)?,
+                        Some(g.number(n, "drawOrder")?),
+                    ))
                 })
                 .collect::<Result<_>>()?;
             edit(document.create_binding(MeshBinding {
                 id: id(),
                 mesh_id: target,
                 axes,
-                keyforms,
+                columns,
             }))?;
         }
     }

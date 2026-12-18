@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return None;
             }
             Some((
-                binding.keyforms.len() * doc.mesh(&binding.mesh_id)?.base_positions.len(),
+                binding.columns.len() * doc.mesh(&binding.mesh_id)?.base_positions.len(),
                 id.clone(),
                 axis.id.clone(),
                 value,

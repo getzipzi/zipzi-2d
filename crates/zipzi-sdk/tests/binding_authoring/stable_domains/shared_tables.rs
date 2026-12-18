@@ -140,8 +140,9 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms[0]
-            .positions[0]
+            .columns
+            .positions(0)
+            .unwrap()[0]
             .x,
         56.
     );

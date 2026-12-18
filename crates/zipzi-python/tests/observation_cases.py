@@ -1523,15 +1523,12 @@ class ObservationCases:
                                     parameter_id=parameter, keys=(0, 1)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(
-                                    keys=(key,),
-                                    positions=tuple(
-                                        replace(p, x=p.x + 0.5 * key)
-                                        for p in authored.base_positions
-                                    ),
-                                )
-                                for key in (0, 1)
+                            columns=v.MeshSamples(
+                                positions=tuple(
+                                    tuple(replace(p, x=p.x + 0.5 * key) for p in authored.base_positions)
+                                    for key in (0, 1)
+                                ),
+                                components=(None,) * 7,
                             ),
                         )
                     ),
@@ -1685,9 +1682,8 @@ class ObservationCases:
                                     parameter_id=parameter, keys=(0, 1, 2)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(keys=(float(i),), positions=points)
-                                for i, points in enumerate([base, flipped, base])
+                            columns=v.MeshSamples(
+                                positions=(base, flipped, base), components=(None,) * 7,
                             ),
                         )
                     )
@@ -1797,20 +1793,12 @@ class ObservationCases:
                                     parameter_id=param, keys=(-1, 0, 1)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(
-                                    keys=(key,),
-                                    opacity=opacity,
-                                    positions=tuple(
-                                        replace(p, x=p.x + shift)
-                                        for p in mesh.base_positions
-                                    ),
-                                )
-                                for key, opacity, shift in (
-                                    (-1, 0, 0),
-                                    (0, 1, 0),
-                                    (1, 1, 2),
-                                )
+                            columns=v.MeshSamples(
+                                positions=tuple(
+                                    tuple(replace(p, x=p.x + shift) for p in mesh.base_positions)
+                                    for shift in (0, 0, 2)
+                                ),
+                                components=((0., 1., 1.),) + (None,) * 6,
                             ),
                         )
                     ),

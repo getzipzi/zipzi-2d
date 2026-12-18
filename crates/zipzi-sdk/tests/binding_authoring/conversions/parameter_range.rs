@@ -22,8 +22,7 @@ fn range_conversion_handles_dependency_validation_without_setter_ordering() {
         .cloned()
         .unwrap();
     new_b.axes[0].set_values(vec![10.0, 20.0]);
-    new_b.keyforms[0].keys = vec![10.0];
-    new_b.keyforms[1].keys = vec![20.0];
+
     let before = s.version();
     for parameter_first in [true, false] {
         let result = crate::support::prepared(&s, |e| {
@@ -467,7 +466,7 @@ fn joint_range_rejects_collapsed_float_samples() {
         .cloned()
         .unwrap();
     b.axes[0].set_values(vec![0.0, f32::EPSILON]);
-    b.keyforms[1].keys = vec![f32::EPSILON];
+
     s.edit("close keys", |e| e.replace_binding(b)).unwrap();
     let before = s.version();
     let error = crate::support::binding(

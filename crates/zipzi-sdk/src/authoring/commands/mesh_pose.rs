@@ -29,21 +29,20 @@ fn shape<'a>(
             let binding = ordinary
                 .filter(|b| b.id == *binding_id)
                 .ok_or_else(|| error("MISSING_BINDING", binding_id))?;
-            let f = binding
-                .keyforms
-                .iter()
-                .find(|f| &f.samples == samples)
-                .ok_or_else(|| error("INVALID_KEY_COMBINATION", binding_id))?;
-            if !binding
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .zip(&f.keys)
-                .all(|(a, k)| (values[&a.parameter_id] - k).abs() < 1e-6)
+            let layout = zipzi_core::function::GridLayout::new(&binding.axes);
+            let slot = layout.ordered_slot(samples)?;
+            let row = binding
+                .columns
+                .positions(slot)
+                .ok_or_else(|| error("MISSING_FUNCTION_OUTPUT", binding_id))?;
+            if !layout
+                .coordinates(slot)
+                .unwrap()
+                .all(|(a, s)| (values[&a.parameter_id] - s.value).abs() < 1e-6)
             {
                 return Err(error("POSE_TARGET_MISMATCH", binding_id));
             }
-            Ok((&f.positions, 1.))
+            Ok((row, 1.))
         }
         ShapeTarget::Blend {
             binding_id,
@@ -193,18 +192,17 @@ impl Commands<'_> {
                         binding_id,
                         samples,
                     } => {
-                        let mut form = doc
-                            .binding(binding_id)
-                            .unwrap()
-                            .keyforms
-                            .iter()
-                            .find(|f| f.samples == *samples)
-                            .unwrap()
-                            .clone();
+                        let mut positions = local.to_vec();
                         for (_, i, p) in updates {
-                            form.positions[i] = p;
+                            positions[i] = p
                         }
-                        this.set_mesh_keyform(binding_id, form)?;
+                        this.set_mesh_cell(
+                            binding_id,
+                            zipzi_contract::authoring::MeshCellEdit {
+                                samples: samples.clone(),
+                                value: zipzi_core::MeshCellValue::Positions { positions },
+                            },
+                        )?;
                     }
                     ShapeTarget::Blend {
                         binding_id,

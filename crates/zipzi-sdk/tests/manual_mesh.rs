@@ -1035,10 +1035,10 @@ fn transfer_mixed_shapes_parent_glues_and_identity_in_one_history_step() {
     let old = before.binding(&id(6)).unwrap();
     let new = after.binding(&id(6)).unwrap();
     assert_eq!(old.axes, new.axes);
-    for (a, b) in old.keyforms.iter().zip(&new.keyforms) {
-        check(&a.positions, &b.positions);
-        assert_eq!(a.samples, b.samples);
-        assert_eq!(a.appearance, b.appearance);
+    assert_eq!(old.columns.components, new.columns.components);
+    assert_eq!(old.columns.order, new.columns.order);
+    for (a, b) in old.columns.position_rows().zip(new.columns.position_rows()) {
+        check(a, b);
     }
     for n in [12, 22] {
         let old = before.blend_binding(&id(n)).unwrap();
@@ -1141,15 +1141,11 @@ fn transfer_outline_extension_extrapolates_every_shape_from_the_same_boundary_tr
             &old_mesh.base_positions,
             &after.mesh(&id(2)).unwrap().base_positions,
         );
-        for (a, b) in before
-            .binding(&id(6))
-            .unwrap()
-            .keyforms
-            .iter()
-            .zip(&after.binding(&id(6)).unwrap().keyforms)
-        {
-            check(&a.positions, &b.positions);
-            assert_eq!(a.samples, b.samples);
+        let a = before.binding(&id(6)).unwrap();
+        let b = after.binding(&id(6)).unwrap();
+        assert_eq!(a.axes, b.axes);
+        for (a, b) in a.columns.position_rows().zip(b.columns.position_rows()) {
+            check(a, b);
         }
         for n in [12, 22] {
             let (DeltaKeyforms::Mesh(a), DeltaKeyforms::Mesh(b)) = (
@@ -1352,7 +1348,7 @@ fn transfer_glue_deletion_and_outside_image_are_operation_rejections() {
         prepare_manual(&e, &id(2), ManualMeshOperation::DeleteEdge { a: 10, b: 30 }).unwrap_err();
     assert_eq!(err.code.as_str(), "GLUE_VERTEX_REFERENCED");
     let b = e.document().unwrap().binding(&id(6)).unwrap();
-    assert_eq!(b.keyforms[1].positions.len(), 4);
+    assert_eq!(b.columns.positions(1).unwrap().len(), 4);
 }
 #[test]
 fn transfer_locked_equal_dependencies_are_reads_but_resampling_requires_write_access() {

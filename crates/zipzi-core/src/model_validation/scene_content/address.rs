@@ -196,10 +196,9 @@ impl Model<'_> {
                 .filter(|b| b.mesh_id == owner)
                 .and_then(|b| {
                     crate::function::GridLayout::new(&b.axes)
-                        .sample_slot(samples, &b.keyforms)
-                        .and_then(|slot| b.keyforms.get(slot))
-                })
-                .map(|f| f.positions.as_slice()),
+                        .column_slot(samples)
+                        .and_then(|slot| b.columns.positions(slot))
+                }),
             ShapeTarget::Blend {
                 binding_id,
                 sample_id,

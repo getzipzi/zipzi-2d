@@ -147,7 +147,7 @@ fn normalize_warp_child(s: &mut AuthoringSession) {
     for p in mesh
         .base_positions
         .iter_mut()
-        .chain(binding.keyforms.iter_mut().flat_map(|f| &mut f.positions))
+        .chain(binding.columns.position_rows_mut().flatten())
     {
         *p = Vec2::new(0.5 + p.x * 0.002, 0.5 + p.y * 0.002);
     }
@@ -187,9 +187,9 @@ fn rounded_warp_fixture(into_warp: bool, end: f32, quad: bool) -> AuthoringSessi
             })
             .collect::<Vec<_>>()
     };
-    binding.keyforms[0].positions = positions(0.1);
-    binding.keyforms[1].positions = positions(end);
-    mesh.base_positions = binding.keyforms[0].positions.clone();
+    *binding.columns.positions_mut(0).unwrap() = positions(0.1);
+    *binding.columns.positions_mut(1).unwrap() = positions(end);
+    mesh.base_positions = binding.columns.positions(0).unwrap().to_vec();
     mesh.parent_id = zipzi_core::SpaceParentId::transform(if into_warp { "" } else { R });
     s.edit("rounded affine lattice", |e| {
         crate::support::insert_transform(
@@ -347,7 +347,7 @@ fn rounded_warp_subtree_residual_accounts_for_descendant_extrapolation() {
         .binding_for_mesh(MESH_ID)
         .unwrap()
         .clone();
-    for p in &mut binding.keyforms[1].positions {
+    for p in binding.columns.positions_mut(1).unwrap() {
         p.x += 8.;
     }
     s.edit("extrapolating subtree", |e| {

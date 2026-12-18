@@ -50,20 +50,19 @@ pub fn fixture() -> (DocumentState, Vec<u8>) {
                 parameter_id: PARAM.into(),
                 keys: vec![-1., 0., 1.]
             }],
-            keyforms: [-1., 0., 1.]
+            columns: [-1., 0., 1.]
                 .into_iter()
-                .map(|v| MeshKeyform {
-                    keys: vec![v],
-                    positions: positions
+                .map(|v| (
+                    positions
                         .iter()
                         .map(|p| Vec2::new(p.x + v * 4., p.y))
                         .collect(),
-                    appearance: Appearance {
+                    Appearance {
                         opacity: 1. - v.abs() * 0.25,
                         ..Default::default()
                     },
-                    ..Default::default()
-                })
+                    None
+                ))
                 .collect()
         })
         .is_ok());

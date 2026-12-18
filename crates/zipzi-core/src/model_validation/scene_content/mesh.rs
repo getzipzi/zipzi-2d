@@ -68,12 +68,12 @@ impl Model<'_> {
                         .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?
                         .clone();
                     let f = crate::function::GridLayout::new(&b.axes)
-                        .sample_slot(samples, &b.keyforms)
-                        .and_then(|slot| b.keyforms.get_mut(slot))
+                        .column_slot(samples)
+                        .and_then(|slot| b.columns.positions_mut(slot))
                         .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                     for (u, &i) in updates.iter().zip(&slots) {
                         if let Some(p) = u.position {
-                            f.positions[i] = p;
+                            f[i] = p;
                         }
                     }
                     plan.domain.affected.push(b.id.clone());
@@ -255,8 +255,8 @@ impl Model<'_> {
             if let Some(b) = self.binding_for_mesh(id) {
                 self.content_unlocked(&b.id)?;
                 let mut b = b.clone();
-                for f in &mut b.keyforms {
-                    f.positions = remap(&f.positions, &indices, &added, false, true, old, control)?;
+                for points in b.columns.position_rows_mut() {
+                    *points = remap(points, &indices, &added, false, true, old, control)?;
                 }
                 plan.domain.affected.push(b.id.clone());
                 plan.domain.delta.bindings.push(b);

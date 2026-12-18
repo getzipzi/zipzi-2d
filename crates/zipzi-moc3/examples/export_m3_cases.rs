@@ -6,7 +6,7 @@ use zipzi_core::{TransformData, WarpTransform};
 
 use zipzi_core::state::*;
 use zipzi_core::types::{
-    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Transform, Vec2,
+    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Transform, Vec2,
 };
 use zipzi_moc3::{encode_moc3, import_from_bare_moc3, import_from_model3_file};
 
@@ -116,56 +116,52 @@ fn create_m1_fixture_doc() -> DocumentState {
             parameter_id: id(3),
             keys: vec![-30.0, 0.0, 30.0],
         }],
-        keyforms: vec![
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![-30.0],
-                positions: vec![
+        columns: vec![
+            (
+                vec![
                     Vec2::new(200.0, 150.0),
                     Vec2::new(400.0, 130.0),
                     Vec2::new(410.0, 330.0),
                     Vec2::new(210.0, 350.0),
                 ],
-                appearance: Appearance {
+                Appearance {
                     opacity: 0.8,
                     multiply: [0.8, 0.7, 0.6],
                     screen: [0.0, 0.1, 0.2],
                 },
-                draw_order: Some(12.0),
-            },
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![0.0],
-                positions: vec![
+                Some(12.0),
+            ),
+            (
+                vec![
                     Vec2::new(220.0, 140.0),
                     Vec2::new(420.0, 140.0),
                     Vec2::new(420.0, 340.0),
                     Vec2::new(220.0, 340.0),
                 ],
-                appearance: Appearance {
+                Appearance {
                     opacity: 1.0,
                     multiply: [0.9, 0.8, 0.7],
                     screen: [0.1, 0.2, 0.3],
                 },
-                draw_order: Some(15.0),
-            },
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![30.0],
-                positions: vec![
+                Some(15.0),
+            ),
+            (
+                vec![
                     Vec2::new(240.0, 130.0),
                     Vec2::new(440.0, 150.0),
                     Vec2::new(430.0, 350.0),
                     Vec2::new(230.0, 330.0),
                 ],
-                appearance: Appearance {
+                Appearance {
                     opacity: 0.9,
                     multiply: [1.0, 0.9, 0.8],
                     screen: [0.2, 0.1, 0.0],
                 },
-                draw_order: Some(18.0),
-            },
-        ],
+                Some(18.0),
+            ),
+        ]
+        .into_iter()
+        .collect(),
     };
     doc.create_binding(binding).unwrap();
     doc.freeze().unwrap().state

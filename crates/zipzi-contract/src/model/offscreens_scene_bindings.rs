@@ -87,23 +87,132 @@ impl Default for Offscreen {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-/// Ordinary mesh shape at a combination of binding sample identities; positions are absolute.
+/// Ordinary columns in first-active-axis-fastest order. A missing column
+/// belongs to another source. An absent order within a column uses base order.
 #[serde(deny_unknown_fields)]
-pub struct MeshKeyform {
-    /// Import-only numeric coordinates; canonical documents derive these from samples.
-    #[serde(skip)]
-    pub keys: Vec<f32>,
-    #[serde(default)]
-    /// Stable sample IDs, one per active binding axis in axis order; not numeric sample
-    /// coordinates.
-    pub samples: Vec<String>,
-    /// Absolute mesh-local shape positions in target mesh vertex order; not displacement vectors.
-    pub positions: Vec<Vec2>,
-    /// Opacity and multiply/screen color factors for this object or shape.
-    pub appearance: Appearance,
-    /// Optional keyform drawing-order coordinate; None lets native evaluation use its
-    /// unoverridden order.
-    pub draw_order: Option<f32>,
+pub struct MeshSamples {
+    pub positions: Option<std::sync::Arc<Vec<std::sync::Arc<Vec<Vec2>>>>>,
+    /// Opacity, Multiply RGB and Screen RGB, in MeshAppearanceChannel order.
+    pub components: [Option<std::sync::Arc<Vec<f32>>>; 7],
+    pub order: Option<std::sync::Arc<Vec<Option<f32>>>>,
+}
+
+impl MeshSamples {
+    pub fn full() -> Self {
+        Self {
+            positions: Some(Default::default()),
+            components: std::array::from_fn(|_| Some(Default::default())),
+            order: Some(Default::default()),
+        }
+    }
+    pub fn lengths(&self) -> impl Iterator<Item = usize> + '_ {
+        self.positions
+            .iter()
+            .map(|v| v.len())
+            .chain(self.components.iter().flatten().map(|v| v.len()))
+            .chain(self.order.iter().map(|v| v.len()))
+    }
+    pub fn is_empty(&self) -> bool {
+        self.lengths().all(|n| n == 0)
+    }
+    pub fn len(&self) -> usize {
+        self.lengths().next().unwrap_or(0)
+    }
+    pub fn appearance(&self, slot: usize, mut base: Appearance) -> Appearance {
+        for (ch, values) in crate::document::MeshAppearanceChannel::ALL
+            .into_iter()
+            .zip(&self.components)
+        {
+            if let Some(v) = values {
+                ch.set(&mut base, v[slot]);
+            }
+        }
+        base
+    }
+    pub fn draw_order(&self, slot: usize) -> Option<f32> {
+        self.order.as_ref().and_then(|v| v[slot])
+    }
+    pub fn positions(&self, slot: usize) -> Option<&[Vec2]> {
+        self.positions.as_ref()?.get(slot).map(|v| v.as_slice())
+    }
+    pub fn positions_mut(&mut self, slot: usize) -> Option<&mut Vec<Vec2>> {
+        Some(std::sync::Arc::make_mut(
+            std::sync::Arc::make_mut(self.positions.as_mut()?).get_mut(slot)?,
+        ))
+    }
+    pub fn position_rows(&self) -> impl Iterator<Item = &[Vec2]> {
+        self.positions
+            .iter()
+            .flat_map(|v| v.iter())
+            .map(|row| row.as_slice())
+    }
+    pub fn position_rows_mut(&mut self) -> impl Iterator<Item = &mut Vec<Vec2>> {
+        self.positions
+            .iter_mut()
+            .flat_map(|v| std::sync::Arc::make_mut(v).iter_mut())
+            .map(std::sync::Arc::make_mut)
+    }
+    pub fn set_appearance(&mut self, slot: usize, value: Appearance) {
+        for (ch, values) in crate::document::MeshAppearanceChannel::ALL
+            .into_iter()
+            .zip(&mut self.components)
+        {
+            if let Some(v) = values {
+                let x = ch.get(value);
+                if v[slot].to_bits() != x.to_bits() {
+                    std::sync::Arc::make_mut(v)[slot] = x;
+                }
+            }
+        }
+    }
+}
+
+impl FromIterator<(Vec<Vec2>, Appearance, Option<f32>)> for MeshSamples {
+    fn from_iter<I: IntoIterator<Item = (Vec<Vec2>, Appearance, Option<f32>)>>(iter: I) -> Self {
+        let iter = iter.into_iter();
+        let n = iter.size_hint().0;
+        let mut positions = Vec::with_capacity(n);
+        let mut order = Vec::with_capacity(n);
+        let mut components: [Vec<f32>; 7] = std::array::from_fn(|_| Vec::with_capacity(n));
+        for (points, appearance, z) in iter {
+            positions.push(std::sync::Arc::new(points));
+            order.push(z);
+            for (ch, values) in crate::document::MeshAppearanceChannel::ALL
+                .into_iter()
+                .zip(&mut components)
+            {
+                values.push(ch.get(appearance));
+            }
+        }
+        Self {
+            positions: Some(positions.into()),
+            components: components.map(|v| Some(v.into())),
+            order: Some(order.into()),
+        }
+    }
+}
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MeshCellValue {
+    Positions {
+        positions: Vec<Vec2>,
+    },
+    Scalar {
+        channel: crate::document::MeshAppearanceChannel,
+        value: f32,
+    },
+    Order {
+        value: Option<f32>,
+    },
 }
 
 #[derive(
@@ -125,9 +234,8 @@ pub struct MeshBinding {
     /// Ordered parameter axes; keyform coordinates follow this order and samples retain their
     /// own identities.
     pub axes: Vec<BindingAxis>,
-    /// One shape per Cartesian combination of active axis samples, with the first axis varying
-    /// fastest. Empty when no axis is active; the mesh base shape is then used.
-    pub keyforms: Vec<MeshKeyform>,
+    /// Shared column buffers. Axis and sample identity are stored once on the binding.
+    pub columns: MeshSamples,
 }
 
 #[derive(

@@ -168,7 +168,7 @@ fn a_small_result_budget_bounds_sampling_even_after_admission() {
 #[test]
 fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
     use zipzi_contract::{
-        authoring::{MeshBindingAxisSpec, MeshBindingCreateSpec, MeshKeyformSpec},
+        authoring::{MeshBindingAxisSpec, MeshBindingCreateSpec},
         kernel_tasks::SampleInput,
         observation::ObservationView,
     };
@@ -184,18 +184,17 @@ fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
                 default_value: 0.,
                 ..Default::default()
             })?;
-            let keyforms = [0., 1.].map(|value| MeshKeyformSpec {
-                keys: vec![value],
-                positions: vec![
-                    Vec2::new(value, 0.),
-                    Vec2::new(1. + value, 0.),
-                    Vec2::new(1. + value, 1.),
-                    Vec2::new(value, 1.),
-                ],
-                opacity: None,
-                multiply: None,
-                screen: None,
-                draw_order: None,
+            let keyforms = [0., 1.].map(|value| {
+                (
+                    vec![
+                        Vec2::new(value, 0.),
+                        Vec2::new(1. + value, 0.),
+                        Vec2::new(1. + value, 1.),
+                        Vec2::new(value, 1.),
+                    ],
+                    Default::default(),
+                    None,
+                )
             });
             commands.create_mesh_binding_spec(MeshBindingCreateSpec {
                 mesh_id: id(3),
@@ -203,7 +202,7 @@ fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
                     parameter_id: id(4),
                     keys: vec![0., 1.],
                 }],
-                keyforms: keyforms.into(),
+                columns: keyforms.into_iter().collect(),
                 id: Some(id(5)),
             })?;
             Ok(())

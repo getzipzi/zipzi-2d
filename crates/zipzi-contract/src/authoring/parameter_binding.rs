@@ -73,24 +73,10 @@ pub struct MeshBindingAxisSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[derive(zipzi_api_derive::BinaryWire, zipzi_api_derive::ApiShape)]
-/// An ordinary mesh shape at one combination of parameter coordinates, using absolute vertex positions.
-pub struct MeshKeyformSpec {
-    /// One actual parameter sample value per binding axis, in axis order; each must match a
-    /// declared axis sample.
-    pub keys: Vec<f32>,
-    /// Absolute mesh-local positions, one per target mesh vertex in vertex_ids order; not
-    /// displacement vectors.
-    pub positions: Vec<Vec2>,
-    /// Optional finite nonnegative opacity factor; None uses the native neutral default 1.
-    /// Values above 1 are retained for import roundtrips.
-    pub opacity: Option<f32>,
-    /// Optional RGB multiply factors; None uses neutral (1, 1, 1).
-    pub multiply: Option<[f32; 3]>,
-    /// Optional RGB screen factors; None uses neutral (0, 0, 0).
-    pub screen: Option<[f32; 3]>,
-    /// Optional keyform drawing-order coordinate; None leaves the order unspecified for native
-    /// evaluation.
-    pub draw_order: Option<f32>,
+/// A write to one member column at stable active-axis sample IDs.
+pub struct MeshCellEdit {
+    pub samples: Vec<String>,
+    pub value: crate::model::MeshCellValue,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,9 +88,8 @@ pub struct MeshBindingCreateSpec {
     /// Ordered distinct Normal-parameter axes; a driven binding supports at most 16 axes. Each has finite,
     /// increasing keys within its parameter range. Keyform coordinates follow this order.
     pub axes: Vec<MeshBindingAxisSpec>,
-    /// For driven axes, supply exactly one shape per Cartesian key combination; input order
-    /// is normalized with the first axis varying fastest. With no active axes this must be empty.
-    pub keyforms: Vec<MeshKeyformSpec>,
+    /// Supply columns in first-axis-fastest order. Each present column covers the full grid.
+    pub columns: crate::model::MeshSamples,
     /// Optional new binding UUID; None allocates a fresh UUID when the create operation executes.
     pub id: Option<String>,
 }

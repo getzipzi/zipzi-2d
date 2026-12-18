@@ -693,30 +693,30 @@ fn copy_remaps_internal_masks_glue_and_owned_axis_sample_identities() {
             id: binding.clone(),
             mesh_id: a.clone(),
             axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
-            keyforms: vec![
-                MeshKeyform {
-                    keys: vec![-1.],
-                    positions: e
-                        .read_document()
+            columns: vec![
+                (
+                    e.read_document()
                         .unwrap()
                         .mesh(&a)
                         .unwrap()
                         .base_positions
                         .clone(),
-                    ..Default::default()
-                },
-                MeshKeyform {
-                    keys: vec![1.],
-                    positions: e
-                        .read_document()
+                    Default::default(),
+                    None,
+                ),
+                (
+                    e.read_document()
                         .unwrap()
                         .mesh(&a)
                         .unwrap()
                         .base_positions
                         .clone(),
-                    ..Default::default()
-                },
-            ],
+                    Default::default(),
+                    None,
+                ),
+            ]
+            .into_iter()
+            .collect(),
         })?;
         let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
         glue.binding = Some(GlueBinding {
@@ -767,10 +767,7 @@ fn copy_remaps_internal_masks_glue_and_owned_axis_sample_identities() {
     let copy = s.snapshot().document().binding(&ids[&binding]).unwrap();
     assert_eq!(copy.axes[0].parameter_id, parameter);
     assert_eq!(copy.axes[0].id, ids[&old.axes[0].id]);
-    assert_eq!(
-        copy.keyforms[0].samples[0],
-        ids[&old.keyforms[0].samples[0]]
-    );
+    assert_eq!(copy.axes[0].samples[0].id, ids[&old.axes[0].samples[0].id]);
     assert!(s.snapshot().document().builder().freeze().is_ok());
 }
 #[test]

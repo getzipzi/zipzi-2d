@@ -206,9 +206,9 @@ fn manual_mesh_command_preview_rejection_preserves_candidate_and_sequence() {
     );
     let binding = document.binding(&manual_dependencies::id(6)).unwrap();
     assert!(binding
-        .keyforms
-        .iter()
-        .all(|shape| shape.positions.len() == 6));
+        .columns
+        .position_rows()
+        .all(|shape| shape.len() == 6));
     assert_eq!(
         rt.publish(client, updated, "Insert vertex")
             .unwrap()

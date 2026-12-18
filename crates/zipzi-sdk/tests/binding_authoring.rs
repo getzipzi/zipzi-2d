@@ -1,6 +1,4 @@
-use zipzi_core::{
-    Appearance, BindingAxis, Canvas, MeshBinding, MeshKeyform, Parameter, PreviewValues, Vec2,
-};
+use zipzi_core::{Appearance, BindingAxis, Canvas, MeshBinding, Parameter, PreviewValues, Vec2};
 use zipzi_sdk::{rectangle_mesh, AuthoringSession};
 
 const DOCUMENT_ID: &str = "00000000-0000-4000-8000-000000000401";
@@ -176,7 +174,7 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
         .binding(BINDING_ID)
         .unwrap()
         .clone();
-    binding.keyforms[0].appearance.opacity = 0.25;
+    std::sync::Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[0] = 0.25;
     #[cfg(feature = "bench-instrumentation")]
     let capture = zipzi_core::benchmark::Capture::start();
     let (_, receipt) = sdk.edit("keyform", |e| e.replace_binding(binding)).unwrap();
@@ -212,9 +210,10 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
             .document()
             .binding(BINDING_ID)
             .unwrap()
-            .keyforms[0]
-            .appearance
-            .opacity,
+            .columns
+            .components[0]
+            .as_ref()
+            .unwrap()[0],
         0.25
     );
     sdk.snapshot()
@@ -254,22 +253,12 @@ fn binding(sdk: &AuthoringSession) -> MeshBinding {
             parameter_id: PARAMETER_ID.into(),
             keys: vec![0.0, 1.0],
         }],
-        keyforms: vec![
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![0.0],
-                positions: base,
-                appearance: Appearance::default(),
-                draw_order: None,
-            },
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![1.0],
-                positions: shifted,
-                appearance: Appearance::default(),
-                draw_order: None,
-            },
-        ],
+        columns: vec![
+            (base, Appearance::default(), None),
+            (shifted, Appearance::default(), None),
+        ]
+        .into_iter()
+        .collect(),
     }
 }
 
@@ -320,7 +309,7 @@ fn complete_binding_interpolates_and_undoes_with_parameter() {
 fn incomplete_binding_aborts_parameter_creation_and_failed_range_replacement() {
     let mut sdk = fixture();
     let mut incomplete = binding(&sdk);
-    incomplete.keyforms.pop();
+    std::sync::Arc::make_mut(incomplete.columns.order.as_mut().unwrap()).pop();
     let version = sdk.version();
     let mut edit = sdk.begin_draft();
     edit.batch(edit.source(), |c| c.create_parameter(parameter(false)))
@@ -381,17 +370,20 @@ fn keyform_replacement_and_repeat_mapping_use_core_rules() {
     })
     .unwrap();
     assert_eq!(sample(&sdk, 1.25), (0.25, 42.5, false));
-    let mut form = sdk
-        .snapshot()
-        .document()
-        .binding(BINDING_ID)
-        .cloned()
-        .unwrap()
-        .keyforms[1]
-        .clone();
-    form.positions.iter_mut().for_each(|p| p.x += 10.0);
+    let b = sdk.snapshot().document().binding(BINDING_ID).unwrap();
+    let samples = zipzi_core::function::GridLayout::new(&b.axes)
+        .sample_ids(1)
+        .unwrap();
+    let mut positions = b.columns.positions(1).unwrap().to_vec();
+    positions.iter_mut().for_each(|p| p.x += 10.);
     sdk.edit("change form", |edit| {
-        edit.set_mesh_keyform(BINDING_ID, form)
+        edit.set_mesh_cell(
+            BINDING_ID,
+            zipzi_sdk::MeshCellEdit {
+                samples,
+                value: zipzi_core::MeshCellValue::Positions { positions },
+            },
+        )
     })
     .unwrap();
     assert_eq!(sample(&sdk, 1.25), (0.25, 45.0, false));
@@ -401,8 +393,10 @@ fn keyform_replacement_and_repeat_mapping_use_core_rules() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    binding.keyforms[1]
-        .positions
+    binding
+        .columns
+        .positions_mut(1)
+        .unwrap()
         .iter_mut()
         .for_each(|p| p.x += 10.0);
     sdk.edit("replace table", |edit| edit.replace_binding(binding))

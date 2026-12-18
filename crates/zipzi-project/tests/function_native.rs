@@ -376,7 +376,7 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
         zipzi_core::function::FunctionDef::Table(grid.definition.clone())
     );
     let mut binding = doc.binding(id).unwrap().clone();
-    binding.keyforms[0].appearance.opacity = 0.25;
+    std::sync::Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[0] = 0.25;
     let reattached = prepare(&detached.document, |b| b.create_binding(binding.clone()));
     let saved = load_native(&upgrade(&reattached, &detached.resources)).unwrap();
     assert_eq!(saved.binding(id), Some(&binding));
@@ -425,7 +425,7 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
     port["output_id"] = json!("alpha");
     let opened = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
     let mut binding = opened.document.binding(id).unwrap().clone();
-    binding.keyforms[0].appearance.opacity = 0.25;
+    std::sync::Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[0] = 0.25;
     let edited = prepare(&opened.document, |b| b.replace_binding(binding.clone()));
     let saved = load_native(&upgrade(&edited, &opened.resources)).unwrap();
     assert_eq!(saved.binding(id), Some(&binding));

@@ -106,16 +106,18 @@ fn fixture() -> AuthoringSession {
             id: id(13),
             mesh_id: id(3),
             axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-            keyforms: [-1., 1.]
+            columns: [-1., 1.]
                 .iter()
-                .map(|&v| MeshKeyform {
-                    keys: vec![v],
-                    positions: vec![
-                        Vec2::new(0.1 + v * 0.1, 0.2),
-                        Vec2::new(0.8, 0.2),
-                        Vec2::new(0.3, 0.9),
-                    ],
-                    ..Default::default()
+                .map(|&v| {
+                    (
+                        vec![
+                            Vec2::new(0.1 + v * 0.1, 0.2),
+                            Vec2::new(0.8, 0.2),
+                            Vec2::new(0.3, 0.9),
+                        ],
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })?;

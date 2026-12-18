@@ -1,4 +1,4 @@
-use zipzi_core::types::{BlendMode, Mesh, MeshBinding, MeshKeyform, Status, Vec2, VertexId};
+use zipzi_core::types::{BlendMode, Mesh, MeshBinding, Status, Vec2, VertexId};
 
 use crate::schema::section;
 
@@ -260,19 +260,8 @@ impl<'a> Moc3DecoderContext<'a> {
                 let mut appearance = self.get_colors(section::ART_MESH_SRC_KEY_COLOR_OFF, m, k)?;
                 appearance.opacity = opacity;
 
-                keyforms.push(MeshKeyform {
-                    samples: Default::default(),
-                    keys: if is_bound {
-                        Self::combo_keys(&axes, k)
-                    } else {
-                        Vec::new()
-                    },
-                    positions,
-                    appearance,
-                    draw_order: Some(d_order),
-                });
+                keyforms.push((positions, appearance, Some(d_order)));
             }
-
             let base = &keyforms[0];
             check_status!(self.doc.create_mesh(Mesh {
                 sequence: None,
@@ -285,7 +274,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 },
                 texture_asset_id: texture_asset_id.into(),
                 vertex_ids,
-                base_positions: base.positions.clone(),
+                base_positions: base.0.clone(),
                 uvs,
                 triangles,
                 runtime_id: if runtime_id.is_empty() {
@@ -295,8 +284,8 @@ impl<'a> Moc3DecoderContext<'a> {
                 },
                 part_id,
                 parent_id: zipzi_core::SpaceParentId::transform(deformer_id),
-                appearance: base.appearance,
-                draw_order: base.draw_order,
+                appearance: base.1,
+                draw_order: base.2,
                 blend_mode,
                 enabled,
                 double_sided,
@@ -316,7 +305,7 @@ impl<'a> Moc3DecoderContext<'a> {
                     id: stable_id(&self.doc_id, "mesh_binding", m, &id),
                     mesh_id: id,
                     axes,
-                    keyforms,
+                    columns: keyforms.into_iter().collect(),
                 });
             }
         }

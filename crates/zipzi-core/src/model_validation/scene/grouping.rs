@@ -171,8 +171,8 @@ impl Model<'_> {
                     add(*p);
                 }
                 if let Some(binding) = self.binding_for_mesh(source) {
-                    for form in &binding.keyforms {
-                        for p in &form.positions {
+                    for points in binding.columns.position_rows() {
+                        for p in points {
                             add(*p);
                         }
                     }
@@ -308,8 +308,8 @@ impl Model<'_> {
                 if let Some(binding) = self.binding_for_mesh(source) {
                     let mut binding = binding.clone();
                     if let Some(c) = coordinates {
-                        for form in &mut binding.keyforms {
-                            c.points(&mut form.positions);
+                        for points in binding.columns.position_rows_mut() {
+                            c.points(points);
                         }
                     }
                     if self.get_binding(&binding.id) != Some(&binding) {

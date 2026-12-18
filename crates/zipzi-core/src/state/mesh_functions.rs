@@ -1,6 +1,6 @@
 //! A mesh grid is defined in its target's admitted vertex order. Publish the
 //! layout and the sampled geometry in the same snapshot as a topology edit.
-use super::shape_functions::{coordinates, project_axes, split_axes};
+use super::shape_functions::{project_axes, split_axes};
 use super::*;
 use crate::document::MeshAppearanceChannel as Channel;
 use crate::function::{
@@ -115,46 +115,40 @@ impl FunctionPayload for MeshBinding {
     fn into_source(self, (vertex_ids, previous): Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
         let prev = previous.as_deref();
-        let ports = prev.map_or_else(MeshPorts::all, |old| old.ports.clone());
+        let mut ports = prev.map_or_else(MeshPorts::all, |old| old.ports.clone());
         let mut outputs = prev.map_or_else(BTreeMap::new, |f| f.definition.outputs.clone());
-        let mut rows = self.keyforms;
-        for (field, port) in &ports.0 {
+        let columns = self.columns;
+        ports.0.retain(|field, port| {
             let column = match field.as_str() {
-                POSITIONS => {
-                    let old = prev.and_then(|f| f.columns().positions);
-                    let values = rows
-                        .iter_mut()
-                        .enumerate()
-                        .map(|(i, row)| {
-                            if let Some(cell) = old
-                                .and_then(|cells| cells.get(i))
-                                .filter(|v| ***v == row.positions)
-                            {
-                                return cell.clone();
-                            }
-                            Arc::new(std::mem::take(&mut row.positions))
-                        })
-                        .collect();
+                POSITIONS => columns.positions.as_ref().map(|values| {
+                    let ids = match outputs.get(port) {
+                        Some(Column::Positions {
+                            vertex_ids: ids, ..
+                        }) if **ids == vertex_ids => ids.clone(),
+                        _ => Arc::new(vertex_ids.clone()),
+                    };
                     Column::Positions {
-                        vertex_ids: Arc::new(vertex_ids.clone()),
-                        values: Arc::new(values),
+                        vertex_ids: ids,
+                        values: values.clone(),
                     }
-                }
-                ORDER => Column::OptionalOrder {
-                    values: Arc::new(rows.iter().map(|f| f.draw_order).collect()),
-                },
-                _ => {
-                    let channel = Channel::ALL[COMPONENTS.iter().position(|p| p == field).unwrap()];
-                    Column::Scalar {
+                }),
+                ORDER => columns.order.as_ref().map(|values| Column::OptionalOrder {
+                    values: values.clone(),
+                }),
+                _ => columns.components[COMPONENTS.iter().position(|p| p == field).unwrap()]
+                    .as_ref()
+                    .map(|values| Column::Scalar {
                         unit: Unit::Ratio,
-                        values: Arc::new(rows.iter().map(|f| channel.get(f.appearance)).collect()),
-                    }
-                }
+                        values: values.clone(),
+                    }),
             };
-            if outputs.get(port) != Some(&column) {
+            if let Some(column) = column {
                 outputs.insert(port.clone(), column);
+                true
+            } else {
+                false
             }
-        }
+        });
         let axes = prev
             .filter(|f| *f.definition.axes == axes)
             .map_or_else(|| Arc::new(axes), |f| f.definition.axes.clone());
@@ -193,25 +187,26 @@ impl FunctionPayload for MeshBinding {
             unreachable!()
         };
         let axes = project_axes(&source.definition.axes, &source.call);
-        let layout = GridLayout::new(&axes);
-        let cols = source.columns();
-        let keyforms = (0..layout.row_count().expect("admitted axes"))
-            .map(|i| crate::MeshKeyform {
-                keys: coordinates(&axes, i),
-                samples: layout
-                    .coordinates_at(i)
-                    .map(|(_, s)| s.id.clone())
-                    .collect(),
-                positions: cols.positions.map_or_else(Vec::new, |v| (*v[i]).clone()),
-                draw_order: cols.order.and_then(|v| v[i]),
-                appearance: cols.appearance(i, Default::default()),
-            })
-            .collect();
+        let at = |name: &str| source.definition.outputs.get(source.ports.0.get(name)?);
+        let columns = MeshSamples {
+            positions: match at(POSITIONS) {
+                Some(Column::Positions { values, .. }) => Some(values.clone()),
+                _ => None,
+            },
+            order: match at(ORDER) {
+                Some(Column::OptionalOrder { values }) => Some(values.clone()),
+                _ => None,
+            },
+            components: COMPONENTS.map(|field| match at(field) {
+                Some(Column::Scalar { values, .. }) => Some(values.clone()),
+                _ => None,
+            }),
+        };
         Self {
             id: source.application.id.clone(),
             mesh_id: mesh_id.clone(),
             axes,
-            keyforms,
+            columns,
         }
     }
 }
@@ -229,7 +224,7 @@ impl DocumentState {
 impl DocumentBuilder {
     /// The source layout participates in equality even when a transfer
     /// produces identical numeric rows, e.g. replacing all the vertex IDs.
-    pub(super) fn publish_mesh_functions(&mut self) {
+    pub(super) fn publish_mesh_functions(&mut self) -> Result<(), Status> {
         if let Some(meshes) = self.touched.get(&RecordDomain::Mesh) {
             let mut layouts = Vec::new();
             for mesh_id in meshes {
@@ -276,22 +271,65 @@ impl DocumentBuilder {
                     .insert(id);
             }
         }
-        if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
+        if let Some(ids) = self.touched.get(&RecordDomain::Binding).cloned() {
             for id in ids {
-                let Some(FunctionRecord::Domain(binding)) = self.content.bindings.get(id) else {
-                    continue;
-                };
-                let layout = self
-                    .content
-                    .meshes
-                    .get(&binding.mesh_id)
-                    .expect("admitted target")
-                    .vertex_ids
-                    .clone();
-                self.content
-                    .bindings
-                    .publish(id, (layout, self.base.content.bindings.source_at(id)));
+                self.publish_mesh_binding(&id)?;
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn publish_mesh_binding(&mut self, id: &str) -> Result<(), Status> {
+        let Some(FunctionRecord::Domain(binding)) = self.content.bindings.get(id) else {
+            return Ok(());
+        };
+        let previous = self
+            .edited_mesh_sources
+            .get(id)
+            .cloned()
+            .or_else(|| self.base.content.bindings.source_at(id));
+        if let Some(source) = &previous {
+            let cols = &binding.columns;
+            if source.ports.0.contains_key(POSITIONS) != cols.positions.is_some()
+                || source.ports.0.contains_key(ORDER) != cols.order.is_some()
+                || COMPONENTS
+                    .into_iter()
+                    .zip(&cols.components)
+                    .any(|(name, c)| source.ports.0.contains_key(name) != c.is_some())
+            {
+                return Err(Status::error("FUNCTION_SOURCE_REQUIRED", id));
+            }
+            // A canonical group may itself have two properties wired to
+            // one scalar output. Check before projecting them back into
+            // the same dictionary entry, even without a compiled program.
+            for (i, field) in COMPONENTS.iter().enumerate() {
+                let Some(port) = source.ports.0.get(*field) else {
+                    continue;
+                };
+                if !source
+                    .ports
+                    .0
+                    .iter()
+                    .any(|(name, p)| name != field && p == port)
+                {
+                    continue;
+                }
+                let Column::Scalar { values, .. } = &source.definition.outputs[port] else {
+                    unreachable!()
+                };
+                if cols.components[i].as_ref() != Some(values) {
+                    return Err(Status::error("SHARED_FUNCTION_SOURCE", port));
+                }
+            }
+        }
+        let layout = self
+            .content
+            .meshes
+            .get(&binding.mesh_id)
+            .ok_or_else(|| Status::error("MISSING_MESH", &binding.mesh_id))?
+            .vertex_ids
+            .clone();
+        self.content.bindings.publish(id, (layout, previous));
+        Ok(())
     }
 }

@@ -49,7 +49,6 @@ macro_rules! row {
         }
     }
 }
-row!(crate::MeshKeyform, keys);
 row!(crate::PartKeyform, keys);
 row!(crate::WarpKeyform, keys);
 row!(crate::RotationKeyform, keys);
@@ -215,7 +214,18 @@ impl<'a, A: GridDimension> GridLayout<'a, A> {
         self.matches(slot, rows.get(slot)?).then_some(slot)
     }
 
-    pub(crate) fn ordered_slot(&self, samples: &[String]) -> Result<usize, Status> {
+    pub fn column_slot(&self, ids: &[String]) -> Option<usize> {
+        if ids.len() != self.active().count() {
+            return None;
+        }
+        self.index_slot(|_, a| a.samples().iter().position(|s| ids.contains(&s.id)))
+    }
+
+    pub fn sample_ids(&self, slot: usize) -> Option<Vec<String>> {
+        Some(self.coordinates(slot)?.map(|(_, s)| s.id.clone()).collect())
+    }
+
+    pub fn ordered_slot(&self, samples: &[String]) -> Result<usize, Status> {
         self.index_slot(|i, a| {
             let id = samples.get(i)?;
             a.samples().iter().position(|s| s.id == *id)

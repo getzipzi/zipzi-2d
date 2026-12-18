@@ -363,7 +363,7 @@ mod parameter_editing;
 #[test]
 fn authored_parameter_mesh_and_scene_binding_identities_survive_native_save() {
     use zipzi_core::{BindingAxis, Parameter, PartKeyform, SceneBinding, SceneTrack};
-    use zipzi_sdk::{MeshBindingAxisSpec, MeshBindingCreateSpec, MeshKeyformSpec};
+    use zipzi_sdk::{MeshBindingAxisSpec, MeshBindingCreateSpec};
     let mut s = session();
     let mut draft = s.begin_draft();
     draft
@@ -382,15 +382,14 @@ fn authored_parameter_mesh_and_scene_binding_identities_survive_native_save() {
                     parameter_id: id(5),
                     keys: vec![0., 1.],
                 }],
-                keyforms: [0., 1.]
+                columns: [0., 1.]
                     .into_iter()
-                    .map(|v| MeshKeyformSpec {
-                        keys: vec![v],
-                        positions: vec![Vec2::new(v, 0.), Vec2::new(v + 1., 0.), Vec2::new(v, 1.)],
-                        opacity: None,
-                        multiply: None,
-                        screen: None,
-                        draw_order: None,
+                    .map(|v| {
+                        (
+                            vec![Vec2::new(v, 0.), Vec2::new(v + 1., 0.), Vec2::new(v, 1.)],
+                            Default::default(),
+                            None,
+                        )
                     })
                     .collect(),
             })?;
@@ -474,8 +473,8 @@ mod physics_authoring;
 #[path = "physics_editing.rs"]
 mod physics_editing;
 
-mod mesh_deform_motion;
 mod frame_animation;
+mod mesh_deform_motion;
 mod support;
 
 #[path = "motion_library.rs"]

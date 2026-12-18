@@ -10,8 +10,8 @@ use std::os::raw::c_void;
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame, PreviewValues};
 use zipzi_core::state::*;
 use zipzi_core::types::{
-    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part,
-    RotationPose, SceneBinding, Transform, TransformKind, Vec2,
+    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose,
+    SceneBinding, Transform, TransformKind, Vec2,
 };
 use zipzi_moc3::{encode_moc3, Moc3Artifact};
 
@@ -384,11 +384,12 @@ fn test_reject_malformed() {
 fn test_animated_keyforms_1d_2d_3d() {
     for dimensions in 1..=3 {
         let mut doc = fixture();
+        let mut cells = Vec::new();
         let mut b = MeshBinding {
             id: id(9),
             mesh_id: id(4),
             axes: Vec::new(),
-            keyforms: Vec::new(),
+            columns: zipzi_core::MeshSamples::full(),
         };
 
         for a in 0..dimensions {
@@ -424,28 +425,28 @@ fn test_animated_keyforms_1d_2d_3d() {
 
         let total: usize = keys.len().pow(dimensions as u32);
         for i in 0..total {
-            let mut f = MeshKeyform {
-                samples: Default::default(),
-                keys: Vec::new(),
-                positions: doc.mesh(&id(4)).unwrap().base_positions.clone(),
-                appearance: Appearance::default(),
-                draw_order: None,
-            };
+            let mut f = (
+                doc.mesh(&id(4)).unwrap().base_positions.clone(),
+                Appearance::default(),
+                None,
+            );
+            let mut coords = Vec::new();
             let mut cursor = i;
             for _ in 0..dimensions {
-                f.keys.push(keys[cursor % keys.len()]);
+                coords.push(keys[cursor % keys.len()]);
                 cursor /= keys.len();
             }
-            let x = f.keys[0];
-            let y = if dimensions > 1 { f.keys[1] } else { 0.0 };
-            let z = if dimensions > 2 { f.keys[2] } else { 0.0 };
-            for (v, pt) in f.positions.iter_mut().enumerate() {
+            let x = coords[0];
+            let y = if dimensions > 1 { coords[1] } else { 0.0 };
+            let z = if dimensions > 2 { coords[2] } else { 0.0 };
+            for (v, pt) in f.0.iter_mut().enumerate() {
                 pt.x += 11.0 * x + 3.0 * y + 7.0 * z + (v as f32) * x * y * 2.0;
                 pt.y += 5.0 * x - 13.0 * y + 2.0 * z + (v as f32) * x * z * 3.0;
             }
-            b.keyforms.push(f);
+            cells.push(f);
         }
-        b.keyforms.reverse();
+
+        b.columns = cells.into_iter().collect();
         doc = prepare(&doc, |builder| builder.create_binding(b));
 
         let artifact = encode_moc3(&doc).unwrap();

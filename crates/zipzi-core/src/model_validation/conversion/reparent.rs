@@ -631,7 +631,7 @@ impl Model<'_> {
                     .checked_add(1)
                     .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", &m.id));
             }
-            let forms = self.binding_for_mesh(&m.id).map_or(0, |b| b.keyforms.len());
+            let forms = self.binding_for_mesh(&m.id).map_or(0, |b| b.columns.len());
             let forms = self
                 .blend_bindings_for_target(&m.id)
                 .iter()
@@ -702,7 +702,7 @@ impl Model<'_> {
                 .map(|id| {
                     self.binding_for_mesh(id).map_or_else(
                         || self.binding_for_scene(id).map_or(1, |b| b.track.len()),
-                        |b| b.keyforms.len(),
+                        |b| b.columns.len(),
                     )
                 })
                 .max()
@@ -871,8 +871,8 @@ impl Model<'_> {
                                 .filter(|a| !a.parameter_id.is_empty() && a.keys.len() > 1)
                                 .count(),
                         );
-                        for f in &mut binding.keyforms {
-                            convert(&mut f.positions)?;
+                        for points in binding.columns.position_rows_mut() {
+                            convert(points)?;
                         }
                         self.canonicalize_binding(&mut binding).into_result()?;
                         bindings.push(binding);

@@ -63,7 +63,7 @@ fn mesh_binding_workflow_edits_stored_shape_interpolates_and_roundtrips() -> any
     d.execute_scene_content(&p)?;
     d.set_preview_parameter(&parameter, last.value)?;
     assert!(
-        matches!(d.property_scope(&mesh), zipzi_editor_core::PropertyScope::MeshKeyform { samples, .. } if samples == vec![last.id.clone()])
+        matches!(d.property_scope(&mesh), zipzi_editor_core::PropertyScope::MeshCell { samples, .. } if samples == vec![last.id.clone()])
     );
     let after = d.snapshot()?.viewport_frame.drawables.clone();
     d.set_preview_parameter(&parameter, b.axes[0].samples[0].value)?;

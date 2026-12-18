@@ -302,7 +302,7 @@ impl Editor {
             EditTarget::Setup => matches!(scope, S::Object | S::Resource { .. }),
             EditTarget::Character => matches!(
                 scope,
-                S::MeshKeyform { .. }
+                S::MeshCell { .. }
                     | S::DeformerKeyform { .. }
                     | S::BoneKeyform { .. }
                     | S::OffscreenKeyform { .. }

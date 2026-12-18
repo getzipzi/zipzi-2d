@@ -290,11 +290,9 @@ fn shape_address_rejects_recreated_binding_with_identical_content() {
             id: id(4),
             mesh_id: id(2),
             axes: vec![BindingAxis::new(id(3), vec![0.])],
-            keyforms: vec![MeshKeyform {
-                keys: vec![0.],
-                positions,
-                ..Default::default()
-            }],
+            columns: vec![(positions, Default::default(), None)]
+                .into_iter()
+                .collect(),
         })
     })
     .unwrap();
@@ -306,7 +304,9 @@ fn shape_address_rejects_recreated_binding_with_identical_content() {
             vertex_id: 1,
             shape: ShapeTarget::Ordinary {
                 binding_id: id(4),
-                samples: binding.keyforms[0].samples.clone(),
+                samples: zipzi_core::function::GridLayout::new(&binding.axes)
+                    .sample_ids(0)
+                    .unwrap(),
             },
         },
     )
@@ -322,7 +322,7 @@ fn shape_address_rejects_recreated_binding_with_identical_content() {
     .unwrap();
     s.edit("Recreate binding", |e| {
         let mut binding = binding;
-        binding.keyforms[0].positions[0].x += 1.;
+        binding.columns.positions_mut(0).unwrap()[0].x += 1.;
         e.replace_binding(binding)
     })
     .unwrap();
@@ -1001,18 +1001,20 @@ fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
             id: id(4),
             mesh_id: id(2),
             axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
-            keyforms: vec![
-                MeshKeyform {
-                    keys: vec![-1.],
-                    positions: vec![Vec2::new(0., 2.), Vec2::new(20., 2.), Vec2::new(0., 20.)],
-                    ..Default::default()
-                },
-                MeshKeyform {
-                    keys: vec![1.],
-                    positions: vec![Vec2::new(4., 2.), Vec2::new(24., 2.), Vec2::new(4., 20.)],
-                    ..Default::default()
-                },
-            ],
+            columns: vec![
+                (
+                    vec![Vec2::new(0., 2.), Vec2::new(20., 2.), Vec2::new(0., 20.)],
+                    Default::default(),
+                    None,
+                ),
+                (
+                    vec![Vec2::new(4., 2.), Vec2::new(24., 2.), Vec2::new(4., 20.)],
+                    Default::default(),
+                    None,
+                ),
+            ]
+            .into_iter()
+            .collect(),
         })
     })
     .unwrap();
@@ -1050,7 +1052,13 @@ fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
         Vec2::new(5., 0.)
     );
     assert_eq!(
-        s.snapshot().document().binding(&id(4)).unwrap().keyforms[0].positions[2],
+        s.snapshot()
+            .document()
+            .binding(&id(4))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()[2],
         Vec2::new(10., 2.)
     );
     assert_eq!(
@@ -1069,7 +1077,13 @@ fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
         [[1, 2, 3]]
     );
     assert_eq!(
-        s.snapshot().document().binding(&id(4)).unwrap().keyforms[1].positions[0],
+        s.snapshot()
+            .document()
+            .binding(&id(4))
+            .unwrap()
+            .columns
+            .positions(1)
+            .unwrap()[0],
         Vec2::new(14., 2.)
     );
     s.undo(s.version()).unwrap();

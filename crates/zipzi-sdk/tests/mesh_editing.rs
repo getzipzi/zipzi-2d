@@ -323,7 +323,7 @@ fn name_only_edit_changes_content_and_history_restores_exact_nodes() {
 
 #[test]
 fn rectangle_grid_preserves_bound_surface_and_history() {
-    use zipzi_core::{BindingAxis, MeshBinding, MeshKeyform, Parameter};
+    use zipzi_core::{BindingAxis, MeshBinding, Parameter};
     let mut session = fixture();
     let parameter_id = "00000000-0000-4000-8000-000000000105";
     let binding_id = "00000000-0000-4000-8000-000000000106";
@@ -352,23 +352,21 @@ fn rectangle_grid_preserves_bound_surface_and_history() {
                     parameter_id: parameter_id.into(),
                     keys: vec![0., 1.],
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: vec![
+                columns: vec![
+                    (
+                        vec![
                             Vec2::new(0., 0.),
                             Vec2::new(10., 0.),
                             Vec2::new(10., 10.),
                             Vec2::new(0., 10.),
                         ],
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: corners,
-                        ..Default::default()
-                    },
-                ],
+                        Default::default(),
+                        None,
+                    ),
+                    (corners, Default::default(), None),
+                ]
+                .into_iter()
+                .collect(),
             })
         })
         .unwrap();

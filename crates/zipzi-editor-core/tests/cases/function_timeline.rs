@@ -91,8 +91,20 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
             .values()
             .all(|col| col.cells() == 16)
     );
-    for old in &original.binding(id).unwrap().keyforms {
-        assert!(edited.binding(id).unwrap().keyforms.contains(old));
+    let old = original.binding(id).unwrap();
+    let new = edited.binding(id).unwrap();
+    let layout = zipzi_core::function::GridLayout::new(&old.axes);
+    for i in 0..old.columns.len() {
+        let samples = layout.sample_ids(i).unwrap();
+        let j = zipzi_core::function::GridLayout::new(&new.axes)
+            .column_slot(&samples)
+            .unwrap();
+        assert_eq!(old.columns.positions(i), new.columns.positions(j));
+        assert_eq!(
+            old.columns.appearance(i, Default::default()),
+            new.columns.appearance(j, Default::default())
+        );
+        assert_eq!(old.columns.draw_order(i), new.columns.draw_order(j));
     }
     doc.open_parameter_timeline(Y)?;
     let y = doc.parameter_timeline().unwrap();
@@ -108,7 +120,7 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     assert_eq!(samples(&write), samples(&same));
     assert_eq!(
         doc.property_scope(&target),
-        PropertyScope::MeshKeyform {
+        PropertyScope::MeshCell {
             binding: id.clone(),
             samples: samples(&same)
         }
@@ -383,7 +395,7 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
     editor.write_grid_cell(id, &cell, None)?;
     assert!(matches!(
         editor.document().unwrap().property_scope(&mesh),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     editor.set_linked_preview(id, true)?;
     assert_eq!(
@@ -436,7 +448,7 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
     doc.edit_selected_parameter_keyforms(&eye, ParameterKeyformAction::AddCurrent)?;
     assert!(matches!(
         doc.property_scope(mesh),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     let view = doc.parameter_timeline().unwrap();
     assert_eq!(view.rows[0].axes[0].keys, [0., 0.6, 1.]);

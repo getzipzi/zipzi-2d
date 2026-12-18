@@ -331,11 +331,7 @@ impl Model<'_> {
             b.id = map[id].clone();
             b.mesh_id = mapped(map, &b.mesh_id);
             copy_axes(&mut b.axes, map);
-            for f in &mut b.keyforms {
-                for s in &mut f.samples {
-                    *s = mapped(map, s);
-                }
-            }
+
             plan.delta.bindings.push(b);
         }
         for id in self.scene_binding_order() {

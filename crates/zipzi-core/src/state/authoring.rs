@@ -38,7 +38,11 @@ impl DocumentBuilder {
             .into_result()
     }
 
-    pub fn set_mesh_keyform(&mut self, id: &str, mut form: MeshKeyform) -> Result<(), Status> {
+    pub fn set_mesh_cell(
+        &mut self,
+        id: &str,
+        edit: zipzi_contract::authoring::MeshCellEdit,
+    ) -> Result<(), Status> {
         let validation = std::mem::take(&mut self.validation);
         let mut preserve_validation = false;
         self.write(|this| {
@@ -50,30 +54,40 @@ impl DocumentBuilder {
                 .binding(id)
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_BINDING", id))?;
-            coordinates(&binding.axes, &mut form.keys, &mut form.samples)?;
-            let slot =
-                crate::function::GridLayout::new(&binding.axes).ordered_slot(&form.samples)?;
-            let existing = binding
-                .keyforms
-                .get_mut(slot)
-                .filter(|f| f.samples == form.samples)
+            this.authoring_unlocked(&binding.mesh_id)?;
+            let slot = crate::function::GridLayout::new(&binding.axes)
+                .column_slot(&edit.samples)
                 .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", id))?;
-            // A validated candidate already proves all identities, references,
-            // grids and untouched forms. Position/appearance edits cannot change
-            // those facts or the prepared layout. Any intervening ordinary write
-            // clears that proof, and draw-order edits require full admission.
-            preserve_validation = matches!(validation, CandidateValidation::Validated(_))
-                && existing.keys == form.keys
-                && existing.draw_order == form.draw_order;
-            if preserve_validation {
-                crate::model_validation::bindings::validate_mesh_keyform_payload(
-                    id,
-                    existing.positions.len(),
-                    &form,
-                )
-                .into_result()?;
+            let missing = || Status::error("MISSING_FUNCTION_OUTPUT", id);
+            preserve_validation = matches!(validation, CandidateValidation::Validated(_));
+            let cols = &mut binding.columns;
+            match edit.value {
+                MeshCellValue::Positions { positions } => {
+                    let values = cols.positions.as_mut().ok_or_else(missing)?;
+                    let before = values.get(slot).ok_or_else(missing)?;
+                    crate::model_validation::bindings::validate_mesh_positions(
+                        id,
+                        before.len(),
+                        &positions,
+                    )
+                    .into_result()?;
+                    Arc::make_mut(values)[slot] = Arc::new(positions);
+                }
+                MeshCellValue::Scalar { channel, value } => {
+                    let values = cols.components[channel as usize]
+                        .as_mut()
+                        .ok_or_else(missing)?;
+                    let mut a = Appearance::default();
+                    channel.set(&mut a, value);
+                    crate::document::validate_appearance(&a, id).into_result()?;
+                    *Arc::make_mut(values).get_mut(slot).ok_or_else(missing)? = value;
+                }
+                MeshCellValue::Order { value } => {
+                    let values = cols.order.as_mut().ok_or_else(missing)?;
+                    *Arc::make_mut(values).get_mut(slot).ok_or_else(missing)? = value;
+                    preserve_validation = false;
+                }
             }
-            *existing = form;
             if !preserve_validation {
                 this.canonicalize_binding(&mut binding)?;
             }

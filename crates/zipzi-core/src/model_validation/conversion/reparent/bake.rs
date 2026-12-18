@@ -176,8 +176,8 @@ impl Model<'_> {
         mesh.parent_id = self.resolve_space_parent(parent);
         let mut binding = self.binding_for_mesh(id).cloned();
         if let Some(b) = &mut binding {
-            for form in &mut b.keyforms {
-                convert(&mut form.positions)?;
+            for points in b.columns.position_rows_mut() {
+                convert(points)?;
             }
             self.canonicalize_binding(b).into_result()?;
         }
@@ -238,8 +238,8 @@ impl Model<'_> {
         };
         shift(&mut mesh.base_positions)?;
         if let Some(b) = &mut binding {
-            for form in &mut b.keyforms {
-                shift(&mut form.positions)?;
+            for points in b.columns.position_rows_mut() {
+                shift(points)?;
             }
             self.canonicalize_binding(b).into_result()?;
         }

@@ -176,11 +176,15 @@ fn fixture_with_units(root_warp: bool, nested_warp: bool, flag: u8) -> (Document
         .binding("00000000-0000-4000-8000-000000000005")
         .unwrap()
         .clone();
-    for form in &mut binding.keyforms {
-        form.positions = mesh
+    for (row, sample) in binding
+        .columns
+        .position_rows_mut()
+        .zip(&binding.axes[0].samples)
+    {
+        *row = mesh
             .base_positions
             .iter()
-            .map(|p| Vec2::new(p.x + form.keys[0] * 0.001, p.y))
+            .map(|p| Vec2::new(p.x + sample.value * 0.001, p.y))
             .collect();
     }
     assert!(doc.replace_binding(binding).is_ok());

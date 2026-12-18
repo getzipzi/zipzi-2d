@@ -23,7 +23,7 @@ fn restoring_binding_in_one_draft_is_an_exact_noop() {
         id: BINDING_ID.into(),
         mesh_id: MESH_ID.into(),
         axes: vec![],
-        keyforms: vec![],
+        columns: zipzi_core::MeshSamples::full(),
     };
     let (_, receipt) = s
         .edit("recreate through topology", |e| {
@@ -63,7 +63,7 @@ fn topology_conversion_respects_owned_sample_locks() {
     s.edit("lock sample", |e| e.replace_editor_state(flags))
         .unwrap();
     let mut changed = b;
-    changed.keyforms[0].positions[0].x += 1.;
+    changed.columns.positions_mut(0).unwrap()[0].x += 1.;
     let version = s.version();
     assert_eq!(
         s.edit("bypass locked sample", |e| e.replace_binding(changed))

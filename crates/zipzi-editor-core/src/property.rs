@@ -631,7 +631,7 @@ pub type PropertyValues = BTreeMap<PropertyKey, PropertyValue>;
 pub enum PropertyScope {
     #[default]
     Object,
-    MeshKeyform {
+    MeshCell {
         binding: String,
         samples: Vec<String>,
     },

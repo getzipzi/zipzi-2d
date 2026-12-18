@@ -179,9 +179,11 @@ impl Document {
         };
         zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes).map_or(
             PropertyScope::Interpolated,
-            |slot| PropertyScope::MeshKeyform {
+            |slot| PropertyScope::MeshCell {
                 binding: binding.id.clone(),
-                samples: binding.keyforms[slot].samples.clone(),
+                samples: zipzi_core::function::GridLayout::new(&binding.axes)
+                    .sample_ids(slot)
+                    .unwrap(),
             },
         )
     }

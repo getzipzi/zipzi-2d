@@ -220,8 +220,8 @@ impl Model<'_> {
                 delta.meshes.push(mesh);
                 if let Some(binding) = self.binding_for_mesh(child) {
                     let mut binding = binding.clone();
-                    for form in &mut binding.keyforms {
-                        convert(&mut form.positions, false)?;
+                    for points in binding.columns.position_rows_mut() {
+                        convert(points, false)?;
                     }
                     delta.bindings.push(binding);
                 }

@@ -12,7 +12,7 @@ fn clip() -> MotionClip {
         "id": id(100), "name": "Motion", "duration": 1., "fps": 30.,
         "looping": false, "restricted_beziers": false,
         "fade_in": null, "fade_out": null, "track_order": [],
-        "tracks": [{"id": id(101), "target": {"kind": "parameter", "parameter_id": id(2)},
+        "tracks": [{"id": id(101), "target": {"kind":"property","key":{"kind":"parameter","parameter":id(2)}},
             "initial": {"id": id(102), "time": 0., "value": 0.},
             "segments": [], "fade_in": null, "fade_out": null, "extensions": {}}],
         "events": [{"id": id(103), "time": 0., "value": "cue", "extensions": {}}],

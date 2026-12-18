@@ -636,7 +636,11 @@ impl ControlEdit {
                     ),
                     MeshSource::Keyform(binding, slot) => (
                         EditOriginal::MeshBinding((*binding).clone()),
-                        binding.keyforms[*slot].positions.clone(),
+                        binding
+                            .columns
+                            .positions(*slot)
+                            .ok_or_else(|| anyhow::anyhow!("Positions are driven independently"))?
+                            .to_vec(),
                         Some(*slot),
                     ),
                     MeshSource::BlendShape(binding, slot, _) => {
@@ -979,9 +983,16 @@ impl ControlEdit {
                 )?;
             }
             EditOriginal::MeshBinding(b) => {
-                let mut form = b.keyforms[self.slot().expect("resolved keyform")].clone();
-                form.positions = positions;
-                edit.set_mesh_keyform(&b.id, form)?;
+                let samples = zipzi_core::function::GridLayout::new(&b.axes)
+                    .sample_ids(self.slot().expect("resolved keyform"))
+                    .unwrap();
+                edit.set_mesh_cell(
+                    &b.id,
+                    zipzi_sdk::MeshCellEdit {
+                        samples,
+                        value: zipzi_core::MeshCellValue::Positions { positions },
+                    },
+                )?;
             }
             EditOriginal::BlendBinding(b) => {
                 let mut b = b.clone();

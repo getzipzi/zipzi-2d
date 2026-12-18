@@ -85,7 +85,10 @@ fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
         .unwrap();
     assert_eq!(warp.warp().unwrap().points[0], Vec2::new(-5800., -5800.));
     let binding = doc.binding_for_mesh(&doc.mesh_order()[0]).unwrap();
-    assert_eq!(binding.keyforms[0].positions[0], Vec2::new(-0.7, -0.5));
+    assert_eq!(
+        binding.columns.positions(0).unwrap()[0],
+        Vec2::new(-0.7, -0.5)
+    );
     assert_runtime_matches(
         doc,
         &bytes,
@@ -182,8 +185,8 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
     }
     doc = prepare(&doc, |builder| builder.replace_mesh(mesh));
     let mut binding = doc.binding_for_mesh(&doc.mesh_order()[0]).unwrap().clone();
-    for form in &mut binding.keyforms {
-        for point in &mut form.positions {
+    for positions in binding.columns.position_rows_mut() {
+        for point in positions {
             point.x *= 0.01;
             point.y *= 0.01;
         }

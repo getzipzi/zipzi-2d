@@ -1233,10 +1233,7 @@ fn manual_mesh_mixed_dependencies_enter_edit_and_generate_interior(cx: &mut Test
         let id = "a8210000-0000-4000-8000-000000000002";
         assert_eq!(model.mesh(id).unwrap().vertex_ids.len(), 6);
         assert_eq!(
-            model.binding_for_mesh(id).unwrap().keyforms[0]
-                .positions
-                .len(),
-            6
+            model.binding_for_mesh(id).unwrap().columns.positions(0).unwrap().len(),6
         );
     });
     h.in_window(cx, |window, cx| {

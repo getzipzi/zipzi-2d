@@ -1,7 +1,7 @@
 use super::common::id;
 use zipzi_animation::MotionEditingPreview;
 use zipzi_core::function::PropertyKey as StateProperty;
-use zipzi_core::{BindingAxis, BindingAxisEditing, MeshBinding, MeshKeyform, Parameter};
+use zipzi_core::{BindingAxis, BindingAxisEditing, MeshBinding, Parameter};
 use zipzi_editor_core::*;
 
 #[test]
@@ -34,21 +34,22 @@ fn mesh_vertex_write_uses_the_exact_pose_and_preserves_the_selected_key() -> any
         let keyforms = axis
             .samples
             .iter()
-            .map(|sample| MeshKeyform {
-                samples: vec![sample.id.clone()],
-                positions: mesh
-                    .base_positions
-                    .iter()
-                    .map(|point| zipzi_core::Vec2::new(point.x + sample.value * 3., point.y))
-                    .collect(),
-                ..Default::default()
+            .map(|sample| {
+                (
+                    mesh.base_positions
+                        .iter()
+                        .map(|point| zipzi_core::Vec2::new(point.x + sample.value * 3., point.y))
+                        .collect(),
+                    Default::default(),
+                    None,
+                )
             })
             .collect();
         commands.create_binding(MeshBinding {
             id: id(101),
             mesh_id: mesh_id.clone(),
             axes: vec![axis],
-            keyforms,
+            columns: keyforms,
         })
     })?;
     editor.sync_runtime()?;
@@ -564,18 +565,14 @@ fn imported_geometry_uses_the_same_local_vertex_target_in_timeline_and_sdk() -> 
                         .map(|sample| {
                             let mut positions = mesh.base_positions.clone();
                             positions[0].x += 3. * sample.value;
-                            MeshKeyform {
-                                positions,
-                                samples: vec![sample.id.clone()],
-                                ..Default::default()
-                            }
+                            (positions, Default::default(), None)
                         })
                         .collect();
                     edit.create_binding(MeshBinding {
                         id: id(101),
                         mesh_id: mesh.id.clone(),
                         axes: vec![axis],
-                        keyforms,
+                        columns: keyforms,
                     })
                 },
             )?;

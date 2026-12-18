@@ -101,14 +101,21 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
     let mut bindings_wire = Vec::with_capacity(document.binding_order().len());
     for id in document.binding_order() {
         let b = document.get_binding(id).unwrap();
-        let keyforms_wire = b
-            .keyforms
-            .iter()
-            .map(|f| MeshKeyformWire {
-                samples: f.samples.clone(),
-                positions: f.positions.iter().map(|p| [p.x, p.y]).collect(),
-                appearance: Some(AppearanceWire::from(&f.appearance)),
-                draw_order: f.draw_order,
+        let layout = zipzi_core::function::GridLayout::new(&b.axes);
+        let keyforms_wire = (0..b.columns.len())
+            .map(|i| MeshKeyformWire {
+                samples: layout.sample_ids(i).unwrap(),
+                positions: b
+                    .columns
+                    .positions(i)
+                    .unwrap()
+                    .iter()
+                    .map(|p| [p.x, p.y])
+                    .collect(),
+                appearance: Some(AppearanceWire::from(
+                    &b.columns.appearance(i, Default::default()),
+                )),
+                draw_order: b.columns.draw_order(i),
             })
             .collect();
         bindings_wire.push(MeshBindingWire {

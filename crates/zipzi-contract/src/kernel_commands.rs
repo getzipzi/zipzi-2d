@@ -673,12 +673,9 @@ pub enum Command {
     CreateBinding {
         spec: MeshBindingCreateSpec,
     },
-    PutBinding {
-        value: MeshBinding,
-    },
-    MeshKeyform {
+    MeshCell {
         binding: String,
-        value: MeshKeyformSpec,
+        value: MeshCellEdit,
     },
     CreateSceneBinding {
         value: SceneBinding,

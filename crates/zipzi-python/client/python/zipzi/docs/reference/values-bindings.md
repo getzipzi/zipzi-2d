@@ -33,7 +33,6 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.GridOperationMoveSample](values-bindings.md#zipzi-values-gridoperationmovesample)
 - [zipzi.values.GridOperationDeleteSample](values-bindings.md#zipzi-values-gridoperationdeletesample)
 - [zipzi.values.GridOperationRemoveAxis](values-bindings.md#zipzi-values-gridoperationremoveaxis)
-- [zipzi.values.MeshBinding](values-bindings.md#zipzi-values-meshbinding)
 - [zipzi.values.MeshBindingAxisSpec](values-bindings.md#zipzi-values-meshbindingaxisspec)
 - [zipzi.values.MeshBindingCreateSpec](values-bindings.md#zipzi-values-meshbindingcreatespec)
 - [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
@@ -44,10 +43,14 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.MeshBindingEditAutoIslands](values-bindings.md#zipzi-values-meshbindingeditautoislands)
 - [zipzi.values.MeshBindingEditPrune](values-bindings.md#zipzi-values-meshbindingeditprune)
 - [zipzi.values.MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
+- [zipzi.values.MeshCellEdit](values-bindings.md#zipzi-values-meshcelledit)
+- [zipzi.values.MeshCellValue](values-bindings.md#zipzi-values-meshcellvalue)
+- [zipzi.values.MeshCellValuePositions](values-bindings.md#zipzi-values-meshcellvaluepositions)
+- [zipzi.values.MeshCellValueScalar](values-bindings.md#zipzi-values-meshcellvaluescalar)
+- [zipzi.values.MeshCellValueOrder](values-bindings.md#zipzi-values-meshcellvalueorder)
 - [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
 - [zipzi.values.MeshConstraintKind](values-bindings.md#zipzi-values-meshconstraintkind)
-- [zipzi.values.MeshKeyform](values-bindings.md#zipzi-values-meshkeyform)
-- [zipzi.values.MeshKeyformSpec](values-bindings.md#zipzi-values-meshkeyformspec)
+- [zipzi.values.MeshSamples](values-bindings.md#zipzi-values-meshsamples)
 - [zipzi.values.OffscreenKeyform](values-bindings.md#zipzi-values-offscreenkeyform)
 - [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform)
 - [zipzi.values.PartKeyformSlot](values-bindings.md#zipzi-values-partkeyformslot)
@@ -470,25 +473,6 @@ Remove the axis or keep it pending, with explicit reduction when required.
 
 Related: [zipzi.values.AxisReduction](values-bindings.md#zipzi-values-axisreduction), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
 
-<a id="zipzi-values-meshbinding"></a>
-
-## zipzi.values.MeshBinding
-
-```python
-class MeshBinding(Value)
-```
-
-Ordinary parameter grid that drives mesh shapes and appearance.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `id` | `str` | Required | Stable document object ID used by references; it is distinct from the exported runtime_id. |
-| `mesh_id` | `str` | Required | Stable ID of the target mesh in this document. |
-| `axes` | `tuple[BindingAxis, ...]` | Required | Ordered parameter axes; keyform coordinates follow this order and samples retain their<br>own identities. |
-| `keyforms` | `tuple[MeshKeyform, ...]` | Required | One shape per Cartesian combination of active axis samples, with the first axis varying<br>fastest. Empty when no axis is active; the mesh base shape is then used. |
-
-Related: [zipzi.values.BindingAxis](values-bindings.md#zipzi-values-bindingaxis), [zipzi.values.MeshKeyform](values-bindings.md#zipzi-values-meshkeyform)
-
 <a id="zipzi-values-meshbindingaxisspec"></a>
 
 ## zipzi.values.MeshBindingAxisSpec
@@ -518,10 +502,10 @@ Input for an ordinary mesh binding, including its target, axes and shape samples
 | --- | --- | --- | --- |
 | `mesh_id` | `str` | Required | Stable ID of the target mesh in this document. |
 | `axes` | `tuple[MeshBindingAxisSpec, ...]` | Required | Ordered distinct Normal-parameter axes; a driven binding supports at most 16 axes. Each has finite,<br>increasing keys within its parameter range. Keyform coordinates follow this order. |
-| `keyforms` | `tuple[MeshKeyformSpec, ...]` | Required | For driven axes, supply exactly one shape per Cartesian key combination; input order<br>is normalized with the first axis varying fastest. With no active axes this must be empty. |
+| `columns` | `MeshSamples` | Required | Supply columns in first-axis-fastest order. Each present column covers the full grid. |
 | `id` | `str \| None` | `null` (`None`) | Optional new binding UUID; None allocates a fresh UUID when the create operation executes. |
 
-Related: [zipzi.values.MeshBindingAxisSpec](values-bindings.md#zipzi-values-meshbindingaxisspec), [zipzi.values.MeshKeyformSpec](values-bindings.md#zipzi-values-meshkeyformspec)
+Related: [zipzi.values.MeshBindingAxisSpec](values-bindings.md#zipzi-values-meshbindingaxisspec), [zipzi.values.MeshSamples](values-bindings.md#zipzi-values-meshsamples)
 
 <a id="zipzi-values-meshbindingedit"></a>
 
@@ -655,6 +639,84 @@ Update variant of MeshBindingEdit.
 
 Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
 
+<a id="zipzi-values-meshcelledit"></a>
+
+## zipzi.values.MeshCellEdit
+
+```python
+class MeshCellEdit(Value)
+```
+
+A write to one member column at stable active-axis sample IDs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `samples` | `tuple[str, ...]` | Required |  |
+| `value` | `MeshCellValue` | Required |  |
+
+Related: [zipzi.values.MeshCellValue](values-bindings.md#zipzi-values-meshcellvalue)
+
+<a id="zipzi-values-meshcellvalue"></a>
+
+## zipzi.values.MeshCellValue
+
+```python
+class MeshCellValue(Value)
+```
+
+MeshCellValue variants; inspect subclasses for constructors.
+
+Variants: [MeshCellValuePositions](values-bindings.md#zipzi-values-meshcellvaluepositions), [MeshCellValueScalar](values-bindings.md#zipzi-values-meshcellvaluescalar), [MeshCellValueOrder](values-bindings.md#zipzi-values-meshcellvalueorder)
+
+<a id="zipzi-values-meshcellvaluepositions"></a>
+
+## zipzi.values.MeshCellValuePositions
+
+```python
+class MeshCellValuePositions(MeshCellValue)
+```
+
+Positions variant of MeshCellValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `positions` | `tuple[common.Vec2, ...]` | Required |  |
+
+Related: [zipzi.values.MeshCellValue](values-bindings.md#zipzi-values-meshcellvalue), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshcellvaluescalar"></a>
+
+## zipzi.values.MeshCellValueScalar
+
+```python
+class MeshCellValueScalar(MeshCellValue)
+```
+
+Scalar variant of MeshCellValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.MeshCellValue](values-bindings.md#zipzi-values-meshcellvalue)
+
+<a id="zipzi-values-meshcellvalueorder"></a>
+
+## zipzi.values.MeshCellValueOrder
+
+```python
+class MeshCellValueOrder(MeshCellValue)
+```
+
+Order variant of MeshCellValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `float \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshCellValue](values-bindings.md#zipzi-values-meshcellvalue)
+
 <a id="zipzi-values-meshconstraint"></a>
 
 ## zipzi.values.MeshConstraint
@@ -688,43 +750,22 @@ The origin of a retained internal mesh constraint edge.
 | `USER` | `'user'` | Fixed by the user. |
 | `EDGE_SUPPORT` | `'edge_support'` | Supplied by the edge-layout generator. |
 
-<a id="zipzi-values-meshkeyform"></a>
+<a id="zipzi-values-meshsamples"></a>
 
-## zipzi.values.MeshKeyform
+## zipzi.values.MeshSamples
 
 ```python
-class MeshKeyform(Value)
+class MeshSamples(Value)
 ```
 
-Ordinary mesh shape at a combination of binding sample identities; positions are absolute.
+Ordinary columns in first-active-axis-fastest order. A missing column
+belongs to another source. An absent order within a column uses base order.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `samples` | `tuple[str, ...]` | `[]` | Stable sample IDs, one per active binding axis in axis order; not numeric sample<br>coordinates. |
-| `positions` | `tuple[common.Vec2, ...]` | Required | Absolute mesh-local shape positions in target mesh vertex order; not displacement vectors. |
-| `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
-| `draw_order` | `float \| None` | `null` (`None`) | Optional keyform drawing-order coordinate; None lets native evaluation use its<br>unoverridden order. |
-
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
-
-<a id="zipzi-values-meshkeyformspec"></a>
-
-## zipzi.values.MeshKeyformSpec
-
-```python
-class MeshKeyformSpec(Value)
-```
-
-An ordinary mesh shape at one combination of parameter coordinates, using absolute vertex positions.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `keys` | `tuple[float, ...]` | Required | One actual parameter sample value per binding axis, in axis order; each must match a<br>declared axis sample. |
-| `positions` | `tuple[common.Vec2, ...]` | Required | Absolute mesh-local positions, one per target mesh vertex in vertex_ids order; not<br>displacement vectors. |
-| `opacity` | `float \| None` | `null` (`None`) | Optional finite nonnegative opacity factor; None uses the native neutral default 1.<br>Values above 1 are retained for import roundtrips. |
-| `multiply` | `tuple[float, ...] \| None` | `null` (`None`) | Optional RGB multiply factors; None uses neutral (1, 1, 1). |
-| `screen` | `tuple[float, ...] \| None` | `null` (`None`) | Optional RGB screen factors; None uses neutral (0, 0, 0). |
-| `draw_order` | `float \| None` | `null` (`None`) | Optional keyform drawing-order coordinate; None leaves the order unspecified for native<br>evaluation. |
+| `positions` | `tuple[tuple[common.Vec2, ...], ...] \| None` | `null` (`None`) |  |
+| `components` | `tuple[tuple[float, ...] \| None, ...]` | Required | Opacity, Multiply RGB and Screen RGB, in MeshAppearanceChannel order. |
+| `order` | `tuple[float \| None, ...] \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 

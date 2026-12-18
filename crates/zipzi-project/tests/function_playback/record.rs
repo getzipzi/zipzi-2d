@@ -3,7 +3,7 @@ use super::*;
 use std::io::Write;
 use zipzi_core::{
     state::{AssetContent, AssetRecord},
-    BindingAxis, BindingAxisEditing, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part, Vec2,
+    BindingAxis, BindingAxisEditing, Canvas, Mesh, MeshBinding, Parameter, Part, Vec2,
 };
 use zipzi_project::{import_physics3, ResourceStore, ResourceView};
 
@@ -82,10 +82,8 @@ fn hair() -> (DocumentState, ResourceView) {
         .iter()
         .map(|s| {
             let bend = 2. * (s.value * 150.).atan();
-            MeshKeyform {
-                samples: vec![s.id.clone()],
-                positions: mesh
-                    .base_positions
+            (
+                mesh.base_positions
                     .iter()
                     .zip(&mesh.uvs)
                     .map(|(v, uv)| {
@@ -95,8 +93,9 @@ fn hair() -> (DocumentState, ResourceView) {
                         )
                     })
                     .collect(),
-                ..Default::default()
-            }
+                Default::default(),
+                None,
+            )
         })
         .collect();
     b.create_mesh(mesh).unwrap();
@@ -104,7 +103,7 @@ fn hair() -> (DocumentState, ResourceView) {
         id: id(3),
         mesh_id: id(2),
         axes: vec![axis],
-        keyforms,
+        columns: keyforms,
     })
     .unwrap();
     (

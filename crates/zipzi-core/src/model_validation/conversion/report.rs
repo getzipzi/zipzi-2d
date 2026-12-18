@@ -507,8 +507,10 @@ impl Model<'_> {
         slot: usize,
         target: &str,
     ) -> ConversionAddress {
-        let samples = if let Some(b) = self.get_binding(owner).filter(|b| !b.keyforms.is_empty()) {
-            b.keyforms[slot].samples.clone()
+        let samples = if let Some(b) = self.get_binding(owner).filter(|b| !b.columns.is_empty()) {
+            crate::function::GridLayout::new(&b.axes)
+                .sample_ids(slot)
+                .unwrap()
         } else if let Some(b) = self
             .get_scene_binding(owner)
             .filter(|b| !b.track.is_empty())
@@ -570,7 +572,7 @@ impl Model<'_> {
             }
             let forms = self
                 .get_binding(id)
-                .map(|b| b.keyforms.len())
+                .map(|b| b.columns.len())
                 .or_else(|| self.get_scene_binding(id).map(|b| b.track.len()))
                 .or_else(|| {
                     self.get_glue(id)

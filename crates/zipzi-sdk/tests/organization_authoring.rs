@@ -3,8 +3,7 @@ use zipzi_contract::authoring::ObjectKind;
 use zipzi_core::state::RootDomain;
 use zipzi_core::BindingAxisEditing;
 use zipzi_core::{
-    document::*, BindingAxis, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part, Transform,
-    Vec2,
+    document::*, BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Part, Transform, Vec2,
 };
 use zipzi_sdk::{
     AuthoringSession, OrganizationCollection as C, OrganizationDeletePolicy as D,
@@ -691,16 +690,12 @@ fn part_copies_remap_owned_scene_bindings_axes_samples_masks_and_internal_deform
             id: binding.clone(),
             mesh_id: m.clone(),
             axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
-            keyforms: vec![
-                MeshKeyform {
-                    keys: vec![-1.],
-                    ..Default::default()
-                },
-                MeshKeyform {
-                    keys: vec![1.],
-                    ..Default::default()
-                },
-            ],
+            columns: vec![
+                (Vec::new(), Default::default(), None),
+                (Vec::new(), Default::default(), None),
+            ]
+            .into_iter()
+            .collect(),
         })
     })
     .unwrap();
@@ -743,8 +738,8 @@ fn part_copies_remap_owned_scene_bindings_axes_samples_masks_and_internal_deform
     assert_eq!(copied.axes[0].parameter_id, parameter);
     assert_ne!(copied.axes[0].id, old.axes[0].id);
     assert_eq!(
-        copied.keyforms[0].samples[0],
-        map[&old.keyforms[0].samples[0]]
+        copied.axes[0].samples[0].id,
+        map[&old.axes[0].samples[0].id]
     );
     assert!(s.snapshot().document().builder().freeze().is_ok());
     let reopened = crate::support::roundtrip(s.snapshot()).document().clone();
@@ -957,16 +952,12 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
             id: binding.clone(),
             mesh_id: m.clone(),
             axes: vec![BindingAxis::new(parameter, vec![-1., 1.])],
-            keyforms: vec![
-                MeshKeyform {
-                    keys: vec![-1.],
-                    ..Default::default()
-                },
-                MeshKeyform {
-                    keys: vec![1.],
-                    ..Default::default()
-                },
-            ],
+            columns: vec![
+                (Vec::new(), Default::default(), None),
+                (Vec::new(), Default::default(), None),
+            ]
+            .into_iter()
+            .collect(),
         })
     })
     .unwrap();

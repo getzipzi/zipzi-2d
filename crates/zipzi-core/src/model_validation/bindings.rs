@@ -1,30 +1,10 @@
 use super::*;
 
-/// Payload checks shared by whole-binding admission and edits to an already
-/// admitted keyform. The caller proves the coordinate grid separately.
-pub(crate) fn validate_mesh_keyform_payload(
-    id: &str,
-    vertices: usize,
-    form: &MeshKeyform,
-) -> Status {
-    if form.positions.len() != vertices {
-        return Status::error(
-            "INVALID_LENGTH",
-            format!("{id}.keyforms: positions must match mesh"),
-        );
+pub(crate) fn validate_mesh_positions(id: &str, vertices: usize, positions: &[Vec2]) -> Status {
+    if positions.len() != vertices {
+        return Status::error("INVALID_LENGTH", format!("{id}: positions must match mesh"));
     }
-    let status = validate_positions(&form.positions);
-    if !status.is_ok() {
-        return Status::error(status.code, format!("{id}.keyforms: {}", status.message));
-    }
-    let status = validate_appearance(&form.appearance, id);
-    if !status.is_ok() {
-        return status;
-    }
-    if let Some(order) = form.draw_order {
-        return validate_draw_order(order, id);
-    }
-    Status::ok()
+    validate_positions(positions)
 }
 
 pub(crate) fn validate_warp_keyform_payload(
@@ -145,7 +125,7 @@ impl Model<'_> {
         }
         // An undriven binding owns no duplicate of the Mesh's base shape.
         if b.axes.iter().all(|a| a.parameter_id.is_empty()) {
-            return if b.keyforms.is_empty() {
+            return if b.columns.is_empty() {
                 Status::ok()
             } else {
                 Status::error("ZERO_AXIS_KEYFORMS", "Edit the target base shape instead")
@@ -198,52 +178,37 @@ impl Model<'_> {
                 }
             }
         }
-        if b.keyforms.len() != total {
+        if b.columns.lengths().any(|n| n != total) {
             return Status::error(
                 "INCOMPLETE_KEYFORMS",
                 format!("{}: require every Cartesian key combination", b.id),
             );
         }
-        let mut ordered = vec![MeshKeyform::default(); total];
-        let mut occupied = vec![false; total];
-        for mut form in b.keyforms.drain(..) {
-            if let Err(s) = crate::model_validation::binding_coordinates::coordinates(
-                &b.axes,
-                &mut form.keys,
-                &mut form.samples,
-            ) {
-                return s;
+        if let Some(values) = &b.columns.positions {
+            for row in values.iter() {
+                let status = validate_mesh_positions(&b.id, mesh.vertex_ids.len(), row);
+                if !status.is_ok() {
+                    return status;
+                }
             }
-            if form.keys.len() != b.axes.iter().filter(|a| !a.parameter_id.is_empty()).count()
-                || form.positions.len() != mesh.vertex_ids.len()
-            {
-                return Status::error(
-                    "INVALID_LENGTH",
-                    format!(
-                        "{}.keyforms: axes and positions must match binding and mesh",
-                        b.id
-                    ),
-                );
-            }
-            let s = validate_mesh_keyform_payload(&b.id, mesh.vertex_ids.len(), &form);
-            if !s.is_ok() {
-                return s;
-            }
-            let index = match crate::function::GridLayout::new(&b.axes).ordered_slot(&form.samples)
-            {
-                Ok(i) => i,
-                Err(status) => return status,
-            };
-            if occupied[index] {
-                return Status::error(
-                    "DUPLICATE_KEYFORM",
-                    format!("{}.keyforms: repeated combination", b.id),
-                );
-            }
-            occupied[index] = true;
-            ordered[index] = form;
         }
-        b.keyforms = ordered;
+        if b.columns.components.iter().any(Option::is_some) {
+            for i in 0..total {
+                let status =
+                    validate_appearance(&b.columns.appearance(i, Default::default()), &b.id);
+                if !status.is_ok() {
+                    return status;
+                }
+            }
+        }
+        if let Some(order) = &b.columns.order {
+            for &z in order.iter().flatten() {
+                let status = validate_draw_order(z, &b.id);
+                if !status.is_ok() {
+                    return status;
+                }
+            }
+        }
         Status::ok()
     }
     pub(crate) fn canonicalize_scene_binding(&self, binding: &mut SceneBinding) -> Status {

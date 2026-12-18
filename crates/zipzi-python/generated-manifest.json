@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "c110e1a6bb1f6aaa14d2af2a85140e3dff581aa11d913b09294c6b3b8539f957"
+      "sha256": "c30b5176493f58f47081e74e62bb67db103c862d0453d421e4f5a4bf656c874a"
     },
     {
       "path": "client/python/zipzi/docs/reference/animation.md",
@@ -44,7 +44,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-bindings.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "50b077718e38c90e5ddfb894ef893ccd86c31f71be1989a86a12083adc1c3084"
+      "sha256": "31f24e4bb45deb0adcc6204cda1f5df75af70383a7586c703902935ab463bd6d"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-blend_shapes.md",
@@ -54,7 +54,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-commands.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "92451876d81d2fff73cabb4d1519a81308ea960f8cc66f5d689e914efa18c3d8"
+      "sha256": "a8940fea006ee5c597fdc91d53b8a21cf69273ee28df2942358b72d28baa8707"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
@@ -144,12 +144,12 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "47a8bee0c108b7bd9419dbf0f81900b7a9aaee84497ae798d2eea81b8349e01c"
+      "sha256": "45f4f317d332eebcb8bf422eff2fd717bd67bd4130f94554394afe47588ca779"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ee8c853fcc38b3e71c98514e64000fee0360a5d1fa8c19cedeaba3ed383c517d"
+      "sha256": "40220187e9687aa778fd31c6efb4e87bdeda96bb0a96e313875cb54beb8053cf"
     },
     {
       "path": "client/python/zipzi/values/blend_shapes.py",
@@ -159,7 +159,7 @@
     {
       "path": "client/python/zipzi/values/commands.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "4233d9b337fc2287df2c903a53322846acb8ff651f877ca4456f169f49cc29d4"
+      "sha256": "9d8ccbe398e43f451163a2c4282a6355efbd54747ccda14d1f1372a2b3393e34"
     },
     {
       "path": "client/python/zipzi/values/common.py",

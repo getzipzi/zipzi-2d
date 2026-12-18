@@ -6,8 +6,8 @@ use zipzi_core::{RotationTransform, TransformData};
 pub use crate::support::{load_native, prepare, project_json, replace_project_json};
 use zipzi_core::state::*;
 use zipzi_core::types::{
-    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part, RotationPose,
-    Transform, Vec2,
+    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose, Transform,
+    Vec2,
 };
 use zipzi_project::{content_sha256, ProjectIo, ResourceStore, ResourceView};
 
@@ -143,6 +143,7 @@ pub(crate) fn fixture_doc() -> DocumentState {
     };
     doc = prepare(&doc, |builder| builder.create_mesh(m1));
 
+    let mut cells = Vec::new();
     let mut b = MeshBinding {
         id: id(7),
         mesh_id: id(4),
@@ -152,19 +153,18 @@ pub(crate) fn fixture_doc() -> DocumentState {
             parameter_id: id(6),
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        keyforms: Vec::new(),
+        columns: zipzi_core::MeshSamples::full(),
     };
     for &k in &[-1.0f32, 0.0, 1.0] {
-        let mut kf = MeshKeyform {
-            samples: Default::default(),
-            keys: vec![k],
-            positions: doc.mesh(&id(4)).unwrap().base_positions.clone(),
-            appearance: Appearance::default(),
-            draw_order: None,
-        };
-        kf.positions[0].x += k * 5.0;
-        b.keyforms.push(kf);
+        let mut kf = (
+            doc.mesh(&id(4)).unwrap().base_positions.clone(),
+            Appearance::default(),
+            None,
+        );
+        kf.0[0].x += k * 5.0;
+        cells.push(kf);
     }
+    b.columns = cells.into_iter().collect();
     doc = prepare(&doc, |builder| builder.create_binding(b));
 
     doc

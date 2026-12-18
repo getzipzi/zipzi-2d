@@ -1,5 +1,5 @@
 use super::*;
-type MeshSample<'a> = (&'a [f32], &'a [Vec2], Appearance, Option<f32>);
+type MeshSample<'a> = (Vec<f32>, &'a [Vec2], Appearance, Option<f32>);
 
 impl Exporter<'_> {
     pub(super) fn meshes(&mut self, textures: &HashMap<String, TextureBinding>) -> Vec<N> {
@@ -33,14 +33,25 @@ impl Exporter<'_> {
             let mut forms = Vec::new();
             let samples: Vec<MeshSample<'_>> = binding
                 .map(|v| {
-                    v.keyforms
-                        .iter()
-                        .map(|f| (&f.keys[..], &f.positions[..], f.appearance, f.draw_order))
+                    let layout = zipzi_core::function::GridLayout::new(&v.axes);
+                    (0..v.columns.len())
+                        .map(|i| {
+                            (
+                                layout
+                                    .coordinates(i)
+                                    .unwrap()
+                                    .map(|(_, s)| s.value)
+                                    .collect(),
+                                v.columns.positions(i).unwrap_or(&m.base_positions),
+                                v.columns.appearance(i, m.appearance),
+                                v.columns.draw_order(i),
+                            )
+                        })
                         .collect()
                 })
                 .unwrap_or_else(|| {
                     vec![(
-                        &[] as &[f32],
+                        vec![],
                         m.base_positions.as_slice(),
                         m.appearance,
                         m.draw_order,

@@ -126,17 +126,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 parameter_id: parameter.into(),
                 keys: vec![-1., 0., 1.]
             }],
-            keyforms: [-1., 0., 1.]
+            columns: [-1., 0., 1.]
                 .into_iter()
-                .map(|key| MeshKeyform {
-                    keys: vec![key],
-                    positions: positions
+                .map(|key| (
+                    positions
                         .iter()
                         .map(|p| Vec2::new(p.x + key * 12., p.y))
                         .collect(),
-                    draw_order: Some(500.),
-                    ..Default::default()
-                })
+                    Default::default(),
+                    Some(500.)
+                ))
                 .collect()
         })
         .is_ok());

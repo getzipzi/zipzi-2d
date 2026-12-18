@@ -328,7 +328,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
         assert_eq!(d.context().active_binding.as_ref(), Some(&b));
         assert!(matches!(
             d.property_scope(&mesh),
-            zipzi_editor_core::PropertyScope::MeshKeyform { .. }
+            zipzi_editor_core::PropertyScope::MeshCell { .. }
         ));
     });
 }

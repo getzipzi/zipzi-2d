@@ -3,9 +3,7 @@ use crate::codec::{decode_state, encode_state};
 use serde_json::{json, Value};
 use zipzi_core::document::MotionCurve;
 use zipzi_core::state::{DocumentState, OwnedDocument};
-use zipzi_core::{
-    BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform, Parameter, Vec2,
-};
+use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, Parameter, Vec2};
 
 mod allocation;
 #[path = "../../../tests/support/legacy_layout.rs"]
@@ -45,12 +43,8 @@ fn geometry(objects: usize, vertices: usize, forms: usize) -> Vec<u8> {
                     id(2),
                     (0..forms).map(|i| i as f32).collect(),
                 )],
-                keyforms: (0..forms)
-                    .map(|i| MeshKeyform {
-                        keys: vec![i as f32],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    })
+                columns: (0..forms)
+                    .map(|_| (mesh.base_positions.clone(), Default::default(), None))
                     .collect(),
             });
         }
