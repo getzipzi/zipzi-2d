@@ -178,6 +178,34 @@ pub(crate) fn apply_motion_tracks(
             );
         }
     };
+    let scene = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
+                 snapshot: &mut MotionSnapshot,
+                 record: &str,
+                 key: &K,
+                 value: f32,
+                 weight: f32| {
+        let delta = snapshot
+            .scene_offsets
+            .entry(key.object().unwrap().into())
+            .or_default();
+        if let Some((before, after)) = delta.blend(key, value, weight) {
+            if let Some((observer, activation)) = trace {
+                observer.write(
+                    zipzi_core::function::SourceKind::Motion,
+                    &clip.id,
+                    record,
+                    crate::Contribution {
+                        activation: Some(*activation),
+                        before,
+                        after,
+                        value: Some(value),
+                        weight: Some(weight),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+    };
     let mesh_offset = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
                        snapshot: &mut MotionSnapshot,
                        record: &str,
@@ -209,6 +237,20 @@ pub(crate) fn apply_motion_tracks(
             snapshot.diagnostics.push(issue);
         }
         match &track.target {
+            MotionTrackTarget::Property { key } if key.scene_scalar().is_some() => {
+                if key.motion_contribution() != Some(zipzi_core::function::Contribution::Selection)
+                    || time >= track.initial.time
+                {
+                    scene(
+                        &mut trace,
+                        snapshot,
+                        &track.id,
+                        key,
+                        sample(track),
+                        track_weight(track),
+                    );
+                }
+            }
             MotionTrackTarget::Property {
                 key:
                     zipzi_core::function::PropertyKey::Parameter {
@@ -277,6 +319,9 @@ pub(crate) fn apply_motion_tracks(
                 value,
                 motion_weight,
             ),
+            Target::Property { key, .. } if key.scene_scalar().is_some() => {
+                scene(&mut trace, snapshot, &app.id, key, value, motion_weight)
+            }
             t if let Some(input_id) = t.control_id() => parameter_value(
                 &mut trace,
                 snapshot,

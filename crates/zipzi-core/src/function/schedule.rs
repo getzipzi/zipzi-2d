@@ -117,6 +117,9 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
         | Target::ModelEffect { .. }
         | Target::Unresolved { .. }
         | Target::Unspecified => Some(Unit::Control),
+        Target::Property { key, .. } if key.scene_scalar().is_some() => {
+            key.scene_scalar().map(|s| s.unit)
+        }
         _ => t.skeletal_channel().map(|(_, channel)| match channel {
             C::Bone(c) => c.unit(),
             C::Constraint(ch) => ch.input_unit(),

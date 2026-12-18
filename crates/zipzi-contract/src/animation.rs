@@ -175,6 +175,9 @@ pub struct MotionSnapshot {
     pub model_opacity: f32,
     /// Local offsets by mesh ID in MeshAppearanceChannel order, before inheritance.
     pub mesh_offsets: BTreeMap<String, [f32; 7]>,
+    /// Local contributions for Parts, Glue and deformers keyed by object ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scene_offsets: BTreeMap<String, SceneDelta>,
     /// Active clip UUIDs in queue order; repeated activations may repeat a UUID.
     pub active_motions: Vec<String>,
     /// Active expression UUIDs in queue order, including fading-out entries.
@@ -209,4 +212,75 @@ pub struct MotionPlaybackPosition {
     pub loop_index: u64,
     /// Absolute preview-clock time at the start of this cycle.
     pub cycle_origin: f32,
+}
+
+/// A frame's local contributions for one scene object. Offset channels
+/// blend from zero, scale from one, reflections keep the underlying choice
+/// until a step is active.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct SceneDelta {
+    pub appearance: [f32; 7],
+    pub origin: [f32; 2],
+    pub angle: f32,
+    pub scale: f32,
+    pub reflect_x: Option<bool>,
+    pub reflect_y: Option<bool>,
+    pub order: f32,
+    pub intensity: f32,
+}
+impl Default for SceneDelta {
+    fn default() -> Self {
+        Self {
+            appearance: [0.; 7],
+            origin: [0.; 2],
+            angle: 0.,
+            scale: 1.,
+            reflect_x: None,
+            reflect_y: None,
+            order: 0.,
+            intensity: 0.,
+        }
+    }
+}
+impl SceneDelta {
+    pub fn blend(
+        &mut self,
+        key: &crate::function::PropertyKey,
+        value: f32,
+        weight: f32,
+    ) -> Option<(Option<f32>, Option<f32>)> {
+        use crate::function::{PropertyKey as P, RotationChannel as R};
+        let step = |v: &mut Option<bool>| {
+            let before = v.map(|x| x as u8 as f32);
+            if weight >= 0.5 {
+                *v = Some(value >= 0.5);
+            }
+            Some((before, v.map(|x| x as u8 as f32)))
+        };
+        let dest = match key {
+            P::PartOrder { .. } => &mut self.order,
+            P::GlueIntensity { .. } => &mut self.intensity,
+            P::DeformerAppearance { channel, .. } => &mut self.appearance[*channel as usize],
+            P::Rotation { channel, .. } => match channel {
+                R::OriginX => &mut self.origin[0],
+                R::OriginY => &mut self.origin[1],
+                R::Angle => &mut self.angle,
+                R::Scale => &mut self.scale,
+                R::ReflectX => return step(&mut self.reflect_x),
+                R::ReflectY => return step(&mut self.reflect_y),
+            },
+            _ => return None,
+        };
+        let before = *dest;
+        *dest = before + (value - before) * weight;
+        Some((Some(before), Some(*dest)))
+    }
 }

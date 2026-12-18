@@ -31,6 +31,36 @@ pub enum PropertyHost<'a> {
 }
 
 impl DocumentState {
+    /// The same fields are projected from ordinary forms and independently
+    /// addressable by an axis or a motion.
+    pub fn scene_fields(&self, id: &str) -> Vec<PropertyKey> {
+        use PropertyKey as K;
+        if let Some(t) = self.transform(id) {
+            let mut fields = Vec::new();
+            if t.rotation().is_some() {
+                fields.extend(
+                    crate::function::RotationChannel::ALL.map(|channel| K::Rotation {
+                        deformer: id.into(),
+                        channel,
+                    }),
+                );
+            }
+            fields.extend(
+                MeshAppearanceChannel::ALL.map(|channel| K::DeformerAppearance {
+                    deformer: id.into(),
+                    channel,
+                }),
+            );
+            fields
+        } else if self.part(id).is_some() {
+            vec![K::PartOrder { part: id.into() }]
+        } else if self.glue(id).is_some() {
+            vec![K::GlueIntensity { glue: id.into() }]
+        } else {
+            vec![]
+        }
+    }
+
     pub fn properties(&self, host: PropertyHost<'_>) -> Result<Vec<PropertyDescriptor>, Status> {
         use Contribution::*;
         use PropertyKey as K;
@@ -64,6 +94,21 @@ impl DocumentState {
         for app in self.function_applications(CHARACTER_INSTANCE) {
             if let Some(key) = app.target.mesh_absolute() {
                 absolute.insert(key.clone(), app.id.clone());
+            }
+        }
+        for id in self.scene_binding_order() {
+            let shape = self.scene_function(id).unwrap();
+            let target = shape.layout().target;
+            for key in self.scene_fields(target) {
+                absolute.insert(key, shape.application().id.clone());
+            }
+        }
+        for id in self.glue_order() {
+            if let Some(grid) = self.glue_grid(id) {
+                absolute.insert(
+                    K::GlueIntensity { glue: id.clone() },
+                    grid.application.id.clone(),
+                );
             }
         }
         let mut writers = HashMap::<_, Vec<_>>::new();
@@ -194,6 +239,18 @@ impl DocumentState {
             }
         }
         let mut push = |key, unit, mode, neutral| push(key, Some(unit), mode, Some(neutral));
+        for id in self
+            .transform_order()
+            .iter()
+            .chain(self.part_order())
+            .chain(self.glue_order())
+        {
+            for key in self.scene_fields(id) {
+                if let Some(s) = key.scene_scalar() {
+                    push(key, s.unit, s.contribution, s.neutral);
+                }
+            }
+        }
         push(K::ModelOpacity, Unit::Control, Absolute, 1.);
         for part in self.part_order() {
             let v = self

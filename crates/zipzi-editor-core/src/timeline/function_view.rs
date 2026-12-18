@@ -614,6 +614,23 @@ impl Document {
                         zipzi_core::function::PropertyKey::MeshGeometry { .. } => 7,
                         _ => 8,
                     });
+                    if matches!(
+                        binding.target.kind,
+                        ObjectKind::Part | ObjectKind::Glue | ObjectKind::Deformer
+                    ) {
+                        for property in model.scene_fields(&binding.target.id) {
+                            let label = property
+                                .scene_scalar()
+                                .map_or("Control points", |f| f.label);
+                            children.push(ShapeMember {
+                                property,
+                                label: label.into(),
+                                application: id.clone(),
+                                output: source.output.to_owned(),
+                                shared: extracted,
+                            });
+                        }
+                    }
                     Some(GridRow {
                         members: children,
                         target: binding.target.clone(),

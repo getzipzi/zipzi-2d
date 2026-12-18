@@ -231,6 +231,7 @@ impl MotionEditingPreview {
             curve_compilations: 0,
             controls: None,
             snapshot: MotionSnapshot {
+                scene_offsets: Default::default(),
                 mesh_offsets: Default::default(),
                 physics: Vec::new(),
                 time: 0.,
@@ -596,6 +597,7 @@ impl MotionEditingPreview {
         );
         crate::parameter_values::copy_values(&mut self.pose.opacities, &self.base_opacities);
         snapshot.time = time;
+        snapshot.scene_offsets.clear();
         snapshot.mesh_offsets.clear();
         snapshot.model_opacity = 1.;
         snapshot.active_motions.clear();
@@ -880,6 +882,7 @@ impl MotionEditingPreview {
         }
         pose.controls = self.controls.as_deref();
         pose.separate_model_opacity = true;
+        pose.scene_offsets = Some(&self.snapshot.scene_offsets);
         pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(

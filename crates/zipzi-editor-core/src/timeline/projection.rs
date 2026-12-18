@@ -555,6 +555,20 @@ impl TimelineProjection {
             );
         }
         for descriptor in &properties {
+            if let Some((name, runtime, range)) =
+                super::parameter_properties::scene_property(model, &descriptor.key)
+            {
+                result.add_channel(
+                    &mut tracks_by_channel,
+                    descriptor.key.clone().into(),
+                    name,
+                    runtime,
+                    range,
+                    descriptor.neutral.unwrap(),
+                    vec![],
+                );
+                continue;
+            }
             let PropertyKey::MeshAppearance { mesh: id, channel } = &descriptor.key else {
                 continue;
             };

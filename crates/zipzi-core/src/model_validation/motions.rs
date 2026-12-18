@@ -131,6 +131,8 @@ impl Model<'_> {
                 |id| self.get_parameter(id).is_some(),
                 |id| self.get_part(id).is_some(),
                 |id| self.get_mesh(id).is_some(),
+                |id| self.get_transform(id).map(|t| t.kind()),
+                |id| self.get_glue(id).is_some(),
             ) {
                 return Status::error(code, format!("{}.tracks[{index}]", clip.id));
             }
@@ -143,6 +145,11 @@ impl Model<'_> {
                     "INVALID_MOTION_POINT",
                     format!("{}.tracks[{index}].initial", clip.id),
                 );
+            }
+            if let MotionTrackTarget::Property { key } = &track.target {
+                if key.is_reflection() && !reflection_curve(track.initial.value, &track.segments) {
+                    return Status::error("INVALID_REFLECTION_KEYS", &track.id);
+                }
             }
             // A preset also depends on the first point, which is stored
             // outside the shared array. Target, fade and initial-point
@@ -360,12 +367,22 @@ pub(crate) fn time_range(clip: &MotionClip, duration: f32) -> Result<(f32, f32),
     ))
 }
 
+pub(crate) fn reflection_curve(initial: f32, segments: &[MotionSegment]) -> bool {
+    matches!(initial, 0. | 1.)
+        && segments
+            .iter()
+            .all(|s| matches!(s.curve, MotionCurve::Stepped {}) && matches!(s.end.value, 0. | 1.))
+}
+
 pub(crate) fn channel_error(
     target: &MotionTrackTarget,
     parameter_exists: impl Fn(&str) -> bool,
     part_exists: impl Fn(&str) -> bool,
     mesh_exists: impl Fn(&str) -> bool,
+    transform_kind: impl Fn(&str) -> Option<crate::TransformKind>,
+    glue_exists: impl Fn(&str) -> bool,
 ) -> Option<&'static str> {
+    use crate::function::PropertyKey as P;
     let invalid_id = |id: &str| id.is_empty() || id.contains('\0');
     match target {
         MotionTrackTarget::Property {
@@ -380,6 +397,20 @@ pub(crate) fn channel_error(
         MotionTrackTarget::Property {
             key: crate::function::PropertyKey::PartOpacity { part: part_id },
         } if !part_exists(part_id) => Some("MISSING_PART"),
+        MotionTrackTarget::Property {
+            key: P::GlueIntensity { glue },
+        } if !glue_exists(glue) => Some("MISSING_GLUE"),
+        MotionTrackTarget::Property {
+            key: P::PartOrder { part },
+        } if !part_exists(part) => Some("MISSING_PART"),
+        MotionTrackTarget::Property {
+            key: P::Rotation { deformer, .. },
+        } if transform_kind(deformer) != Some(crate::TransformKind::Rotation) => {
+            Some("INVALID_ROTATION_TARGET")
+        }
+        MotionTrackTarget::Property {
+            key: P::DeformerAppearance { deformer, .. },
+        } if transform_kind(deformer).is_none() => Some("MISSING_TRANSFORM"),
         MotionTrackTarget::Property { key } if key.motion_contribution().is_none() => {
             Some("INVALID_MOTION_TARGET")
         }

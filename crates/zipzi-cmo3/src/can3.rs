@@ -627,6 +627,17 @@ fn prepare(
         }
         let mut targets = BTreeSet::new();
         for track in &clip.tracks {
+            if let MotionTrackTarget::Property { key } = &track.target {
+                if key.scene_scalar().is_some() {
+                    loss(
+                        &mut report,
+                        &track.id,
+                        "CAN3_UNSUPPORTED_TARGET",
+                        &format!("Animator cannot represent {key:?} on track {}", track.id),
+                    );
+                    continue;
+                }
+            }
             if let MotionTrackTarget::Property {
                 key:
                     zipzi_core::function::PropertyKey::MeshAppearance {

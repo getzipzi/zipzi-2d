@@ -35,6 +35,15 @@ pub(super) fn evaluate(
                         glue.intensity
                     };
 
+                for change in [
+                    state.scene.get(gid),
+                    state.motion_scene.and_then(|m| m.get(gid)),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    intensity = (intensity + change.intensity).clamp(0., 1.);
+                }
                 let mut bs_list = prepared.deltas(doc, gid).peekable();
                 if bs_list.peek().is_some() {
                     for (_, rows, slot) in bs_list {

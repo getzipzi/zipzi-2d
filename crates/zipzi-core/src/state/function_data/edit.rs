@@ -483,7 +483,7 @@ fn apply_character(
         if !(apps[i].target.control_id().is_some() && target.control_id().is_some())
             && !((apps[i].bone_channel().is_some()
                 || apps[i].mesh_appearance().is_some()
-                || target.property_key() == Some(PropertyKey::ModelOpacity))
+                || matches!(&target,Target::Property{key,..} if key.is_scene_output()))
                 && apps[i].target == target)
         {
             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
@@ -1127,10 +1127,16 @@ fn apply(
                 Some(argument(weight)),
             )?;
         }
-        SetModelOpacity { source } => {
+        SetSceneScalar { key, source } => {
+            if !key.is_scene_output() {
+                return Err(Status::error(
+                    "INVALID_PROPERTY_ADDRESS",
+                    CHARACTER_INSTANCE,
+                ));
+            }
             let target = Target::Property {
-                key: PropertyKey::ModelOpacity,
-                contribution: Contribution::Absolute,
+                contribution: key.motion_contribution().unwrap(),
+                key,
             };
             let previous = character_links(graph)?
                 .0
@@ -1154,7 +1160,7 @@ fn apply(
                     writes,
                     previous
                         .ok_or_else(|| Status::error("MISSING_APPLICATION", CHARACTER_INSTANCE))?,
-                    CharacterTarget::ModelOpacity,
+                    CharacterTarget::SceneScalar,
                 )?;
             }
         }
@@ -1392,7 +1398,7 @@ fn character_links(
 }
 
 enum CharacterTarget {
-    ModelOpacity,
+    SceneScalar,
     Deform,
     Control,
     Bone,
@@ -1408,9 +1414,11 @@ fn remove_character(
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
     let index = match target {
-        CharacterTarget::ModelOpacity => apps
+        CharacterTarget::SceneScalar => apps
             .iter()
-            .position(|a| a.id == id && a.target.property_key() == Some(PropertyKey::ModelOpacity))
+            .position(|a| {
+                a.id == id && matches!(&a.target,Target::Property{key,..} if key.is_scene_output())
+            })
             .ok_or_else(|| Status::error("MISSING_APPLICATION", &id))?,
         CharacterTarget::Control => control_index(apps, &id)?,
         CharacterTarget::Deform => apps
@@ -1485,7 +1493,9 @@ fn switch_source(graph: &FunctionGraph, source: &str) -> bool {
         return false;
     };
     root.applications.iter().any(|app| {
-        if !crate::function::constraint_input(app).is_some_and(|(_, ch)| ch.is_discrete()) {
+        if !crate::function::constraint_input(app).is_some_and(|(_, ch)| ch.is_discrete())
+            && !matches!(&app.target,Target::Property{key,..} if key.is_reflection())
+        {
             return false;
         }
         let mut function = &root.function_id;

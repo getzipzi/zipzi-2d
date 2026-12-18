@@ -190,6 +190,38 @@ pub(super) fn evaluate(
                 transform_state.pose.origin = origin;
             }
 
+            for change in [
+                state.scene.get(id),
+                state.motion_scene.and_then(|m| m.get(id)),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                for (channel, delta) in crate::document::MeshAppearanceChannel::ALL
+                    .into_iter()
+                    .zip(change.appearance)
+                {
+                    if delta != 0. {
+                        let v = channel.get(transform_state.appearance);
+                        channel.set(&mut transform_state.appearance, (v + delta).clamp(0., 1.));
+                    }
+                }
+                if t.kind() == TransformKind::Rotation {
+                    let p = &mut transform_state.pose;
+                    p.origin.x += change.origin[0];
+                    p.origin.y += change.origin[1];
+                    p.angle = (p.angle + change.angle).clamp(-3600., 3600.);
+                    let (min, max) = t.rotation_scale_bounds();
+                    p.scale = (p.scale * change.scale).clamp(min, max);
+                    if let Some(x) = change.reflect_x {
+                        p.reflect_x = x;
+                    }
+                    if let Some(y) = change.reflect_y {
+                        p.reflect_y = y;
+                    }
+                }
+            }
+
             let mut bs_list = prepared.deltas(doc, id).peekable();
             if bs_list.peek().is_some() {
                 for (_, rows, slot) in bs_list {

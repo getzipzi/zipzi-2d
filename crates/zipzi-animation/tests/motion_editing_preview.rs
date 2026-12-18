@@ -303,3 +303,175 @@ fn model_opacity_follows_character_except_when_overridden_by_motion() {
     assert_eq!(editing.sample(None, 0.).unwrap().model_opacity, 0.25);
     assert_eq!(player.seek(3.).unwrap().model_opacity, 0.25);
 }
+
+#[test]
+fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
+    use zipzi_core::{
+        document::{MeshAppearanceChannel as C, MotionKey, MotionTrack, MotionTrackTarget},
+        function::{
+            FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, RotationChannel as R,
+            Unit,
+        },
+        Glue, GlueVertexPair, Mesh, Transform,
+    };
+    let mut draft = document().builder();
+    draft
+        .create_part(Part {
+            id: id(20),
+            runtime_id: "Body".into(),
+            draw_order: 10.,
+            ..Default::default()
+        })
+        .unwrap();
+    draft
+        .create_transform(Transform {
+            id: id(21),
+            runtime_id: "Head".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    draft
+        .create_asset(zipzi_core::state::AssetRecord {
+            id: id(22),
+            name: String::new(),
+            content: zipzi_core::state::AssetContent::Image {
+                resource: Default::default(),
+                width: 8,
+                height: 8,
+            },
+        })
+        .unwrap();
+    for (n, x) in [(23, 0.), (24, 10.)] {
+        draft
+            .create_mesh(Mesh {
+                id: id(n),
+                runtime_id: format!("Mesh{n}"),
+                texture_asset_id: id(22).into(),
+                part_id: id(20).into(),
+                parent_id: (n == 23).then(|| id(21).into()),
+                vertex_ids: vec![1, 2, 3],
+                base_positions: vec![Vec2::new(x, 0.), Vec2::new(x + 1., 0.), Vec2::new(x, 1.)],
+                uvs: vec![Vec2::default(); 3],
+                triangles: vec![[1, 2, 3]],
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    draft
+        .create_glue(Glue {
+            id: id(25),
+            runtime_id: "Seam".into(),
+            mesh_a_id: id(23).into(),
+            mesh_b_id: id(24).into(),
+            intensity: 0.,
+            pairs: vec![GlueVertexPair {
+                vertex_a: Some(1),
+                vertex_b: Some(1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    let state = draft.freeze().unwrap().state;
+    let rotation = |channel| K::Rotation {
+        deformer: id(21),
+        channel,
+    };
+    let opacity = K::DeformerAppearance {
+        deformer: id(21),
+        channel: C::Opacity,
+    };
+    let order = K::PartOrder { part: id(20) };
+    let glue = K::GlueIntensity { glue: id(25) };
+    let mut draft = state.builder();
+    draft
+        .edit_function(FunctionEdit::SetProperty {
+            address: PropertyAddress::State {
+                key: opacity.clone(),
+                application: None,
+                blend: None,
+            },
+            source: Some(FunctionValue::Constant {
+                unit: Unit::Ratio,
+                value: -0.2,
+            }),
+        })
+        .unwrap();
+    let state = draft.freeze().unwrap().state;
+    let mut clip = state.motion(&id(6)).unwrap().clone();
+    clip.fade_in = Some(1.);
+    clip.fade_out = Some(0.);
+    clip.tracks = Default::default();
+    clip.track_order.clear();
+    let keys = [
+        (opacity, -0.4),
+        (rotation(R::OriginX), 2.),
+        (rotation(R::Angle), 90.),
+        (rotation(R::Scale), 2.),
+        (rotation(R::ReflectX), 1.),
+        (order, 4.),
+        (glue, 1.),
+    ];
+    for (n, (key, value)) in keys.into_iter().enumerate() {
+        for host in [
+            zipzi_core::state::PropertyHost::Motion(&id(6)),
+            zipzi_core::state::PropertyHost::Parameter(&id(2)),
+        ] {
+            assert!(state.properties(host).unwrap().iter().any(|p| p.key == key));
+        }
+        clip.push_curve_track(MotionTrack {
+            id: id(100 + n as u32),
+            target: MotionTrackTarget::Property { key },
+            initial: MotionKey {
+                id: id(200 + n as u32),
+                time: if n == 4 { 0.5 } else { 0. },
+                value,
+            },
+            segments: Default::default(),
+            fade_in: None,
+            fade_out: None,
+            extensions: Default::default(),
+        });
+    }
+    let mut draft = state.builder();
+    draft.replace_authored_motion(clip).unwrap();
+    let state = draft.freeze().unwrap().state;
+    let mut editing = MotionEditingPreview::new(&state);
+    assert!(
+        editing.sample(Some(&id(6)), 0.25).unwrap().scene_offsets[&id(21)]
+            .reflect_x
+            .is_none()
+    );
+    let at = editing.sample(Some(&id(6)), 0.5).unwrap();
+    assert_eq!(at.scene_offsets[&id(21)].reflect_x, Some(true));
+    let full = editing.evaluate_drawables().unwrap();
+    assert_eq!(full.part_draw_orders[2], 14);
+    assert!((full.drawables[0].opacity - 0.4).abs() < 1e-5);
+    assert_eq!(
+        full.drawables[0].positions[0],
+        full.drawables[1].positions[0]
+    );
+    let mut playback = MotionPreview::new(&state);
+    playback.schedule_motion(&id(6), 0.).unwrap();
+    playback.advance(0.).unwrap();
+    let zero = playback.evaluate_drawables().unwrap();
+    assert_eq!(zero.part_draw_orders[2], 10);
+    assert_eq!(zero.drawables[0].opacity, 0.8);
+    assert_ne!(
+        zero.drawables[0].positions[0],
+        zero.drawables[1].positions[0]
+    );
+    let mid = playback.advance(0.5).unwrap();
+    let local = &mid.scene_offsets[&id(21)];
+    assert!((local.scale - 1.5).abs() < 1e-5 && (local.angle - 45.).abs() < 1e-5);
+    assert_eq!(
+        playback.evaluate_drawables().unwrap().part_draw_orders[2],
+        12
+    );
+    editing.sample(None, 0.).unwrap();
+    assert_eq!(
+        editing.evaluate_drawables().unwrap().drawables[0].opacity,
+        0.8
+    );
+    assert!(zipzi_project::export_motion3(&state, &id(6)).is_err());
+}

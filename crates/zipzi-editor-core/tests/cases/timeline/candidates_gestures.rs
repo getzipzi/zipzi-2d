@@ -563,6 +563,10 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
     );
     for (channel, value) in [
         (
+            TimelineChannelId::Property(StateProperty::PartOrder { part: id(7) }),
+            -12.,
+        ),
+        (
             TimelineChannelId::Property(StateProperty::PartOpacity { part: id(7) }),
             0.6,
         ),
@@ -593,6 +597,7 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
         assert_eq!(track.keys().count(), 1);
     }
     let frame = evaluate(&mut e, &mut AnimationEvaluator::default())?;
+    assert_eq!(frame.snapshot.scene_offsets[&id(7)].order, -12.);
     assert_eq!(frame.snapshot.model_opacity, 0.4);
     assert_eq!(frame.snapshot.part_opacity_channels[&id(7)], 0.6);
     assert!(frame.snapshot.diagnostics.iter().any(|issue| issue.code

@@ -27,6 +27,15 @@ pub(super) fn evaluate(
                 }
             }
         }
+        for change in [
+            state.scene.get(id),
+            state.motion_scene.and_then(|m| m.get(id)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            order += change.order;
+        }
         let mut bs_list = prepared.deltas(doc, id).peekable();
         if bs_list.peek().is_some() {
             order = sampled_order(order) as f32;

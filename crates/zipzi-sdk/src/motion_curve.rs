@@ -129,6 +129,14 @@ fn value_in_track(
                 .ok_or_else(|| error("MISSING_PARAMETER", parameter_id))?;
             (parameter.minimum, parameter.maximum)
         }
+        MotionTrackTarget::Property { key } => match key.motion_contribution() {
+            Some(zipzi_core::function::Contribution::Offset) => (-f32::MAX, f32::MAX),
+            Some(zipzi_core::function::Contribution::Factor) => (0., f32::MAX),
+            Some(zipzi_core::function::Contribution::Selection) if !matches!(value, 0. | 1.) => {
+                return Err(error("INVALID_REFLECTION_KEYS", &track.id))
+            }
+            _ => (0., 1.),
+        },
         _ => (0.0, 1.0),
     };
     if value.is_finite() && value >= min && value <= max {
@@ -548,7 +556,9 @@ impl CurveWorkspace {
                 // its inverse branch; endpoint insertion always holds that endpoint.
                 key.value = track.initial.value;
                 let old = std::mem::replace(&mut track.initial, key);
-                let curve = if track.segments.is_empty() {
+                let curve = if track.target.property().is_some_and(|k| k.is_reflection()) {
+                    MotionCurve::Stepped {}
+                } else if track.segments.is_empty() {
                     MotionCurve::AutoSmooth {}
                 } else {
                     MotionCurve::Linear {}
@@ -563,7 +573,9 @@ impl CurveWorkspace {
                 let (left, right) = split(start, &track.segments[index], key, restricted)?;
                 Arc::make_mut(&mut track.segments).splice(index..=index, [left, right]);
             } else {
-                let curve = if track.segments.is_empty() {
+                let curve = if track.target.property().is_some_and(|k| k.is_reflection()) {
+                    MotionCurve::Stepped {}
+                } else if track.segments.is_empty() {
                     MotionCurve::AutoSmooth {}
                 } else {
                     MotionCurve::Linear {}

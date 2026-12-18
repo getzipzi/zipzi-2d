@@ -12,6 +12,7 @@ pub enum ReadPosition {
     Constraint,
     Physics,
     BoneBase,
+    SceneLocal,
     Model,
     MeshLocal,
     SlotColor,
@@ -142,16 +143,15 @@ impl PropertySlot {
                         id: self.application.clone().ok_or_else(invalid)?,
                     }
                 }
-                DisconnectPolicy::RemoveApplication
-                    if matches!(
-                        self.address,
-                        PropertyAddress::State {
-                            key: PropertyKey::ModelOpacity,
-                            ..
-                        }
-                    ) =>
+                DisconnectPolicy::RemoveApplication if matches!(&self.address,PropertyAddress::State{key,..} if key.is_scene_output()) =>
                 {
-                    FunctionEdit::SetModelOpacity { source: None }
+                    let PropertyAddress::State { key, .. } = &self.address else {
+                        unreachable!()
+                    };
+                    FunctionEdit::SetSceneScalar {
+                        key: key.clone(),
+                        source: None,
+                    }
                 }
                 DisconnectPolicy::RemoveApplication => FunctionEdit::RemoveControl {
                     id: self.application.clone().ok_or_else(|| {
@@ -202,12 +202,12 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
-            PropertyAddress::State {
-                key: PropertyKey::ModelOpacity,
-                ..
-            } => FunctionEdit::SetModelOpacity {
-                source: Some(FunctionOutput { call, output }),
-            },
+            PropertyAddress::State { key, .. } if key.is_scene_output() => {
+                FunctionEdit::SetSceneScalar {
+                    key: key.clone(),
+                    source: Some(FunctionOutput { call, output }),
+                }
+            }
             PropertyAddress::State {
                 key: PropertyKey::SlotColor { slot, channel },
                 ..
@@ -560,18 +560,34 @@ impl DocumentState {
                 }
             }
             PropertyAddress::State {
-                key: PropertyKey::ModelOpacity,
+                key,
                 application,
                 blend: None,
-            } => {
-                slot.unit = Unit::Control;
-                slot.read_at = ReadPosition::Model;
-                slot.setup = Some(1.);
+            } if key.is_scene_output() => {
+                if let Some(s) = key.scene_scalar() {
+                    let object = key.object().unwrap();
+                    if let Some(code) = crate::model_validation::motions::channel_error(
+                        &crate::document::MotionTrackTarget::Property { key: key.clone() },
+                        |_| false,
+                        |id| self.part(id).is_some(),
+                        |_| false,
+                        |id| self.transform(id).map(|t| t.kind()),
+                        |id| self.glue(id).is_some(),
+                    ) {
+                        return Err(Status::error(code, object));
+                    }
+                    slot.read_at = ReadPosition::SceneLocal;
+                    slot.unit = s.unit;
+                    slot.setup = Some(s.neutral);
+                } else {
+                    slot.read_at = ReadPosition::Model;
+                    slot.setup = Some(1.);
+                }
                 slot.disconnect = DisconnectPolicy::RemoveApplication;
                 if let Some(a) = actor()?
                     .applications
                     .iter()
-                    .find(|a| a.target.property_key() == Some(PropertyKey::ModelOpacity))
+                    .find(|a| matches!(&a.target,Target::Property{key:k,..} if k==key))
                 {
                     if application.is_none() {
                         return Err(Status::error("BINDING_CONFLICT", self.id()));

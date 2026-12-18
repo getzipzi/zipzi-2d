@@ -739,7 +739,88 @@ fn model_opacity_composes_once_in_static_and_player_frames() {
     zipzi_animation::apply_model_opacity(&mut frame, opacity).unwrap();
     assert_eq!(frame.drawables[0].opacity, at(&doc));
     let reset = prepare(&doc, |b| {
-        b.edit_function(FunctionEdit::SetModelOpacity { source: None })
+        b.edit_function(FunctionEdit::SetSceneScalar {
+            key: PropertyKey::ModelOpacity,
+            source: None,
+        })
     });
     assert_eq!(at(&reset), original);
+}
+
+#[test]
+fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
+    use zipzi_core::{
+        document::{MotionKey, MotionTrack, MotionTrackTarget},
+        function::{
+            FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, RotationChannel as R,
+            Unit,
+        },
+        Transform,
+    };
+    let base = load_native_with_resources(BLINK).unwrap();
+    let next = || uuid::Uuid::new_v4().to_string();
+    let deformer = next();
+    let channel = |channel| K::Rotation {
+        deformer: deformer.clone(),
+        channel,
+    };
+    let id = base.document.motion_order()[0].clone();
+    let mut clip = base.document.motion(&id).unwrap().clone();
+    let track = next();
+    clip.push_curve_track(MotionTrack {
+        id: track.clone(),
+        target: MotionTrackTarget::Property {
+            key: channel(R::Scale),
+        },
+        initial: MotionKey {
+            id: next(),
+            time: 0.,
+            value: 2.,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    });
+    let mut state = prepare(&base.document, |b| {
+        b.create_transform(Transform {
+            id: deformer.clone(),
+            runtime_id: "Rotation".into(),
+            ..Default::default()
+        })?;
+        b.replace_motion(clip.clone())?;
+        b.edit_function(FunctionEdit::SetProperty {
+            address: PropertyAddress::State {
+                key: channel(R::Angle),
+                application: None,
+                blend: None,
+            },
+            source: Some(FunctionValue::Constant {
+                unit: Unit::Degrees,
+                value: 45.,
+            }),
+        })
+    });
+    let mut resources = base.resources;
+    for _ in 0..2 {
+        let loaded = load_native_with_resources(&upgrade(&state, &resources)).unwrap();
+        state = loaded.document;
+        resources = loaded.resources;
+        assert_eq!(state.motion(&id).unwrap(), &clip);
+        let mut preview = zipzi_animation::MotionEditingPreview::new(&state);
+        assert_eq!(
+            preview.sample(Some(&id), 0.).unwrap().scene_offsets[&deformer].scale,
+            2.
+        );
+        let frame = preview.evaluate_drawables().unwrap();
+        let axis = frame
+            .deformers
+            .iter()
+            .find(|d| d.id == deformer)
+            .unwrap()
+            .rotation_basis
+            .unwrap()[0];
+        assert!((axis.x.abs() - std::f32::consts::SQRT_2).abs() < 1e-5);
+        assert!((axis.y.abs() - std::f32::consts::SQRT_2).abs() < 1e-5);
+    }
 }

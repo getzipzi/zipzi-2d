@@ -57,6 +57,40 @@ impl ParameterPropertyRow {
     }
 }
 
+pub(super) fn scene_property(
+    model: &DocumentState,
+    key: &StateProperty,
+) -> Option<(String, String, Option<(f32, f32)>)> {
+    let field = key.scene_scalar()?;
+    let (name, runtime) = match key {
+        StateProperty::PartOrder { part } => {
+            let p = model.part(part)?;
+            (&p.name, &p.runtime_id)
+        }
+        StateProperty::GlueIntensity { glue } => {
+            let g = model.glue(glue)?;
+            (&g.name, &g.runtime_id)
+        }
+        StateProperty::Rotation { deformer, .. }
+        | StateProperty::DeformerAppearance { deformer, .. } => {
+            let t = model.transform(deformer)?;
+            (&t.name, &t.runtime_id)
+        }
+        _ => return None,
+    };
+    use zipzi_core::function::Contribution::*;
+    let (prefix, range) = match field.contribution {
+        Factor => ("× ", Some((0., f32::MAX))),
+        Selection => ("", Some((0., 1.))),
+        _ => ("Δ ", None),
+    };
+    Some((
+        format!("{name} · {prefix}{}", field.label),
+        runtime.clone(),
+        range,
+    ))
+}
+
 fn property(
     model: &DocumentState,
     channel: TimelineChannelId,
@@ -80,6 +114,17 @@ fn property(
             Unit::Control,
             1.,
         ),
+        k if k.scene_scalar().is_some() => {
+            let field = k.scene_scalar()?;
+            let (name, runtime, range) = scene_property(model, k)?;
+            (
+                name,
+                runtime,
+                range.unwrap_or((-f32::MAX, f32::MAX)),
+                field.unit,
+                field.neutral,
+            )
+        }
         StateProperty::PartOpacity { part } => {
             let p = model.real_parameter_for_part(part)?;
             (

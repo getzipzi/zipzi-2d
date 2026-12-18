@@ -1051,14 +1051,38 @@ impl<'a> FunctionPlan<'a> {
                         }
                     }
                 }
+                if let Target::Property { key, .. } = &app.target {
+                    if key.is_reflection()
+                        && !match leaf {
+                            FunctionDef::Curve(c) => {
+                                motions::reflection_curve(c.initial.value, &c.segments)
+                            }
+                            FunctionDef::ScalarOp(ScalarOp::Constant { value, .. }) => {
+                                matches!(*value, 0. | 1.)
+                            }
+                            _ => false,
+                        }
+                    {
+                        return Err(Status::error("INVALID_REFLECTION_KEYS", &app.id));
+                    }
+                }
                 let output = match (leaf, &app.target) {
-                    (
-                        _,
-                        Target::Property {
-                            key: key @ PropertyKey::ModelOpacity,
-                            contribution: Contribution::Absolute,
-                        },
-                    ) if id == CHARACTER_INSTANCE => {
+                    (_, Target::Property { key, contribution })
+                        if id == CHARACTER_INSTANCE && key.is_scene_output() =>
+                    {
+                        if Some(*contribution) != key.motion_contribution() {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        if let Some(code) = motions::channel_error(
+                            &crate::document::MotionTrackTarget::Property { key: key.clone() },
+                            |_| false,
+                            |id| part_ids.contains(id),
+                            |_| false,
+                            |id| transforms.get(id).map(|t| t.kind()),
+                            |id| glues.contains(id),
+                        ) {
+                            return Err(Status::error(code, &app.id));
+                        }
                         if !absolutes.insert(key) {
                             return Err(Status::error("BINDING_CONFLICT", &app.id));
                         }
@@ -1075,7 +1099,7 @@ impl<'a> FunctionPlan<'a> {
                             &units,
                             &instance.function_id,
                             &app.output_id,
-                        )? != Unit::Control
+                        )? != schedule::application_unit(app).unwrap()
                             || schedules[&instance.function_id].requires_session(&app.output_id)
                         {
                             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
@@ -1354,6 +1378,8 @@ impl<'a> FunctionPlan<'a> {
                                     |_| false,
                                     |id| part_ids.contains(id),
                                     |id| scene.contains_key(id),
+                                    |id| transforms.get(id).map(|t| t.kind()),
+                                    |id| glues.contains(id),
                                 ) {
                                     return Err(Status::error(code, &app.id));
                                 }

@@ -9,6 +9,7 @@ struct CurveScope<'a> {
     parameters: HashSet<&'a str>,
     parts: HashSet<&'a str>,
     meshes: HashSet<&'a str>,
+    scene: HashSet<&'a str>,
     tracks: HashSet<(Option<&'a str>, &'a str)>,
     keys: HashSet<(Option<&'a str>, &'a str)>,
 }
@@ -331,6 +332,9 @@ impl IndexBuilder {
                 (DeletionKind::Mesh, _) => {
                     scope.meshes.insert(id);
                 }
+                (DeletionKind::Deformer | DeletionKind::Glue, _) => {
+                    scope.scene.insert(id);
+                }
                 (DeletionKind::Part, _) => {
                     scope.parts.insert(id);
                 }
@@ -348,6 +352,7 @@ impl IndexBuilder {
             && scope.parameters.is_empty()
             && scope.meshes.is_empty()
             && scope.parts.is_empty()
+            && scope.scene.is_empty()
             && scope.tracks.is_empty()
             && scope.keys.is_empty()
         {
@@ -425,8 +430,13 @@ impl IndexBuilder {
                     key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
                 } => scope.meshes.contains(mesh_id.as_str()),
                 MotionTrackTarget::Property {
-                    key: crate::function::PropertyKey::PartOpacity { part: part_id },
+                    key:
+                        crate::function::PropertyKey::PartOrder { part: part_id }
+                        | crate::function::PropertyKey::PartOpacity { part: part_id },
                 } => scope.parts.contains(part_id.as_str()),
+                MotionTrackTarget::Property { key } => {
+                    key.object().is_some_and(|id| scope.scene.contains(id))
+                }
                 _ => false,
             };
             if !all && !target && !scope.tracks.contains(&(expression, track.id.as_str())) {

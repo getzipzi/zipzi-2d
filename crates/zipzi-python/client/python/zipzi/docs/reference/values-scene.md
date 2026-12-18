@@ -27,6 +27,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 - [zipzi.values.Part](values-scene.md#zipzi-values-part)
 - [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+- [zipzi.values.RotationChannel](values-scene.md#zipzi-values-rotationchannel)
 - [zipzi.values.RotationOutput](values-scene.md#zipzi-values-rotationoutput)
 - [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
 - [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform)
@@ -369,6 +370,25 @@ Persistent scene object identifier.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `str` | Required | Persistent scene object identifier. |
+
+<a id="zipzi-values-rotationchannel"></a>
+
+## zipzi.values.RotationChannel
+
+```python
+class RotationChannel(StrEnum)
+```
+
+RotationChannel choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ORIGIN_X` | `'origin_x'` |  |
+| `ORIGIN_Y` | `'origin_y'` |  |
+| `ANGLE` | `'angle'` |  |
+| `SCALE` | `'scale'` |  |
+| `REFLECT_X` | `'reflect_x'` |  |
+| `REFLECT_Y` | `'reflect_y'` |  |
 
 <a id="zipzi-values-rotationoutput"></a>
 

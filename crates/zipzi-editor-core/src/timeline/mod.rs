@@ -77,7 +77,15 @@ impl TimelineChannelId {
             Self::Property(StateProperty::MeshOrder { mesh: id })
             | Self::Property(StateProperty::MeshAppearance { mesh: id, .. })
             | Self::Property(StateProperty::MeshGeometry { mesh: id }) => (K::Mesh, id),
-            Self::Property(StateProperty::PartOpacity { part: id }) => (K::Part, id),
+            Self::Property(
+                StateProperty::PartOrder { part: id } | StateProperty::PartOpacity { part: id },
+            ) => (K::Part, id),
+            Self::Property(StateProperty::GlueIntensity { glue }) => (K::Glue, glue),
+            Self::Property(
+                StateProperty::Rotation { deformer, .. }
+                | StateProperty::DeformerAppearance { deformer, .. }
+                | StateProperty::WarpPoints { deformer },
+            ) => (K::Deformer, deformer),
             Self::Property(StateProperty::Parameter { parameter: id }) => (K::Parameter, id),
             _ => return None,
         };

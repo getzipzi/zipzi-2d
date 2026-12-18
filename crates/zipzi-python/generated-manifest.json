@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "9f3144176f821d5e81008047af26eaa882a3b6e9a971769fbf1c0e2f7138e606"
+      "sha256": "d49d1c3abc0a000a0eb09a6ca1f5ebbdc779880b57c87370cdb54b2000e66e44"
     },
     {
       "path": "client/python/zipzi/docs/reference/animation.md",
@@ -59,7 +59,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "527d930d723ed32d31342ed04e3903f88803919f6eb161d6b037cda6e9713cf9"
+      "sha256": "313f9fa16c4ee027b106811069bc5423adfabc86887b4e4de36be7357befa89d"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-deletion.md",
@@ -129,7 +129,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-scene.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "964caf3d6f02fba8ccfd1bad0717d7b056591605262ea698ae1b9af0cb2b973f"
+      "sha256": "804b7b59944e9f079ae10207f27e4bb9a3b69b2bd7f3a5ad8d8199e1d92ee8b8"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-scene_content.md",
@@ -144,7 +144,7 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "6cc52a693de6fc84967b43aba3aae69bb51743e5f0bbaa50ff3b45edfe450d24"
+      "sha256": "2b6f31a68262b68d09c0985541c34dbfa9e61d04677b98c0a3dde6a261cfb06c"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
@@ -164,7 +164,7 @@
     {
       "path": "client/python/zipzi/values/common.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ff68b57cd1dfd1551314fa0e9ce96e04aae639be485d29dfdb67e44750225ba1"
+      "sha256": "3d3893063c474acb60e6afb2c531e4f4aa457936fd0f05906972da07719ab2ac"
     },
     {
       "path": "client/python/zipzi/values/deletion.py",
@@ -234,7 +234,7 @@
     {
       "path": "client/python/zipzi/values/scene.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "600a68fca1efd98b742d4fde86cace0921b9fb8bc1f836308a20ccf517de35f7"
+      "sha256": "e9f2c97c79a09d9f74b76f7cdc57800f4ec8034b4a306a7ed8655a9c5a155103"
     },
     {
       "path": "client/python/zipzi/values/scene_content.py",

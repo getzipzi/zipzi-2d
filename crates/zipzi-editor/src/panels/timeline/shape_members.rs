@@ -132,8 +132,8 @@ impl FunctionEditor {
                 })();
                 let owner = self.owner.clone();
                 let application = member.application.clone();
-                let focus=self.focus.clone();
-                let panel=cx.weak_entity();
+                let focus = self.focus.clone();
+                let panel = cx.weak_entity();
                 let button =
                     Button::new(SharedString::from(format!("shape-isolate-{application}")))
                         .ghost()
@@ -174,9 +174,12 @@ impl FunctionEditor {
                                     }
                                     Ok(())
                                 })();
-                                if result.is_ok(){
-                                    w.focus(&focus,cx);
-                                    let _=panel.update(cx,|p,cx|{p.expanded_shape=None;cx.notify();});
+                                if result.is_ok() {
+                                    w.focus(&focus, cx);
+                                    let _ = panel.update(cx, |p, cx| {
+                                        p.expanded_shape = None;
+                                        cx.notify();
+                                    });
                                 }
                                 o.complete_edit(result, cx);
                             });
@@ -201,7 +204,10 @@ impl FunctionEditor {
                             }),
                     )
                     .children(edit)
-                    .child(button)
+                    .when(
+                        row.target.kind == zipzi_editor_core::ObjectKind::Mesh,
+                        |d| d.child(button),
+                    )
             });
         }
     }

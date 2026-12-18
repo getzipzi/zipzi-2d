@@ -12,6 +12,7 @@ from . import meshes as meshes
 from . import motion as motion
 from . import physics as physics
 from . import rig as rig
+from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AnimationDeletionImpact(Value):
@@ -579,10 +580,11 @@ class FunctionEditRemoveStep(FunctionEdit):
     key: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditSetModelOpacity(FunctionEdit):
+class FunctionEditSetSceneScalar(FunctionEdit):
     """One component of the slot multiplier before motion and ordered sliders.
     """
-    _variant = 'set_model_opacity'
+    _variant = 'set_scene_scalar'
+    key: PropertyKey
     source: FunctionOutput | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -976,6 +978,43 @@ class PropertyKey(Value):
     _type = 'PropertyKey'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyPartOrder(PropertyKey):
+    """PartOrder variant of PropertyKey.
+    """
+    _variant = 'part_order'
+    part: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyGlueIntensity(PropertyKey):
+    """GlueIntensity variant of PropertyKey.
+    """
+    _variant = 'glue_intensity'
+    glue: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyDeformerAppearance(PropertyKey):
+    """DeformerAppearance variant of PropertyKey.
+    """
+    _variant = 'deformer_appearance'
+    deformer: str
+    channel: meshes.MeshAppearanceChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyRotation(PropertyKey):
+    """Rotation variant of PropertyKey.
+    """
+    _variant = 'rotation'
+    deformer: str
+    channel: scene.RotationChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyWarpPoints(PropertyKey):
+    """WarpPoints variant of PropertyKey.
+    """
+    _variant = 'warp_points'
+    deformer: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class PropertyKeyParameter(PropertyKey):
     """Parameter variant of PropertyKey.
     """
@@ -1269,7 +1308,7 @@ __all__ = [
     'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample', 'FunctionEditSetArguments',
     'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput', 'FunctionEditAddCall',
     'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
-    'FunctionEditExportOutput', 'FunctionEditSetStep', 'FunctionEditRemoveStep', 'FunctionEditSetModelOpacity',
+    'FunctionEditExportOutput', 'FunctionEditSetStep', 'FunctionEditRemoveStep', 'FunctionEditSetSceneScalar',
     'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl', 'FunctionEditApplyBone',
     'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete', 'FunctionEditRemoveBone',
     'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditBoneKey', 'FunctionEditMoveKey',
@@ -1279,16 +1318,18 @@ __all__ = [
     'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'Input',
     'ObjectAddress', 'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh',
     'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress', 'PropertyAddressArgument',
-    'PropertyAddressApplicationWeight', 'PropertyAddressState', 'PropertyKey', 'PropertyKeyParameter',
-    'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder', 'PropertyKeyMeshGeometry', 'PropertyKeyBone',
-    'PropertyKeySlotColor', 'PropertyKeyConstraint', 'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity',
-    'PropertyKeySelection', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter', 'SolverSourceConstant',
-    'Status', 'StepTarget', 'StepTargetAttachment', 'StepTargetSequence',
-    'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue', 'StepValueAttachment',
-    'StepValueSequence', 'StepValueOrder', 'Unit', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction',
-    'PathRotation', 'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'PropertyAddressApplicationWeight', 'PropertyAddressState', 'PropertyKey', 'PropertyKeyPartOrder',
+    'PropertyKeyGlueIntensity', 'PropertyKeyDeformerAppearance', 'PropertyKeyRotation', 'PropertyKeyWarpPoints',
+    'PropertyKeyParameter', 'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder', 'PropertyKeyMeshGeometry',
+    'PropertyKeyBone', 'PropertyKeySlotColor', 'PropertyKeyConstraint', 'PropertyKeyPartOpacity',
+    'PropertyKeyModelOpacity', 'PropertyKeySelection', 'QuerySource', 'QuerySourcePublished',
+    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
+    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
+    'SolverSourceConstant', 'Status', 'StepTarget', 'StepTargetAttachment',
+    'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue',
+    'StepValueAttachment', 'StepValueSequence', 'StepValueOrder', 'Unit',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'ConstraintKindSlider',
+    'ConstraintKindFunction', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

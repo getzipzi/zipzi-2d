@@ -10,6 +10,9 @@ use super::transforms::TransformState;
 use super::types::{DrawableFrame, PreviewValues};
 
 pub(super) struct EvalContext<'a> {
+    pub(super) scene: std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>,
+    pub(super) motion_scene:
+        Option<&'a std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>>,
     pub(super) vertex_trace: Option<&'a mut super::VertexTrace>,
     pub(super) frame: &'a mut DrawableFrame,
     pub(super) blend_selections: &'a mut Vec<BlendSelection>,
@@ -384,6 +387,8 @@ fn evaluate_into(
 
     let layout = &prepared.layout;
     let mut state = EvalContext {
+        scene: Default::default(),
+        motion_scene: pose.scene_offsets,
         vertex_trace,
         frame,
         blend_selections,
@@ -433,6 +438,38 @@ fn evaluate_into(
                     return Status::error("INVALID_SHAPE_COORDINATE", &p.id);
                 }
                 p.value = *value;
+            }
+        }
+    }
+    if let Some(model) = doc.character_calls() {
+        use crate::function::CHARACTER_INSTANCE;
+        let include = |app: &crate::function::Application| matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some());
+        if model.function_applications(CHARACTER_INSTANCE).any(include) {
+            let args = state
+                .frame
+                .parameters
+                .iter()
+                .map(|p| (p.id.clone(), p.value))
+                .collect();
+            let samples = match model.sample_calls_with_controls(
+                CHARACTER_INSTANCE,
+                &args,
+                controls,
+                include,
+            ) {
+                Ok(samples) => samples,
+                Err(s) => return s,
+            };
+            for (app, sample) in samples {
+                if let (crate::function::Target::Property { key, .. }, Some(value)) =
+                    (&app.target, sample.scalar())
+                {
+                    state
+                        .scene
+                        .entry(key.object().unwrap().to_owned())
+                        .or_default()
+                        .blend(key, value, 1.);
+                }
             }
         }
     }

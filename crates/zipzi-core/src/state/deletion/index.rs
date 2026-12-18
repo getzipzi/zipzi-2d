@@ -165,6 +165,28 @@ impl IndexBuilder {
             },
             &track.id,
         );
+        use crate::function::PropertyKey as P;
+        if let MotionTrackTarget::Property { key } = &track.target {
+            let target = match key {
+                P::Rotation { deformer, .. }
+                | P::DeformerAppearance { deformer, .. }
+                | P::WarpPoints { deformer } => Some((
+                    DeletionField::MotionDeformer,
+                    DeletionKind::Deformer,
+                    deformer,
+                )),
+                P::GlueIntensity { glue } => {
+                    Some((DeletionField::MotionGlue, DeletionKind::Glue, glue))
+                }
+                P::PartOrder { part } => {
+                    Some((DeletionField::MotionPart, DeletionKind::Part, part))
+                }
+                _ => None,
+            };
+            if let Some((field, kind, id)) = target {
+                self.edge(owner.clone(), field, object(kind, id));
+            }
+        }
         if let MotionTrackTarget::Property {
             key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
         } = &track.target
@@ -433,6 +455,8 @@ impl Model<'_> {
                     | DeletionField::PosePart
                     | DeletionField::PoseLinkPart
                     | DeletionField::MotionMesh
+                    | DeletionField::MotionDeformer
+                    | DeletionField::MotionGlue
                     | DeletionField::MotionPart
                     | DeletionField::ExpressionSourcePart
                     | DeletionField::ParameterAxis

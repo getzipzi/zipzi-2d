@@ -135,6 +135,8 @@ pub enum DeletionField {
     /// Motion Part reference.
     MotionPart,
     MotionMesh,
+    MotionDeformer,
+    MotionGlue,
     /// Expression source Part reference.
     ExpressionSourcePart,
     /// CDI Part reference at a frozen slot.

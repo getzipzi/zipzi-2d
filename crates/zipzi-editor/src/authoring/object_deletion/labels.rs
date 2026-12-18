@@ -53,8 +53,8 @@ pub(super) fn field_label(f: &zipzi_contract::document::DeletionField) -> String
         DrawingItem { .. } => "deletion.drawing",
         OrganizationParent => "deletion.organization",
         DeformationParent | ConvertedData => "deletion.deformation",
-        PosePart | PoseLinkPart | MotionMesh | MotionPart | ExpressionSourcePart =>
-            "deletion.animation",
+        PosePart | PoseLinkPart | MotionMesh | MotionDeformer | MotionGlue | MotionPart
+        | ExpressionSourcePart => "deletion.animation",
         CdiPart { .. } => "deletion.display",
         ParameterAxis | BlendTableParameter | BlendConstraintParameter =>
             "deletion.parameter_dimension",

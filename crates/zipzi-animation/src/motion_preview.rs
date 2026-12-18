@@ -224,6 +224,7 @@ impl MotionPreview {
             controls: None,
             control_workspace: Default::default(),
             snapshot: MotionSnapshot {
+                scene_offsets: Default::default(),
                 mesh_offsets: Default::default(),
                 physics: Vec::new(),
                 time: 0.0,
@@ -732,6 +733,7 @@ impl MotionPreview {
         let (model_opacity, diagnostics) =
             crate::model_opacity::initial(&self.document, &parameters);
         self.snapshot = MotionSnapshot {
+            scene_offsets: Default::default(),
             mesh_offsets: Default::default(),
             physics: Vec::new(),
             time: 0.0,
@@ -813,6 +815,7 @@ impl MotionPreview {
     ) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
+        self.snapshot.scene_offsets.clear();
         self.snapshot.mesh_offsets.clear();
         let model_written = self.motion.evaluate(
             &self.document,
@@ -1490,6 +1493,7 @@ impl MotionPreview {
         let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
         pose.controls = self.controls.as_deref();
         pose.separate_model_opacity = true;
+        pose.scene_offsets = Some(&self.snapshot.scene_offsets);
         pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
@@ -1501,6 +1505,7 @@ impl MotionPreview {
                 vertex_trace,
             )
         } else if self.document.has_character_model_opacity()
+            || !self.snapshot.scene_offsets.is_empty()
             || !self.snapshot.mesh_offsets.is_empty()
             || sampled.is_some()
             || capture.is_some()

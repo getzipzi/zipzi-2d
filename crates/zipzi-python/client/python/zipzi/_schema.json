@@ -11301,6 +11301,16 @@
           "doc": "One component of the slot multiplier before motion and ordered sliders.",
           "fields": [
             {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyKey"
+              },
+              "skip": false
+            },
+            {
               "default": null,
               "doc": "",
               "name": "source",
@@ -11316,8 +11326,8 @@
             }
           ],
           "form": "record",
-          "name": "set_model_opacity",
-          "rust_name": "SetModelOpacity"
+          "name": "set_scene_scalar",
+          "rust_name": "SetSceneScalar"
         },
         {
           "fields": [
@@ -25175,6 +25185,106 @@
           "fields": [
             {
               "doc": "",
+              "name": "part",
+              "rust_name": "part",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "part_order",
+          "rust_name": "PartOrder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "glue",
+              "rust_name": "glue",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "glue_intensity",
+          "rust_name": "GlueIntensity"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "deformer",
+              "rust_name": "deformer",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshAppearanceChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "deformer_appearance",
+          "rust_name": "DeformerAppearance"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "deformer",
+              "rust_name": "deformer",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "RotationChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rotation",
+          "rust_name": "Rotation"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "deformer",
+              "rust_name": "deformer",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "warp_points",
+          "rust_name": "WarpPoints"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
               "name": "parameter",
               "rust_name": "parameter",
               "shape": {
@@ -29613,6 +29723,50 @@
           "form": "record",
           "name": "remove_constraint",
           "rust_name": "RemoveConstraint"
+        }
+      ]
+    },
+    "RotationChannel": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::property::RotationChannel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "origin_x",
+          "rust_name": "OriginX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "origin_y",
+          "rust_name": "OriginY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "angle",
+          "rust_name": "Angle"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "scale",
+          "rust_name": "Scale"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "reflect_x",
+          "rust_name": "ReflectX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "reflect_y",
+          "rust_name": "ReflectY"
         }
       ]
     },

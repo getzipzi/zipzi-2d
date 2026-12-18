@@ -18,6 +18,23 @@ use crate::skeleton::{BoneChannel, Channel, ConstraintChannel, SlotColorChannel}
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PropertyKey {
+    PartOrder {
+        part: String,
+    },
+    GlueIntensity {
+        glue: String,
+    },
+    DeformerAppearance {
+        deformer: String,
+        channel: MeshAppearanceChannel,
+    },
+    Rotation {
+        deformer: String,
+        channel: RotationChannel,
+    },
+    WarpPoints {
+        deformer: String,
+    },
     Parameter {
         parameter: String,
     },
@@ -62,7 +79,11 @@ impl PropertyKey {
             Self::Bone { bone, .. } => bone,
             Self::SlotColor { slot, .. } => slot,
             Self::Constraint { constraint, .. } => constraint,
-            Self::PartOpacity { part } => part,
+            Self::PartOrder { part } | Self::PartOpacity { part } => part,
+            Self::GlueIntensity { glue } => glue,
+            Self::DeformerAppearance { deformer, .. }
+            | Self::Rotation { deformer, .. }
+            | Self::WarpPoints { deformer } => deformer,
             Self::Selection { member } => member.object(),
             Self::ModelOpacity => return None,
         })
@@ -233,7 +254,7 @@ impl PropertyKey {
                 Some(Contribution::Absolute)
             }
             Self::MeshAppearance { .. } => Some(Contribution::Offset),
-            _ => None,
+            _ => self.scene_scalar().map(|s| s.contribution),
         }
     }
 }
@@ -245,4 +266,84 @@ pub enum Contribution {
     Offset,
     Factor,
     Selection,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationChannel {
+    OriginX,
+    OriginY,
+    Angle,
+    Scale,
+    ReflectX,
+    ReflectY,
+}
+
+impl RotationChannel {
+    pub const ALL: [Self; 6] = [
+        Self::OriginX,
+        Self::OriginY,
+        Self::Angle,
+        Self::Scale,
+        Self::ReflectX,
+        Self::ReflectY,
+    ];
+}
+
+pub struct SceneScalar {
+    pub unit: Unit,
+    pub neutral: f32,
+    pub contribution: Contribution,
+    pub label: &'static str,
+}
+impl PropertyKey {
+    pub fn is_reflection(&self) -> bool {
+        matches!(
+            self,
+            Self::Rotation {
+                channel: RotationChannel::ReflectX | RotationChannel::ReflectY,
+                ..
+            }
+        )
+    }
+    pub fn is_scene_output(&self) -> bool {
+        matches!(self, Self::ModelOpacity) || self.scene_scalar().is_some()
+    }
+    pub fn scene_scalar(&self) -> Option<SceneScalar> {
+        use Contribution::*;
+        use RotationChannel as R;
+        let (unit, contribution, label) = match self {
+            Self::Rotation { channel, .. } => match channel {
+                R::OriginX => (Unit::Distance, Offset, "Origin X"),
+                R::OriginY => (Unit::Distance, Offset, "Origin Y"),
+                R::Angle => (Unit::Degrees, Offset, "Angle"),
+                R::Scale => (Unit::Ratio, Factor, "Scale"),
+                R::ReflectX => (Unit::Weight, Selection, "Reflect X"),
+                R::ReflectY => (Unit::Weight, Selection, "Reflect Y"),
+            },
+            Self::PartOrder { .. } => (Unit::Control, Offset, "Draw order"),
+            Self::GlueIntensity { .. } => (Unit::Ratio, Offset, "Intensity"),
+            Self::DeformerAppearance { channel, .. } => (Unit::Ratio, Offset, channel.label()),
+            _ => return None,
+        };
+        Some(SceneScalar {
+            unit,
+            contribution,
+            label,
+            neutral: if contribution == Factor { 1. } else { 0. },
+        })
+    }
 }

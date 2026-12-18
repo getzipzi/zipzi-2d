@@ -311,7 +311,8 @@ pub enum FunctionEdit {
         key: String,
     },
     /// One component of the slot multiplier before motion and ordered sliders.
-    SetModelOpacity {
+    SetSceneScalar {
+        key: super::PropertyKey,
         source: Option<FunctionOutput>,
     },
     SetSlotColor {
