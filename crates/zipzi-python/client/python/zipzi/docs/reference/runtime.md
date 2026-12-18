@@ -368,7 +368,7 @@ def query(self, query: v.QuerySummary, *, source: v.QuerySource | None=None) -> 
 def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryCollection, *, source: v.QuerySource | None=None) -> Snapshot[r.Collection]:
     ...
 @overload
-def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionProperties | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures, *, source: v.QuerySource | None=None) -> Snapshot[Mapping[str, object]]:
+def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryFunctionProperties | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures, *, source: v.QuerySource | None=None) -> Snapshot[Mapping[str, object]]:
     ...
 @overload
 def query(self, query: v.QueryFunctionSources | v.QueryParameterExportDiagnostics, *, source: v.QuerySource | None=None) -> Snapshot[tuple[Mapping[str, object], ...]]:
@@ -845,7 +845,7 @@ def query(self, query: v.QuerySummary) -> Snapshot[r.Summary]:
 def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryCollection) -> Snapshot[r.Collection]:
     ...
 @overload
-def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionProperties | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures) -> Snapshot[Mapping[str, object]]:
+def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryFunctionProperties | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures) -> Snapshot[Mapping[str, object]]:
     ...
 @overload
 def query(self, query: v.QueryFunctionSources | v.QueryParameterExportDiagnostics) -> Snapshot[tuple[Mapping[str, object], ...]]:
