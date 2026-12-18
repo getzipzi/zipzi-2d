@@ -794,6 +794,7 @@ impl DocumentState {
 fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
+        Target::Steps { property } => property.object(),
         Target::Control { input_id, .. } => input_id,
         Target::Motion {
             channel:

@@ -2327,3 +2327,41 @@ fn step_key_identity_does_not_snap_to_a_nearby_key() -> anyhow::Result<()> {
     assert_eq!(view(&e).cell(1).unwrap().coordinates()[0].sample, first.id);
     Ok(())
 }
+
+#[test]
+fn locked_mesh_rejects_step_creation_changes_and_removal() -> anyhow::Result<()> {
+    use zipzi_core::function::{FunctionEdit, StepTarget, StepValue};
+    let (doc, _dir) = open("face")?;
+    let model = doc.skeletal_document();
+    let mesh = model.mesh_order()[0].clone();
+    let step = |value| FunctionEdit::SetStep {
+        id: "order".into(),
+        axis: X.into(),
+        coordinate: 1.,
+        property: StepTarget::MeshOrder { mesh: mesh.clone() },
+        value: StepValue::Order { value },
+    };
+    for existing in [false, true] {
+        let mut edit = model.builder();
+        if existing {
+            edit.edit_function(step(2))?;
+            edit = edit.freeze()?.state.builder();
+        }
+        let mut flags = edit.editor_state().clone();
+        flags.objects.entry(mesh.clone()).or_default().locked = true;
+        edit.set_editor_state(flags)?;
+        let locked = edit.freeze()?.state;
+        let reject = |command| {
+            let mut b = locked.builder();
+            let result = b
+                .edit_function(command)
+                .and_then(|_| b.freeze().map(|_| ()));
+            assert_eq!(result.unwrap_err().code, "OBJECT_LOCKED");
+        };
+        reject(step(88));
+        if existing {
+            reject(FunctionEdit::RemoveDiscrete { id: "order".into() });
+        }
+    }
+    Ok(())
+}
