@@ -573,6 +573,16 @@ fn resolved_target<'a>(
                 .runtime_id
                 .as_str(),
         ),
+        MotionTrackTarget::MeshAppearance { mesh_id, channel } => {
+            return Err(error(
+                "UNSUPPORTED_MESH_APPEARANCE",
+                &track.id,
+                format!(
+                    "motion3 cannot represent Mesh {mesh_id} Δ {}",
+                    channel.label()
+                ),
+            ))
+        }
         MotionTrackTarget::PartOpacity { part_id } => (
             MotionTarget::PartOpacity,
             document

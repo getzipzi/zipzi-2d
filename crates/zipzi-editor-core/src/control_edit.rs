@@ -188,6 +188,12 @@ pub(crate) enum EditOriginal {
     Mesh(Mesh),
     Transform(Transform),
     MeshBinding(MeshBinding),
+    Deform {
+        application: String,
+        definition: String,
+        samples: std::collections::BTreeMap<String, String>,
+        offsets: Vec<zipzi_core::skeleton::MeshVertexOffset>,
+    },
     BlendBinding(zipzi_core::BlendShapeBinding),
     SceneBinding(SceneBinding),
     Batch(Vec<EditOriginal>),
@@ -195,6 +201,16 @@ pub(crate) enum EditOriginal {
 impl EditOriginal {
     fn restore(&self, edit: &mut zipzi_sdk::Commands<'_>) -> Result<()> {
         match self {
+            Self::Deform {
+                application,
+                samples,
+                offsets,
+                ..
+            } => edit.edit_function(zipzi_core::function::FunctionEdit::SetDeformCell {
+                id: application.clone(),
+                samples: samples.clone(),
+                offsets: offsets.clone(),
+            })?,
             Self::Mesh(v) => edit.replace_mesh(v.clone())?,
             Self::Transform(v) => edit.replace_transform(v.clone())?,
             Self::MeshBinding(v) => edit.replace_binding(v.clone())?,
@@ -210,6 +226,7 @@ impl EditOriginal {
     }
     pub fn id(&self) -> &str {
         match self {
+            Self::Deform { application, .. } => application,
             Self::Mesh(m) => &m.id,
             Self::Transform(t) => &t.id,
             Self::MeshBinding(b) => &b.id,
@@ -220,6 +237,21 @@ impl EditOriginal {
     }
     pub fn unchanged(&self, doc: &zipzi_core::state::DocumentState) -> bool {
         match self {
+            Self::Deform {
+                definition,
+                samples,
+                offsets,
+                ..
+            } => {
+                let Some(zipzi_core::function::FunctionDef::DeformGrid(g)) =
+                    doc.function_definition(definition)
+                else {
+                    return false;
+                };
+                zipzi_core::function::GridLayout::new(&g.table.axes)
+                    .resolve(samples, &g.table.rows)
+                    .is_ok_and(|i| g.table.rows[i].offsets == *offsets)
+            }
             Self::Mesh(v) => doc.mesh(&v.id) == Some(v),
             Self::Transform(v) => doc.transform(&v.id) == Some(v),
             Self::MeshBinding(v) => doc.binding(&v.id) == Some(v),
@@ -257,6 +289,7 @@ enum ControlTarget {
 }
 
 enum MeshSource<'a> {
+    Deform(EditOriginal),
     Base,
     Keyform(&'a MeshBinding, usize),
     BlendShape(&'a zipzi_core::BlendShapeBinding, usize, f32),
@@ -295,7 +328,56 @@ fn resolve_target<'a>(
             let mesh = doc
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
-            let source = if let Some((binding, index, weight)) =
+            let source = if let Some((view, n)) = document
+                .character_axis_active()
+                .then(|| document.parameter_timeline())
+                .flatten()
+                .and_then(|v| {
+                    let n = v
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .find(|(i, r)| {
+                            v.row_selected(*i)
+                                && r.target == *object
+                                && r.kind == crate::ParameterGridKind::Deform
+                        })?
+                        .0;
+                    Some((v, n))
+                }) {
+                ensure!(
+                    !view.linked_preview
+                        && view.selected_ids().len() == 1
+                        && !view.rows[n].extracted,
+                    "Choose one editable Deform row"
+                );
+                ensure!(
+                    view.has_keyform(n),
+                    "Insert a Deform key at this coordinate first"
+                );
+                let row = &view.rows[n];
+                let address = view
+                    .cell(n)
+                    .ok_or_else(|| anyhow::anyhow!("Invalid Deform cell"))?;
+                let samples = address
+                    .coordinates()
+                    .iter()
+                    .map(|c| (c.axis.clone(), c.sample.clone()))
+                    .collect();
+                let Some(zipzi_core::function::FunctionDef::DeformGrid(grid)) =
+                    doc.function_definition(&row.definition)
+                else {
+                    bail!("Missing Deform grid")
+                };
+                let index = zipzi_core::function::GridLayout::new(&grid.table.axes)
+                    .resolve(&samples, &grid.table.rows)?;
+                MeshSource::Deform(EditOriginal::Deform {
+                    application: row.binding.clone(),
+                    definition: row.definition.clone(),
+                    samples,
+                    offsets: grid.table.rows[index].offsets.clone(),
+                })
+            } else if let Some((binding, index, weight)) =
                 blend_edit_target(document, doc, scene.parameter_values(), object)?
             {
                 MeshSource::BlendShape(binding, index, weight)
@@ -452,6 +534,7 @@ impl ControlEdit {
                     ));
                 }
                 match source {
+                    MeshSource::Deform(_) => ("Deform".into(), Some(1.), false),
                     MeshSource::Base => ("Base shape".into(), Some(1.), false),
                     MeshSource::Keyform(binding, _) => {
                         (keyform_label(&binding.axes), Some(1.), false)
@@ -520,6 +603,23 @@ impl ControlEdit {
         let (original, ids, positions, slot, parent_id, rotation) = match &resolved {
             ResolvedControl::Mesh(mesh, source) => {
                 let (original, positions, slot) = match source {
+                    MeshSource::Deform(original) => {
+                        let EditOriginal::Deform { offsets, .. } = original else {
+                            unreachable!()
+                        };
+                        let by_id = offsets
+                            .iter()
+                            .map(|o| (o.vertex_id, o.offset))
+                            .collect::<std::collections::HashMap<_, _>>();
+                        (
+                            original.clone(),
+                            mesh.vertex_ids
+                                .iter()
+                                .map(|id| by_id.get(id).copied().unwrap_or_default())
+                                .collect(),
+                            None,
+                        )
+                    }
                     MeshSource::Base => (
                         EditOriginal::Mesh((*mesh).clone()),
                         mesh.base_positions.clone(),
@@ -834,6 +934,30 @@ impl ControlEdit {
         positions: Vec<Vec2>,
     ) -> Result<()> {
         match &self.original {
+            EditOriginal::Deform {
+                application,
+                samples,
+                ..
+            } => {
+                let offsets = self
+                    .ids
+                    .iter()
+                    .copied()
+                    .zip(positions)
+                    .filter(|(_, p)| p.x != 0. || p.y != 0.)
+                    .map(
+                        |(vertex_id, offset)| zipzi_core::skeleton::MeshVertexOffset {
+                            vertex_id,
+                            offset,
+                        },
+                    )
+                    .collect();
+                edit.edit_function(zipzi_core::function::FunctionEdit::SetDeformCell {
+                    id: application.clone(),
+                    samples: samples.clone(),
+                    offsets,
+                })?;
+            }
             EditOriginal::Mesh(m) => {
                 edit.set_vertex_positions(
                     &m.id,

@@ -174,6 +174,10 @@ impl MotionWorkspace<'_, '_> {
 
 fn compatible(t: &MotionTrack, dest: &MotionTrack) -> Result<(), Status> {
     let compatible = match (&t.target, &dest.target) {
+        (
+            MotionTrackTarget::MeshAppearance { channel: a, .. },
+            MotionTrackTarget::MeshAppearance { channel: b, .. },
+        ) => a == b,
         (MotionTrackTarget::Parameter { .. }, MotionTrackTarget::Parameter { .. })
         | (MotionTrackTarget::PartOpacity { .. }, MotionTrackTarget::PartOpacity { .. }) => true,
         (

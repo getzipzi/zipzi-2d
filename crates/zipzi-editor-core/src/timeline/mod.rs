@@ -36,6 +36,10 @@ pub enum TimelineChannelId {
     Parameter(String),
     Model(String),
     PartOpacity(String),
+    MeshAppearance {
+        mesh_id: String,
+        channel: zipzi_core::document::MeshAppearanceChannel,
+    },
     Bone {
         bone_id: String,
         channel: zipzi_core::skeleton::BoneChannel,
@@ -68,7 +72,7 @@ impl TimelineChannelId {
             Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
             Self::Bone { bone_id, .. } => (K::Bone, bone_id),
             Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
-            Self::MeshDeform(id) => (K::Mesh, id),
+            Self::MeshAppearance { mesh_id: id, .. } | Self::MeshDeform(id) => (K::Mesh, id),
             Self::PartOpacity(id) => (K::Part, id),
             Self::Parameter(id) => (K::Parameter, id),
             _ => return None,
@@ -94,6 +98,10 @@ impl TimelineChannelId {
             },
             Self::Model(id) => T::Model {
                 runtime_id: id.clone(),
+            },
+            Self::MeshAppearance { mesh_id, channel } => T::MeshAppearance {
+                mesh_id: mesh_id.clone(),
+                channel: *channel,
             },
             Self::PartOpacity(id) => T::PartOpacity {
                 part_id: id.clone(),
@@ -122,6 +130,10 @@ impl TimelineChannelId {
             },
             T::Parameter { parameter_id } => Self::Parameter(parameter_id.clone()),
             T::Model { runtime_id } => Self::Model(runtime_id.clone()),
+            T::MeshAppearance { mesh_id, channel } => Self::MeshAppearance {
+                mesh_id: mesh_id.clone(),
+                channel: *channel,
+            },
             T::PartOpacity { part_id } => Self::PartOpacity(part_id.clone()),
             T::Unresolved {
                 category,

@@ -255,6 +255,7 @@ impl Relations<'_> {
                         MotionTrackTarget::Parameter { parameter_id } => {
                             node(K::Parameter, parameter_id)
                         }
+                        MotionTrackTarget::MeshAppearance { mesh_id, .. } => node(K::Mesh, mesh_id),
                         MotionTrackTarget::PartOpacity { part_id } => node(K::Part, part_id),
                         MotionTrackTarget::Model { .. } => {
                             DependencyNode::special(DependencySpecial::Document, d.id())

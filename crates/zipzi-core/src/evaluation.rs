@@ -197,6 +197,27 @@ pub fn authoring_mesh_positions(
     } else {
         positions.clone_from(&m.base_positions);
     }
+    if let Some(model) = doc.character_calls() {
+        use crate::function::{FunctionDef, SampleValue, CHARACTER_INSTANCE};
+        let matches = |a: &crate::function::Application| a.mesh_deform() == Some(id);
+        if model.function_applications(CHARACTER_INSTANCE).any(matches) {
+            let args = values.iter().map(|(k, v)| (k.clone(), *v)).collect();
+            for (_, sample) in
+                model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, None, matches)?
+            {
+                if matches!(sample.value, SampleValue::Shape) {
+                    if let Some(FunctionDef::DeformGrid(grid)) =
+                        model.function_definition(&sample.definition)
+                    {
+                        let sel = function_grid::deform_selection(grid, &sample.arguments);
+                        if sel.enabled {
+                            meshes::apply_deform(m, grid, &sel, &mut positions)?;
+                        }
+                    }
+                }
+            }
+        }
+    }
     for b in doc.iter_active_blend_bindings_for_target(id) {
         if let crate::DeltaKeyforms::Mesh(forms) = &b.keyforms {
             for (i, w) in selection::evaluate_blend_binding(doc, &values, b) {

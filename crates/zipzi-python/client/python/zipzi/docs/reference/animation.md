@@ -476,6 +476,32 @@ def motion(self, name: str, *, fps: float, end_frame: float) -> MotionBuilder:
 
 Related: [zipzi.animation.MotionBuilder](animation.md#zipzi-animation-motionbuilder)
 
+<a id="zipzi-animation-edit-drive_mesh_appearance"></a>
+
+### zipzi.animation.Edit.drive_mesh_appearance
+
+```python
+def drive_mesh_appearance(self, mesh: Mesh, channel: v.MeshAppearanceChannel, signal: Signal) -> ApplicationRef:
+    ...
+```
+
+Apply one signed Ratio before blend shapes and inherited appearance.
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Signal](animation.md#zipzi-animation-signal), [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
+
+<a id="zipzi-animation-edit-deform"></a>
+
+### zipzi.animation.Edit.deform
+
+```python
+def deform(self, mesh: Mesh, axis: Parameter | ParameterRef, keys: Mapping[float, Mapping[int, v.Vec2]]) -> ApplicationRef:
+    ...
+```
+
+Create sparse mesh-local offsets keyed by parameter coordinate and vertex ID.
+
+Related: [zipzi.animation.ApplicationRef](animation.md#zipzi-animation-applicationref), [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
 <a id="zipzi-animation-edit-drive_bone"></a>
 
 ### zipzi.animation.Edit.drive_bone
@@ -1170,6 +1196,19 @@ Write smooth parameter keys in the declared parameter range.
 Ease a parameter track with a preset or Bézier handles after edit.apply(draft). [Workflow](../functions.md)
 
 Related: [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref)
+
+<a id="zipzi-animation-motionbuilder-mesh_appearance"></a>
+
+### zipzi.animation.MotionBuilder.mesh_appearance
+
+```python
+def mesh_appearance(self, mesh: Mesh, channel: v.MeshAppearanceChannel, keys: Mapping[float, float]) -> TrackRef:
+    ...
+```
+
+Write signed local offsets at motion frames. Zero preserves the pose.
+
+Related: [zipzi.animation.Mesh](animation.md#zipzi-animation-mesh), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref), [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
 
 <a id="zipzi-animation-motionbuilder-bone"></a>
 

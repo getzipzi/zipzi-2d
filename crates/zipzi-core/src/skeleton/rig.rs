@@ -18,6 +18,8 @@ pub struct CharacterInputs {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RigPoseInput<'a> {
     pub character_inputs: Option<&'a CharacterInputs>,
+    /// Signed local appearance offsets mixed by the motion host.
+    pub mesh_offsets: Option<&'a std::collections::BTreeMap<String, [f32; 7]>>,
     /// Present when the animation host has already applied character controls.
     pub controls: Option<&'a crate::function::ControlFrame>,
     /// Per-bone local values in Skeleton::bones order. None selects the setup pose.

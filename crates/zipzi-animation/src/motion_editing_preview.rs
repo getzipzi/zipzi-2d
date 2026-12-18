@@ -230,6 +230,7 @@ impl MotionEditingPreview {
             curve_compilations: 0,
             controls: None,
             snapshot: MotionSnapshot {
+                mesh_offsets: Default::default(),
                 physics: Vec::new(),
                 time: 0.,
                 parameters,
@@ -590,6 +591,7 @@ impl MotionEditingPreview {
         );
         crate::parameter_values::copy_values(&mut self.pose.opacities, &self.base_opacities);
         snapshot.time = time;
+        snapshot.mesh_offsets.clear();
         snapshot.model_opacity = 1.;
         snapshot.active_motions.clear();
         snapshot.active_expressions.clear();
@@ -701,7 +703,7 @@ impl MotionEditingPreview {
         if let Some(target) = target {
             let channel = if self.document.parameter(target).is_some()
                 || self.document.slot(target).is_some()
-                || self.document.mesh_sequence(target).is_some()
+                || self.document.mesh(target).is_some()
             {
                 None
             } else if self
@@ -712,7 +714,7 @@ impl MotionEditingPreview {
                 Some(Channel::Bone(BoneChannel::Rotation))
             } else {
                 return Err(AnimationError::Evaluation(format!(
-                    "Expected bone, parameter, slot or sequence mesh: {target}"
+                    "Expected bone, parameter, slot or mesh: {target}"
                 )));
             };
             let mut sources = self
@@ -747,6 +749,7 @@ impl MotionEditingPreview {
             if let Some(rig) = capture.and_then(|c| c.function_trace.take()) {
                 t.rig_writes(rig);
             }
+            t.local_appearance(&frame);
             t.finish(&self.document, &self.snapshot)?;
             t.operation.actual_time = self.snapshot.time;
             t.clip_reads(&self.base_parameters)?;
@@ -861,6 +864,7 @@ impl MotionEditingPreview {
             pose.locals = Some(locals);
         }
         pose.controls = self.controls.as_deref();
+        pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
                 &self.document,

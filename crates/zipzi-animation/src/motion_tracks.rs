@@ -161,6 +161,32 @@ pub(crate) fn apply_motion_tracks(
             );
         }
     };
+    let mesh_offset = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
+                       snapshot: &mut MotionSnapshot,
+                       record: &str,
+                       mesh: &str,
+                       index: usize,
+                       value: f32,
+                       weight: f32| {
+        let current = &mut snapshot.mesh_offsets.entry(mesh.to_owned()).or_default()[index];
+        let before = *current;
+        *current = before + (value - before) * weight;
+        if let Some((observer, activation)) = trace {
+            observer.write(
+                zipzi_core::function::SourceKind::Motion,
+                &clip.id,
+                record,
+                crate::Contribution {
+                    activation: Some(*activation),
+                    before: Some(before),
+                    value: Some(value),
+                    weight: Some(weight),
+                    after: Some(*current),
+                    ..Default::default()
+                },
+            );
+        }
+    };
     for track in tracks() {
         if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
             snapshot.diagnostics.push(issue);
@@ -176,6 +202,15 @@ pub(crate) fn apply_motion_tracks(
                     track_weight(track),
                 );
             }
+            MotionTrackTarget::MeshAppearance { mesh_id, channel } => mesh_offset(
+                &mut trace,
+                snapshot,
+                &track.id,
+                mesh_id,
+                *channel as usize,
+                sample(track),
+                track_weight(track),
+            ),
             MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
                 apply_part_opacity(
                     document,
@@ -196,6 +231,17 @@ pub(crate) fn apply_motion_tracks(
             continue;
         };
         match &app.target {
+            Target::Motion {
+                channel: MotionTrackTarget::MeshAppearance { mesh_id, channel },
+            } => mesh_offset(
+                &mut trace,
+                snapshot,
+                &app.id,
+                mesh_id,
+                *channel as usize,
+                value,
+                motion_weight,
+            ),
             Target::Control { input_id, .. } => parameter_value(
                 &mut trace,
                 snapshot,

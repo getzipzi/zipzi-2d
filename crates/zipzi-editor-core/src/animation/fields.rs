@@ -166,6 +166,12 @@ impl Editor {
             let (_, frame) = self.presented_motion_sample()?;
             match id {
                 TimelineChannelId::Parameter(id) => return frame.parameters.get(id).copied(),
+                TimelineChannelId::MeshAppearance { mesh_id, channel } => {
+                    return frame
+                        .mesh_offsets
+                        .get(mesh_id)
+                        .map(|v| v[*channel as usize]);
+                }
                 TimelineChannelId::PartOpacity(id) => return frame.part_opacities.get(id).copied(),
                 TimelineChannelId::Constraint { id, channel } => {
                     let geometry = &self

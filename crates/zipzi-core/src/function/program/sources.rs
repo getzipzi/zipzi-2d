@@ -52,6 +52,7 @@ pub struct FunctionSource {
     pub record: String,
     pub target: Option<String>,
     pub channel: Option<Channel>,
+    pub mesh_channel: Option<crate::document::MeshAppearanceChannel>,
     pub inputs: Vec<String>,
     pub path: Vec<String>,
     pub definition: Option<String>,
@@ -70,6 +71,7 @@ impl FunctionSource {
             record: record.into(),
             target: target.map(str::to_owned),
             channel: None,
+            mesh_channel: None,
             inputs: vec![],
             path: vec![],
             definition: None,
@@ -313,6 +315,9 @@ impl Index {
                 let kind = if id == CHARACTER_INSTANCE {
                     match &app.target {
                         Target::Control { .. } => SourceKind::Control,
+                        Target::Motion {
+                            channel: MotionTrackTarget::MeshAppearance { .. },
+                        } => SourceKind::Shape,
                         Target::Timeline {
                             channel: TimelineTarget::Sequence { .. },
                         } => SourceKind::Sequence,
@@ -333,7 +338,10 @@ impl Index {
                                     ..
                                 },
                         } => SourceKind::Bone,
-                        Target::Bone { .. }
+                        Target::Timeline {
+                            channel: TimelineTarget::MeshDeform { .. },
+                        }
+                        | Target::Bone { .. }
                         | Target::Mesh { .. }
                         | Target::Part { .. }
                         | Target::Delta { .. }
@@ -364,6 +372,7 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                row.mesh_channel = app.mesh_appearance().map(|(_, c)| c);
                 if let Target::Timeline {
                     channel: TimelineTarget::Sequence { attachment },
                 } = &app.target
@@ -673,7 +682,10 @@ fn target_id(target: &Target) -> Option<&str> {
             offscreen_id: id, ..
         } => id,
         Target::Motion {
-            channel: M::Parameter { parameter_id: id } | M::PartOpacity { part_id: id },
+            channel:
+                M::Parameter { parameter_id: id }
+                | M::PartOpacity { part_id: id }
+                | M::MeshAppearance { mesh_id: id, .. },
         } => id,
         Target::Timeline {
             channel:

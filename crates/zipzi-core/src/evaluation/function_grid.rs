@@ -32,6 +32,7 @@ impl GridPoint {
         }
         match graph.functions.get(&self.function_id) {
             Some(FunctionDef::ScalarGrid(grid)) => self.slot(ScalarGrid::OUTPUT, &grid.table),
+            Some(FunctionDef::DeformGrid(grid)) => resolve!(grid),
             Some(FunctionDef::MeshGrid(grid)) => resolve!(grid),
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
@@ -85,6 +86,52 @@ pub(crate) fn validate_scalar_grid(id: &str, grid: &ScalarGrid) -> Result<(), St
     Ok(())
 }
 
+fn exact_segment<T>(
+    keys: &[T],
+    value: f32,
+    key: impl Fn(&T) -> f32,
+) -> (usize, crate::keyforms::KeySearchResult) {
+    let length = keys.len();
+    let hi = keys.partition_point(|k| key(k) < value);
+    let exact = hi < length && key(&keys[hi]) == value;
+    let outside = !exact && (hi == 0 || hi == length);
+    let (index, weight) = if exact {
+        (hi, 0.)
+    } else if outside {
+        (0, 0.)
+    } else {
+        (
+            hi - 1,
+            ((f64::from(value) - f64::from(key(&keys[hi - 1])))
+                / (f64::from(key(&keys[hi])) - f64::from(key(&keys[hi - 1])))) as f32,
+        )
+    };
+    (
+        length,
+        crate::keyforms::KeySearchResult {
+            index: index as i32,
+            weight,
+            is_outside: outside,
+            needs_check: false,
+        },
+    )
+}
+
+pub(super) fn deform_selection(
+    grid: &crate::function::OrdinaryGrid<crate::function::DeformCell>,
+    args: &crate::function::Arguments,
+) -> GridScratch {
+    let mut sel = GridScratch::default();
+    selection::expand_grid(
+        grid.table
+            .axes
+            .iter()
+            .map(|a| exact_segment(&a.samples, args[&a.id], |s| s.value)),
+        &mut sel,
+    );
+    sel
+}
+
 #[derive(Debug)]
 pub(crate) struct ScalarSelection(Vec<(usize, Vec<f32>)>);
 
@@ -111,30 +158,7 @@ impl ScalarSelection {
         selection::expand_grid(
             self.0.iter().map(|(i, keys)| {
                 let value = input(&grid.table.axes[*i].id);
-                let hi = keys.partition_point(|k| *k < value);
-                let exact = keys.get(hi) == Some(&value);
-                let outside = !exact && (hi == 0 || hi == keys.len());
-                let (index, weight) = if exact {
-                    (hi, 0.)
-                } else if outside {
-                    (0, 0.)
-                } else {
-                    (
-                        hi - 1,
-                        ((f64::from(value) - f64::from(keys[hi - 1]))
-                            / (f64::from(keys[hi]) - f64::from(keys[hi - 1])))
-                            as f32,
-                    )
-                };
-                (
-                    keys.len(),
-                    crate::keyforms::KeySearchResult {
-                        index: index as i32,
-                        weight,
-                        is_outside: outside,
-                        needs_check: false,
-                    },
-                )
+                exact_segment(keys, value, |x| *x)
             }),
             out,
         );

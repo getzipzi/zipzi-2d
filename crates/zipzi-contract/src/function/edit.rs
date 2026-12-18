@@ -66,6 +66,11 @@ pub enum PropertyAddress {
         bone: String,
         application: Option<String>,
     },
+    MeshAppearance {
+        mesh: String,
+        channel: crate::document::MeshAppearanceChannel,
+        application: Option<String>,
+    },
     ApplicationWeight {
         application: String,
     },
@@ -114,6 +119,24 @@ pub struct ExpressionCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
+    /// Create an independent neutral deformation table with one or more parameter axes.
+    AddDeformGrid {
+        id: String,
+        mesh: String,
+        axes: Vec<crate::model::BindingAxis>,
+    },
+    EditDeformGrid {
+        id: String,
+        operation: crate::document::GridOperation,
+    },
+    SetDeformCell {
+        id: String,
+        samples: std::collections::BTreeMap<String, String>,
+        offsets: Vec<crate::skeleton::MeshVertexOffset>,
+    },
+    RemoveDeformGrid {
+        id: String,
+    },
     /// Connect a source or explicitly disconnect according to the resolved property.
     SetProperty {
         address: PropertyAddress,
@@ -296,6 +319,17 @@ pub enum FunctionEdit {
         output: String,
         bone: String,
         weight: FunctionValue,
+    },
+    /// Apply a signed local appearance offset before blend shapes.
+    ApplyMeshAppearance {
+        id: String,
+        mesh: String,
+        channel: crate::document::MeshAppearanceChannel,
+        call: String,
+        output: String,
+    },
+    RemoveMeshAppearance {
+        id: String,
     },
     /// Disconnect one Character sequence or slot application. Keep its motion call.
     RemoveDiscrete {

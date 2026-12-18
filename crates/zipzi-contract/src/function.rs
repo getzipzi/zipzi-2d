@@ -260,6 +260,7 @@ pub enum FunctionDef {
     Curve(Curve),
     Timeline(Timeline),
     MeshGrid(MeshGrid),
+    DeformGrid(OrdinaryGrid<DeformCell>),
     PartGrid(OrdinaryGrid<PartKeyform>),
     GlueGrid(OrdinaryGrid<GlueKeyform>),
     WarpGrid(OrdinaryGrid<WarpKeyform>),
@@ -711,6 +712,22 @@ impl Application {
             .as_ref()
             .map(|m| &m.weight)
             .or(self.bone_weight.as_ref())
+    }
+    pub fn mesh_deform(&self) -> Option<&str> {
+        match &self.target {
+            Target::Timeline {
+                channel: TimelineTarget::MeshDeform { mesh },
+            } => Some(mesh),
+            _ => None,
+        }
+    }
+    pub fn mesh_appearance(&self) -> Option<(&str, crate::document::MeshAppearanceChannel)> {
+        match &self.target {
+            Target::Motion {
+                channel: crate::document::MotionTrackTarget::MeshAppearance { mesh_id, channel },
+            } => Some((mesh_id, *channel)),
+            _ => None,
+        }
     }
     pub fn bone_channel(&self) -> Option<(&str, crate::skeleton::BoneChannel)> {
         match &self.target {

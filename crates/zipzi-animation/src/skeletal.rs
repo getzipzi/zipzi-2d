@@ -116,6 +116,7 @@ pub struct SkeletalSample<'a> {
 impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
+            mesh_offsets: None,
             controls: None,
             character_inputs: None,
             locals: (!self.locals.is_empty()).then_some(&self.locals),
@@ -148,6 +149,9 @@ impl TrackTarget<'_> {
             }
             Self::Motion(MotionTrackTarget::PartOpacity { part_id }) => {
                 document.part(part_id).is_some()
+            }
+            Self::Motion(MotionTrackTarget::MeshAppearance { mesh_id, .. }) => {
+                document.mesh(mesh_id).is_some()
             }
             Self::Motion(_) => true,
             Self::Scalar(id, Channel::Bone(_)) => document.bone(id).is_some(),
@@ -809,6 +813,7 @@ impl SkeletalState {
         let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
         self.output = prepared.advance_physics(
             RigPoseInput {
+                mesh_offsets: None,
                 character_inputs: drivers,
                 ..sample.pose(skin)
             },

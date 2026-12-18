@@ -12,6 +12,7 @@ pub enum ReadPosition {
     Constraint,
     Physics,
     BoneBase,
+    MeshLocal,
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,6 +95,13 @@ impl PropertySlot {
                         id: self.application.clone().ok_or_else(invalid)?,
                     }
                 }
+                DisconnectPolicy::RemoveApplication
+                    if matches!(self.address, PropertyAddress::MeshAppearance { .. }) =>
+                {
+                    FunctionEdit::RemoveMeshAppearance {
+                        id: self.application.clone().ok_or_else(invalid)?,
+                    }
+                }
                 DisconnectPolicy::RemoveApplication => FunctionEdit::RemoveControl {
                     id: self.application.clone().ok_or_else(|| {
                         Status::error("MISSING_CONTROL_APPLICATION", self.owner())
@@ -143,6 +151,18 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
+            PropertyAddress::MeshAppearance { mesh, channel, .. } => {
+                FunctionEdit::ApplyMeshAppearance {
+                    id: self
+                        .application
+                        .clone()
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                    mesh: mesh.clone(),
+                    channel: *channel,
+                    call,
+                    output,
+                }
+            }
             PropertyAddress::Bone { bone, channel, .. } => FunctionEdit::ApplyBone {
                 channel: *channel,
                 id: self
@@ -267,6 +287,33 @@ impl DocumentState {
                     slot.application = Some(id.clone());
                     slot.current = Some(value(app)?);
                     slot.weight = app.weight().map(Into::into);
+                }
+            }
+            PropertyAddress::MeshAppearance {
+                mesh,
+                channel,
+                application,
+            } => {
+                self.mesh(mesh)
+                    .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
+                slot.unit = Unit::Ratio;
+                slot.setup = Some(0.);
+                slot.read_at = ReadPosition::MeshLocal;
+                slot.disconnect = DisconnectPolicy::RemoveApplication;
+                let existing = actor()?
+                    .applications
+                    .iter()
+                    .find(|a| a.mesh_appearance() == Some((mesh.as_str(), *channel)));
+                match (application, existing) {
+                    (Some(id), Some(a)) if *id == a.id => {
+                        slot.application = Some(id.clone());
+                        slot.current = Some(value(a)?);
+                    }
+                    (Some(id), _) => {
+                        return Err(Status::error("MISSING_APPEARANCE_APPLICATION", id))
+                    }
+                    (None, Some(_)) => return Err(Status::error("BINDING_CONFLICT", mesh)),
+                    _ => {}
                 }
             }
             PropertyAddress::ApplicationWeight { application } => {

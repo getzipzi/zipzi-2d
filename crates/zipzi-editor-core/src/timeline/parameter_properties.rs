@@ -90,6 +90,21 @@ fn property(
                 neutral,
             )
         }
+        TimelineChannelId::MeshAppearance { mesh_id, channel } => {
+            let mesh = model.mesh(mesh_id)?;
+            (
+                format!("{} · Δ {}", mesh.name, channel.label()),
+                mesh.runtime_id.clone(),
+                (-f32::MAX, f32::MAX),
+                PropertyAddress::MeshAppearance {
+                    mesh: mesh_id.clone(),
+                    channel: *channel,
+                    application,
+                },
+                Unit::Ratio,
+                0.,
+            )
+        }
         TimelineChannelId::Bone { bone_id, channel } => {
             let bone = model.bone(bone_id)?;
             (
@@ -193,6 +208,11 @@ pub(crate) fn projected_properties(
     for app in model.function_applications(ROOT) {
         let channel = if let Target::Control { input_id, .. } = &app.target {
             TimelineChannelId::Parameter(input_id.clone())
+        } else if let Some((mesh, channel)) = app.mesh_appearance() {
+            TimelineChannelId::MeshAppearance {
+                mesh_id: mesh.into(),
+                channel,
+            }
         } else if let Some((bone, channel)) = app.bone_channel() {
             TimelineChannelId::Bone {
                 bone_id: bone.into(),
@@ -294,7 +314,25 @@ impl Document {
                     })
                 })
         });
+        let occupied = model
+            .function_applications(ROOT)
+            .filter_map(|app| app.mesh_appearance())
+            .collect::<std::collections::HashSet<_>>();
+        let appearance = model.mesh_order().iter().flat_map(|id| {
+            let occupied = &occupied;
+            zipzi_core::document::MeshAppearanceChannel::ALL
+                .into_iter()
+                .filter_map(move |channel| {
+                    (!occupied.contains(&(id.as_str(), channel))).then(|| {
+                        TimelineChannelId::MeshAppearance {
+                            mesh_id: id.clone(),
+                            channel,
+                        }
+                    })
+                })
+        });
         let mut candidates = parameters
+            .chain(appearance)
             .chain(bones)
             .chain(constraints)
             .filter(|channel| {
@@ -320,6 +358,121 @@ impl Document {
 }
 
 impl Editor {
+    /// Create a separate two-axis table at the domain bounds and cursor. This
+    /// does not convert the ordinary table or discard an existing curve.
+    pub fn add_joint_appearance(
+        &mut self,
+        document: DocumentId,
+        source: ParameterTimelineSource,
+        channel: &TimelineChannelId,
+        second: &str,
+    ) -> Result<()> {
+        use zipzi_core::function::{
+            FunctionArgument, GridAxis, GridLayout, ScalarCell, ScalarGrid,
+        };
+        self.ensure_authoring_session(document, "Function")?;
+        ensure!(
+            self.edit_target() == EditTarget::Character,
+            "Choose a character axis"
+        );
+        let doc = self.document().unwrap();
+        let view = doc
+            .parameter_timeline()
+            .ok_or_else(|| anyhow!("Missing axis"))?;
+        let TimelineChannelId::MeshAppearance { mesh_id, .. } = channel else {
+            anyhow::bail!("Choose a mesh channel")
+        };
+        ensure!(
+            source == view.source() && !view.linked_preview && second != view.context.axis.id,
+            "The parameter selection changed"
+        );
+        doc.ensure_editable(&[ObjectRef::new(crate::ObjectKind::Mesh, mesh_id)])?;
+        let model = doc.skeletal_document();
+        let property = property(&model, channel.clone(), None, Blend::Overwrite)
+            .ok_or_else(|| anyhow!("Missing mesh"))?;
+        let slot = model.property_slot(&property.address)?;
+        let uuid = || uuid::Uuid::new_v4().to_string();
+        let mut axes = vec![];
+        let mut arguments = vec![];
+        for (input, value) in [
+            (view.context.axis.id.as_str(), view.cursor),
+            (
+                second,
+                *view
+                    .context
+                    .fixed
+                    .get(second)
+                    .ok_or_else(|| anyhow!("Missing axis"))?,
+            ),
+        ] {
+            let p = model
+                .parameter(input)
+                .ok_or_else(|| anyhow!("Missing axis"))?;
+            let port = uuid();
+            let mut keys = vec![p.minimum, value, p.maximum];
+            keys.dedup();
+            axes.push(GridAxis {
+                id: port.clone(),
+                unassigned: false,
+                samples: keys
+                    .into_iter()
+                    .map(|value| zipzi_core::BindingSample { id: uuid(), value })
+                    .collect(),
+            });
+            arguments.push(FunctionArgument {
+                port,
+                value: FunctionValue::Input {
+                    input: input.into(),
+                },
+            });
+        }
+        let layout = GridLayout::new(&axes);
+        let cells = (0..layout.row_count()?)
+            .map(|i| ScalarCell {
+                samples: layout
+                    .coordinates(i)
+                    .unwrap()
+                    .map(|(_, s)| s.id.clone())
+                    .collect(),
+                value: 0.,
+            })
+            .collect();
+        let call = uuid();
+        let mut edits = vec![FunctionEdit::AddScalarGrid {
+            owner: ROOT.into(),
+            id: call.clone(),
+            function: uuid(),
+            arguments,
+            grid: zipzi_core::function::input::ScalarGrid {
+                unit: Unit::Ratio,
+                axes,
+                cells,
+            },
+        }];
+        edits.extend(slot.edits(Some(FunctionValue::Output {
+            call: call.clone(),
+            output: ScalarGrid::OUTPUT.into(),
+        }))?);
+        let plan = doc.plan_functions(edits)?;
+        self.execute_function(document, &plan)?;
+        let v = self
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .ok_or_else(|| anyhow!("Missing axis"))?;
+        let row = v
+            .rows
+            .iter()
+            .find(|r| r.call == call)
+            .ok_or_else(|| anyhow!("Missing joint table"))?;
+        self.select_parameter_row(
+            document,
+            v.source(),
+            ParameterRowId::Grid(row.binding.clone()),
+            false,
+        )
+    }
+
     pub fn add_parameter_property(
         &mut self,
         document: DocumentId,
@@ -336,6 +489,57 @@ impl Editor {
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing parameter axis"))?;
         ensure!(source == view.source(), "The parameter selection changed");
+        if let TimelineChannelId::MeshDeform(mesh) = channel {
+            use zipzi_core::{BindingAxis, BindingAxisEditing, document::GridOperation};
+            ensure!(!view.linked_preview, "Choose the source axis");
+            doc.ensure_editable(&[ObjectRef::new(crate::ObjectKind::Mesh, mesh)])?;
+            let model = doc.skeletal_document();
+            let existing = model
+                .function_applications(ROOT)
+                .find(|a| a.mesh_deform() == Some(mesh))
+                .map(|a| a.id.clone());
+            let id = existing
+                .clone()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            if view
+                .rows
+                .iter()
+                .any(|r| r.kind == crate::ParameterGridKind::Deform && r.binding == id)
+            {
+                return self.select_parameter_row(
+                    document,
+                    source,
+                    ParameterRowId::Grid(id),
+                    false,
+                );
+            }
+            let axis = BindingAxis::new(&view.context.axis.id, vec![view.cursor]);
+            let edit = if existing.is_some() {
+                FunctionEdit::EditDeformGrid {
+                    id: id.clone(),
+                    operation: GridOperation::AddAxis { axis },
+                }
+            } else {
+                FunctionEdit::AddDeformGrid {
+                    id: id.clone(),
+                    mesh: mesh.clone(),
+                    axes: vec![axis],
+                }
+            };
+            let plan = doc.plan_function(edit)?;
+            self.execute_function(document, &plan)?;
+            let view = self
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            return self.select_parameter_row(
+                document,
+                view.source(),
+                ParameterRowId::Grid(id),
+                false,
+            );
+        }
         let p = doc
             .parameter_property_candidates(&view)
             .into_iter()

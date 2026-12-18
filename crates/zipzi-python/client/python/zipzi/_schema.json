@@ -9991,6 +9991,128 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Create an independent neutral deformation table with one or more parameter axes.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axes",
+              "rust_name": "axes",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "BindingAxis"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add_deform_grid",
+          "rust_name": "AddDeformGrid"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "operation",
+              "rust_name": "operation",
+              "shape": {
+                "kind": "ref",
+                "name": "GridOperation"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_deform_grid",
+          "rust_name": "EditDeformGrid"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "string"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offsets",
+              "rust_name": "offsets",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MeshVertexOffset"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_deform_cell",
+          "rust_name": "SetDeformCell"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_deform_grid",
+          "rust_name": "RemoveDeformGrid"
+        },
+        {
           "doc": "Connect a source or explicitly disconnect according to the resolved property.",
           "fields": [
             {
@@ -11188,6 +11310,76 @@
           "form": "record",
           "name": "apply_bone",
           "rust_name": "ApplyBone"
+        },
+        {
+          "doc": "Apply a signed local appearance offset before blend shapes.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshAppearanceChannel"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "apply_mesh_appearance",
+          "rust_name": "ApplyMeshAppearance"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_mesh_appearance",
+          "rust_name": "RemoveMeshAppearance"
         },
         {
           "doc": "Disconnect one Character sequence or slot application. Keep its motion call.",
@@ -12967,6 +13159,57 @@
       "name": "zipzi_contract::model::Mesh",
       "transparent": false,
       "tuple": false
+    },
+    "MeshAppearanceChannel": {
+      "content": null,
+      "doc": "An independently keyed local appearance component, in offset array order.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::document::MeshAppearanceChannel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "opacity",
+          "rust_name": "Opacity"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "multiply_red",
+          "rust_name": "MultiplyRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "multiply_green",
+          "rust_name": "MultiplyGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "multiply_blue",
+          "rust_name": "MultiplyBlue"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "screen_red",
+          "rust_name": "ScreenRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "screen_green",
+          "rust_name": "ScreenGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "screen_blue",
+          "rust_name": "ScreenBlue"
+        }
+      ]
     },
     "MeshBindTarget": {
       "content": null,
@@ -17707,7 +17950,7 @@
     },
     "MotionTrackTarget": {
       "content": null,
-      "doc": "Select the model, parameter or Part channel driven by a motion track.",
+      "doc": "Select a scalar channel driven by a motion track.",
       "kind": "serde_enum",
       "name": "zipzi_contract::document::MotionTrackTarget",
       "tag": "kind",
@@ -17795,6 +18038,33 @@
           "form": "record",
           "name": "unresolved",
           "rust_name": "Unresolved"
+        },
+        {
+          "doc": "Signed offset from a mesh's local appearance, before blend shapes.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh_id",
+              "rust_name": "mesh_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshAppearanceChannel"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_appearance",
+          "rust_name": "MeshAppearance"
         }
       ]
     },
@@ -24644,6 +24914,45 @@
           "form": "record",
           "name": "bone",
           "rust_name": "Bone"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshAppearanceChannel"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_appearance",
+          "rust_name": "MeshAppearance"
         },
         {
           "fields": [

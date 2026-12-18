@@ -86,6 +86,7 @@ impl FunctionWiring {
                             Some(
                                 FunctionDef::Composite(_)
                                     | FunctionDef::ScalarOp(_)
+                                    | FunctionDef::DeformGrid(_)
                                     | FunctionDef::ScalarGrid(_)
                                     | FunctionDef::Curve(_)
                                     | FunctionDef::Timeline(_)
@@ -441,6 +442,7 @@ impl DocumentState {
                     &**d,
                     FunctionDef::Composite(_)
                         | FunctionDef::ScalarOp(_)
+                        | FunctionDef::DeformGrid(_)
                         | FunctionDef::ScalarGrid(_)
                         | FunctionDef::Curve(Curve {
                             signature: Some(_),
@@ -518,6 +520,12 @@ impl DocumentState {
             if !matches!(
                 &app.target,
                 Target::Control { .. }
+                    | Target::Motion {
+                        channel: MotionTrackTarget::MeshAppearance { .. }
+                    }
+                    | Target::Timeline {
+                        channel: TimelineTarget::MeshDeform { .. }
+                    }
                     | Target::Mesh { .. }
                     | Target::Timeline {
                         channel: TimelineTarget::Scalar {
@@ -772,7 +780,11 @@ fn target_id(target: &Target) -> Option<&str> {
     Some(match target {
         Target::Control { input_id, .. } => input_id,
         Target::Motion {
-            channel: MotionTrackTarget::PartOpacity { part_id },
+            channel:
+                MotionTrackTarget::PartOpacity { part_id }
+                | MotionTrackTarget::MeshAppearance {
+                    mesh_id: part_id, ..
+                },
         } => part_id,
         Target::Timeline { channel } => match channel {
             T::Scalar { target, .. } => target,

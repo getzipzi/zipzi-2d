@@ -540,6 +540,23 @@ impl TimelineProjection {
                 },
             );
         }
+        for id in model.mesh_order() {
+            let mesh = model.mesh(id).unwrap();
+            for channel in zipzi_core::document::MeshAppearanceChannel::ALL {
+                result.add_channel(
+                    &mut tracks_by_channel,
+                    TimelineChannelId::MeshAppearance {
+                        mesh_id: id.clone(),
+                        channel,
+                    },
+                    format!("{} · Δ {}", mesh.name, channel.label()),
+                    mesh.runtime_id.clone(),
+                    None,
+                    0.,
+                    vec![],
+                );
+            }
+        }
         for track in clip.display_tracks() {
             let id = TimelineChannelId::from_target(&track.target);
             if result.channel(&id).is_none() {
@@ -755,6 +772,7 @@ impl TimelineProjection {
         let name = match id {
             TimelineChannelId::MeshDeform(_) => "Mesh deform".into(),
             TimelineChannelId::PartOpacity(_) => "Opacity".into(),
+            TimelineChannelId::MeshAppearance { channel, .. } => format!("Δ {}", channel.label()),
             TimelineChannelId::Bone { .. }
             | TimelineChannelId::Constraint { .. }
             | TimelineChannelId::ObjectTrack { .. }

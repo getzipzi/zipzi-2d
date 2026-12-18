@@ -130,6 +130,7 @@ impl Model<'_> {
                 &track.target,
                 |id| self.get_parameter(id).is_some(),
                 |id| self.get_part(id).is_some(),
+                |id| self.get_mesh(id).is_some(),
             ) {
                 return Status::error(code, format!("{}.tracks[{index}]", clip.id));
             }
@@ -363,11 +364,15 @@ pub(crate) fn channel_error(
     target: &MotionTrackTarget,
     parameter_exists: impl Fn(&str) -> bool,
     part_exists: impl Fn(&str) -> bool,
+    mesh_exists: impl Fn(&str) -> bool,
 ) -> Option<&'static str> {
     let invalid_id = |id: &str| id.is_empty() || id.contains('\0');
     match target {
         MotionTrackTarget::Parameter { parameter_id } if !parameter_exists(parameter_id) => {
             Some("MISSING_PARAMETER")
+        }
+        MotionTrackTarget::MeshAppearance { mesh_id, .. } if !mesh_exists(mesh_id) => {
+            Some("MISSING_MESH")
         }
         MotionTrackTarget::PartOpacity { part_id } if !part_exists(part_id) => Some("MISSING_PART"),
         MotionTrackTarget::Model { runtime_id } if invalid_id(runtime_id) => {

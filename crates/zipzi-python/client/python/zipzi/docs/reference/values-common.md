@@ -39,6 +39,10 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal)
 - [zipzi.values.FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
 - [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+- [zipzi.values.FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid)
+- [zipzi.values.FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid)
+- [zipzi.values.FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell)
+- [zipzi.values.FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid)
 - [zipzi.values.FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty)
 - [zipzi.values.FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty)
 - [zipzi.values.FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure)
@@ -65,6 +69,8 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput)
 - [zipzi.values.FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol)
 - [zipzi.values.FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone)
+- [zipzi.values.FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance)
+- [zipzi.values.FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance)
 - [zipzi.values.FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete)
 - [zipzi.values.FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone)
 - [zipzi.values.FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol)
@@ -96,6 +102,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 - [zipzi.values.PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument)
 - [zipzi.values.PropertyAddressBone](values-common.md#zipzi-values-propertyaddressbone)
+- [zipzi.values.PropertyAddressMeshAppearance](values-common.md#zipzi-values-propertyaddressmeshappearance)
 - [zipzi.values.PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight)
 - [zipzi.values.PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint)
 - [zipzi.values.PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
@@ -621,7 +628,76 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes), [FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample), [FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone), [FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete), [FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression), [FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+Variants: [FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid), [FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid), [FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell), [FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid), [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes), [FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample), [FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone), [FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance), [FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance), [FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete), [FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression), [FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+
+<a id="zipzi-values-functioneditadddeformgrid"></a>
+
+## zipzi.values.FunctionEditAddDeformGrid
+
+```python
+class FunctionEditAddDeformGrid(FunctionEdit)
+```
+
+Create an independent neutral deformation table with one or more parameter axes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `mesh` | `str` | Required |  |
+| `axes` | `tuple[bindings.BindingAxis, ...]` | Required |  |
+
+Related: [zipzi.values.BindingAxis](values-bindings.md#zipzi-values-bindingaxis), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functionediteditdeformgrid"></a>
+
+## zipzi.values.FunctionEditEditDeformGrid
+
+```python
+class FunctionEditEditDeformGrid(FunctionEdit)
+```
+
+EditDeformGrid variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `operation` | `bindings.GridOperation` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
+
+<a id="zipzi-values-functioneditsetdeformcell"></a>
+
+## zipzi.values.FunctionEditSetDeformCell
+
+```python
+class FunctionEditSetDeformCell(FunctionEdit)
+```
+
+SetDeformCell variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `offsets` | `tuple[motion.MeshVertexOffset, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset)
+
+<a id="zipzi-values-functioneditremovedeformgrid"></a>
+
+## zipzi.values.FunctionEditRemoveDeformGrid
+
+```python
+class FunctionEditRemoveDeformGrid(FunctionEdit)
+```
+
+RemoveDeformGrid variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 
 <a id="zipzi-values-functioneditsetproperty"></a>
 
@@ -1118,6 +1194,42 @@ Apply a scalar to a bone component relative to its incoming local pose.
 | `weight` | `FunctionValue` | Required |  |
 
 Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioneditapplymeshappearance"></a>
+
+## zipzi.values.FunctionEditApplyMeshAppearance
+
+```python
+class FunctionEditApplyMeshAppearance(FunctionEdit)
+```
+
+Apply a signed local appearance offset before blend shapes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `mesh` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
+
+<a id="zipzi-values-functioneditremovemeshappearance"></a>
+
+## zipzi.values.FunctionEditRemoveMeshAppearance
+
+```python
+class FunctionEditRemoveMeshAppearance(FunctionEdit)
+```
+
+RemoveMeshAppearance variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 
 <a id="zipzi-values-functioneditremovediscrete"></a>
 
@@ -1650,7 +1762,7 @@ class PropertyAddress(Value)
 An address is resolved against the current document. Omit application
 when adding a new contribution to a parameter.
 
-Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressBone](values-common.md#zipzi-values-propertyaddressbone), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint), [PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
+Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressBone](values-common.md#zipzi-values-propertyaddressbone), [PropertyAddressMeshAppearance](values-common.md#zipzi-values-propertyaddressmeshappearance), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressConstraint](values-common.md#zipzi-values-propertyaddressconstraint), [PropertyAddressParameter](values-common.md#zipzi-values-propertyaddressparameter)
 
 <a id="zipzi-values-propertyaddressargument"></a>
 
@@ -1687,6 +1799,24 @@ Local bone component. Scale is multiplicative, the other channels are offsets.
 | `application` | `str \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressmeshappearance"></a>
+
+## zipzi.values.PropertyAddressMeshAppearance
+
+```python
+class PropertyAddressMeshAppearance(PropertyAddress)
+```
+
+MeshAppearance variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+| `application` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
 
 <a id="zipzi-values-propertyaddressapplicationweight"></a>
 

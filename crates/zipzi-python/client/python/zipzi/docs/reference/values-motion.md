@@ -123,6 +123,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetParameter](values-motion.md#zipzi-values-motiontracktargetparameter)
 - [zipzi.values.MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity)
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
+- [zipzi.values.MotionTrackTargetMeshAppearance](values-motion.md#zipzi-values-motiontracktargetmeshappearance)
 - [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
 - [zipzi.values.ScalarCell](values-motion.md#zipzi-values-scalarcell)
 - [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
@@ -2044,9 +2045,9 @@ Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.v
 class MotionTrackTarget(Value)
 ```
 
-Select the model, parameter or Part channel driven by a motion track.
+Select a scalar channel driven by a motion track.
 
-Variants: [MotionTrackTargetUnspecified](values-motion.md#zipzi-values-motiontracktargetunspecified), [MotionTrackTargetModel](values-motion.md#zipzi-values-motiontracktargetmodel), [MotionTrackTargetParameter](values-motion.md#zipzi-values-motiontracktargetparameter), [MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity), [MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
+Variants: [MotionTrackTargetUnspecified](values-motion.md#zipzi-values-motiontracktargetunspecified), [MotionTrackTargetModel](values-motion.md#zipzi-values-motiontracktargetmodel), [MotionTrackTargetParameter](values-motion.md#zipzi-values-motiontracktargetparameter), [MotionTrackTargetPartOpacity](values-motion.md#zipzi-values-motiontracktargetpartopacity), [MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved), [MotionTrackTargetMeshAppearance](values-motion.md#zipzi-values-motiontracktargetmeshappearance)
 
 <a id="zipzi-values-motiontracktargetunspecified"></a>
 
@@ -2124,6 +2125,23 @@ Preserve a source category and runtime ID that did not resolve.
 | `runtime_id` | `str` | Required | Imported/exported runtime label, distinct from the document object UUID. |
 
 Related: [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
+
+<a id="zipzi-values-motiontracktargetmeshappearance"></a>
+
+## zipzi.values.MotionTrackTargetMeshAppearance
+
+```python
+class MotionTrackTargetMeshAppearance(MotionTrackTarget)
+```
+
+Signed offset from a mesh's local appearance, before blend shapes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh_id` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 
 <a id="zipzi-values-physicsresetkey"></a>
 

@@ -193,6 +193,24 @@ pub struct OffscreenFrame {
     pub screen_color: [f32; 4],
 }
 
+/// Local evaluation stages, before BlendShape, skin and ancestor composition.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryOutput,
+)]
+pub struct LocalMeshAppearance {
+    pub ordinary: crate::model::Appearance,
+    pub character: crate::model::Appearance,
+    pub motion: crate::model::Appearance,
+    /// Signed samples before clamping, indexed by MeshAppearanceChannel.
+    pub offsets: [Option<f32>; 7],
+}
+
 #[derive(
     Debug,
     Clone,
@@ -205,6 +223,9 @@ pub struct OffscreenFrame {
 )]
 /// CPU-evaluated geometry, deformers and render plan for one pose.
 pub struct DrawableFrame {
+    /// Local appearance before offsets, after Character, and after Motion. Only driven meshes.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub local_appearance: std::collections::BTreeMap<String, LocalMeshAppearance>,
     /// Slot priorities in document Slot order.
     #[serde(default)]
     pub slot_draw_orders: Vec<i32>,

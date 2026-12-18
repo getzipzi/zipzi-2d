@@ -38,11 +38,18 @@ struct GridRows {
     by_target: HashMap<ObjectRef, Vec<usize>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParameterGridKind {
+    Ordinary,
+    Deform,
+    Appearance(zipzi_core::document::MeshAppearanceChannel),
+}
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridRow {
     pub target: ObjectRef,
     pub label: String,
     pub binding: String,
+    pub kind: ParameterGridKind,
     pub extracted: bool,
     pub call: String,
     pub definition: String,
@@ -53,7 +60,19 @@ pub struct GridRow {
 }
 
 impl GridRow {
+    pub fn disconnect(&self) -> Option<zipzi_core::function::FunctionEdit> {
+        use zipzi_core::function::FunctionEdit as E;
+        let id = self.binding.clone();
+        match self.kind {
+            ParameterGridKind::Ordinary => None,
+            ParameterGridKind::Deform => Some(E::RemoveDeformGrid { id }),
+            ParameterGridKind::Appearance(_) => Some(E::RemoveMeshAppearance { id }),
+        }
+    }
     pub fn binding_ref(&self) -> ObjectRef {
+        if self.kind != ParameterGridKind::Ordinary {
+            return self.target.clone();
+        }
         ObjectRef::new(
             if self.target.kind == ObjectKind::Mesh {
                 ObjectKind::MeshBinding
@@ -436,7 +455,7 @@ impl Document {
             .is_none_or(|cached| cached.revision != source.version.revision)
         {
             let index = snapshot.object_index();
-            let rows = index
+            let mut rows = index
                 .bindings
                 .iter()
                 .filter_map(|binding| {
@@ -484,6 +503,7 @@ impl Document {
                         target: binding.target.clone(),
                         label: index.name(&binding.target).to_owned(),
                         binding: id.clone(),
+                        kind: ParameterGridKind::Ordinary,
                         extracted,
                         call: source.call.id.clone(),
                         definition: source.call.function_id.clone(),
@@ -494,6 +514,76 @@ impl Document {
                     })
                 })
                 .collect::<Vec<_>>();
+            if let Some(program) = model.function_program() {
+                use zipzi_core::function::FunctionDef;
+                for app in model.function_applications(CHARACTER_INSTANCE) {
+                    let Some(mesh) = app
+                        .mesh_deform()
+                        .or_else(|| app.mesh_appearance().map(|(mesh, _)| mesh))
+                    else {
+                        continue;
+                    };
+                    let path = program
+                        .output_path(CHARACTER_INSTANCE, &app.output_id)
+                        .ok()?;
+                    let [id] = path.as_slice() else { continue };
+                    let call = model
+                        .function_calls(CHARACTER_INSTANCE)
+                        .find(|c| c.id == *id)?;
+                    let (axes, kind, output, size, label) =
+                        match (program.definition(&call.function_id), app.mesh_appearance()) {
+                            (Some(FunctionDef::DeformGrid(g)), None) => (
+                                &g.table.axes,
+                                ParameterGridKind::Deform,
+                                g.output_id.as_str(),
+                                g.table.rows.len(),
+                                "Deform".to_string(),
+                            ),
+                            (Some(FunctionDef::ScalarGrid(g)), Some((_, c))) => (
+                                &g.table.axes,
+                                ParameterGridKind::Appearance(c),
+                                zipzi_core::function::ScalarGrid::OUTPUT,
+                                g.table.rows.len(),
+                                format!("Δ {}", c.label()),
+                            ),
+                            _ => continue,
+                        };
+                    let Some(axes) = axes
+                        .iter()
+                        .map(|a| {
+                            Some(BindingAxis {
+                                id: a.id.clone(),
+                                parameter_id: call.arguments.get(&a.id)?.input()?.into(),
+                                samples: a.samples.clone(),
+                                keys: a.samples.iter().map(|s| s.value).collect(),
+                            })
+                        })
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        continue;
+                    };
+                    let Some(horizontal) = axes
+                        .iter()
+                        .position(|a| a.parameter_id == session.parameter)
+                    else {
+                        continue;
+                    };
+                    let target = ObjectRef::new(ObjectKind::Mesh, mesh);
+                    rows.push(GridRow {
+                        label: format!("{} · {}", index.name(&target), label),
+                        target,
+                        binding: app.id.clone(),
+                        kind,
+                        extracted: program.caller_count(&call.function_id) != 1,
+                        call: id.clone(),
+                        definition: call.function_id.clone(),
+                        output: output.into(),
+                        axes,
+                        horizontal,
+                        size,
+                    });
+                }
+            }
             let mut by_target = HashMap::<ObjectRef, Vec<usize>>::new();
             for (index, row) in rows.iter().enumerate() {
                 by_target.entry(row.target.clone()).or_default().push(index);
@@ -640,6 +730,7 @@ pub struct GridSampleRemoval {
 pub struct GridSampleChange {
     pub(crate) target: ObjectRef,
     pub(crate) binding: ObjectRef,
+    pub(crate) independent: Option<(ParameterGridKind, String)>,
     pub(crate) sample: String,
     pub label: String,
     pub before: usize,
@@ -676,6 +767,13 @@ impl ParameterTimeline {
                 Some(GridSampleChange {
                     target: row.target.clone(),
                     binding: row.binding_ref(),
+                    independent: match row.kind {
+                        ParameterGridKind::Ordinary => None,
+                        ParameterGridKind::Deform => Some((row.kind, row.binding.clone())),
+                        ParameterGridKind::Appearance(_) => {
+                            Some((row.kind, row.definition.clone()))
+                        }
+                    },
                     sample: sample.id.clone(),
                     label: row.label.clone(),
                     before: row.size,

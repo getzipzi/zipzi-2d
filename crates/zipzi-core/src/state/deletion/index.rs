@@ -165,6 +165,13 @@ impl IndexBuilder {
             },
             &track.id,
         );
+        if let MotionTrackTarget::MeshAppearance { mesh_id, .. } = &track.target {
+            self.edge(
+                owner.clone(),
+                DeletionField::MotionMesh,
+                object(DeletionKind::Mesh, mesh_id),
+            );
+        }
         if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
             self.edge(
                 owner.clone(),
@@ -413,6 +420,7 @@ impl Model<'_> {
                     | DeletionField::HitAreaMesh
                     | DeletionField::PosePart
                     | DeletionField::PoseLinkPart
+                    | DeletionField::MotionMesh
                     | DeletionField::MotionPart
                     | DeletionField::ExpressionSourcePart
                     | DeletionField::ParameterAxis

@@ -300,6 +300,114 @@ impl FunctionEditor {
                                 .update(cx, |this, cx| this.insert_cell(Some((source, n)), w, cx));
                         }
                     });
+                let scalar = (|| {
+                    use super::calls::{Address, Field, confirm};
+                    use zipzi_core::function::{FunctionDef, FunctionEdit, GridLayout};
+                    let zipzi_editor_core::ParameterGridKind::Appearance(_) = row.kind else {
+                        return None;
+                    };
+                    if !stored {
+                        return None;
+                    }
+                    let host = self.owner.upgrade()?;
+                    let editor = &host.read(cx).editor;
+                    let model = editor.document()?.skeletal_document();
+                    let function = row.definition.clone();
+                    let FunctionDef::ScalarGrid(g) = model.function_definition(&function)? else {
+                        return None;
+                    };
+                    let samples = view
+                        .cell(n)?
+                        .coordinates()
+                        .iter()
+                        .map(|c| (c.axis.clone(), c.sample.clone()))
+                        .collect();
+                    let slot = GridLayout::new(&g.table.axes)
+                        .resolve(&samples, &g.table.rows)
+                        .ok()?;
+                    let value = g.table.rows[slot].value;
+                    let address = Address {
+                        parameter_source: Some(source),
+                        target: editor.inspection_context_token()?,
+                        document,
+                        view: view.context.clone().into(),
+                        at: view.cursor,
+                        revision: model.content_id(),
+                    };
+                    let owner = self.owner.clone();
+                    let label = row.label.clone();
+                    Some(
+                        Button::new(SharedString::from(format!("joint-cell-{}", row.binding)))
+                            .ghost()
+                            .xsmall()
+                            .label(format!("{value:+.3}"))
+                            .disabled(row_locked || row.extracted || view.linked_preview)
+                            .on_click(move |_, w, cx| {
+                                let (function, samples) = (function.clone(), samples.clone());
+                                confirm(
+                                    owner.clone(),
+                                    address.clone(),
+                                    label.clone(),
+                                    t!("timeline.joint_sampling").into_owned(),
+                                    Field::Number(value, -f32::MAX, f32::MAX),
+                                    move |s| {
+                                        Ok(FunctionEdit::SetScalarCell {
+                                            function: function.clone(),
+                                            samples: samples.clone(),
+                                            value: s.parse()?,
+                                        })
+                                    },
+                                    w,
+                                    cx,
+                                )
+                            }),
+                    )
+                })();
+                let disconnect = row.disconnect().map(|edit| {
+                    let owner = self.owner.clone();
+                    let panel = panel.clone();
+                    let id = row.binding.clone();
+                    let label = row.label.clone();
+                    Button::new(SharedString::from(format!("deform-disconnect-{id}")))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::X)
+                        .tooltip(t!("timeline.disconnect_application"))
+                        .disabled(row_locked || view.linked_preview)
+                        .on_click(move |_, w, cx| {
+                            let Ok(Some(plan)) = owner.update(cx, |o, cx| {
+                                if o.editor.active_id() != Some(document)
+                                    || !o.prepare_property_inputs(document, w, cx)
+                                {
+                                    return None;
+                                }
+                                let doc = o.editor.document()?;
+                                if doc.parameter_timeline()?.source() != source {
+                                    return None;
+                                }
+                                match doc.plan_function(edit.clone()) {
+                                    Ok(plan) => Some(plan),
+                                    Err(e) => {
+                                        o.complete_edit(Err(e), cx);
+                                        None
+                                    }
+                                }
+                            }) else {
+                                return;
+                            };
+                            let _ = panel.update(cx, |this, cx| {
+                                this.dismiss_add(w, cx);
+                                this.parameter_review =
+                                    Some(Rc::new(ParameterReview::Disconnect {
+                                        source,
+                                        row: zipzi_editor_core::ParameterRowId::Grid(id.clone()),
+                                        label: label.clone(),
+                                        plan,
+                                    }));
+                                cx.notify();
+                            });
+                        })
+                });
                 let element = div()
                     .id(SharedString::from(format!("axis-row-{}", row.binding)))
                     .test_support()
@@ -328,6 +436,8 @@ impl FunctionEditor {
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
+                                    .children(scalar)
+                                    .children(disconnect)
                                     .child(key),
                             ),
                     )

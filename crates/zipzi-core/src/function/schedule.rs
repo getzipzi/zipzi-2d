@@ -106,6 +106,9 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             ..
         } => Some(Unit::Ratio),
         Target::Expression { .. } | Target::Control { .. } => Some(Unit::Control),
+        Target::Motion {
+            channel: crate::document::MotionTrackTarget::MeshAppearance { .. },
+        } => Some(Unit::Ratio),
         Target::Motion { .. } => Some(Unit::Control),
         Target::Timeline {
             channel: TimelineTarget::Scalar { channel, .. },

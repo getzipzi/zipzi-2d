@@ -9,6 +9,7 @@ pub(crate) use layout::validate_cells;
 pub use layout::{GridDimension, GridLayout, GridRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
+pub(crate) mod deform;
 mod layout;
 mod program;
 mod slider;
@@ -266,6 +267,7 @@ fn routes<'a>(
                 curves.insert(id.as_str(), (curve, schedule::curve_limits(id, curve)?));
             }
             FunctionDef::Timeline(body) => validate_timeline(body)?,
+            FunctionDef::DeformGrid(grid) => deform::validate(id, grid)?,
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
             FunctionDef::SampleWeights(t) => {
                 weights::validate_domain(
@@ -556,6 +558,10 @@ fn link<'a>(
                 table: Grid { axes, .. },
                 ..
             })
+            | FunctionDef::DeformGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                ..
+            })
             | FunctionDef::WarpGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
@@ -719,6 +725,10 @@ fn link<'a>(
                 table: Grid { axes, .. },
                 output_id,
                 ..
+            })
+            | FunctionDef::DeformGrid(OrdinaryGrid {
+                table: Grid { axes, .. },
+                output_id,
             })
             | FunctionDef::WarpGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
@@ -906,6 +916,18 @@ impl<'a> FunctionPlan<'a> {
                 }
             }
             unique(instance.applications.iter().map(|a| a.id.as_str()))?;
+            let mut mesh_channels = HashSet::new();
+            let mut deform_targets = HashSet::new();
+            for app in &instance.applications {
+                if let Some((mesh, channel)) = app.mesh_appearance() {
+                    if !scene.contains_key(mesh) {
+                        return Err(Status::error("MISSING_MESH", mesh));
+                    }
+                    if !mesh_channels.insert((mesh, channel)) {
+                        return Err(Status::error("BINDING_CONFLICT", mesh));
+                    }
+                }
+            }
             let mut bound = Vec::new();
             let nested: HashSet<_> = def
                 .calls
@@ -1091,6 +1113,27 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Computed
                     }
                     (
+                        FunctionDef::ScalarOp(_)
+                        | FunctionDef::ScalarGrid(_)
+                        | FunctionDef::Curve(Curve {
+                            signature: Some(_), ..
+                        }),
+                        _,
+                    ) if id == CHARACTER_INSTANCE && app.mesh_appearance().is_some() => {
+                        if schedule::output_unit(
+                            graph,
+                            &routes,
+                            &units,
+                            &instance.function_id,
+                            &app.output_id,
+                        )? != Unit::Ratio
+                            || schedules[&instance.function_id].requires_session(&app.output_id)
+                        {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        BoundOutput::Computed
+                    }
+                    (
                         FunctionDef::Curve(curve),
                         target @ (Target::Control { .. } | Target::Motion { .. }),
                     ) => {
@@ -1114,6 +1157,7 @@ impl<'a> FunctionPlan<'a> {
                                     channel,
                                     |_| false,
                                     |id| part_ids.contains(id),
+                                    |id| scene.contains_key(id),
                                 ) {
                                     return Err(Status::error(code, &app.id));
                                 }
@@ -1234,6 +1278,30 @@ impl<'a> FunctionPlan<'a> {
                         }
                         mappings.push((part_id.as_str(), offscreen_id, mapping));
                         BoundOutput::Offscreen(mapping)
+                    }
+                    (
+                        FunctionDef::DeformGrid(grid),
+                        Target::Timeline {
+                            channel: TimelineTarget::MeshDeform { mesh },
+                        },
+                    ) if id == CHARACTER_INSTANCE => {
+                        if !deform_targets.insert(mesh) {
+                            return Err(Status::error("BINDING_CONFLICT", mesh));
+                        }
+                        let (_, target) = scene
+                            .get(mesh.as_str())
+                            .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
+                        let ids = target.vertex_ids.iter().copied().collect::<HashSet<_>>();
+                        if grid
+                            .table
+                            .rows
+                            .iter()
+                            .flat_map(|r| &r.offsets)
+                            .any(|o| !ids.contains(&o.vertex_id))
+                        {
+                            return Err(Status::error("MISSING_VERTEX", mesh));
+                        }
+                        BoundOutput::Computed
                     }
                     (FunctionDef::MeshGrid(grid), Target::Mesh { mesh_id }) if id == character => {
                         let &(index, mesh) = scene

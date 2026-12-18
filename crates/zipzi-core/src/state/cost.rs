@@ -608,7 +608,10 @@ impl Retained for MotionTrackTarget {
             Self::Parameter { parameter_id } => {
                 parameter_id.retained(cost);
             }
-            Self::PartOpacity { part_id } => {
+            Self::MeshAppearance {
+                mesh_id: part_id, ..
+            }
+            | Self::PartOpacity { part_id } => {
                 part_id.retained(cost);
             }
         }
@@ -1111,6 +1114,7 @@ fields! {
     crate::function::ControlMix => [weight];
     crate::function::MeshGrid => [output_id, vertex_ids, table];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
+    crate::function::DeformCell => [samples,offsets];
     crate::function::ScalarGrid => [table];
     crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
@@ -1174,6 +1178,7 @@ impl Retained for crate::function::FunctionDef {
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
             Self::ScalarGrid(v) => v.retained(cost),
+            Self::DeformGrid(v) => v.retained(cost),
             Self::MeshGrid(v) => v.retained(cost),
             Self::PartGrid(v) => v.retained(cost),
             Self::GlueGrid(v) => v.retained(cost),

@@ -27,6 +27,33 @@ impl Document {
                 .map(|(bone, _)| bone)
         };
         for edit in &edits {
+            let mesh = match edit {
+                FunctionEdit::SetDeformCell { id, .. }
+                | FunctionEdit::EditDeformGrid { id, .. }
+                | FunctionEdit::RemoveDeformGrid { id } => model
+                    .function_applications(CHARACTER_INSTANCE)
+                    .find(|a| a.id == *id)
+                    .and_then(|a| a.mesh_deform()),
+                FunctionEdit::AddDeformGrid { mesh, .. }
+                | FunctionEdit::ApplyMeshAppearance { mesh, .. }
+                | FunctionEdit::SetProperty {
+                    address: PropertyAddress::MeshAppearance { mesh, .. },
+                    ..
+                }
+                | FunctionEdit::MapProperty {
+                    address: PropertyAddress::MeshAppearance { mesh, .. },
+                    ..
+                } => Some(mesh.as_str()),
+                FunctionEdit::RemoveMeshAppearance { id } => model
+                    .function_applications(CHARACTER_INSTANCE)
+                    .find(|app| app.id == *id)
+                    .and_then(|app| app.mesh_appearance())
+                    .map(|(id, _)| id),
+                _ => None,
+            };
+            if let Some(mesh) = mesh {
+                self.ensure_editable(&[ObjectRef::new(ObjectKind::Mesh, mesh)])?;
+            }
             let bone = match edit {
                 FunctionEdit::ApplyBone { bone, .. } | FunctionEdit::BoneKey { bone, .. } => {
                     Some(bone.as_str())

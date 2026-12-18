@@ -14,19 +14,24 @@ pub(super) fn evaluate(
     channels: Option<&crate::skeleton::RigPoseChannels>,
     slot_appearance: Option<&crate::skeleton::RigPoseChannels>,
     controls: Option<&crate::function::ControlFrame>,
+    motion: Option<&std::collections::BTreeMap<String, [f32; 7]>>,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let layout = &prepared.layout;
     let asset_slots = &layout.assets;
     // Identical grids normally share a selector. A call can change coordinates
     // for just one mesh, so keep overrides outside the interned selection.
+    state.frame.local_appearance.clear();
+    let mut deforms = std::collections::HashMap::new();
+    let mut offsets = std::collections::HashMap::<&str, [Option<f32>; 7]>::new();
     let mut coordinates = std::collections::HashMap::new();
     if let Some(model) = doc.character_calls() {
         use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
-        if model
-            .function_applications(CHARACTER_INSTANCE)
-            .any(|a| matches!(a.target, Target::Mesh { .. }))
-        {
+        if model.function_applications(CHARACTER_INSTANCE).any(|a| {
+            matches!(a.target, Target::Mesh { .. })
+                || a.mesh_appearance().is_some()
+                || a.mesh_deform().is_some()
+        }) {
             let args = state
                 .frame
                 .parameters
@@ -36,11 +41,26 @@ pub(super) fn evaluate(
             let samples =
                 match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls, |a| {
                     matches!(a.target, Target::Mesh { .. })
+                        || a.mesh_appearance().is_some()
+                        || a.mesh_deform().is_some()
                 }) {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
             for (a, sample) in samples {
+                if let (Some((mesh, channel)), Some(value)) = (a.mesh_appearance(), sample.scalar())
+                {
+                    offsets.entry(mesh).or_default()[channel as usize] = Some(value);
+                }
+                if let (Some(mesh), SampleValue::Shape) = (a.mesh_deform(), &sample.value) {
+                    if let Some(crate::function::FunctionDef::DeformGrid(grid)) = model
+                        .function_program()
+                        .and_then(|p| p.definition(&sample.definition))
+                    {
+                        deforms.insert(mesh, (&a.id, grid, sample.arguments));
+                    }
+                    continue;
+                }
                 if let (Target::Mesh { mesh_id }, SampleValue::Shape) = (&a.target, sample.value) {
                     coordinates.insert(mesh_id, sample.arguments);
                 }
@@ -200,6 +220,64 @@ pub(super) fn evaluate(
                 }
             }
 
+            if let Some((application, grid, args)) = deforms.get(id.as_str()) {
+                let sel = super::function_grid::deform_selection(grid, args);
+                if sel.enabled {
+                    if let Err(e) = apply_deform(mesh, grid, &sel, &mut d.positions) {
+                        return e;
+                    }
+                    for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
+                        let row = &grid.table.rows[index];
+                        if let Some(t) = trace.as_deref_mut() {
+                            if let Err(e) = t.form("parameter_deform", application, &row.samples, w)
+                            {
+                                return e;
+                            }
+                        }
+                    }
+                    if let Some(t) = trace.as_deref_mut() {
+                        t.stage("parameter_deform", &d.positions);
+                    }
+                }
+            }
+            let character_offsets = offsets.get(id.as_str());
+            let values = character_offsets.map(|a| a.map(Option::unwrap_or_default));
+            let inputs = [values.as_ref(), motion.and_then(|m| m.get(id))];
+            if inputs.iter().any(Option::is_some) {
+                use crate::document::MeshAppearanceChannel as C;
+                let mut stages = [appearance; 3];
+                for (i, input) in inputs.into_iter().enumerate() {
+                    if let Some(values) = input {
+                        for channel in C::ALL {
+                            let delta = values[channel as usize];
+                            if delta != 0. {
+                                let value = channel.get(appearance) + delta;
+                                if !value.is_finite() {
+                                    return Status::error("INVALID_MESH_OFFSET", id);
+                                }
+                                channel.set(
+                                    &mut appearance,
+                                    if channel == C::Opacity {
+                                        value.max(0.)
+                                    } else {
+                                        value.clamp(0., 1.)
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    stages[i + 1] = appearance;
+                }
+                state.frame.local_appearance.insert(
+                    id.clone(),
+                    zipzi_contract::evaluation::LocalMeshAppearance {
+                        ordinary: stages[0],
+                        character: stages[1],
+                        motion: stages[2],
+                        offsets: character_offsets.copied().unwrap_or_default(),
+                    },
+                );
+            }
             let mut bs_list = layout.deltas(doc, id).peekable();
             if bs_list.peek().is_some() {
                 order = sampled_order(order) as f32;
@@ -327,4 +405,34 @@ pub(super) fn evaluate(
         }
     }
     Status::ok()
+}
+
+pub(super) fn apply_deform(
+    mesh: &crate::Mesh,
+    grid: &crate::function::OrdinaryGrid<crate::function::DeformCell>,
+    sel: &super::selection::Selection,
+    positions: &mut [Vec2],
+) -> Result<(), Status> {
+    let vertices = mesh
+        .vertex_ids
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, v)| (v, i))
+        .collect::<std::collections::HashMap<_, _>>();
+    for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
+        let row = &grid.table.rows[index];
+        for o in &row.offsets {
+            let slot = vertices
+                .get(&o.vertex_id)
+                .ok_or_else(|| Status::error("MISSING_VERTEX", &mesh.id))?;
+            let p = &mut positions[*slot];
+            p.x += o.offset.x * w;
+            p.y += o.offset.y * w;
+            if !p.x.is_finite() || !p.y.is_finite() {
+                return Err(Status::error("INVALID_DEFORM_OFFSET", &mesh.id));
+            }
+        }
+    }
+    Ok(())
 }

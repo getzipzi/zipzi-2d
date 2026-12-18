@@ -590,6 +590,7 @@ fn evaluate_into(
         pose.channels,
         appearance,
         controls,
+        pose.mesh_offsets,
         &mut state,
     );
     if !status.is_ok() {

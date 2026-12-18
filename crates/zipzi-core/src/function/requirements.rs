@@ -47,7 +47,8 @@ impl<'a> Leaf<'a> {
             FunctionDef::AutoEyeBlink(_) => Self::Blink,
             FunctionDef::PhysicsRig(_) => Self::Physics,
             FunctionDef::PoseGroup(_) => Self::Pose,
-            FunctionDef::MeshGrid(_)
+            FunctionDef::DeformGrid(_)
+            | FunctionDef::MeshGrid(_)
             | FunctionDef::WarpGrid(_)
             | FunctionDef::RotationGrid(_)
             | FunctionDef::BoneGrid(_)

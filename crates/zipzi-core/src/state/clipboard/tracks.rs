@@ -38,6 +38,11 @@ impl ObjectClipboard {
                     {
                         return Err(Status::error("MISSING_PART", part_id))
                     }
+                    MotionTrackTarget::MeshAppearance { mesh_id, .. }
+                        if builder.mesh(mesh_id).is_none() =>
+                    {
+                        return Err(Status::error("MISSING_MESH", mesh_id))
+                    }
                     MotionTrackTarget::Unresolved { .. } => {
                         return Err(Status::error("INCOMPATIBLE_PASTE_TARGET", &t.id))
                     }

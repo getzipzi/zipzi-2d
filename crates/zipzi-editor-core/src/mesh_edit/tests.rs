@@ -927,3 +927,56 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
     }
     Ok(())
 }
+
+#[test]
+fn parameter_deform_drag_inverts_glue_without_changing_base() -> anyhow::Result<()> {
+    for cancel in [true, false] {
+        let (mut doc, _dir) = fixture_with_setup(0.5, false, true, |e| {
+            e.create_parameter(Parameter {
+                id: id(40),
+                name: "Turn".into(),
+                minimum: -1.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            e.edit_function(function::FunctionEdit::AddDeformGrid {
+                id: id(41),
+                mesh: id(1),
+                axes: vec![BindingAxis::new(&id(40), vec![0.])],
+            })
+        })?;
+        doc.open_parameter_timeline(&id(40))?;
+        doc.tabs.activate_character(&id(40), "Turn");
+        let scene = capture_scene(&mut doc)?;
+        let original = doc.model().mesh(&id(1)).unwrap().clone();
+        let edit = ControlEdit::prepare(&doc, &scene, &target())?;
+        doc.begin_control_edit(std::slice::from_ref(&edit))?;
+        for dx in [2., 4., 6.] {
+            preview(&mut doc, &edit, dx)?;
+            let actual = doc
+                .snapshot()?
+                .viewport_frame
+                .drawables
+                .iter()
+                .find(|m| m.id == id(1))
+                .unwrap()
+                .positions[0];
+            close(actual.x, scene.mesh(&id(1)).unwrap().vertices[0].1.x + dx);
+            assert_eq!(doc.model().mesh(&id(1)), Some(&original));
+        }
+        if cancel {
+            doc.cancel_edit();
+            assert_eq!(doc.history_lengths(), (0, 0));
+        } else {
+            doc.finish_edit()?;
+            assert_eq!(doc.history_lengths(), (1, 0));
+            doc.undo()?;
+        }
+        assert_eq!(doc.model().mesh(&id(1)), Some(&original));
+        assert_eq!(
+            capture_scene(&mut doc)?.mesh(&id(1)).unwrap().vertices,
+            scene.mesh(&id(1)).unwrap().vertices
+        );
+    }
+    Ok(())
+}

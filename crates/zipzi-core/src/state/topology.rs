@@ -234,6 +234,33 @@ impl DocumentBuilder {
         changes: MeshTopologyChanges,
     ) -> Result<(), Status> {
         let id = changes.mesh.id.clone();
+        if let Some((transfer, remove)) = changes.transfer {
+            let app = self
+                .content
+                .function_wiring
+                .roots
+                .get(crate::function::CHARACTER_INSTANCE)
+                .and_then(|root| {
+                    root.applications
+                        .values()
+                        .find(|a| a.mesh_deform() == Some(id.as_str()))
+                })
+                .map(|a| a.id.clone());
+            if let Some(app) = app {
+                self.edit_functions(|graph, _| {
+                    let (_, grid) = super::function_data::deform_mut(graph, &app)?;
+                    for cell in &mut grid.table.rows {
+                        cell.offsets = crate::model_validation::mesh_topology::transfer_offsets(
+                            &app,
+                            &cell.offsets,
+                            &transfer,
+                            remove,
+                        )?;
+                    }
+                    Ok(())
+                })?;
+            }
+        }
         self.replace_mesh(changes.mesh)?;
         self.remapped_mesh_layouts
             .insert(id.clone(), self.content.meshes.shared_map()[&id].clone());

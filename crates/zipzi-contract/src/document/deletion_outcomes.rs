@@ -134,6 +134,7 @@ pub enum DeletionField {
     PoseLinkPart,
     /// Motion Part reference.
     MotionPart,
+    MotionMesh,
     /// Expression source Part reference.
     ExpressionSourcePart,
     /// CDI Part reference at a frozen slot.
@@ -188,7 +189,9 @@ pub enum DeletionField {
     /// CDI combined-parameter member reference.
     CdiCombinedParameter,
     /// Mapping removed from a retained skin at its frozen entry index.
-    SkinMapping { entry: usize },
+    SkinMapping {
+        entry: usize,
+    },
     /// Model3 MotionSync settings attachment reference.
     AttachmentMotionSync,
 }

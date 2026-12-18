@@ -173,6 +173,8 @@ pub struct MotionSnapshot {
     pub part_opacities: BTreeMap<String, f32>,
     /// Model Opacity channel, separate from the drawable geometry opacity.
     pub model_opacity: f32,
+    /// Local offsets by mesh ID in MeshAppearanceChannel order, before inheritance.
+    pub mesh_offsets: BTreeMap<String, [f32; 7]>,
     /// Active clip UUIDs in queue order; repeated activations may repeat a UUID.
     pub active_motions: Vec<String>,
     /// Active expression UUIDs in queue order, including fading-out entries.

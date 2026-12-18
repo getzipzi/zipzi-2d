@@ -8,6 +8,7 @@ struct CurveScope<'a> {
     expressions: HashSet<&'a str>,
     parameters: HashSet<&'a str>,
     parts: HashSet<&'a str>,
+    meshes: HashSet<&'a str>,
     tracks: HashSet<(Option<&'a str>, &'a str)>,
     keys: HashSet<(Option<&'a str>, &'a str)>,
 }
@@ -327,6 +328,9 @@ impl IndexBuilder {
                 (DeletionKind::Parameter, _) => {
                     scope.parameters.insert(id);
                 }
+                (DeletionKind::Mesh, _) => {
+                    scope.meshes.insert(id);
+                }
                 (DeletionKind::Part, _) => {
                     scope.parts.insert(id);
                 }
@@ -342,6 +346,7 @@ impl IndexBuilder {
         if scope.motions.is_empty()
             && scope.expressions.is_empty()
             && scope.parameters.is_empty()
+            && scope.meshes.is_empty()
             && scope.parts.is_empty()
             && scope.tracks.is_empty()
             && scope.keys.is_empty()
@@ -412,6 +417,9 @@ impl IndexBuilder {
             let target = match &track.target {
                 MotionTrackTarget::Parameter { parameter_id } => {
                     scope.parameters.contains(parameter_id.as_str())
+                }
+                MotionTrackTarget::MeshAppearance { mesh_id, .. } => {
+                    scope.meshes.contains(mesh_id.as_str())
                 }
                 MotionTrackTarget::PartOpacity { part_id } => {
                     scope.parts.contains(part_id.as_str())

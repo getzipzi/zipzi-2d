@@ -223,6 +223,7 @@ impl MotionPreview {
             controls: None,
             control_workspace: Default::default(),
             snapshot: MotionSnapshot {
+                mesh_offsets: Default::default(),
                 physics: Vec::new(),
                 time: 0.0,
                 parameters,
@@ -728,6 +729,7 @@ impl MotionPreview {
         self.expressions.reset();
         self.controls = None;
         self.snapshot = MotionSnapshot {
+            mesh_offsets: Default::default(),
             physics: Vec::new(),
             time: 0.0,
             parameters,
@@ -808,6 +810,7 @@ impl MotionPreview {
     ) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
+        self.snapshot.mesh_offsets.clear();
         self.motion.evaluate(
             &self.document,
             &self.curves,
@@ -953,13 +956,14 @@ impl MotionPreview {
                     function_trace: Some(Default::default()),
                     ..Default::default()
                 };
-                self.evaluate_drawables_with_hidden_geometry(
+                let frame = self.evaluate_drawables_with_hidden_geometry(
                     false,
                     None,
                     Some(&mut capture),
                     None,
                     Some(t),
                 )?;
+                t.local_appearance(&frame);
                 if let Some(trace) = capture.function_trace {
                     t.rig_writes(trace);
                 }
@@ -1095,6 +1099,7 @@ impl MotionPreview {
                 vertex_trace,
                 Some(&mut trace),
             )?;
+            trace.local_appearance(&frame);
             if let Some(rig) = pose.function_trace.take() {
                 trace.rig_writes(rig);
             }
@@ -1472,6 +1477,7 @@ impl MotionPreview {
         }
         let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
         pose.controls = self.controls.as_deref();
+        pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
                 &self.document,
@@ -1481,7 +1487,11 @@ impl MotionPreview {
                 capture,
                 vertex_trace,
             )
-        } else if sampled.is_some() || capture.is_some() || self.controls.is_some() {
+        } else if !self.snapshot.mesh_offsets.is_empty()
+            || sampled.is_some()
+            || capture.is_some()
+            || self.controls.is_some()
+        {
             evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,

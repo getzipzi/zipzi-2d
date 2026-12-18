@@ -279,6 +279,34 @@ class AnimationCases:
             s.undo()
             self.assertFalse(s.model.motions)
 
+    def test_function_mesh_properties(self):
+        from zipzi import animation as a
+        with self.factory() as runtime:
+            s = runtime.sessions.create()
+            model = linked_sequence(s, animated=True)
+            mesh = model.meshes["copy"]
+            vertex = mesh.record().vertex_ids[0]
+            edit = model.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                name="Axis", runtime_id="Axis", minimum=-1, maximum=1, default_value=0
+            ))["Axis"]
+            fn = edit.define("Fade", inputs={"u": a.axis(-1, 1)})
+            fn.export({"delta": fn.curve("u", {-1: 0, 1: -0.5}, unit=v.Unit.RATIO)})
+            signal = edit.call(fn, at="fade", inputs={"u": p})["delta"]
+            opacity = v.MeshAppearanceChannel.OPACITY
+            ref = edit.drive_mesh_appearance(mesh, opacity, signal)
+            shape = edit.deform(mesh, p, {-1: {}, 1: {vertex: v.Vec2(x=1, y=0)}})
+            shot = edit.motion("Trial", fps=30, end_frame=30)
+            shot.mesh_appearance(mesh, opacity, {0: 0, 15: -0.25})
+            with self.assertRaises(ValueError):
+                shot.mesh_appearance(mesh, opacity, {0: 0.5})
+            with s.draft("Mesh", expected=model.version) as draft:
+                edit.apply(draft)
+            updated = s.model
+            for app in (ref, shape):
+                self.assertEqual(updated.applications.by_id(app.id).id, app.id)
+            s.undo()
+
     def test_function_bone_components(self):
         from zipzi import animation as a
         with self.factory() as runtime:

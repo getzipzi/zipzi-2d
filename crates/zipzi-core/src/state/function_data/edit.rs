@@ -24,6 +24,65 @@ fn argument(value: FunctionValue) -> Argument {
     }
 }
 
+pub(in crate::state) fn deform_mut<'a>(
+    graph: &'a mut FunctionGraph,
+    id: &str,
+) -> Result<(&'a mut Call, &'a mut OrdinaryGrid<DeformCell>), Status> {
+    let missing = || Status::error("MISSING_DEFORM_GRID", id);
+    let (apps, exports) = character_links(graph)?;
+    let app = apps
+        .iter()
+        .find(|a| a.id == id && a.mesh_deform().is_some())
+        .ok_or_else(missing)?;
+    let export = exports
+        .iter()
+        .find(|e| e.id == app.output_id)
+        .ok_or_else(missing)?;
+    let call_id = export.call_id.clone();
+    let root = definition(graph, CHARACTER_INSTANCE)?;
+    let function = root
+        .calls
+        .iter()
+        .find(|c| c.id == call_id)
+        .ok_or_else(missing)?
+        .function_id
+        .clone();
+    if root.outputs.iter().filter(|e| e.call_id == call_id).count() != 1
+        || graph
+            .functions
+            .values()
+            .filter_map(|d| {
+                if let FunctionDef::Composite(c) = d {
+                    Some(&c.calls)
+                } else {
+                    None
+                }
+            })
+            .flatten()
+            .filter(|c| c.function_id == function)
+            .count()
+            != 1
+    {
+        return Err(Status::error("SHARED_FUNCTION_SOURCE", id));
+    }
+    // The graph owns both entries. The caller updates arguments and axes atomically.
+    let mut entries = graph
+        .functions
+        .iter_mut()
+        .filter(|(key, _)| key.as_str() == CHARACTER_INSTANCE || **key == function);
+    let (_, a) = entries.next().ok_or_else(missing)?;
+    let (_, b) = entries.next().ok_or_else(missing)?;
+    let (root, grid) = match (a, b) {
+        (FunctionDef::Composite(c), FunctionDef::DeformGrid(g))
+        | (FunctionDef::DeformGrid(g), FunctionDef::Composite(c)) => (c, g),
+        _ => return Err(missing()),
+    };
+    Ok((
+        root.calls.iter_mut().find(|c| c.id == call_id).unwrap(),
+        grid,
+    ))
+}
+
 fn edit_scalar(
     control: &ConversionControl,
     graph: &mut FunctionGraph,
@@ -345,7 +404,13 @@ fn apply_character(
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.id == app_id);
     if previous.is_none()
-        && matches!(target,Target::Timeline{channel:TimelineTarget::Scalar{channel:Channel::Bone(c),..}} if c!=BoneChannel::Rotation)
+        && (matches!(target,Target::Timeline{channel:TimelineTarget::Scalar{channel:Channel::Bone(c),..}} if c!=BoneChannel::Rotation)
+            || matches!(
+                target,
+                Target::Motion {
+                    channel: crate::document::MotionTrackTarget::MeshAppearance { .. }
+                }
+            ))
         && apps.iter().any(|a| a.target == target)
     {
         return Err(Status::error("BINDING_CONFLICT", &app_id));
@@ -358,7 +423,8 @@ fn apply_character(
         if !matches!(
             (&apps[i].target, &target),
             (Target::Control { .. }, Target::Control { .. })
-        ) && !(apps[i].bone_channel().is_some() && apps[i].target == target)
+        ) && !((apps[i].bone_channel().is_some() || apps[i].mesh_appearance().is_some())
+            && apps[i].target == target)
         {
             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
         }
@@ -855,6 +921,69 @@ fn apply(
                 None,
             )?;
         }
+        AddDeformGrid {
+            id: app,
+            mesh,
+            axes,
+        } => {
+            let call = id();
+            let function = id();
+            let (grid, arguments) = crate::function::deform::create(&function, axes)?;
+            insert(graph, function.clone(), FunctionDef::DeformGrid(grid))?;
+            definition_mut(graph, CHARACTER_INSTANCE)?.calls.push(Call {
+                id: call.clone(),
+                function_id: function,
+                arguments,
+                weights: None,
+            });
+            apply_character(
+                update,
+                graph,
+                writes,
+                app,
+                call,
+                "offsets".into(),
+                Target::Timeline {
+                    channel: TimelineTarget::MeshDeform { mesh },
+                },
+                None,
+                None,
+            )?;
+        }
+        EditDeformGrid { id, operation } => {
+            let (call, grid) = deform_mut(graph, &id)?;
+            crate::function::deform::edit(control, call, grid, operation)?;
+        }
+        SetDeformCell {
+            id,
+            samples,
+            mut offsets,
+        } => {
+            offsets.sort_unstable_by_key(|o| o.vertex_id);
+            let (_, grid) = deform_mut(graph, &id)?;
+            let slot = GridLayout::new(&grid.table.axes).resolve(&samples, &grid.table.rows)?;
+            grid.table.rows[slot].offsets = offsets;
+            crate::function::deform::validate(&id, grid)?;
+        }
+        RemoveDeformGrid { id } => remove_character(graph, writes, id, CharacterTarget::Deform)?,
+        ApplyMeshAppearance {
+            id,
+            mesh,
+            channel,
+            call,
+            output,
+        } => {
+            let target = Target::Motion {
+                channel: crate::document::MotionTrackTarget::MeshAppearance {
+                    mesh_id: mesh,
+                    channel,
+                },
+            };
+            apply_character(update, graph, writes, id, call, output, target, None, None)?;
+        }
+        RemoveMeshAppearance { id } => {
+            remove_character(graph, writes, id, CharacterTarget::MeshAppearance)?
+        }
         ApplyBone {
             channel,
             id,
@@ -1103,8 +1232,10 @@ fn character_links(
 }
 
 enum CharacterTarget {
+    Deform,
     Control,
     Bone,
+    MeshAppearance,
     Discrete,
 }
 
@@ -1117,6 +1248,14 @@ fn remove_character(
     let (apps, exports) = character_links(graph)?;
     let index = match target {
         CharacterTarget::Control => control_index(apps, &id)?,
+        CharacterTarget::Deform => apps
+            .iter()
+            .position(|a| a.id == id && a.mesh_deform().is_some())
+            .ok_or_else(|| Status::error("MISSING_DEFORM_GRID", &id))?,
+        CharacterTarget::MeshAppearance => apps
+            .iter()
+            .position(|a| a.id == id && a.mesh_appearance().is_some())
+            .ok_or_else(|| Status::error("MISSING_APPEARANCE_APPLICATION", &id))?,
         CharacterTarget::Bone => apps
             .iter()
             .position(|a| a.id == id && a.bone_channel().is_some())
@@ -1451,7 +1590,11 @@ impl DocumentBuilder {
                 };
                 let update = match address {
                     PropertyAddress::ApplicationWeight { .. } => ApplicationUpdate::Weight,
-                    PropertyAddress::Bone {
+                    PropertyAddress::MeshAppearance {
+                        application: Some(_),
+                        ..
+                    }
+                    | PropertyAddress::Bone {
                         application: Some(_),
                         ..
                     }

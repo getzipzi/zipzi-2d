@@ -56,6 +56,7 @@ row!(crate::RotationKeyform, keys);
 row!(crate::BoneKeyform, keys);
 row!(crate::GlueKeyform);
 row!(ScalarCell);
+row!(super::DeformCell);
 
 pub struct GridLayout<'a, A>(&'a [A]);
 

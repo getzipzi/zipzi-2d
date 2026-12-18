@@ -61,7 +61,9 @@ fn validate(document: &DocumentBuilder, clip: &MotionClip) -> Result<(), Status>
 
 fn editable(track: &MotionTrack) -> Result<(), Status> {
     match &track.target {
-        MotionTrackTarget::Parameter { .. } | MotionTrackTarget::PartOpacity { .. } => Ok(()),
+        MotionTrackTarget::MeshAppearance { .. }
+        | MotionTrackTarget::Parameter { .. }
+        | MotionTrackTarget::PartOpacity { .. } => Ok(()),
         MotionTrackTarget::Model { runtime_id } if supported_model_motion_channel(runtime_id) => {
             Ok(())
         }

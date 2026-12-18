@@ -12,6 +12,51 @@ impl GridCellEdit {
         opacity: Option<f32>,
     ) -> Result<()> {
         let id = &self.row.binding;
+        use crate::ParameterGridKind as Kind;
+        if let Kind::Appearance(_) = self.row.kind {
+            ensure!(
+                opacity.is_none() && !self.row.extracted,
+                "Choose a local appearance table"
+            );
+            let edits = self
+                .coordinates
+                .iter()
+                .filter(|c| c.insert)
+                .map(|c| zipzi_core::function::FunctionEdit::InsertScalarSample {
+                    function: self.row.definition.clone(),
+                    axis: c.axis.clone(),
+                    sample: zipzi_core::BindingSample {
+                        id: c.sample.clone(),
+                        value: c.value,
+                    },
+                })
+                .collect::<Vec<_>>();
+            if !edits.is_empty() {
+                commands.edit_function_batch(edits)?;
+            }
+            return Ok(());
+        }
+        if self.row.kind == Kind::Deform {
+            ensure!(
+                opacity.is_none() && !self.row.extracted,
+                "Choose a local geometry row"
+            );
+            let edits = self
+                .coordinates
+                .iter()
+                .filter_map(|c| c.insertion())
+                .map(
+                    |operation| zipzi_core::function::FunctionEdit::EditDeformGrid {
+                        id: id.clone(),
+                        operation,
+                    },
+                )
+                .collect::<Vec<_>>();
+            if !edits.is_empty() {
+                commands.edit_function_batch(edits)?;
+            }
+            return Ok(());
+        }
         for operation in self.coordinates.iter().filter_map(|c| c.insertion()) {
             commands.edit_binding_grid(
                 BindingGridEdit::Edit {
@@ -120,6 +165,24 @@ impl Document {
         }
         self.commit_parameter_edits("Remove parameter sample", |commands| {
             for row in &plan.rows {
+                if let Some((kind, id)) = &row.independent {
+                    if matches!(kind, crate::ParameterGridKind::Appearance(_)) {
+                        commands.edit_function(
+                            zipzi_core::function::FunctionEdit::DeleteScalarSample {
+                                function: id.clone(),
+                                sample_id: row.sample.clone(),
+                            },
+                        )?;
+                        continue;
+                    }
+                    commands.edit_function(zipzi_core::function::FunctionEdit::EditDeformGrid {
+                        id: id.clone(),
+                        operation: zipzi_core::document::GridOperation::DeleteSample {
+                            sample_id: row.sample.clone(),
+                        },
+                    })?;
+                    continue;
+                }
                 commands.edit_binding_grid(
                     BindingGridEdit::Edit {
                         owner: row.binding.id.clone(),

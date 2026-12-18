@@ -219,6 +219,34 @@ impl FunctionTrace {
         }
     }
 
+    pub(crate) fn local_appearance(&mut self, frame: &zipzi_core::DrawableFrame) {
+        for i in 0..self.sources.len() {
+            let s = &self.sources[i];
+            let (Some(channel), Some(target)) = (s.mesh_channel, s.target.as_deref()) else {
+                continue;
+            };
+            if s.kind != K::Shape || s.status != SourceStatus::Available {
+                continue;
+            }
+            let Some(local) = frame.local_appearance.get(target) else {
+                continue;
+            };
+            let Some(delta) = local.offsets[channel as usize] else {
+                self.participation[i] = Participation::Inactive;
+                continue;
+            };
+            let before = channel.get(local.ordinary);
+            let after = channel.get(local.character);
+            self.push(Contribution {
+                source: i,
+                before: Some(before),
+                after: Some(after),
+                value: Some(delta),
+                weight: Some(1.),
+                ..Default::default()
+            });
+        }
+    }
     pub(crate) fn needs_rig(&self) -> bool {
         self.sources.iter().any(|s| {
             matches!(
@@ -229,7 +257,8 @@ impl FunctionTrace {
                     | K::Bone
                     | K::Attachment
                     | K::Sequence
-            ) || (s.kind == K::Motion && s.channel.is_none())
+            ) || s.mesh_channel.is_some()
+                || (s.kind == K::Motion && s.channel.is_none())
                 || matches!(
                     s.channel,
                     Some(
@@ -460,7 +489,7 @@ impl FunctionTrace {
                 continue;
             }
             match source.kind {
-                K::Shape => {
+                K::Shape if source.mesh_channel.is_none() => {
                     for j in 0..source.inputs.len() {
                         let value = s.parameters.get(&self.sources[i].inputs[j]).copied();
                         self.push(Contribution {

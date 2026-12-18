@@ -98,7 +98,7 @@ impl MotionSegment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
-/// Select the model, parameter or Part channel driven by a motion track.
+/// Select a scalar channel driven by a motion track.
 pub enum MotionTrackTarget {
     /// No track target is specified.
     Unspecified,
@@ -123,6 +123,11 @@ pub enum MotionTrackTarget {
         category: String,
         /// Imported/exported runtime label, distinct from the document object UUID.
         runtime_id: String,
+    },
+    /// Signed offset from a mesh's local appearance, before blend shapes.
+    MeshAppearance {
+        mesh_id: String,
+        channel: MeshAppearanceChannel,
     },
 }
 
@@ -369,4 +374,67 @@ pub struct ExpressionAsset {
     /// cannot silently change the meaning of those fields.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opaque_source_content_hash: Option<String>,
+}
+
+/// An independently keyed local appearance component, in offset array order.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshAppearanceChannel {
+    Opacity,
+    MultiplyRed,
+    MultiplyGreen,
+    MultiplyBlue,
+    ScreenRed,
+    ScreenGreen,
+    ScreenBlue,
+}
+impl MeshAppearanceChannel {
+    pub const ALL: [Self; 7] = [
+        Self::Opacity,
+        Self::MultiplyRed,
+        Self::MultiplyGreen,
+        Self::MultiplyBlue,
+        Self::ScreenRed,
+        Self::ScreenGreen,
+        Self::ScreenBlue,
+    ];
+
+    pub fn label(self) -> &'static str {
+        [
+            "Opacity",
+            "Multiply R",
+            "Multiply G",
+            "Multiply B",
+            "Screen R",
+            "Screen G",
+            "Screen B",
+        ][self as usize]
+    }
+    pub fn get(self, a: crate::model::Appearance) -> f32 {
+        match self as usize {
+            0 => a.opacity,
+            i @ 1..=3 => a.multiply[i - 1],
+            i => a.screen[i - 4],
+        }
+    }
+    pub fn set(self, a: &mut crate::model::Appearance, value: f32) {
+        match self as usize {
+            0 => a.opacity = value,
+            i @ 1..=3 => a.multiply[i - 1] = value,
+            i => a.screen[i - 4] = value,
+        }
+    }
 }

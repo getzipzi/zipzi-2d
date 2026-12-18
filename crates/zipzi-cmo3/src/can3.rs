@@ -618,6 +618,18 @@ fn prepare(
         }
         let mut targets = BTreeSet::new();
         for track in &clip.tracks {
+            if let MotionTrackTarget::MeshAppearance { mesh_id, channel } = &track.target {
+                loss(
+                    &mut report,
+                    &track.id,
+                    "CAN3_UNSUPPORTED_TARGET",
+                    &format!(
+                        "Animator cannot represent local Mesh {mesh_id} Δ {}",
+                        channel.label()
+                    ),
+                );
+                continue;
+            }
             if !matches!(
                 &track.target,
                 MotionTrackTarget::Parameter { .. } | MotionTrackTarget::PartOpacity { .. }

@@ -8,6 +8,7 @@ from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import bindings as bindings
 from . import common as common
+from . import meshes as meshes
 from . import resources as resources
 from . import rig as rig
 
@@ -1257,7 +1258,7 @@ class MotionTrackSummary(Value):
     key_count: int
 
 class MotionTrackTarget(Value):
-    """Select the model, parameter or Part channel driven by a motion track.
+    """Select a scalar channel driven by a motion track.
     """
     _type = 'MotionTrackTarget'
 
@@ -1308,6 +1309,14 @@ class MotionTrackTargetUnresolved(MotionTrackTarget):
     _variant = 'unresolved'
     category: str
     runtime_id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MotionTrackTargetMeshAppearance(MotionTrackTarget):
+    """Signed offset from a mesh's local appearance, before blend shapes.
+    """
+    _variant = 'mesh_appearance'
+    mesh_id: str
+    channel: meshes.MeshAppearanceChannel
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PhysicsResetKey(Value):
@@ -1591,12 +1600,12 @@ __all__ = [
     'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
     'MotionSummary', 'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind',
     'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel',
-    'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey',
-    'ScalarCell', 'ScalarCurve', 'ScalarGrid', 'ScalarOp',
-    'ScalarOpPeriodic', 'ScalarOpIdentity', 'ScalarOpConstant', 'ScalarOpLerp',
-    'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin',
-    'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment',
-    'ScalarTrack', 'SequenceKey', 'SequenceMode', 'SkeletalChannels',
-    'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey',
-    'SkeletalKeyTrackSequenceKey', 'SkeletalMotion', 'ConstraintChannel',
+    'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'MotionTrackTargetMeshAppearance',
+    'PhysicsResetKey', 'ScalarCell', 'ScalarCurve', 'ScalarGrid',
+    'ScalarOp', 'ScalarOpPeriodic', 'ScalarOpIdentity', 'ScalarOpConstant',
+    'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply',
+    'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap',
+    'ScalarSegment', 'ScalarTrack', 'SequenceKey', 'SequenceMode',
+    'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey',
+    'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalMotion', 'ConstraintChannel',
 ]

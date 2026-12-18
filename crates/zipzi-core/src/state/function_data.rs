@@ -11,6 +11,7 @@ use zipzi_contract::document::ExpressionAsset as ExpressionFields;
 mod collect;
 pub(crate) use collect::slider_program;
 mod edit;
+pub(in crate::state) use edit::deform_mut;
 mod library;
 pub use library::FunctionReference;
 mod restore;

@@ -28,6 +28,7 @@ pub struct SkinExtension {
 pub(crate) struct MeshTopologyChanges {
     pub(crate) mesh: Mesh,
     pub(crate) motions: Vec<MotionClip>,
+    pub(crate) transfer: Option<(MeshTopologyTransfer, bool)>,
 }
 
 type InfluenceAddress = (VertexId, u32);
@@ -368,6 +369,57 @@ fn referenced(key: &DeformKey, vertex_id: VertexId) -> Status {
     )
 }
 
+pub(crate) fn transfer_offsets(
+    key_id: &str,
+    samples: &[MeshVertexOffset],
+    transfer: &MeshTopologyTransfer,
+    remove_content: bool,
+) -> Result<Vec<MeshVertexOffset>, Status> {
+    let mut next = Vec::with_capacity(samples.len());
+    for &sample in samples {
+        match transfer.mapping.get(&sample.vertex_id).copied().flatten() {
+            Some(vertex_id) if !transfer.seeds.contains_key(&vertex_id) => {
+                next.push(MeshVertexOffset {
+                    vertex_id,
+                    ..sample
+                })
+            }
+            Some(_) => (),
+            None if !remove_content => {
+                return Err(Status::error(
+                    "VERTEX_REFERENCED",
+                    format!(
+                        "Vertex {} is used by deform key {}",
+                        sample.vertex_id, key_id
+                    ),
+                ))
+            }
+            None => (),
+        }
+    }
+    for (&vertex_id, seed) in &transfer.seeds {
+        let mut xy = [0., 0.];
+        let mut present = false;
+        for &(source, weight) in seed.iter().filter(|&&(_, w)| w != 0.) {
+            if let Ok(index) = samples.binary_search_by_key(&source, |v| v.vertex_id) {
+                let p = samples[index].offset;
+                xy[0] += f64::from(p.x) * weight;
+                xy[1] += f64::from(p.y) * weight;
+                present = true;
+            }
+        }
+        if present {
+            next.push(MeshVertexOffset {
+                vertex_id,
+                offset: Vec2::new(xy[0] as f32, xy[1] as f32),
+            });
+        }
+    }
+    next.sort_unstable_by_key(|p| p.vertex_id);
+
+    Ok(next)
+}
+
 fn remap_addressed(
     key: &mut DeformKey,
     sources: &VertexSources<'_>,
@@ -375,39 +427,7 @@ fn remap_addressed(
     remove_content: bool,
 ) -> Result<(), Status> {
     if let Some(samples) = &key.vertex_offsets {
-        let mut next = Vec::with_capacity(samples.len());
-        for &sample in samples {
-            match sources.map(sample.vertex_id) {
-                Some(vertex_id) if sources.seed(vertex_id).is_empty() => {
-                    next.push(MeshVertexOffset {
-                        vertex_id,
-                        ..sample
-                    })
-                }
-                Some(_) => (),
-                None if !remove_content => return Err(referenced(key, sample.vertex_id)),
-                None => (),
-            }
-        }
-        for (&vertex_id, seed) in &sources.transfer.seeds {
-            let mut xy = [0., 0.];
-            let mut present = false;
-            for &(source, weight) in seed.iter().filter(|&&(_, w)| w != 0.) {
-                if let Ok(index) = samples.binary_search_by_key(&source, |v| v.vertex_id) {
-                    let p = samples[index].offset;
-                    xy[0] += f64::from(p.x) * weight;
-                    xy[1] += f64::from(p.y) * weight;
-                    present = true;
-                }
-            }
-            if present {
-                next.push(MeshVertexOffset {
-                    vertex_id,
-                    offset: Vec2::new(xy[0] as f32, xy[1] as f32),
-                });
-            }
-        }
-        next.sort_unstable_by_key(|p| p.vertex_id);
+        let next = transfer_offsets(&key.id, samples, sources.transfer, remove_content)?;
         if samples.as_slice() != next {
             key.vertex_offsets = Some(next.into());
         }
@@ -617,8 +637,11 @@ impl Model<'_> {
             return Ok(MeshTopologyChanges {
                 mesh,
                 motions: vec![],
+                transfer: None,
             });
         }
+        let transfer_grid = (!sources.same_addresses() || !transfer.seeds.is_empty())
+            .then(|| (transfer.clone(), remove_content));
         let mut packed_tracks: BTreeMap<&str, Vec<_>> = BTreeMap::new();
         if let Some(member) = member {
             for target in [member.target_id(), member.deform_source()] {
@@ -646,6 +669,7 @@ impl Model<'_> {
             return Ok(MeshTopologyChanges {
                 mesh,
                 motions: vec![],
+                transfer: transfer_grid,
             });
         }
         let old_counts: HashMap<_, _> = old
@@ -800,6 +824,10 @@ impl Model<'_> {
             }
         }
         control.check()?;
-        Ok(MeshTopologyChanges { mesh, motions })
+        Ok(MeshTopologyChanges {
+            mesh,
+            motions,
+            transfer: transfer_grid,
+        })
     }
 }

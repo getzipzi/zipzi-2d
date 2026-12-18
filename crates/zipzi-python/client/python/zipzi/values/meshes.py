@@ -214,6 +214,17 @@ class Mesh(Value):
     masks: tuple[str, ...]
     raw_blend_mode: int | None = None
 
+class MeshAppearanceChannel(StrEnum):
+    """An independently keyed local appearance component, in offset array order.
+    """
+    OPACITY = 'opacity'
+    MULTIPLY_RED = 'multiply_red'
+    MULTIPLY_GREEN = 'multiply_green'
+    MULTIPLY_BLUE = 'multiply_blue'
+    SCREEN_RED = 'screen_red'
+    SCREEN_GREEN = 'screen_green'
+    SCREEN_BLUE = 'screen_blue'
+
 class MeshBindTarget(Value):
     """Geometry binding for existing meshes and bones in the same Part.
     """
@@ -479,11 +490,11 @@ __all__ = [
     'BoneInfluence', 'GlueBrushMode', 'GlueVertexPair', 'ManualMeshOperation',
     'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices',
     'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect',
-    'ManualVertexTarget', 'Mesh', 'MeshBindTarget', 'MeshBindTargetRigid',
-    'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec', 'MeshDeformSample',
-    'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
-    'MeshSequenceEdit', 'MeshSequenceFrame', 'MeshSequenceFrameExisting', 'MeshSequenceFrameImage',
-    'MeshSequenceRedirect', 'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning',
-    'NewMeshVertex', 'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate',
-    'VertexWeight', 'WeightedVertex',
+    'ManualVertexTarget', 'Mesh', 'MeshAppearanceChannel', 'MeshBindTarget',
+    'MeshBindTargetRigid', 'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec',
+    'MeshDeformSample', 'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing',
+    'MeshPoseDisplacement', 'MeshSequenceEdit', 'MeshSequenceFrame', 'MeshSequenceFrameExisting',
+    'MeshSequenceFrameImage', 'MeshSequenceRedirect', 'MeshSkinInfluence', 'MeshSkinVertex',
+    'MeshSkinning', 'NewMeshVertex', 'VertexSeed', 'VertexSeedBase',
+    'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
 ]

@@ -5143,3 +5143,49 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
         }
     });
 }
+
+#[gpui_kit::test]
+fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let mesh = doc.skeletal_document().mesh_order()[0].clone();
+    let axis = doc.parameters()[0].id.clone();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx,|w,cx|{
+        w.activate_window();
+        h.view.update(cx,|v,cx|v.show_parameter_axis(v.editor.active_id().unwrap(),&axis,w,cx));
+        w.render_frame(cx);
+        let view=|cx:&gpui_kit::App|h.document(cx).parameter_timeline().unwrap();
+        let i=h.document(cx).parameter_property_candidates(&view(cx)).iter()
+            .filter(|p|!matches!(p.channel,zipzi_editor_core::TimelineChannelId::Parameter(_)))
+            .position(|p|matches!(&p.channel,zipzi_editor_core::TimelineChannelId::MeshAppearance{mesh_id,channel:zipzi_core::document::MeshAppearanceChannel::Opacity} if mesh_id==&mesh)).unwrap();
+        for query in ["Opacity","Deform"]{
+            w.click("function-add",cx);
+            w.render_frame(cx);
+            w.click("track-add-property",cx);
+            w.render_frame(cx);
+            w.click("track-search",cx);
+            w.input(query,cx);
+            w.render_frame(cx);
+            if query=="Opacity"{w.click(("add-property",i),cx);}else{w.click(format!("add-deform-{mesh}"),cx);}
+            w.render_frame(cx);
+        }
+        let v=view(cx);
+        assert_eq!(v.properties.len(),1);
+        assert_eq!(v.rows.len(),2);
+        assert_eq!((v.rows[0].size,v.rows[1].size),(9,1));
+        assert!(v.row_selected(1));
+        w.click(format!("deform-disconnect-{}",v.rows[1].binding),cx);
+        w.render_frame(cx);
+        w.click("grid-remove-confirm",cx);
+        w.render_frame(cx);
+        assert_eq!(view(cx).rows.len(),1);
+        assert_eq!(view(cx).properties.len(),1);
+    });
+}

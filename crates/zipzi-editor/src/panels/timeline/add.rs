@@ -42,6 +42,7 @@ pub(super) enum Preset {
 pub(super) enum Action {
     Track(TimelineChannelId),
     Property(TimelineChannelId),
+    Joint(TimelineChannelId, String),
     Mapping(Rc<zipzi_editor_core::MotionMapping>, bool),
     Call {
         function: String,
@@ -61,7 +62,7 @@ impl Action {
             Self::Mapping(mapping, reverse) => {
                 FunctionEditor::apply_mapping_choice(owner, address, mapping, *reverse, w, cx)
             }
-            Self::Property(channel) => {
+            Self::Property(channel) | Self::Joint(channel, _) => {
                 let Some(source) = address.parameter_source else {
                     return;
                 };
@@ -72,9 +73,15 @@ impl Action {
                     {
                         return;
                     }
-                    let result = o
-                        .editor
-                        .add_parameter_property(address.document, source, channel);
+                    let result = match self {
+                        Self::Joint(_, other) => {
+                            o.editor
+                                .add_joint_appearance(address.document, source, channel, other)
+                        }
+                        _ => o
+                            .editor
+                            .add_parameter_property(address.document, source, channel),
+                    };
                     o.complete_edit(result, cx);
                 });
             }
@@ -210,10 +217,47 @@ impl FunctionEditor {
             if source != view.source() || view.linked_preview {
                 return None;
             }
-            for property in doc.parameter_property_candidates(&view) {
+            let mut joint_choices = vec![];
+            for mut property in doc.parameter_property_candidates(&view) {
                 let group =
                     usize::from(!matches!(property.channel, TimelineChannelId::Parameter(_)));
                 let index = groups[group].choices.len();
+                if let TimelineChannelId::MeshAppearance { mesh_id, .. } = &property.channel {
+                    if let Some(grid) = view.rows.iter().find(|r| {
+                        r.kind == zipzi_editor_core::ParameterGridKind::Ordinary
+                            && r.target.id == *mesh_id
+                    }) {
+                        for a in grid
+                            .axes
+                            .iter()
+                            .filter(|a| a.parameter_id != view.context.axis.id)
+                        {
+                            let other = model.parameter(&a.parameter_id)?;
+                            let p = model.parameter(&view.context.axis.id)?;
+                            let count = |p: &zipzi_core::Parameter, v: f32| {
+                                if v == p.minimum || v == p.maximum {
+                                    2
+                                } else {
+                                    3
+                                }
+                            };
+                            let n =
+                                count(p, view.cursor) * count(other, view.context.fixed[&other.id]);
+                            joint_choices.push(Rc::new(Choice {
+                                id: SharedString::from(format!("joint-{index}-{}", other.id))
+                                    .into(),
+                                name: format!("{} · {} × {}", property.name, p.name, other.name),
+                                detail: format!("{} · 0 → {n}", t!("timeline.joint_sampling")),
+                                action: Action::Joint(property.channel.clone(), other.id.clone()),
+                            }));
+                            property.runtime_id.push_str(&format!(
+                                " · {} {}",
+                                t!("timeline.all_slices"),
+                                other.name
+                            ));
+                        }
+                    }
+                }
                 groups[group].choices.push(Rc::new(Choice {
                     id: ("add-property", index).into(),
                     name: property.name,
@@ -221,6 +265,37 @@ impl FunctionEditor {
                     action: Action::Property(property.channel),
                 }));
             }
+            let existing = model
+                .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
+                .filter_map(|a| a.mesh_deform())
+                .collect::<std::collections::HashSet<_>>();
+            for id in model.mesh_order() {
+                let mesh = model.mesh(id)?;
+                if doc
+                    .ensure_editable(&[zipzi_editor_core::ObjectRef::new(
+                        zipzi_editor_core::ObjectKind::Mesh,
+                        id,
+                    )])
+                    .is_err()
+                {
+                    continue;
+                }
+                let joint = existing.contains(id.as_str())
+                    && !view.rows.iter().any(|r| {
+                        r.kind == zipzi_editor_core::ParameterGridKind::Deform && r.target.id == *id
+                    });
+                groups[1].choices.push(Rc::new(Choice {
+                    id: SharedString::from(format!("add-deform-{id}")).into(),
+                    name: format!("{} · Deform", mesh.name),
+                    detail: if joint {
+                        format!("{} · {}", mesh.runtime_id, t!("timeline.deform_joint"))
+                    } else {
+                        mesh.runtime_id.clone()
+                    },
+                    action: Action::Property(TimelineChannelId::MeshDeform(id.clone())),
+                }));
+            }
+            groups[1].choices.extend(joint_choices);
             let mut choices = vec![];
             for mapping in view.mapping_choices(&model) {
                 let mapping = Rc::new(mapping);

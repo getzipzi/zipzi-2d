@@ -185,9 +185,9 @@ fn request(
     let channels: Vec<_> = axis::channels(projection, state)
         .into_iter()
         .filter_map(|channel| match &channel.id {
-            TimelineChannelId::Parameter(_) | TimelineChannelId::PartOpacity(_) => {
-                Some(channel.id.clone())
-            }
+            TimelineChannelId::Parameter(_)
+            | TimelineChannelId::MeshAppearance { .. }
+            | TimelineChannelId::PartOpacity(_) => Some(channel.id.clone()),
             TimelineChannelId::Model(id) if id == "Opacity" => Some(channel.id.clone()),
             _ => None,
         })
@@ -214,6 +214,10 @@ fn request(
 fn snapshot_value(frame: &MotionSnapshot, channel: &TimelineChannelId) -> Option<f32> {
     match channel {
         TimelineChannelId::Parameter(id) => frame.parameters.get(id).copied(),
+        TimelineChannelId::MeshAppearance { mesh_id, channel } => frame
+            .mesh_offsets
+            .get(mesh_id)
+            .map(|v| v[*channel as usize]),
         TimelineChannelId::PartOpacity(id) => frame.part_opacities.get(id).copied(),
         TimelineChannelId::Model(id) if id == "Opacity" => Some(frame.model_opacity),
         _ => None,

@@ -195,6 +195,7 @@ impl Protocol {
             "function_values",
             "function_properties",
             "function_bone_channels",
+            "mesh_property_keys",
             "function_expressions",
             "function_solver",
             "isolated_drafts",

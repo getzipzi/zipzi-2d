@@ -1829,3 +1829,326 @@ fn seven_bone_channels_keep_separate_keys_on_one_axis_and_one_grid() -> anyhow::
     assert_eq!(curve(&reopened, &rot.source), original);
     Ok(())
 }
+
+#[test]
+fn face_independent_appearance_keeps_nine_ordinary_samples() -> anyhow::Result<()> {
+    use zipzi_core::{
+        document::MeshAppearanceChannel as C,
+        function::{FunctionDef, FunctionEdit},
+    };
+    let (mut doc, dir) = open("face")?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let mut editor = Editor::from_document(doc);
+    for kind in LayoutTemplate::ALL {
+        editor.register_primary_viewport(ViewportId::new(), kind)?;
+    }
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = axis(&editor).rows[0].target.id.clone();
+    let channel = |channel| TimelineChannelId::MeshAppearance {
+        mesh_id: mesh.clone(),
+        channel,
+    };
+    let opacity = |e: &mut Editor| -> anyhow::Result<f32> {
+        Ok(e.preview()?.scene.runtime_frame.drawables[0].opacity)
+    };
+    assert_eq!(opacity(&mut editor)?, 0.75);
+    for c in C::ALL {
+        editor.add_parameter_property(id, axis(&editor).source(), &channel(c))?;
+        assert!(
+            editor
+                .add_parameter_property(id, axis(&editor).source(), &channel(c))
+                .is_err()
+        );
+    }
+    assert_eq!(opacity(&mut editor)?, 0.75);
+    let view = axis(&editor);
+    let row = view
+        .properties
+        .iter()
+        .find(|r| r.property.channel == channel(C::Opacity))
+        .unwrap();
+    let model = editor.document().unwrap().skeletal_document();
+    let Some(FunctionDef::Curve(curve)) = model.function_program().unwrap().definition(&row.source)
+    else {
+        panic!()
+    };
+    assert_eq!((curve.initial.time, curve.initial.value), (15., 0.));
+    editor.select_parameter_row(id, view.source(), row.id(), false)?;
+    editor.edit_function_curve(
+        id,
+        &row.source,
+        &curve.initial.id,
+        FunctionCurveEdit::Move {
+            coordinate: 15.,
+            value: -0.5,
+        },
+    )?;
+    assert_eq!(opacity(&mut editor)?, 0.25);
+    assert_eq!(axis(&editor).rows[0].size, 9);
+    assert!(
+        model
+            .function_sources(&mesh)?
+            .iter()
+            .any(|s| s.mesh_channel == Some(C::Opacity))
+    );
+    let plan = editor
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::SetProperty {
+            address: row.property.address.clone(),
+            source: None,
+        })?;
+    editor.execute_function(id, &plan)?;
+    assert_eq!(opacity(&mut editor)?, 0.75);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(opacity(&mut editor)?, 0.25);
+    editor.add_parameter_property(
+        id,
+        axis(&editor).source(),
+        &TimelineChannelId::MeshDeform(mesh.clone()),
+    )?;
+    let v = axis(&editor);
+    assert_eq!((v.rows[0].size, v.rows[1].size), (9, 1));
+    assert_eq!(opacity(&mut editor)?, 0.25);
+    editor.select_parameter_row(
+        id,
+        v.source(),
+        ParameterRowId::Grid(v.rows[0].binding.clone()),
+        false,
+    )?;
+    editor.key_function_selection(id)?;
+    let expanded = axis(&editor);
+    assert_eq!((expanded.rows[0].size, expanded.rows[1].size), (16, 1));
+    let expanded_model = editor.document().unwrap().skeletal_document();
+    let Some(FunctionDef::Curve(current)) = expanded_model.function_definition(&row.source) else {
+        panic!()
+    };
+    assert_eq!(current.initial.id, curve.initial.id);
+    assert_eq!(current.initial.value, -0.5);
+    assert!(current.segments.is_empty());
+    assert!(
+        expanded_model
+            .check_flat_export(Some(zipzi_core::function::CHARACTER_INSTANCE))
+            .unwrap_err()
+            .message
+            .contains("MeshAppearance")
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(axis(&editor).rows[0].size, 9);
+    let task = editor.prepare_save(id, &dir.path().join("face.zipzi"), false)?;
+    let saved = editor.finish_save(&mut task.run())?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.open_parameter_timeline(X)?;
+    reopened.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let restored = reopened.parameter_timeline().unwrap();
+    assert_eq!(restored.properties.len(), 7);
+    assert_eq!(restored.rows[0].size, 9);
+    assert_eq!(
+        reopened.snapshot()?.runtime_frame.drawables[0].opacity,
+        0.25
+    );
+    Ok(())
+}
+
+#[test]
+fn face_independent_deform_uses_vertex_ids_and_separate_slices() -> anyhow::Result<()> {
+    use zipzi_core::{Vec2, function::FunctionEdit as Edit, skeleton::MeshVertexOffset};
+    let (mut doc, dir) = open("face")?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = view(&editor).rows[0].target.id.clone();
+    let model = editor.document().unwrap().skeletal_document();
+    let vertex_id = model.mesh(&mesh).unwrap().vertex_ids[0];
+    let channel = TimelineChannelId::MeshDeform(mesh.clone());
+    let before = editor.preview()?.scene.runtime_frame;
+    editor.add_parameter_property(id, view(&editor).source(), &channel)?;
+    let v = view(&editor);
+    assert_eq!(v.rows.len(), 2);
+    assert!(v.row_selected(1) && !v.row_selected(0));
+    let app = v.rows[1].binding.clone();
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.drawables,
+        before.drawables
+    );
+    let write = |vertex_id| Edit::SetDeformCell {
+        id: app.clone(),
+        samples: v
+            .cell(1)
+            .unwrap()
+            .coordinates()
+            .iter()
+            .map(|c| (c.axis.clone(), c.sample.clone()))
+            .collect(),
+        offsets: vec![MeshVertexOffset {
+            vertex_id,
+            offset: Vec2::new(3., 0.),
+        }],
+    };
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .plan_function(write(u32::MAX))
+            .is_err()
+    );
+    let plan = editor.document().unwrap().plan_function(write(vertex_id))?;
+    editor.execute_function(id, &plan)?;
+    let shifted = editor.preview()?.scene.runtime_frame;
+    assert!(
+        (shifted.drawables[0].positions[0].x - before.drawables[0].positions[0].x - 3.).abs()
+            < 0.0001
+    );
+    assert_eq!(shifted.drawables[0].opacity, 0.75);
+    editor.locate_function_input(id, 30.)?;
+    editor.select_parameter_row(
+        id,
+        view(&editor).source(),
+        ParameterRowId::Grid(app.clone()),
+        false,
+    )?;
+    editor.key_function_selection(id)?;
+    assert_eq!(view(&editor).rows[1].size, 2);
+    editor.open_character_axis(id, Y)?;
+    editor.add_parameter_property(id, view(&editor).source(), &channel)?;
+    assert_eq!(view(&editor).rows[1].axes.len(), 2);
+    editor.locate_function_input(id, 0.)?;
+    editor.key_function_selection(id)?;
+    assert_eq!(view(&editor).rows[1].size, 4);
+    assert_eq!(view(&editor).rows[0].size, 9);
+    let task = editor.prepare_save(id, &dir.path().join("deformed.zipzi"), false)?;
+    let saved = editor.finish_save(&mut task.run())?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.open_parameter_timeline(X)?;
+    reopened.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    assert_eq!(reopened.parameter_timeline().unwrap().rows[1].size, 4);
+    assert_eq!(
+        reopened.snapshot()?.runtime_frame.drawables,
+        shifted.drawables
+    );
+    let plan = editor
+        .document()
+        .unwrap()
+        .plan_function(Edit::RemoveDeformGrid { id: app })?;
+    editor.execute_function(id, &plan)?;
+    assert_eq!(view(&editor).rows.len(), 1);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(view(&editor).rows[1].size, 4);
+    Ok(())
+}
+
+#[test]
+fn face_independent_motion_offsets_are_local_and_signed() -> anyhow::Result<()> {
+    use zipzi_core::document::MeshAppearanceChannel as C;
+    let (doc, _dir) = open("face")?;
+    let mesh = doc.skeletal_document().mesh_order()[0].clone();
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    let clip = editor.create_timeline_motion(id)?;
+    for c in C::ALL {
+        let channel = TimelineChannelId::MeshAppearance {
+            mesh_id: mesh.clone(),
+            channel: c,
+        };
+        assert!(
+            editor
+                .timeline_projection()
+                .unwrap()
+                .channel(&channel)
+                .is_some()
+        );
+        let cmd = editor.motion_field_command(&channel, Some(-0.1))?;
+        editor.execute_timeline(id, cmd)?;
+    }
+    let model = editor.document().unwrap().skeletal_document();
+    let motion = model.motion(&clip).unwrap();
+    assert_eq!(motion.tracks.len(), 7);
+    assert!(motion.tracks.iter().all(|t| t.initial.value == -0.1));
+    let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
+    let (frame, trace) = preview.observe_elapsed(&clip, 0., Some(&mesh), None, None)?;
+    let stages = &frame.local_appearance[&mesh];
+    assert_eq!(stages.motion.opacity, stages.character.opacity - 0.1);
+    assert_eq!(
+        stages.motion.multiply[1],
+        (stages.character.multiply[1] - 0.1).max(0.)
+    );
+    let trace = trace.unwrap();
+    assert_eq!(
+        trace
+            .sources
+            .iter()
+            .filter(|s| s.mesh_channel.is_some())
+            .count(),
+        7
+    );
+    assert_eq!(
+        trace
+            .contributions
+            .iter()
+            .filter(|w| trace.sources[w.source].mesh_channel.is_some())
+            .count(),
+        7
+    );
+    let mut player = zipzi_animation::MotionPreview::new(&model);
+    player.set_motion_fades_enabled(false);
+    player.schedule_motion(&clip, 0.)?;
+    let (played, _) = player.observe_with_trace(0., &mesh, |_, _| true, None, None)?;
+    assert_eq!(played.local_appearance, frame.local_appearance);
+    preview.sample(None, 0.)?;
+    assert!(preview.evaluate_drawables()?.local_appearance.is_empty());
+    Ok(())
+}
+
+#[test]
+fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::Result<()> {
+    use zipzi_core::{document::MeshAppearanceChannel as C, function::FunctionEdit};
+    let (mut doc, _) = open("face")?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.open_character_axis(id, X)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let mesh = view(&e).rows[0].target.id.clone();
+    let channel = TimelineChannelId::MeshAppearance {
+        mesh_id: mesh,
+        channel: C::Opacity,
+    };
+    e.add_joint_appearance(id, view(&e).source(), &channel, Y)?;
+    let v = view(&e);
+    assert_eq!(v.rows[1].size, 9);
+    let address = v
+        .cell(1)
+        .unwrap()
+        .coordinates()
+        .iter()
+        .map(|c| (c.axis.clone(), c.sample.clone()))
+        .collect();
+    let plan = e
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::SetScalarCell {
+            function: v.rows[1].definition.clone(),
+            samples: address,
+            value: -0.5,
+        })?;
+    e.execute_function(id, &plan)?;
+    assert_eq!(e.preview()?.scene.runtime_frame.drawables[0].opacity, 0.25);
+    e.locate_function_input(id, 0.)?;
+    e.select_parameter_row(
+        id,
+        view(&e).source(),
+        ParameterRowId::Grid(v.rows[1].binding.clone()),
+        false,
+    )?;
+    e.key_function_selection(id)?;
+    assert_eq!((view(&e).rows[0].size, view(&e).rows[1].size), (9, 12));
+    let removal = view(&e).removal_at_cursor().unwrap();
+    e.remove_grid_sample(id, &removal)?;
+    assert_eq!((view(&e).rows[0].size, view(&e).rows[1].size), (9, 9));
+    Ok(())
+}

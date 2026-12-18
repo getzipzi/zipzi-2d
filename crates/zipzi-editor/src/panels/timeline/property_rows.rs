@@ -127,6 +127,22 @@ impl FunctionEditor {
             let focus = self.focus.clone();
             let owner = self.owner.clone();
             let name = &row.property.name;
+            let local =
+                if let zipzi_editor_core::TimelineChannelId::MeshAppearance { mesh_id, channel } =
+                    &row.property.channel
+                {
+                    host.read(cx).editor.evaluated_frame().and_then(|frame| {
+                        frame.local_appearance.get(mesh_id).and_then(|local| {
+                            let result = channel.get(local.character);
+                            Some(format!(
+                                "{:+.3} → {:.3}",
+                                local.offsets[*channel as usize]?, result
+                            ))
+                        })
+                    })
+                } else {
+                    None
+                };
             let line = grid_row(ROW)
                 .id(SharedString::from(format!(
                     "property-row-{}",
@@ -160,6 +176,7 @@ impl FunctionEditor {
                             });
                         }),
                 )
+                .children(local.map(|s| div().text_xs().child(s)))
                 .when(!writable, |line| {
                     line.child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
                 })

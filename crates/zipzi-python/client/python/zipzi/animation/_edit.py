@@ -436,10 +436,31 @@ class MotionBuilder:
         ]
         id = _id()
         self._reserve(("parameter", parameter.id))
+        return self._curve_track(id, v.MotionTrackTargetParameter(parameter_id=parameter.id), first, rest)
+
+    def mesh_appearance(
+        self, mesh: Mesh, channel: v.MeshAppearanceChannel, keys: Mapping[float, float]
+    ) -> TrackRef:
+        """Write signed local offsets at motion frames. Zero preserves the pose."""
+        self._edit._check(mesh, Mesh)
+        if not isinstance(channel, v.MeshAppearanceChannel):
+            raise TypeError("Expected a mesh appearance channel")
+        first, *rest = [
+            v.MotionKey(id=_id(), time=t, value=f32(y)) for t, y in self._times(keys)
+        ]
+        self._reserve(("mesh_appearance", mesh.id, channel.value))
+        self._edit._uses_mesh_properties = True
+        return self._curve_track(
+            _id(), v.MotionTrackTargetMeshAppearance(mesh_id=mesh.id, channel=channel), first, rest
+        )
+
+    def _curve_track(
+        self, id: str, target: v.MotionTrackTarget, first: v.MotionKey, rest: list[v.MotionKey]
+    ) -> TrackRef:
         self._tracks.append(
             v.MotionTrack(
                 id=id,
-                target=v.MotionTrackTargetParameter(parameter_id=parameter.id),
+                target=target,
                 initial=first,
                 segments=tuple(
                     v.MotionSegment(
@@ -736,6 +757,7 @@ class Edit(_Graph):
         self._motions: dict[str, MotionBuilder] = {}
         self._tables: dict[str, v.CommandEditMeshSequence] = {}
         self._uses_sequences = False
+        self._uses_mesh_properties = False
 
     def _check(self, ref: Ref, kind: type[Ref]) -> None:
         self._open()
@@ -862,6 +884,48 @@ class Edit(_Graph):
         if not isinstance(source, v.FunctionValueOutput):
             raise ValueError("Bind a character output")
         return source
+
+    def drive_mesh_appearance(
+        self, mesh: Mesh, channel: v.MeshAppearanceChannel, signal: Signal
+    ) -> ApplicationRef:
+        """Apply one signed Ratio before blend shapes and inherited appearance."""
+        self._check(mesh, Mesh)
+        if not isinstance(channel, v.MeshAppearanceChannel):
+            raise TypeError("Expected a mesh appearance channel")
+        src = self._output(signal, v.Unit.RATIO)
+        id = _id()
+        self._uses_mesh_properties = True
+        self._graph.append(v.FunctionEditApplyMeshAppearance(
+            id=id, mesh=mesh.id, channel=channel, call=src.call, output=src.output
+        ))
+        return ApplicationRef(self.id, id)
+
+    def deform(
+        self, mesh: Mesh, axis: Parameter | ParameterRef,
+        keys: Mapping[float, Mapping[int, v.Vec2]]
+    ) -> ApplicationRef:
+        """Create sparse mesh-local offsets keyed by parameter coordinate and vertex ID."""
+        self._check(mesh, Mesh)
+        self._parameter(axis)
+        rows = _points(keys)
+        id, axis_id = _id(), _id()
+        samples = tuple(
+            v.BindingSample(id=_id(), value=_range(x, axis.minimum, axis.maximum))
+            for x, _ in rows
+        )
+        edits: list[v.FunctionEdit] = [v.FunctionEditAddDeformGrid(
+            id=id, mesh=mesh.id, axes=(v.BindingAxis(
+                id=axis_id, parameter_id=axis.id, samples=samples
+            ),)
+        )]
+        for sample, (_, offsets) in zip(samples, rows, strict=True):
+            edits.append(v.FunctionEditSetDeformCell(
+                id=id, samples={axis_id: sample.id},
+                offsets=tuple(v.MeshVertexOffset(vertex_id=k, offset=o) for k, o in offsets.items())
+            ))
+        self._uses_mesh_properties = True
+        self._graph.extend(edits)
+        return ApplicationRef(self.id, id)
 
     def drive_bone(
         self, bone: Bone, channel: v.BoneChannel, signal: Signal, *, weight: Signal | float = 1.0
@@ -1223,6 +1287,8 @@ class Edit(_Graph):
         if any(not d._exports for d in self._definitions):
             raise ValueError("Export each definition before applying")
         caps = yield m._session.runtime.capabilities
+        if self._uses_mesh_properties and "mesh_property_keys" not in caps:
+            raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_property_keys")
         if self._uses_sequences and "mesh_sequences_v1" not in caps:
             raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
         if self._graph or any(m._calls for m in self._motions.values()):

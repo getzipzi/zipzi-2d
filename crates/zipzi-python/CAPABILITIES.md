@@ -22,6 +22,7 @@ save response shapes are available in `zipzi.results`. [Setup and usage](README.
 | Sampling and spatial queries | `session.samples()`, `SampleInputParameters`, `SampleInputAnimation`, `SampleInputClip` | Modeling and playback recipes can request spatial queries and mesh quality on frozen sources. Results include source identity. |
 | Function values | `function_values` | [Pass scalars without axes](client/python/zipzi/docs/guide.md#pass-a-scalar-without-an-axis) and inspect sparse dependencies per output. |
 | Expression calls | `function_expressions` | [Bind entries to shared functions](client/python/zipzi/docs/guide.md#use-a-function-in-an-expression) |
+| Local mesh appearance and parameter deformation | `mesh_property_keys` | [Author mesh properties](client/python/zipzi/docs/reference/animation.md) |
 | Weighted bone channels and periodic | `function_bone_channels` | [Use local offsets and explicit time](client/python/zipzi/docs/guide.md#local-rotation-and-explicit-time) |
 | Function properties | `function_properties` | [Inspect, preflight or replace a property source](client/python/zipzi/docs/guide.md#connect-a-property) |
 | Ordered solver calls | `function_solver` | [Read the current pose during the solve](client/python/zipzi/docs/guide.md#run-a-library-function-after-ik) and write local rotation offsets. |

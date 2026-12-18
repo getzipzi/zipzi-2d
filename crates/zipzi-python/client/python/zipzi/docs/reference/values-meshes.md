@@ -22,6 +22,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ManualMeshOperationReconnect](values-meshes.md#zipzi-values-manualmeshoperationreconnect)
 - [zipzi.values.ManualVertexTarget](values-meshes.md#zipzi-values-manualvertextarget)
 - [zipzi.values.Mesh](values-meshes.md#zipzi-values-mesh)
+- [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
 - [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
 - [zipzi.values.MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid)
 - [zipzi.values.MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
@@ -300,6 +301,26 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
 Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.AttachmentSequence](values-rig.md#zipzi-values-attachmentsequence), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshappearancechannel"></a>
+
+## zipzi.values.MeshAppearanceChannel
+
+```python
+class MeshAppearanceChannel(StrEnum)
+```
+
+An independently keyed local appearance component, in offset array order.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `OPACITY` | `'opacity'` |  |
+| `MULTIPLY_RED` | `'multiply_red'` |  |
+| `MULTIPLY_GREEN` | `'multiply_green'` |  |
+| `MULTIPLY_BLUE` | `'multiply_blue'` |  |
+| `SCREEN_RED` | `'screen_red'` |  |
+| `SCREEN_GREEN` | `'screen_green'` |  |
+| `SCREEN_BLUE` | `'screen_blue'` |  |
 
 <a id="zipzi-values-meshbindtarget"></a>
 
