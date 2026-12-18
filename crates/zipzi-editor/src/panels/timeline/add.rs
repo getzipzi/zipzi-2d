@@ -1,0 +1,422 @@
+//! One Add strip for the current editing target. Build the motion catalog only
+//! on opening it, and discard the snapshot when the target or playhead changes.
+use super::{calls::Address, *};
+use zipzi_core::function::{FunctionArgument, FunctionEdit, FunctionValue};
+
+pub(super) fn tool_group() -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(compact::rem(4.))
+}
+
+pub(super) struct AddPanel {
+    pub address: Address,
+    picker: Option<Picker>,
+}
+struct Picker {
+    groups: Vec<Group>,
+    selected: usize,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+struct Group {
+    id: &'static str,
+    label: SharedString,
+    hint: SharedString,
+    choices: Vec<Rc<Choice>>,
+}
+pub(super) struct Choice {
+    pub id: ElementId,
+    pub name: String,
+    pub detail: String,
+    pub action: Action,
+}
+#[derive(Clone)]
+pub(super) enum Preset {
+    Definition,
+    Motion(String),
+}
+#[derive(Clone)]
+pub(super) enum Action {
+    Track(TimelineChannelId),
+    Call {
+        function: String,
+        arguments: Vec<FunctionArgument>,
+        preset: Option<Preset>,
+    },
+}
+impl Action {
+    pub(super) fn apply(
+        &self,
+        owner: &WeakEntity<EditorView>,
+        address: &Address,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        match self {
+            Self::Track(channel) => {
+                let _ = owner.update(cx, |o, cx| {
+                    if !address.valid(o)
+                        || !o.prepare_property_inputs(address.document, w, cx)
+                        || !address.valid(o)
+                    {
+                        return;
+                    }
+                    let result = o
+                        .editor
+                        .motion_field_command(channel, None)
+                        .and_then(|cmd| o.editor.execute_timeline(address.document, cmd));
+                    o.complete_edit(result, cx);
+                });
+            }
+            Self::Call {
+                function,
+                arguments,
+                preset,
+            } => {
+                let call = uuid::Uuid::new_v4().to_string();
+                let mut edits = vec![FunctionEdit::AddCall {
+                    owner: address.view.definition.clone(),
+                    id: call.clone(),
+                    function: function.clone(),
+                    arguments: arguments.clone(),
+                }];
+                if let Some(preset) = preset {
+                    edits.push(FunctionEdit::ApplyPreset {
+                        owner: address.view.definition.clone(),
+                        call,
+                        source_instance: match preset {
+                            Preset::Motion(id) => Some(id.clone()),
+                            Preset::Definition => None,
+                        },
+                        presets: None,
+                    });
+                }
+                address.apply(owner, edits, w, cx);
+            }
+        }
+    }
+}
+
+impl FunctionEditor {
+    pub(super) fn dismiss_add(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.add_panel.take().is_none() {
+            return false;
+        }
+        w.focus(&self.focus, cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn add_button(
+        &self,
+        address: &Address,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let address = address.clone();
+
+        let label = t!("timeline.add_content");
+        compact::header_button(Button::new("function-add"))
+            .primary()
+            .icon(IconName::Plus)
+            .selected(self.add_panel.is_some())
+            .when(!self.header_compact, |b| b.label(label.clone()))
+            .accessibility_label(label.clone().into_owned())
+            .tooltip(label)
+            .disabled(!enabled)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if this.dismiss_add(w, cx) {
+                    return;
+                }
+                let Some(host) = this.owner.upgrade() else {
+                    return;
+                };
+                if !address.valid(host.read(cx)) || w.has_active_dialog(cx) {
+                    return;
+                }
+                let picker = if this.numeric(cx) {
+                    w.focus(&this.focus, cx);
+                    None
+                } else {
+                    let Some(picker) = this.motion_picker(&address, w, cx) else {
+                        return;
+                    };
+                    Some(picker)
+                };
+                this.call_form = None;
+                this.link_form = None;
+                this.output_form = None;
+                this.add_panel = Some(AddPanel {
+                    address: address.clone(),
+                    picker,
+                });
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn motion_picker(
+        &self,
+        address: &Address,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Picker> {
+        let host = self.owner.upgrade()?;
+        let editor = &host.read(cx).editor;
+        let model = editor.call_curve_model()?;
+        let projection = editor.timeline_projection()?;
+        let mut groups = vec![
+            Group {
+                id: "track-add-parameter",
+                label: t!("editor.parameters").into(),
+                hint: t!("timeline.track_parameter").into(),
+                choices: vec![],
+            },
+            Group {
+                id: "track-add-property",
+                label: t!("editor.properties").into(),
+                hint: t!("timeline.track_property").into(),
+                choices: vec![],
+            },
+        ];
+        for ch in projection.channels.iter() {
+            if !ch.editable || !ch.tracks.is_empty() || !ch.id.has_scalar_value() {
+                continue;
+            }
+            let group = usize::from(!matches!(ch.id, TimelineChannelId::Parameter(_)));
+            let index = groups[group].choices.len();
+            groups[group].choices.push(Rc::new(Choice {
+                id: ("add-track", index).into(),
+                name: ch.name.clone(),
+                detail: if ch.name == ch.runtime_id {
+                    String::new()
+                } else {
+                    ch.runtime_id.clone()
+                },
+                action: Action::Track(ch.id.clone()),
+            }));
+        }
+        let motions = model
+            .motion_order()
+            .iter()
+            .filter(|id| *id != &projection.clip_id)
+            .filter_map(|id| {
+                let m = model.motion_source(id)?;
+                Some(Rc::new(Choice {
+                    id: SharedString::from(format!("function-add-{id}")).into(),
+                    name: m.name.clone(),
+                    detail: calls::motion_outputs(&model, id),
+                    action: Action::Call {
+                        function: m.function_id.clone(),
+                        arguments: vec![FunctionArgument {
+                            port: "time".into(),
+                            value: FunctionValue::Input {
+                                input: address.axis().id.clone(),
+                            },
+                        }],
+                        preset: Some(Preset::Motion(id.clone())),
+                    },
+                }))
+            })
+            .collect();
+        groups.push(Group {
+            id: "track-add-motion",
+            label: t!("editor.motions").into(),
+            hint: t!("timeline.insert_motion").into(),
+            choices: motions,
+        });
+        groups.push(Group {
+            id: "track-add-function",
+            label: t!("timeline.definitions").into(),
+            hint: t!("timeline.insert_function").into(),
+            choices: self
+                .template_choices(&model, address)
+                .into_iter()
+                .map(Rc::new)
+                .collect(),
+        });
+        let selected = groups
+            .iter()
+            .position(|g| !g.choices.is_empty())
+            .unwrap_or(0);
+        let input = cx.new(|cx| InputState::new(w, cx).placeholder(t!("timeline.search")));
+        let events = cx.subscribe(&input, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        w.defer(cx, move |w, cx| w.focus(&focus, cx));
+        Some(Picker {
+            groups,
+            selected,
+            input,
+            _events: events,
+        })
+    }
+
+    pub(super) fn add_strip(
+        &self,
+        actions: Option<AnyElement>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let panel = self.add_panel.as_ref()?;
+        let close = compact::header_button(Button::new("function-add-close"))
+            .ghost()
+            .icon(IconName::X)
+            .tooltip(t!("project.cancel"))
+            .accessibility_label(t!("project.cancel").into_owned())
+            .on_click(cx.listener(|this, _, w, cx| {
+                this.dismiss_add(w, cx);
+            }));
+        let strip = div()
+            .id("function-add-strip")
+            .test_support()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w_full()
+            .px_1()
+            .py(compact::rem(2.))
+            .border_b_1()
+            .border_color(cx.theme().border);
+        let scroll = div()
+            .id("function-add-actions")
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll();
+        let header = tool_group().h(compact::rem(24.)).w_full();
+        let Some(picker) = &panel.picker else {
+            return Some(
+                strip
+                    .child(header.child(scroll.child(actions?)).child(close))
+                    .into_any_element(),
+            );
+        };
+        let mut buttons = vec![];
+        for (index, group) in picker.groups.iter().enumerate() {
+            let selected = index == picker.selected;
+            buttons.push(
+                compact::header_button(compact::toggle(Button::new(group.id), selected))
+                    .label(group.label.clone())
+                    .tooltip(group.hint.clone())
+                    .disabled(group.choices.is_empty())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if let Some(picker) =
+                            this.add_panel.as_mut().and_then(|p| p.picker.as_mut())
+                        {
+                            picker.selected = index;
+                            picker.input.update(cx, |input, cx| {
+                                input.set_value("", w, cx);
+                                input.focus(w, cx);
+                            });
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        let tabs = compact::group(
+            "track-types",
+            t!("timeline.add_content"),
+            Axis::Horizontal,
+            buttons,
+        );
+        let search = div()
+            .w(compact::rem(if self.header_tiny { 94. } else { 158. }))
+            .flex_shrink_0()
+            .child(
+                crate::panels::toolbar::PanelToolbarSearch::new(&picker.input)
+                    .id("track-search")
+                    .label(t!("timeline.search").into_owned()),
+            );
+        let query = picker.input.read(cx).value().trim().to_lowercase();
+        let items: Vec<_> = picker.groups[picker.selected]
+            .choices
+            .iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || item.detail.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
+        let header = header.child(scroll.child(tabs)).child(search).child(close);
+        let strip = strip.child(header);
+        if items.is_empty() {
+            return Some(
+                strip
+                    .child(
+                        div()
+                            .h(compact::rem(48.))
+                            .px_2()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("editor.tree_no_matches")),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let owner = self.owner.clone();
+        let address = panel.address.clone();
+        let focus = self.focus.clone();
+        let rows = uniform_list(
+            ("track-options", picker.selected),
+            items.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|i| {
+                        let item = items[i].clone();
+                        let (owner, address, focus) =
+                            (owner.clone(), address.clone(), focus.clone());
+                        let detail = item.detail.clone();
+                        let hint = if detail.is_empty() {
+                            item.name.clone()
+                        } else {
+                            format!("{} · {detail}", item.name)
+                        };
+                        div()
+                            .id(item.id.clone())
+                            .test_support()
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .w_full()
+                            .h(compact::rem(24.))
+                            .hover(|s| s.bg(cx.theme().primary.opacity(0.1)))
+                            .child(gpui_kit::component::Icon::new(IconName::Plus).xsmall())
+                            .child(
+                                div()
+                                    .max_w(relative(0.6))
+                                    .truncate()
+                                    .child(item.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(detail),
+                            )
+                            .tooltip(move |w, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
+                                    .build(w, cx)
+                            })
+                            .on_click(move |_, w, cx| {
+                                w.focus(&focus, cx);
+                                item.action.apply(&owner, &address, w, cx);
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .w_full()
+        .h(compact::rem(48.));
+        Some(strip.child(rows).into_any_element())
+    }
+}

@@ -77,7 +77,7 @@ impl FunctionEditor {
                 if matches!(field, Field::FrameStep) {
                     number.truncate_to_integer().snap_to_step()
                 } else {
-                    number.readout_format(axis::number)
+                    number
                 }
             });
             let slide_field = field.clone();

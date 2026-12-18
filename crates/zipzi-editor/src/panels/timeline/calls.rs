@@ -366,7 +366,7 @@ fn open_call_form(
             panel.update(cx, |this, cx| {
                 this.link_form = None;
                 this.output_form = None;
-                this.track_picker = None;
+                this.add_panel = None;
                 this.call_form = Some(dialog);
                 cx.notify();
             });
@@ -795,7 +795,7 @@ pub(super) fn motion_name(model: &DocumentState, id: &str) -> String {
         .or_else(|| model.function_catalog().get(id).map(|t| t.name.clone()))
         .unwrap_or_else(|| id.into())
 }
-fn motion_outputs(model: &DocumentState, id: &str) -> String {
+pub(super) fn motion_outputs(model: &DocumentState, id: &str) -> String {
     let source = model.motion_source(id).unwrap();
     source
         .curves
@@ -863,20 +863,6 @@ impl FunctionEditor {
             view: projection.context.clone().into(),
             at: time.min(projection.duration as f32),
         };
-        let choices = model
-            .motion_order()
-            .iter()
-            .filter(|id| *id != &projection.clip_id)
-            .filter_map(|id| {
-                let m = model.motion_source(id)?;
-                Some((
-                    id.clone(),
-                    m.function_id.clone(),
-                    m.name.clone(),
-                    motion_outputs(&model, id),
-                ))
-            })
-            .collect::<Vec<_>>();
         let mut has_context = !projection.context.path.is_empty();
         let mut bar = div()
             .flex()
@@ -982,8 +968,6 @@ impl FunctionEditor {
                 );
             }
         }
-        let owner = self.owner.clone();
-        let here = address.clone();
         if !projection.context.path.is_empty() {
             let parent = e.parent_preview().is_some();
             let token = e.editing_context_token();
@@ -1038,115 +1022,7 @@ impl FunctionEditor {
         if has_context {
             channels.context = Some(bar.into_any_element());
         }
-        let templates = self.template_items(&model, &address);
-        let picker = cx.weak_entity();
-        let source = address.clone();
-        let catalog = projection.channels.clone();
-        let bar = div().flex().flex_shrink_0().items_center().gap_1().child(
-            compact::button(Button::new("function-add"))
-                .primary()
-                .icon(IconName::Plus)
-                .accessibility_label(t!("timeline.add_content").into_owned())
-                .when(
-                    !self.header_compact
-                        && self
-                            .toolbar_width
-                            .is_some_and(|w| w >= compact::scaled(860., cx)),
-                    |b| b.label(t!("timeline.add_content")),
-                )
-                .tooltip(t!("timeline.add_content"))
-                .disabled(!enabled)
-                .dropdown_menu(move |m, _, _| {
-                    let mut m = compact::menu(m).scrollable(true);
-                    for (parameters, key, name) in [
-                        (true, "track-add-parameter", t!("timeline.track_parameter")),
-                        (false, "track-add-property", t!("timeline.track_property")),
-                    ] {
-                        let choices: Vec<_> = catalog
-                            .iter()
-                            .filter(|ch| {
-                                ch.editable
-                                    && ch.tracks.is_empty()
-                                    && ch.id.has_scalar_value()
-                                    && matches!(ch.id, TimelineChannelId::Parameter(_))
-                                        == parameters
-                            })
-                            .map(|ch| (ch.id.clone(), ch.name.clone(), ch.runtime_id.clone()))
-                            .collect();
-                        if choices.is_empty() {
-                            continue;
-                        }
-                        let panel = picker.clone();
-                        let address = source.clone();
-                        let label = name.into_owned();
-                        m = m.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(key).test_support().child(label.clone())
-                            })
-                            .on_click(move |_, w, cx| {
-                                let _ = panel.update(cx, |this, cx| {
-                                    this.choose_track(address.clone(), choices.clone(), w, cx)
-                                });
-                            }),
-                        );
-                    }
-                    for (id, function, label, targets) in &choices {
-                        let (owner, here) = (owner.clone(), here.clone());
-                        let description =
-                            format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
-                        let instance = id.clone();
-                        let function = function.clone();
-                        let item = SharedString::from(format!("function-add-{id}"));
-                        let name = format!("{} · {label}", t!("timeline.insert_motion"));
-                        m = m.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div()
-                                    .id(item.clone())
-                                    .test_support()
-                                    .child(name.clone())
-                                    .tooltip({
-                                        let summary = description.clone();
-                                        move |w, cx| Tooltip::new(summary.clone()).build(w, cx)
-                                    })
-                            })
-                            .on_click(move |_, w, cx| {
-                                let call = Uuid::new_v4().to_string();
-                                let edit = FunctionEdit::AddCall {
-                                    owner: here.view.definition.clone(),
-                                    function: function.clone(),
-                                    id: call.clone(),
-                                    arguments: vec![FunctionArgument {
-                                        port: "time".into(),
-                                        value: FunctionValue::Input {
-                                            input: here.axis().id.clone(),
-                                        },
-                                    }],
-                                };
-                                here.apply(
-                                    &owner,
-                                    vec![
-                                        edit,
-                                        FunctionEdit::ApplyPreset {
-                                            owner: here.view.definition.clone(),
-                                            call: call,
-                                            source_instance: Some(instance.clone()),
-                                            presets: None,
-                                        },
-                                    ],
-                                    w,
-                                    cx,
-                                );
-                            }),
-                        );
-                    }
-                    if let Some(items) = &templates {
-                        items(m)
-                    } else {
-                        m
-                    }
-                }),
-        );
-        channels.add = Some(bar.into_any_element());
+        channels.add = Some(self.add_button(&address, enabled, cx));
         for lane in rows {
             self.lane(channels, &model, lane, state, enabled, window, cx);
         }
@@ -1270,13 +1146,15 @@ impl FunctionEditor {
         });
         let menu = self.wiring_menu(model, &lane, enabled, cx);
         let buttons = self.target(cx).and_then(|target| {
-            self.clip_buttons(
+            self.clip_column(
                 format!("call-{id}"),
                 &lane.name,
-                Arc::from([zipzi_contract::kernel_tasks::ClipSelectionItem::Call {
-                    instance: target.clip,
-                    path: vec![id.clone()],
-                }]),
+                Some(Arc::from([
+                    zipzi_contract::kernel_tasks::ClipSelectionItem::Call {
+                        instance: target.clip,
+                        path: vec![id.clone()],
+                    },
+                ])),
                 cx,
             )
         });
@@ -1284,10 +1162,10 @@ impl FunctionEditor {
         let left = div()
             .flex()
             .items_center()
-            .size_full()
+            .flex_1()
+            .h_full()
             .px_1()
             .min_w_0()
-            .children(buttons.map(|(buttons, _)| buttons))
             .child(
                 name.min_w(compact::rem(34.))
                     .when(muted, |label| label.opacity(0.45)),
@@ -1349,12 +1227,19 @@ impl FunctionEditor {
         };
         channels.track(
             &lane.name,
-            left.id(SharedString::from(format!("function-lane-{id}")))
-                .overflow_x_scroll()
+            div()
+                .id(SharedString::from(format!("function-lane-{id}")))
                 .test_support()
+                .size_full()
+                .flex()
+                .children(buttons.map(|(column, _)| column))
+                .child(
+                    left.id(SharedString::from(format!("function-lane-scroll-{id}")))
+                        .overflow_x_scroll(),
+                )
                 .when(active, |d| {
                     d.bg(cx.theme().primary.opacity(0.12))
-                        .border_l_2()
+                        .border_r_2()
                         .border_color(cx.theme().primary)
                 }),
             plot,
@@ -1661,156 +1546,4 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
             })
         })
         .collect()
-}
-
-type TrackChoice = (TimelineChannelId, String, String);
-pub(super) struct TrackPicker {
-    address: Address,
-    choices: Vec<TrackChoice>,
-    input: Entity<InputState>,
-    _events: Subscription,
-}
-impl FunctionEditor {
-    fn choose_track(
-        &mut self,
-        address: Address,
-        choices: Vec<TrackChoice>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(owner) = self.owner.upgrade() else {
-            return;
-        };
-        let o = owner.read(cx);
-        if !address.valid(o) {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(w, cx));
-        let events = cx.subscribe(&input, |_, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        });
-        let focus = input.read(cx).focus_handle(cx);
-        self.call_form = None;
-        self.track_picker = Some(TrackPicker {
-            address,
-            choices,
-            input,
-            _events: events,
-        });
-        w.defer(cx, move |w, cx| w.focus(&focus, cx));
-        cx.notify();
-    }
-    pub(super) fn track_choices(
-        &mut self,
-        host: &EditorView,
-        cx: &Context<Self>,
-    ) -> Option<AnyElement> {
-        let picker = self.track_picker.as_ref()?;
-        if !picker.address.valid(host) || self.view.connections {
-            self.track_picker = None;
-            return None;
-        }
-        let query = picker.input.read(cx).value().trim().to_lowercase();
-        let items: Vec<_> = picker
-            .choices
-            .iter()
-            .filter(|(_, name, id)| {
-                name.to_lowercase().contains(&query) || id.to_lowercase().contains(&query)
-            })
-            .cloned()
-            .collect();
-        let owner = self.owner.clone();
-        let address = picker.address.clone();
-        let panel = cx.weak_entity();
-        let rows = uniform_list(
-            "track-options",
-            items.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                range
-                    .map(|i| {
-                        let (channel, name, runtime) = items[i].clone();
-                        let label = if runtime.is_empty() || name == runtime {
-                            name
-                        } else {
-                            format!("{name}   ·   {runtime}")
-                        };
-                        let owner = owner.clone();
-                        let panel = panel.clone();
-                        let address = address.clone();
-                        div()
-                            .id(("add-track", i))
-                            .test_support()
-                            .cursor_pointer()
-                            .w_full()
-                            .h(compact::rem(24.))
-                            .px_2()
-                            .child(format!("＋  {label}"))
-                            .on_click(move |_, w, cx| {
-                                let _ = owner.update(cx, |o, cx| {
-                                    if !address.valid(o)
-                                        || !o.prepare_property_inputs(address.document, w, cx)
-                                        || !address.valid(o)
-                                    {
-                                        return;
-                                    }
-                                    let result =
-                                        o.editor.motion_field_command(&channel, None).and_then(
-                                            |cmd| o.editor.execute_timeline(address.document, cmd),
-                                        );
-                                    if result.is_ok() {
-                                        let _ = panel.update(cx, |this, cx| {
-                                            this.track_picker = None;
-                                            w.focus(&this.focus, cx);
-                                            cx.notify();
-                                        });
-                                    }
-                                    o.complete_edit(result, cx);
-                                });
-                            })
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .w_full()
-        .h(compact::rem(72.));
-        Some(
-            div()
-                .id("track-picker")
-                .test_support()
-                .flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .flex_shrink_0()
-                .capture_action(cx.listener(
-                    |this, _: &gpui_kit::component::input::Escape, w, cx| {
-                        this.track_picker = None;
-                        w.focus(&this.focus, cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    },
-                ))
-                .child(
-                    div().w(compact::rem(150.)).child(
-                        crate::panels::toolbar::PanelToolbarSearch::new(&picker.input)
-                            .id("track-search")
-                            .label(t!("timeline.search").into_owned()),
-                    ),
-                )
-                .child(div().min_w_0().flex_1().child(rows))
-                .child(
-                    Button::new("track-cancel")
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::X)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.track_picker = None;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
 }

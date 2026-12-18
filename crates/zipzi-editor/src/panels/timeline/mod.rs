@@ -1,5 +1,6 @@
 //! Function editor. Each input has one ruler, a channel list and a camera.
 //! The dock header holds navigation and the panel owns the editing toolbar.
+mod add;
 mod axis;
 mod calls;
 mod control_functions;
@@ -30,7 +31,6 @@ pub(crate) mod source_picker;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
-mod auto_drive;
 mod channels;
 mod clip_preview;
 mod constraint_inputs;
@@ -95,7 +95,7 @@ pub struct FunctionEditor {
     output_form: Option<output_links::OutputForm>,
     extraction: Option<(Rc<calls::Address>, Vec<String>)>,
     call_form: Option<Entity<calls::CallDialog>>,
-    track_picker: Option<calls::TrackPicker>,
+    add_panel: Option<add::AddPanel>,
     samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
@@ -221,7 +221,7 @@ impl FunctionEditor {
                 output_form: None,
                 extraction: None,
                 call_form: None,
-                track_picker: None,
+                add_panel: None,
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,

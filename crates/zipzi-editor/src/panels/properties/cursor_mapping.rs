@@ -1,7 +1,7 @@
 //! Parameter mappings for motion effects and mouse input.
 use super::*;
-use crate::properties::Choice;
 use crate::properties::cursor_mapping::{MOTION_EFFECT_FIELDS, field_keys, parameter_choices};
+use crate::properties::{Choice, cursor_mapping::Preset};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -32,6 +32,7 @@ pub(super) struct CursorMappingView {
     owner: WeakEntity<EditorView>,
     parent: WeakEntity<PropertiesPanel>,
     picker: Option<CursorMappingPicker>,
+    preset: Option<Preset>,
 }
 
 impl Render for CursorMappingView {
@@ -46,6 +47,67 @@ impl Render for CursorMappingView {
             return Empty.into_any_element();
         };
         let parameters = document.parameters();
+        let id = owner.read(cx).editor.active_id().unwrap();
+        let model = document.skeletal_document();
+        let state = model.editor_state();
+        let mut presets = div().flex().items_center().gap_1().child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(t!("physics.motion_effect_mapping")),
+        );
+        for (preset, key, label) in [
+            (Preset::Breath, "auto-breath", t!("physics.breath_settings")),
+            (Preset::Blink, "auto-blink", t!("physics.blink_settings")),
+        ] {
+            let open = self.preset == Some(preset);
+            presets = presets.child(
+                compact::header_button(Button::new(key))
+                    .label(label)
+                    .selected(open)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.preset = (!open).then_some(preset);
+                        cx.notify();
+                    })),
+            );
+        }
+        let settings = self.preset.map(|preset| {
+            let customized = match preset {
+                Preset::Breath => state.breath_preset.is_some(),
+                Preset::Blink => state.blink_timing.is_some(),
+            };
+            let fields = parent.update(cx, |panel, cx| {
+                preset
+                    .fields()
+                    .map(|(spec, _)| panel.render_field(spec.key, window, cx))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(compact::rem(compact::GAP))
+                .children(fields)
+                .child(
+                    compact::header_button(Button::new("auto-reset"))
+                        .label(t!("timeline.auto_reset"))
+                        .disabled(!customized || parent.read(cx).disabled)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if this.preset != Some(preset) || !this.allowed(id, w, cx) {
+                                return;
+                            }
+                            let _ = this.owner.update(cx, |view, cx| {
+                                let result = properties::cursor_mapping::edit_preset(
+                                    &mut view.editor,
+                                    id,
+                                    Some(preset),
+                                    Default::default(),
+                                );
+                                view.complete_edit(result, cx);
+                            });
+                        })),
+                )
+        });
         let effects = parent.update(cx, |panel, cx| {
             MOTION_EFFECT_FIELDS.map(|key| panel.render_field(key, window, cx))
         });
@@ -106,12 +168,9 @@ impl Render for CursorMappingView {
                     .flex()
                     .flex_col()
                     .gap(compact::rem(compact::GAP))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t!("physics.motion_effect_mapping")),
-                    )
-                    .children(effects),
+                    .child(presets)
+                    .children(effects)
+                    .children(settings),
             )
             .child(
                 div()
@@ -162,6 +221,7 @@ impl CursorMappingView {
             owner,
             parent,
             picker: None,
+            preset: None,
         }
     }
 

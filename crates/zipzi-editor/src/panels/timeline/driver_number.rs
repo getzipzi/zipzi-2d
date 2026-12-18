@@ -157,7 +157,6 @@ impl RenderOnce for DriverNumber {
                     SlideNumberInput::new(input.clone(), self.label.clone(), options, w, cx)
                         .xsmall()
                         .snap_to_step()
-                        .readout_format(|v| axis::number(v))
                 });
                 let gestures = cx.subscribe_in(
                     &number,

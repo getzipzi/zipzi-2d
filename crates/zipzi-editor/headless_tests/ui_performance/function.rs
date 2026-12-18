@@ -46,6 +46,34 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{X}"), cx);
         w.render_frame(cx);
+        w.double_click(format!("parameter-name-{Y}"), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx).parameter_timeline().unwrap().context.axis.id,
+            Y
+        );
+        let tab_controls = [X, Y].map(|axis| {
+            ["tab", "close"].map(|part| {
+                let id = format!("function-{part}-parameter/{axis}");
+                let bounds = w.find(id.clone()).bounds();
+                (id, bounds)
+            })
+        });
+        w.click(format!("function-tab-parameter/{X}"), cx);
+        w.render_frame(cx);
+        for (id, bounds) in tab_controls.into_iter().flatten() {
+            assert_eq!(
+                w.find(id.clone()).bounds(),
+                bounds,
+                "{id} moved on activation"
+            );
+        }
+        assert_eq!(
+            h.document(cx).parameter_timeline().unwrap().context.axis.id,
+            X
+        );
+        w.click(format!("function-close-parameter/{Y}"), cx);
+        w.render_frame(cx);
         assert_eq!(w.find("edit-function").selected(), Some(true));
         w.click("edit-setup", cx);
         w.render_frame(cx);
@@ -64,8 +92,6 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
         }
         let view = h.document(cx).parameter_timeline().expect("parameter axis");
         assert!(view.interpolated_slice(0));
-        w.click(format!("axis-row-{binding}"), cx);
-        w.render_frame(cx);
         w.find("parameter-ruler").bounds()
     });
     let pos = |f: f32| point(bounds.left() + bounds.size.width * f, bounds.center().y);
@@ -145,26 +171,36 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     }
     assert_eq!(notifications.get(), 0);
     drop(observe);
-    h.in_window(cx, |w, cx| {
+    let before = h.in_window(cx, |w, cx| {
         release(w, pos(0.75), cx);
-        w.press("k", cx);
         w.render_frame(cx);
-        w.click("grid-cell-cancel", cx);
-        assert_eq!(h.document(cx).history_lengths(), (0, 0));
-        w.click("grid-cell-key", cx);
-        w.render_frame(cx);
-    });
-    cx.run_until_parked();
-    h.in_window(cx, |w, cx| {
         let before = h.view.update(cx, |v, _| {
             v.editor.preview().unwrap().scene.runtime_frame.drawables[0].opacity
         });
-        assert!(w.try_find("grid-cell-opacity").is_none());
-        w.click("grid-cell-submit", cx);
-        w.render_frame(cx);
-        w.click("grid-cell-key", cx);
+        let key = format!("axis-key-{binding}");
+        assert_ne!(w.find(key.clone()).disabled(), Some(true));
+        if animation_layout {
+            w.click(key.clone(), cx);
+        } else {
+            w.click(format!("axis-row-{binding}"), cx);
+            w.render_frame(cx);
+            assert_eq!(
+                h.document(cx).parameter_timeline().unwrap().selected,
+                Some(0)
+            );
+            w.press("k", cx);
+        }
         w.render_frame(cx);
         assert!(w.try_find("grid-cell-dialog").is_none());
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        assert_eq!(w.find(key).disabled(), Some(true));
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        before
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
         w.click(format!("axis-switch-{Y}"), cx);
         h.view.update(cx, |v, _| {
             let doc = v.editor.document().unwrap();
@@ -186,6 +222,44 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
                 9
             );
         });
+    });
+}
+
+#[gpui_kit::test]
+fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    doc.set_preview_parameter(Y, 15.).unwrap();
+    doc.open_parameter_timeline(X).unwrap();
+    let row = doc.parameter_timeline().unwrap().rows[0].clone();
+    doc.set_objects_locked(&[row.mesh], true).unwrap();
+    let history = doc.history_lengths();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{X}"), cx);
+        w.render_frame(cx);
+        assert!(!h.document(cx).parameter_timeline().unwrap().has_keyform(0));
+        assert_eq!(
+            w.find(format!("axis-key-{}", row.binding)).disabled(),
+            Some(true)
+        );
+        w.click(format!("axis-row-{}", row.binding), cx);
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), history);
     });
 }
 
@@ -500,6 +574,8 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.render_frame(cx);
         w.click("function-add", cx);
         w.render_frame(cx);
+        w.click("track-add-motion", cx);
+        w.render_frame(cx);
         w.click(format!("function-add-{BLINK}"), cx);
         assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
@@ -638,7 +714,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
-        w.click("axis-add", cx);
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("function-control-create", cx);
         w.render_frame(cx);
@@ -696,11 +772,11 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
         };
         assert!((body.initial.time - 0.75).abs() < 0.003 && body.initial.value == 13.);
         let p = doc.parameter_timeline().unwrap();
-        w.click(format!("function-tab-{CHARACTER_INSTANCE}"), cx);
+        w.click(format!("function-tab-parameter/{}", p.context.axis.id), cx);
         w.render_frame(cx);
         w.click(format!("axis-row-{}", p.rows[0].binding), cx);
         w.render_frame(cx);
-        w.click("axis-add", cx);
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("function-extract", cx);
         w.render_frame(cx);
@@ -764,7 +840,14 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
-        w.click("axis-add", cx);
+        let tools = [
+            "timeline-view",
+            "timeline-flow",
+            "function-add",
+            "timeline-fit",
+        ];
+        let axis_bounds = tools.map(|id| w.find(id).bounds());
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("map-motion", cx);
         w.render_frame(cx);
@@ -787,6 +870,13 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         );
         w.double_click(format!("map-name-{id}"), cx);
         w.render_frame(cx);
+        for (id, expected) in tools.into_iter().zip(axis_bounds) {
+            assert_eq!(
+                w.find(id).bounds(),
+                expected,
+                "{id} moved when changing targets"
+            );
+        }
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
         assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Motion);
@@ -962,6 +1052,8 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
             w.render_frame(cx);
             w.click("function-add", cx);
             w.render_frame(cx);
+            w.click("track-add-motion", cx);
+            w.render_frame(cx);
             w.click(format!("function-add-{BLINK}"), cx);
             assert!(w.try_find("function-submit").is_none());
             w.render_frame(cx);
@@ -1034,7 +1126,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
     });
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
-        w.click("axis-add", cx);
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("control-link", cx);
         w.render_frame(cx);
@@ -1086,7 +1178,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("axis-add", cx);
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("control-link", cx);
         w.render_frame(cx);
@@ -1174,7 +1266,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{smile}"), cx);
         w.render_frame(cx);
-        w.click("axis-add", cx);
+        w.click("function-add", cx);
         w.render_frame(cx);
         w.click("map-motion", cx);
         w.render_frame(cx);
@@ -1545,9 +1637,8 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("inspector-function-sources", cx);
-        w.render_frame(cx);
-        w.click("function-source-0", cx);
+        assert!(w.try_find("inspector-function-sources").is_none());
+        w.click(format!("function-tab-{}", tabs[1].definition), cx);
         w.render_frame(cx);
         assert_eq!(h.editor(cx).animation().unwrap().edit_time, 3.25 / 30.);
         for tab in tabs.iter().rev() {
@@ -2502,7 +2593,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestAppContext) {
+fn asset_search_single_click_opens_motion_in_function_editor(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
     let (happy, blink) = h.in_window(cx, |w, cx| {
         h.view
@@ -2531,15 +2622,7 @@ fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestA
         assert!(w.try_find(("workbench-asset", happy)).is_none());
         w.click(("workbench-asset", blink), cx);
         w.render_frame(cx);
-        let e = &h.view.read(cx).editor;
-        assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
-        assert_eq!(e.animation().unwrap().edit_time, 48. / 30.);
-        assert_eq!(
-            e.active_inspection().unwrap().object().unwrap().kind,
-            zipzi_editor_core::ObjectKind::Motion
-        );
-        w.click(("open-asset", blink), cx);
-        w.render_frame(cx);
+        assert!(w.find("function-editor").visible());
         let e = &h.view.read(cx).editor;
         assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
         assert!(e.motion_caller().is_none());
@@ -2614,6 +2697,11 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         );
         assert_eq!(preview(cx), 0.3);
         assert!(axis(cx).cell(0).is_none());
+        assert_eq!(
+            w.find(format!("axis-key-{}", axis(cx).rows[0].binding))
+                .disabled(),
+            Some(true)
+        );
         assert!(axis(cx).linked_preview);
         w.click("axis-shape", cx);
         w.render_frame(cx);
@@ -2685,6 +2773,10 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
             h.in_window(cx, |w, cx| {
                 slide(w, pos(dx), false, cx);
                 w.render_frame(cx);
+                let field = w.within(weight.clone());
+                let surface = field.find("slide-number-surface");
+                assert_eq!(surface.bounds().center(), origin);
+                assert_eq!(surface.value().unwrap().split_once('.').unwrap().1.len(), 1);
             });
             cx.run_until_parked();
             let v = value(cx);
@@ -2902,6 +2994,17 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
             })
             .unwrap();
         let history = e.document().unwrap().history_lengths();
+        let button = w.find("function-add").bounds();
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("popup-menu").is_none());
+        assert!(w.find("function-add-strip").visible());
+        assert_eq!(w.find("function-add").bounds(), button);
+        w.click("track-search", cx);
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("function-add-strip").is_none());
+        assert_eq!(h.document(cx).history_lengths(), history);
         w.click("function-add", cx);
         w.render_frame(cx);
         w.click(
@@ -2927,6 +3030,7 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click(("add-track", 0usize), cx);
         w.render_frame(cx);
+        assert!(w.try_find("function-add-strip").is_none());
         h.view.update(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             assert_eq!(
@@ -2978,6 +3082,8 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
         w.render_frame(cx);
         w.click("definition-axis-strength", cx);
         w.render_frame(cx);
+        w.click("function-add", cx);
+        w.render_frame(cx);
         w.click("definition-add-input", cx);
         w.render_frame(cx);
         w.click("input-type-Weight", cx);
@@ -3005,6 +3111,8 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
             call.arguments[&parameter],
             zipzi_core::function::Argument::Constant { value: 0.5, .. }
         ));
+        w.click("function-add", cx);
+        w.render_frame(cx);
         w.click("definition-add-operation", cx);
         w.render_frame(cx);
         w.within("popup-menu").hover(0usize, cx);
@@ -3884,7 +3992,7 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn auto_drive_period_amplitude_target_and_undo(cx: &mut TestAppContext) {
+fn parameter_mapping_breath_blink_reset_and_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slider.zipzi");
     std::fs::write(
@@ -3893,50 +4001,63 @@ fn auto_drive_period_amplitude_target_and_undo(cx: &mut TestAppContext) {
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
-    let axis = doc.skeletal_document().parameter_order()[0].clone();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
         w.activate_window();
-        h.view.update(cx, |v, cx| {
-            v.show_panel(PanelKind::Parameters, w, cx);
-            v.redraw(cx);
-        });
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        w.within("canvas-zoom-toolbar")
+            .click("physics-parameter-mapping", cx);
+        w.render_frame(cx);
+        assert!(w.find("object-property-breath_parameters").visible());
+        w.click("auto-breath", cx);
         w.render_frame(cx);
     });
-    for (key, n) in [
-        ("auto-target", None),
-        ("auto-period", Some("2")),
-        ("auto-amplitude", Some("0.125")),
-    ] {
-        cx.run_until_parked();
+    for (key, n) in [("breath_period", "2"), ("breath_amplitude", "0.125")] {
+        super::super::properties::fill(&h, &format!("property-input-{key}"), n, cx);
         h.in_window(cx, |w, cx| {
+            w.press("enter", cx);
             w.render_frame(cx);
-            w.click("auto-breath", cx);
-            w.render_frame(cx);
-            w.click(key, cx);
-            w.render_frame(cx);
-            if let Some(text) = n {
-                w.click("function-name", cx);
-                w.press("cmd-a", cx);
-                w.input(text, cx);
-                w.render_frame(cx);
-                w.click("function-submit", cx);
-                w.render_frame(cx);
-            }
         });
+        cx.run_until_parked();
     }
-    cx.run_until_parked();
     h.view.update(cx, |v, _| {
         let doc = v.editor.document().unwrap();
-        assert_eq!(doc.history_lengths(), (3, 0));
+        assert_eq!(doc.history_lengths(), (2, 0));
         let model = doc.skeletal_document();
-        assert_eq!(model.breath_preview_parameters(), &[axis]);
+        assert_eq!(model.editor_state().breath_preset.unwrap().period, 2.);
         assert_eq!(model.breath_mapping().sample(|_| 0.5), 0.375);
         v.editor.execute(EditorCommand::Undo).unwrap();
         let model = v.editor.document().unwrap().skeletal_document();
         assert_eq!(model.breath_mapping().sample(|_| 0.5), 0.5);
+    });
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("auto-blink", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("property-input-breath_period").is_none());
+    });
+    super::super::properties::fill(&h, "property-input-blink_closing", "0.22", cx);
+    h.in_window(cx, |w, cx| {
+        w.press("enter", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx)
+                .skeletal_document()
+                .editor_state()
+                .blink_timing
+                .unwrap()
+                .closing,
+            0.22
+        );
+        super::super::properties::reveal(w, "auto-reset", cx);
+        w.click("auto-reset", cx);
+        w.render_frame(cx);
+        let model = h.document(cx).skeletal_document();
+        assert!(model.editor_state().blink_timing.is_none());
+        assert_eq!(model.editor_state().breath_preset.unwrap().period, 2.);
     });
 }
 
@@ -4218,6 +4339,8 @@ fn value_only_definition_edits_raw_numbers_without_a_ruler(cx: &mut TestAppConte
             h.view.read(cx).editor.definition_view().unwrap().values["amount"],
             1.4
         );
+        w.click("function-add", cx);
+        w.render_frame(cx);
         w.click("definition-add-input", cx);
         w.render_frame(cx);
         w.click("input-value-Distance", cx);
@@ -4588,7 +4711,7 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
         w.render_frame(cx);
         let history = h.document(cx).history_lengths();
         for apply in [false, true] {
-            w.click("axis-add", cx);
+            w.click("function-add", cx);
             w.render_frame(cx);
             w.click("map-motion", cx);
             w.render_frame(cx);

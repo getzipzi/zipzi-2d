@@ -655,10 +655,11 @@ fn brush_select_toolbar_fits_labels_and_maximum_values_at_all_scales(cx: &mut Te
             let bar = window.find("brush-selection-settings").bounds();
             let primary = window.find("canvas-toolbar").bounds();
             assert!(bar.left() >= canvas.left() && bar.right() <= canvas.right());
+            let expected_left = (canvas.center().x - bar.size.width / 2.)
+                .max(primary.right() + crate::ui::compact::scaled(2., cx));
             assert!(
-                (bar.left() - primary.right() - crate::ui::compact::scaled(2., cx)).abs()
-                    <= gpui_kit::px(1.),
-                "{scale:?}: expected brush settings beside the main toolbar"
+                (bar.left() - expected_left).abs() <= gpui_kit::px(1.),
+                "{scale:?}: expected {bar:?} centered in {canvas:?} when clear of {primary:?}"
             );
             let fields = [
                 "brush-mode-deform",

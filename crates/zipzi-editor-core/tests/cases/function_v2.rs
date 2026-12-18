@@ -298,7 +298,7 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
     let cmd =
         editor.motion_field_command(&TimelineChannelId::Parameter(eye.clone()), Some(0.375))?;
     editor.execute_timeline(id, cmd)?;
-    editor.activate_function_tab(id, zipzi_core::function::CHARACTER_INSTANCE)?;
+    editor.activate_function_tab(id, &format!("parameter/{smile}"))?;
     assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     let axis = editor.document().unwrap().parameter_timeline().unwrap();
     assert_eq!(axis.context.fixed[eye], 0.375);
@@ -529,7 +529,7 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
                 .iter()
                 .any(|(_, s)| s.scalar() == Some(14.))
         );
-        e.activate_function_tab(id, CHARACTER_INSTANCE)?;
+        e.activate_function_tab(id, &format!("parameter/{eye}"))?;
         assert_eq!(e.workspace(), LayoutTemplate::Animation);
         assert_eq!(
             e.document().unwrap().parameter_timeline().unwrap().cursor,
@@ -744,7 +744,7 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
 }
 
 #[test]
-fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::Result<()> {
+fn parameter_tabs_preserve_axes_across_layouts_without_enabling_setup() -> anyhow::Result<()> {
     let (doc, _dir) = open("face")?;
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
@@ -759,7 +759,10 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
     );
     editor.open_character_axis(id, Y)?;
     assert!(!editor.apply_parameter_preview_input(&mut capture, vec![(X.into(), 0.)])?);
-    assert_eq!(editor.function_tabs().len(), 1);
+    editor.open_character_axis(id, Y)?;
+    let tabs = editor.function_tabs();
+    assert_eq!(tabs.len(), 2);
+    assert!(tabs[0].previous && tabs[1].active);
     editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(id)?;
     assert!(!editor.function_tabs()[0].active);
@@ -770,7 +773,11 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
     let axis = editor.document().unwrap().parameter_timeline().unwrap();
     assert_eq!(axis.context.axis.id, Y);
     assert_eq!(axis.context.fixed[X], 15.);
-    editor.close_function_tab(id, &axis.context.definition)?;
+    editor.close_function_tab(id, &tabs[1].definition)?;
+    let axis = editor.document().unwrap().parameter_timeline().unwrap();
+    assert_eq!(axis.context.axis.id, X);
+    assert_eq!(axis.context.fixed[Y], 15.);
+    editor.close_function_tab(id, &tabs[0].definition)?;
     assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
     assert!(editor.parameter_preview_input().is_none());
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));

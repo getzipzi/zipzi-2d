@@ -103,12 +103,14 @@ pub(super) fn scale(domain: Domain) -> f32 {
 }
 
 impl FunctionEditor {
-    pub(super) fn template_items(
+    pub(super) fn template_choices(
         &self,
         model: &DocumentState,
         address: &Address,
-    ) -> Option<impl Fn(PopupMenu) -> PopupMenu + use<>> {
-        let program = model.function_program()?;
+    ) -> Vec<add::Choice> {
+        let Some(program) = model.function_program() else {
+            return vec![];
+        };
         let choices: Vec<_> = model
             .function_catalog()
             .iter()
@@ -145,71 +147,42 @@ impl FunctionEditor {
                 ))
             })
             .collect();
-        if choices.is_empty() {
-            return None;
-        }
-        let address = address.clone();
-        let owner = self.owner.clone();
-        Some(move |mut menu: PopupMenu| {
-            for (id, title, args, description, count) in &choices {
-                for apply in [false, true] {
-                    if apply && *count == 0 {
-                        continue;
-                    }
-                    let address = address.clone();
-                    let owner = owner.clone();
-                    let (id, title, args, description) =
-                        (id.clone(), title.clone(), args.clone(), description.clone());
-                    let item = SharedString::from(if apply {
-                        format!("add-preset-{id}")
-                    } else {
-                        format!("add-definition-{id}")
-                    });
-                    let description = if apply {
-                        format!(
-                            "{} · {} ({count})",
-                            description,
-                            t!("timeline.apply_preset")
-                        )
-                    } else if *count == 0 {
-                        format!("{} · {}", description, t!("timeline.no_presets"))
-                    } else {
-                        format!("{} · {}", description, t!("timeline.values_only"))
-                    };
-                    let name = format!(
-                        "{} · {}   {}",
-                        t!("timeline.insert_function"),
-                        title,
-                        description
-                    );
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
-                            div().id(item.clone()).test_support().child(name.clone())
-                        })
-                        .on_click(move |_, w, cx| {
-                            let call = uuid::Uuid::new_v4().to_string();
-                            let command = FunctionEdit::AddCall {
-                                owner: address.view.definition.clone(),
-                                id: call.clone(),
-                                function: id.clone(),
-                                arguments: args.clone(),
-                            };
-                            let mut edits = vec![command];
-                            if apply {
-                                edits.push(FunctionEdit::ApplyPreset {
-                                    owner: address.view.definition.clone(),
-                                    call,
-                                    source_instance: None,
-                                    presets: None,
-                                });
-                            }
-                            address.apply(&owner, edits, w, cx);
-                        }),
-                    );
+        let mut items = Vec::new();
+        for (id, title, args, description, count) in &choices {
+            for apply in [false, true] {
+                if apply && *count == 0 {
+                    continue;
                 }
+                let item = SharedString::from(if apply {
+                    format!("add-preset-{id}")
+                } else {
+                    format!("add-definition-{id}")
+                });
+                let description = if apply {
+                    format!(
+                        "{} · {} ({count})",
+                        description,
+                        t!("timeline.apply_preset")
+                    )
+                } else if *count == 0 {
+                    format!("{} · {}", description, t!("timeline.no_presets"))
+                } else {
+                    format!("{} · {}", description, t!("timeline.values_only"))
+                };
+
+                items.push(add::Choice {
+                    id: item.into(),
+                    name: title.clone(),
+                    detail: description,
+                    action: add::Action::Call {
+                        function: id.clone(),
+                        arguments: args.clone(),
+                        preset: apply.then_some(add::Preset::Definition),
+                    },
+                });
             }
-            menu
-        })
+        }
+        items
     }
 
     pub(super) fn template_menu(
@@ -218,13 +191,35 @@ impl FunctionEditor {
         address: &Address,
         enabled: bool,
     ) -> Option<AnyElement> {
-        let items = self.template_items(model, address)?;
+        let items = self.template_choices(model, address);
+        if items.is_empty() {
+            return None;
+        }
+        let address = address.clone();
+        let owner = self.owner.clone();
         Some(
             action_button(Button::new("function-add-definition"), IconName::GitBranch)
                 .label(t!("timeline.insert_function"))
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled)
-                .dropdown_menu(move |menu, _, _| items(compact::menu(menu)))
+                .dropdown_menu(move |menu, _, _| {
+                    let mut menu = compact::menu(menu).scrollable(true);
+                    for choice in &items {
+                        let (id, name) = (
+                            choice.id.clone(),
+                            format!("{}   {}", choice.name, choice.detail),
+                        );
+                        let (owner, address, action) =
+                            (owner.clone(), address.clone(), choice.action.clone());
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div().id(id.clone()).test_support().child(name.clone())
+                            })
+                            .on_click(move |_, w, cx| action.apply(&owner, &address, w, cx)),
+                        );
+                    }
+                    menu
+                })
                 .into_any_element(),
         )
     }

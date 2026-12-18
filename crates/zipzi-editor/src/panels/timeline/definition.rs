@@ -43,7 +43,7 @@ impl FunctionEditor {
             at,
         };
         {
-            let mut bar = grid_row(30.).gap_1().child(
+            let mut bar = super::add::tool_group().child(
                 div()
                     .text_color(cx.theme().muted_foreground)
                     .child(t!("timeline.axis_readout")),
@@ -131,15 +131,14 @@ impl FunctionEditor {
                         }),
                     );
             }
-            let scalar = self.scalar_tools(&model, address);
-            let templates = self.template_menu(&model, address, true);
-            // Keep the second track in view in the shallow motion dock.
-            // With several axes the input strip needs its own scroll area.
-            if view.inputs.len() == 1 {
-                channels.tool(bar.child(scalar).children(templates));
-            } else {
-                channels.tool(bar.children(templates));
-                channels.tool(scalar);
+            channels.tool(bar);
+            channels.add = Some(self.add_button(address, true, cx));
+            if self.add_panel.is_some() {
+                channels.add_actions = Some(
+                    self.scalar_tools(&model, address)
+                        .children(self.template_menu(&model, address, true))
+                        .into_any_element(),
+                );
             }
         }
         let samples = match editor.definition_samples(false) {

@@ -1,4 +1,4 @@
-//! A searchable catalog. Selection only inspects, opening explicitly changes target.
+//! A searchable catalog. Clicking a resource opens its editor.
 use super::toolbar::{PanelToolbar, PanelToolbarSearch};
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::{
@@ -6,7 +6,6 @@ use gpui_kit::{
     base::StyledExt as _,
     component::{
         ActiveTheme, Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
         dock::{BasePanel, Panel, PanelEvent},
         input::{InputEvent, InputState},
         tooltip::Tooltip,
@@ -25,14 +24,13 @@ enum Target {
     Motion(MotionSelection),
     Expression(String),
     Definition(String),
-    Panel(PanelKind),
+    Panel(PanelKind, ObjectRef),
 }
 
 struct Asset {
     name: String,
     group: String,
     icon: IconName,
-    object: Option<ObjectRef>,
     target: Target,
     uses: String,
 }
@@ -66,7 +64,6 @@ impl Asset {
                 group: t!("editor.motions").into_owned(),
                 icon: IconName::Film,
                 uses: uses(&source.function_id),
-                object: Some(ObjectRef::new(K::Motion, &motion.selection.clip_id)),
                 target: Target::Motion(motion.selection),
             });
         }
@@ -76,7 +73,6 @@ impl Asset {
                 group: t!("editor.expressions").into_owned(),
                 icon: IconName::Shapes,
                 uses: String::new(),
-                object: Some(ObjectRef::new(K::Expression, &expression.id)),
                 target: Target::Expression(expression.id),
             });
         }
@@ -85,7 +81,6 @@ impl Asset {
                 name: item.name.clone(),
                 group: t!("timeline.definitions").into_owned(),
                 icon: IconName::GitBranch,
-                object: None,
                 target: Target::Definition(id.clone()),
                 uses: uses(id),
             });
@@ -96,8 +91,10 @@ impl Asset {
                     name: super::properties::physics::group_name(&physics, &rig.id).to_owned(),
                     group: t!("editor.physics").into_owned(),
                     icon: IconName::SlidersHorizontal,
-                    object: Some(ObjectRef::new(K::PhysicsGroup, &rig.id)),
-                    target: Target::Panel(PanelKind::AnimationPhysics),
+                    target: Target::Panel(
+                        PanelKind::AnimationPhysics,
+                        ObjectRef::new(K::PhysicsGroup, &rig.id),
+                    ),
                     uses: String::new(),
                 });
             }
@@ -113,8 +110,10 @@ impl Asset {
                     name,
                     group: t!("editor.pose").into_owned(),
                     icon: IconName::Layers,
-                    object: Some(ObjectRef::new(K::PoseGroup, &group.id)),
-                    target: Target::Panel(PanelKind::AnimationPose),
+                    target: Target::Panel(
+                        PanelKind::AnimationPose,
+                        ObjectRef::new(K::PoseGroup, &group.id),
+                    ),
                     uses: String::new(),
                 });
             }
@@ -164,7 +163,7 @@ impl Assets {
         })
     }
 
-    fn choose(&mut self, index: usize, open: bool, w: &mut Window, cx: &mut Context<Self>) {
+    fn open(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some((id, revision)) = self.catalog else {
             return;
         };
@@ -187,24 +186,15 @@ impl Assets {
             w.focus(&self.focus, cx);
             self.selected = Some(index);
             let mut panel = PanelKind::FunctionEditor;
-            let result = if !open {
-                let Some(object) = &item.object else {
-                    return;
-                };
-                panel = PanelKind::Properties;
-                o.editor.inspect_authoring_object(id, object.clone())
-            } else {
-                match &item.target {
-                    Target::Motion(m) => o.editor.select_motion(id, m.clone()),
-                    Target::Definition(key) => o.editor.open_function_definition(id, key),
-                    Target::Expression(key) => o.editor.open_expression(id, key),
-                    Target::Panel(kind) => {
-                        panel = *kind;
-                        o.editor.enter_setup(id).and_then(|_| {
-                            o.editor
-                                .inspect_authoring_object(id, item.object.clone().unwrap())
-                        })
-                    }
+            let result = match &item.target {
+                Target::Motion(m) => o.editor.select_motion(id, m.clone()),
+                Target::Definition(key) => o.editor.open_function_definition(id, key),
+                Target::Expression(key) => o.editor.open_expression(id, key),
+                Target::Panel(kind, object) => {
+                    panel = *kind;
+                    o.editor
+                        .enter_setup(id)
+                        .and_then(|_| o.editor.inspect_authoring_object(id, object.clone()))
                 }
             };
             if result.is_ok() {
@@ -280,6 +270,7 @@ impl Render for Assets {
             .id("workspace-assets")
             .test_support()
             .track_focus(&self.focus)
+            .bg(cx.theme().background)
             .size_full()
             .flex()
             .flex_col()
@@ -288,7 +279,7 @@ impl Render for Assets {
                 if event.keystroke.key == "enter"
                     && let Some(index) = this.selected
                 {
-                    this.choose(index, true, w, cx);
+                    this.open(index, w, cx);
                     cx.stop_propagation();
                 }
             }));
@@ -337,23 +328,10 @@ impl Render for Assets {
                             .child(div().min_w_0().flex_1().truncate().child(text))
                             .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
                             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
-                                if this.catalog == Some(catalog) {
-                                    this.choose(index, event.click_count() == 2, w, cx)
+                                if this.catalog == Some(catalog) && event.click_count() <= 1 {
+                                    this.open(index, w, cx)
                                 }
                             }))
-                            .child(
-                                compact::header_button(Button::new(("open-asset", index)))
-                                    .ghost()
-                                    .icon(IconName::FolderOpen)
-                                    .accessibility_label(t!("timeline.open_existing").into_owned())
-                                    .tooltip(t!("timeline.open_existing"))
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        cx.stop_propagation();
-                                        if this.catalog == Some(catalog) {
-                                            this.choose(index, true, w, cx);
-                                        }
-                                    })),
-                            )
                             .into_any_element()
                     })
                     .collect::<Vec<_>>()

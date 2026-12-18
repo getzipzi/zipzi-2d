@@ -122,14 +122,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 w.click("trace-frame", cx);
                 w.render_frame(cx);
                 assert!(w.try_find("trace-stages").is_some());
-                w.click("inspector-function-sources", cx);
-                w.render_frame(cx);
                 (index, h.view.read(cx).editor.animation().unwrap().time)
-            })?;
-            save(&h.capture()?, directory, "hair-sources.png")?;
-            h.cx.update_window(h.window, |_, w, cx| {
-                w.press("escape", cx);
-                w.render_frame(cx);
             })?;
             save(&h.capture()?, directory, "hair-stages.png")?;
             h.cx.update_window(h.window, |_, w, cx| {

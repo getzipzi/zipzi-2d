@@ -1150,7 +1150,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
                 .within(format!("parameter-value-{id}"))
                 .find_by_label(&label)
                 .value(),
-            Some("0.375")
+            Some("0.3")
         );
         window.click(format!("parameter-value-{id}"), cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {

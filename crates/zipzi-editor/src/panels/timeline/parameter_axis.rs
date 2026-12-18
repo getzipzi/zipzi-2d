@@ -1,11 +1,11 @@
 //! Modeling uses the same Timeline dock and the parameter panel's preview owner.
 //! Only the horizontal domain and key writer differ from a motion timeline.
 use super::*;
-use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
+use crate::ui::keyframe_mark::KeyframeMark;
 use gpui_kit::base::StyledExt as _;
 
 use zipzi_editor_core::{
-    EditorCommand, GridCellEdit, PanelKind, ParameterPreviewInput, ParameterTimeline,
+    EditorCommand, ObjectKind, ObjectRef, PanelKind, ParameterPreviewInput, ParameterTimeline,
 };
 
 impl EditorView {
@@ -44,13 +44,20 @@ pub(super) struct AxisDrag {
     bounds: Bounds<Pixels>,
 }
 
-impl FunctionEditor {
-    fn parameter_view(&self, cx: &App) -> Option<(DocumentId, ParameterTimeline)> {
-        let owner = self.owner.upgrade()?;
-        let e = &owner.read(cx).editor;
-        Some((e.active_id()?, e.document()?.parameter_timeline()?))
+fn select_grid(view: &ParameterTimeline, index: usize) -> EditorCommand {
+    let row = &view.rows[index];
+    if view
+        .rows
+        .iter()
+        .any(|other| other.mesh == row.mesh && other.binding != row.binding)
+    {
+        EditorCommand::OpenBinding(ObjectRef::new(ObjectKind::MeshBinding, &row.binding))
+    } else {
+        EditorCommand::SelectObject(row.mesh.clone())
     }
+}
 
+impl FunctionEditor {
     pub(super) fn character_channels(
         &self,
         channels: &mut Channels,
@@ -92,7 +99,7 @@ impl FunctionEditor {
             )
         };
         let show_grid = !view.rows.is_empty();
-        let mut bar = super::control_functions::grid_row(30.).child(
+        let mut bar = super::add::tool_group().child(
             div()
                 .id("function-input-readout")
                 .test_support()
@@ -145,13 +152,31 @@ impl FunctionEditor {
                 }),
             );
         }
-        let selection = view.selected.and_then(|i| view.rows.get(i));
+        let locks = self.owner.upgrade().and_then(|owner| {
+            owner
+                .read(cx)
+                .editor
+                .document()
+                .map(|doc| doc.object_state_index())
+        });
+        let locked = |n: usize| {
+            let row = &view.rows[n];
+            locks.as_ref().is_some_and(|index| {
+                index.is_locked(&row.mesh)
+                    || index.is_locked(&ObjectRef::new(ObjectKind::MeshBinding, &row.binding))
+            })
+        };
         if show_grid {
-            bar = bar.child(div().flex_1()).child(
-                compact::button(Button::new("grid-cell-key"))
+            bar = bar.child(
+                compact::header_button(Button::new("grid-cell-key"))
                     .label(format!("{}  K", t!("timeline.keyform")))
                     .tooltip(t!("timeline.cell_legend"))
-                    .disabled(selection.is_none() || view.linked_preview)
+                    .disabled(
+                        view.linked_preview
+                            || view
+                                .selected
+                                .is_none_or(|n| view.has_keyform(n) || locked(n)),
+                    )
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
         }
@@ -170,7 +195,9 @@ impl FunctionEditor {
         for n in 0..view.rows.len() {
             let row = &view.rows[n];
             channels.row(&row.label, ROW, || {
-                let selected = view.selected == Some(n) || selection.contains(&row.mesh);
+                let selected = view
+                    .selected
+                    .map_or_else(|| selection.contains(&row.mesh), |index| index == n);
                 let bg = if selected {
                     cx.theme().primary.opacity(0.16)
                 } else {
@@ -186,6 +213,40 @@ impl FunctionEditor {
                 let click = panel.clone();
                 let target = row.mesh.clone();
                 let samples = view.clone();
+                let stored = view.has_keyform(n);
+                let row_locked = locked(n);
+                let hint = if view.linked_preview {
+                    t!("timeline.keyform_linked_hint").into_owned()
+                } else if row_locked {
+                    t!("editor.object_locked").into_owned()
+                } else if stored {
+                    t!("editor.stored_keyform").into_owned()
+                } else {
+                    format!("{}  K", t!("parameter.add_keyform"))
+                };
+                let source = view.source();
+                let key_panel = panel.clone();
+                let owner = self.owner.clone();
+                let key = Button::new(SharedString::from(format!("axis-key-{}", row.binding)))
+                    .ghost()
+                    .xsmall()
+                    .size(compact::rem(compact::NUMBER_CONTROL))
+                    .p_0()
+                    .icon(KeyframeMark::from(Some(stored)).icon())
+                    .accessibility_label(hint.clone())
+                    .tooltip(hint)
+                    .disabled(stored || view.linked_preview || row_locked)
+                    .on_click(move |_, w, cx| {
+                        // Settle other controls before borrowing the timeline, since
+                        // input capture cancellation also visits this panel.
+                        if let Ok(true) = owner.update(cx, |o, cx| {
+                            o.editor.active_id() == Some(document)
+                                && o.prepare_property_inputs(document, w, cx)
+                        }) {
+                            let _ = key_panel
+                                .update(cx, |this, cx| this.insert_cell(Some((source, n)), w, cx));
+                        }
+                    });
                 let element = div()
                     .id(SharedString::from(format!("axis-row-{}", row.binding)))
                     .test_support()
@@ -202,9 +263,20 @@ impl FunctionEditor {
                             .w(width)
                             .max_w(relative(self.item_column_max_share()))
                             .pl_2()
+                            .pr_1()
                             .flex_shrink_0()
-                            .text_ellipsis()
-                            .child(row.label.clone()),
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(div().min_w_0().flex_1().truncate().child(row.label.clone()))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .child(key),
+                            ),
                     )
                     .child(
                         div().relative().overflow_hidden().flex_1().h_full().child(
@@ -282,7 +354,7 @@ impl FunctionEditor {
                                     }
                                     EditorCommand::SelectObjects(list)
                                 } else {
-                                    EditorCommand::SelectObject(target.clone())
+                                    select_grid(&samples, n)
                                 };
                                 let result =
                                     owner.editor.execute_for(document, select).and_then(|()| {
@@ -490,137 +562,69 @@ impl FunctionEditor {
     }
 
     pub(super) fn key_cell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((document, view)) = self.parameter_view(cx) else {
-            return;
-        };
-        let Some(plan) = view.selected.and_then(|i| view.cell(i)) else {
-            return;
-        };
-        if window.has_active_dialog(cx) {
-            return;
-        }
-        let owner = self.owner.clone();
-        let extra = plan.new_size() - plan.row().size;
-        if extra == 0 || plan.coordinates().len() == 1 {
-            _ = owner.update(cx, |o, cx| {
-                let result = if extra == 0 {
-                    Ok(())
-                } else {
-                    o.editor.write_grid_cell(document, &plan, None).map(|_| ())
-                };
-                if result.is_ok() {
-                    let owner = owner.clone();
-                    window.defer(cx, move |window, cx| {
-                        _ = owner.update(cx, |o, cx| {
-                            if o.editor.active_id() == Some(document) {
-                                o.show_panel(PanelKind::Properties, window, cx);
-                            }
-                        });
-                    });
-                }
-                o.complete_edit(result, cx);
-            });
-            return;
-        }
-        let before = plan
-            .row()
-            .axes
-            .iter()
-            .map(|a| a.samples.len().to_string())
-            .collect::<Vec<_>>()
-            .join(" × ");
-        let after = plan
-            .new_dimensions
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(" × ");
-        let title = format!(
-            "{} · {} → {}  (+{})",
-            t!("timeline.keyform"),
-            before,
-            after,
-            extra
-        );
-        let description = plan
-            .coordinates()
-            .iter()
-            .map(|c| {
-                let name = view
-                    .fixed_names
-                    .get(&c.parameter)
-                    .unwrap_or(&view.context.axis.name);
-                format!("{}{} = {}", if c.insert { "+ " } else { "" }, name, c.value)
-            })
-            .collect::<Vec<_>>()
-            .join("     ");
-        let description = format!("{}\n{}", plan.row().label, description);
-        let dialog = cx.new(|cx: &mut Context<CellDialog>| {
-            let mut state = FormDialogState::new(cx);
-            state.set_validation(true, true);
-            CellDialog {
-                description,
-                document,
-                owner,
-                plan,
-                state,
-            }
-        });
-        let initial_focus = dialog.read(cx).state.focus.clone();
-        form_dialog::open(
-            dialog,
-            FormDialogOptions {
-                title,
-                submit_label: t!("timeline.apply_change").into(),
-                initial_focus,
-                footer_id: "grid-cell-footer",
-                cancel_id: "grid-cell-cancel",
-                submit_id: "grid-cell-submit",
-            },
-            window,
-            cx,
-        );
+        self.insert_cell(None, window, cx);
     }
-}
 
-struct CellDialog {
-    owner: WeakEntity<EditorView>,
-    document: DocumentId,
-    description: String,
-    plan: GridCellEdit,
-    state: FormDialogState,
-}
-impl FormDialogView for CellDialog {
-    fn dialog(&self) -> &FormDialogState {
-        &self.state
-    }
-    fn dialog_mut(&mut self) -> &mut FormDialogState {
-        &mut self.state
-    }
-    fn error_message(e: &anyhow::Error) -> String {
-        e.to_string()
-    }
-    fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
-            o.editor.write_grid_cell(self.document, &self.plan, None)?;
-            o.redraw(cx);
-            Ok(())
-        })??;
-        Ok(())
-    }
-}
-impl Render for CellDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("grid-cell-dialog")
-            .test_support()
-            .track_focus(&self.state.focus)
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.description.clone())
-            .when_some(self.state.error.clone(), |v, e| {
-                v.child(div().text_color(cx.theme().red).child(e))
-            })
+    fn insert_cell(
+        &mut self,
+        clicked: Option<(zipzi_editor_core::ParameterTimelineSource, usize)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) || self.axis_drag.is_some() || self.interaction.is_some() {
+            return;
+        }
+        let Some(target) = self.target(cx) else {
+            return;
+        };
+        let document = target.document;
+        window.focus(&self.focus, cx);
+        let _ = self.owner.update(cx, |owner, cx| {
+            if owner.editor.edit_target() != zipzi_editor_core::EditTarget::Character {
+                return;
+            }
+            let Some(mut view) = owner.editor.document().and_then(|d| d.parameter_timeline())
+            else {
+                return;
+            };
+            if view.linked_preview {
+                return;
+            }
+            if let Some((source, index)) = clicked {
+                if view.source() != source || view.has_keyform(index) {
+                    return;
+                }
+                owner.editor.set_call_key_selection(target.binding, None);
+                if view.selected != Some(index) {
+                    if let Err(error) = owner
+                        .editor
+                        .execute_for(document, select_grid(&view, index))
+                    {
+                        owner.complete_edit(Err(error), cx);
+                        return;
+                    }
+                    // Selecting the row changes the revision captured by a cell edit.
+                    let Some(selected) =
+                        owner.editor.document().and_then(|d| d.parameter_timeline())
+                    else {
+                        return;
+                    };
+                    if selected.selected != Some(index) {
+                        return;
+                    }
+                    view = selected;
+                }
+            }
+            let Some(index) = view.selected else { return };
+            if view.has_keyform(index) {
+                return;
+            }
+            let Some(plan) = view.cell(index) else { return };
+            let result = owner
+                .editor
+                .write_grid_cell(document, &plan, None)
+                .map(|_| ());
+            owner.complete_edit(result, cx);
+        });
     }
 }

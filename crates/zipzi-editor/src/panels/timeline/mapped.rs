@@ -18,7 +18,7 @@ impl FunctionEditor {
         model: &DocumentState,
         view: &ParameterTimeline,
         at: &Address,
-        popover: WeakEntity<gpui_kit::component::popover::PopoverState>,
+        panel: WeakEntity<Self>,
     ) -> Option<AnyElement> {
         let choices = view.mapping_choices(model);
         if choices.is_empty() {
@@ -51,7 +51,7 @@ impl FunctionEditor {
                             let label = caption.clone();
                             let source = source.clone();
                             let timeline = view.clone();
-                            let popover = popover.clone();
+                            let panel = panel.clone();
                             let (at, host) = (at.clone(), host.clone());
                             m = m.item(
                                 PopupMenuItem::element(move |_, _| {
@@ -66,8 +66,10 @@ impl FunctionEditor {
                                             cx,
                                         );
                                     } else {
-                                        let _ =
-                                            popover.update(cx, |state, cx| state.dismiss(w, cx));
+                                        let _ = panel.update(cx, |this, cx| {
+                                            this.add_panel = None;
+                                            cx.notify();
+                                        });
                                         MappingDialog::open(
                                             host.clone(),
                                             at.clone(),

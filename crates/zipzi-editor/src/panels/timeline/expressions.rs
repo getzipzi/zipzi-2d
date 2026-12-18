@@ -468,7 +468,6 @@ impl FunctionEditor {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
                 let number = cx.new(|cx| {
                     SlideNumberInput::new(input.clone(), label.clone(), options, window, cx)
-                        .readout_format(axis::number)
                 });
                 let entry = object.clone();
                 let events =

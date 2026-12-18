@@ -2344,7 +2344,14 @@ fn parameter_number_changes_request_distinct_poses_without_editor_notifications(
             );
         });
         cx.run_until_parked();
-        h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
+        h.in_window(cx, |window, cx| {
+            window.draw(cx).clear(cx);
+            let row = window.within(format!("parameter-value-{parameter}"));
+            let surface = row.find("slide-number-surface");
+            let text = surface.value().unwrap();
+            assert_eq!(text.split_once('.').unwrap().1.len(), 1, "{text}");
+            assert_eq!(surface.bounds().center(), origin);
+        });
     }
     assert_eq!(
         notifications.get(),

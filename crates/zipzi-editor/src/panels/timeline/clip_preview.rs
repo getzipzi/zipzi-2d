@@ -2,6 +2,20 @@
 use super::*;
 use zipzi_contract::kernel_tasks::{ClipSelectionItem, ClipSelectionMode};
 
+const BUTTON_SIZE: f32 = 18.;
+
+fn column(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .h_full()
+        .w(compact::rem(2. * BUTTON_SIZE + 6.))
+        .border_r_1()
+        .border_color(cx.theme().border)
+}
+
 impl FunctionEditor {
     fn preview_button(
         &self,
@@ -22,11 +36,11 @@ impl FunctionEditor {
         }))
     }
 
-    pub(super) fn clip_buttons(
+    pub(super) fn clip_column(
         &self,
         id: String,
         name: &str,
-        items: Arc<[ClipSelectionItem]>,
+        items: Option<Arc<[ClipSelectionItem]>>,
         cx: &Context<Self>,
     ) -> Option<(Div, bool)> {
         let owner = self.owner.upgrade()?;
@@ -34,6 +48,10 @@ impl FunctionEditor {
         if !editor.can_preview_tracks() {
             return None;
         }
+        // Keep the tree origin stable even on rows without previewable tracks.
+        let Some(items) = items else {
+            return Some((column(cx), false));
+        };
         let target = self.target(cx)?;
         let filter = editor.animation()?.clip_filter();
         let selection = filter.map(|f| f.selection());
@@ -42,7 +60,7 @@ impl FunctionEditor {
             ClipSelectionMode::Only => count == 0,
             ClipSelectionMode::Exclude => count == items.len(),
         });
-        let mut controls = div().flex().flex_shrink_0().items_center();
+        let mut controls = column(cx);
         for (mode, key, label, hint) in [
             (
                 ClipSelectionMode::Only,
@@ -64,8 +82,8 @@ impl FunctionEditor {
                 active,
             )
             .when(!active, |button| button.ghost())
-            .w(compact::rem(18.))
-            .h(compact::rem(18.))
+            .w(compact::rem(BUTTON_SIZE))
+            .h(compact::rem(BUTTON_SIZE))
             .px_0()
             .label(label)
             .accessibility_label(hint.clone())

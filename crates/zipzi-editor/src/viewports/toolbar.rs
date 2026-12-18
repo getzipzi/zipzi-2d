@@ -303,18 +303,20 @@ impl RenderOnce for CanvasToolbar {
 
 /// The shared top-attached secondary toolbar, used by each editing context.
 pub(super) fn secondary_bar(id: &'static str, content: impl IntoElement, cx: &App) -> AnyElement {
+    let clearance = compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.);
     div()
         .absolute()
         .top_0()
-        .left(compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.))
+        .left(clearance)
         .right_0()
         .flex()
-        .justify_start()
+        .justify_center()
         .child(
             div()
                 .id(id)
                 .test_support()
                 .relative()
+                .flex_shrink_0()
                 .min_w_0()
                 .max_w_full()
                 .px(compact::rem(SECONDARY.end_padding()))
@@ -326,6 +328,8 @@ pub(super) fn secondary_bar(id: &'static str, content: impl IntoElement, cx: &Ap
                 .child(SECONDARY.background(cx))
                 .child(content),
         )
+        // Balance the primary toolbar, yielding this space first on narrow canvases.
+        .child(div().w(clearance).min_w_0())
         .into_any_element()
 }
 

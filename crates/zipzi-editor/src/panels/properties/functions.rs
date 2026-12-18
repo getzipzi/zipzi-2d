@@ -1,6 +1,6 @@
-//! Read the dependency list on demand, without sampling the program on every redraw.
+//! Frame tracing in Result mode and the bone rotation source picker.
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::DropdownMenu;
 use zipzi_animation::Participation;
 use zipzi_core::function::{SourceKind as S, SourceStatus};
 use zipzi_editor_core::{EditTarget, ObjectKind, PanelKind};
@@ -163,15 +163,12 @@ fn frozen<'a>(o: &'a EditorView, object: &ObjectRef) -> Option<(&'a FrozenTrace,
     Some((trace, stale))
 }
 
-fn can_open(row: &zipzi_editor_core::FunctionContribution, target: EditTarget) -> bool {
-    row.route.as_ref().map_or(
-        target != EditTarget::Character || row.input.is_some(),
-        |route| {
-            !matches!(route.source.status, SourceStatus::MissingOwner)
-                && (!matches!(route.source.kind, S::Shape | S::Control)
-                    || !route.source.inputs.is_empty())
-        },
-    )
+fn can_open(row: &zipzi_editor_core::FunctionContribution) -> bool {
+    row.route.as_ref().is_none_or(|route| {
+        !matches!(route.source.status, SourceStatus::MissingOwner)
+            && (!matches!(route.source.kind, S::Shape | S::Control)
+                || !route.source.inputs.is_empty())
+    })
 }
 
 fn jump(
@@ -326,7 +323,7 @@ pub(crate) fn trace_panel(
             let rows = trace.rows.clone();
             let position = trace.position;
             let key = if wide { "flow-stage" } else { "trace-stage" };
-            let enabled = !stale && can_open(row, EditTarget::Result);
+            let enabled = !stale && can_open(row);
             cards = cards.child(
                 div()
                     .id(SharedString::from(format!("{key}-{i}")))
@@ -378,33 +375,48 @@ impl PropertiesPanel {
     ) -> Option<AnyElement> {
         let editor = &state.editor;
 
-        let token = editor.inspection_context_token()?;
-        let doc = editor.active_id()?;
-        let target = editor.edit_target();
         use ObjectKind as K;
-        match target {
-            EditTarget::Unavailable | EditTarget::SetupWeights => return None,
-            _ if matches!(
-                object.kind,
-                K::Mesh
-                    | K::Slot
-                    | K::Part
-                    | K::Parameter
-                    | K::MeshBinding
-                    | K::Expression
-                    | K::ExpressionEntry
-                    | K::ModelParameterGroup
-                    | K::ModelParameterMember
-                    | K::PhysicsGroup
-                    | K::PhysicsInput
-                    | K::PhysicsOutput
-                    | K::PhysicsNode
-                    | K::PoseEntry
-                    | K::PoseLink
-            ) => {}
-            EditTarget::Result if matches!(object.kind, K::Bone | K::RigConstraint) => {}
-            EditTarget::Setup | EditTarget::Character if object.kind == K::Bone => {}
-            EditTarget::Motion | EditTarget::Result => {
+        match editor.edit_target() {
+            EditTarget::Setup | EditTarget::Character if object.kind == K::Bone => {
+                let bone = object.id.clone();
+                let owner = self.owner.clone();
+                return Some(
+                    compact::header_button(Button::new("bone-rotation-sources"))
+                        .label(format!("{} · °", t!("timeline.property_source")))
+                        .dropdown_menu(move |m, w, cx| {
+                            crate::panels::timeline::source_picker::rotation(
+                                m,
+                                owner.clone(),
+                                &bone,
+                                w,
+                                cx,
+                            )
+                        })
+                        .into_any_element(),
+                );
+            }
+            EditTarget::Result
+                if matches!(
+                    object.kind,
+                    K::Bone
+                        | K::RigConstraint
+                        | K::Mesh
+                        | K::Slot
+                        | K::Part
+                        | K::Parameter
+                        | K::MeshBinding
+                        | K::Expression
+                        | K::ExpressionEntry
+                        | K::ModelParameterGroup
+                        | K::ModelParameterMember
+                        | K::PhysicsGroup
+                        | K::PhysicsInput
+                        | K::PhysicsOutput
+                        | K::PhysicsNode
+                        | K::PoseEntry
+                        | K::PoseLink
+                ) => {}
+            EditTarget::Result => {
                 let p = editor.timeline_projection()?;
                 if !p.channels.iter().any(|c| {
                     c.id.object().as_ref() == Some(object) && p.call_field_source(&c.id).is_some()
@@ -414,85 +426,6 @@ impl PropertiesPanel {
             }
             _ => return None,
         }
-        let object = object.clone();
-        let owner = self.owner.clone();
-        let rotation = (object.kind == K::Bone
-            && matches!(target, EditTarget::Setup | EditTarget::Character))
-        .then(|| {
-            let (bone, owner) = (object.id.clone(), owner.clone());
-            compact::header_button(Button::new("bone-rotation-sources"))
-                .label(format!("{} · °", t!("timeline.property_source")))
-                .dropdown_menu(move |m, w, cx| {
-                    crate::panels::timeline::source_picker::rotation(m, owner.clone(), &bone, w, cx)
-                })
-        });
-        let trace = trace_panel(state, owner.clone(), &object, false);
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .flex_shrink_0()
-                .child(
-                    compact::header_button(Button::new("inspector-function-sources"))
-                        .label(t!("timeline.dependencies"))
-                        .dropdown_menu(move |m, _, cx| {
-                            let mut menu = compact::menu(m);
-                            let Some(host) = owner.upgrade() else {
-                                return menu;
-                            };
-                            let e = &host.read(cx).editor;
-                            if e.inspection_context_token() != Some(token) {
-                                return menu;
-                            }
-                            let rows = match frozen(host.read(cx), &object)
-                                .filter(|(_, stale)| !*stale)
-                                .map_or_else(
-                                    || e.function_contributions(&object),
-                                    |(trace, _)| Ok(trace.rows.to_vec()),
-                                ) {
-                                Ok(rows) => rows,
-                                Err(err) => {
-                                    return menu
-                                        .item(PopupMenuItem::new(err.to_string()).disabled(true));
-                                }
-                            };
-                            if rows.is_empty() {
-                                return menu.item(
-                                    PopupMenuItem::new(t!("timeline.no_dependencies").into_owned())
-                                        .disabled(true),
-                                );
-                            }
-                            if target == EditTarget::Result {
-                                menu = menu.item(
-                                    PopupMenuItem::new(t!("timeline.open_source").into_owned())
-                                        .disabled(true),
-                                );
-                            }
-                            for (i, row) in rows.into_iter().enumerate() {
-                                let label = source_label(&row);
-                                let owner = owner.clone();
-                                let id = SharedString::from(format!("function-source-{i}"));
-                                menu = menu.item(
-                                    PopupMenuItem::element(move |_, _| {
-                                        div().id(id.clone()).test_support().child(label.clone())
-                                    })
-                                    .disabled(!can_open(&row, target))
-                                    .on_click(
-                                        move |_, w, cx| {
-                                            let _ = owner.update(cx, |o, cx| {
-                                                jump(o, token, doc, &row, w, cx)
-                                            });
-                                        },
-                                    ),
-                                );
-                            }
-                            menu
-                        }),
-                )
-                .children(rotation)
-                .children(trace)
-                .into_any_element(),
-        )
+        trace_panel(state, self.owner.clone(), object, false)
     }
 }

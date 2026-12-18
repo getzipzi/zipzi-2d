@@ -310,7 +310,7 @@ impl FunctionEditor {
                 }
                 menu
             });
-        grid_row(30.).gap_1().child(add).child(op)
+        super::add::tool_group().child(add).child(op)
     }
 }
 

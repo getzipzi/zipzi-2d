@@ -276,6 +276,10 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
                 });
                 assert!(raw > previous);
                 window.render_frame(cx);
+                let field = window.within(format!("timeline-number-RowValue({row:?})"));
+                let surface = field.find("slide-number-surface");
+                assert_eq!(surface.bounds().center(), origin);
+                assert_eq!(surface.value().unwrap().split_once('.').unwrap().1.len(), 1);
                 let shown = timeline.read(cx).row_display_value(&row, cx);
                 assert!(
                     (shown - f64::from(raw)).abs() < 1e-4,
@@ -452,6 +456,10 @@ fn function_editor_expression_drag(cx: &mut TestAppContext) {
                     assert!((presented - value).abs() < 1e-5);
                 });
                 window.render_frame(cx);
+                let field = window.within(format!("timeline-expression-value-{entry}"));
+                let surface = field.find("slide-number-surface");
+                assert_eq!(surface.bounds().center(), origin);
+                assert_eq!(surface.value(), Some("0.3"));
                 assert!((control.read(cx).benchmark_value() - f64::from(value)).abs() < 1e-5);
             });
         }

@@ -6,6 +6,7 @@ impl FunctionEditor {
     pub(super) fn header_tools(
         &mut self,
         layout: Option<transport::Layout>,
+        add: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -86,7 +87,7 @@ impl FunctionEditor {
             }
         }
         let numeric = layout.is_none();
-        let compact_header = layout.is_some_and(|l| !l.modes);
+        let compact_header = layout.map_or(self.header_compact, |l| !l.modes);
         let mut view_buttons = Vec::new();
         for (id, icon, label, selected, enabled) in &actions {
             if (numeric && *id != "timeline-fit")
@@ -119,7 +120,6 @@ impl FunctionEditor {
             .flex_shrink_0()
             .items_center()
             .gap(compact::rem(4.))
-            .px(compact::rem(3.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let curves_label = t!("timeline.curves");
         let curves_button =
@@ -183,7 +183,7 @@ impl FunctionEditor {
         };
         let hide_flow = layout.is_some_and(|l| !l.looping);
         let curve_tools = curve_tools.when(!hide_flow, |d| {
-            d.child(self.flow_button(layout.is_some_and(|l| !l.captions), cx))
+            d.child(self.flow_button(layout.map_or(self.header_compact, |l| !l.captions), cx))
         });
         let mut right = div()
             .flex()
@@ -191,14 +191,6 @@ impl FunctionEditor {
             .items_center()
             .gap(compact::rem(4.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        if !view_buttons.is_empty() {
-            right = right.child(compact::group(
-                "timeline-view-tools",
-                t!("timeline.view_group"),
-                Axis::Horizontal,
-                view_buttons,
-            ));
-        }
         if let Some(layout) = layout {
             let context = owner.read(cx).editor.editing_context_token();
             let speed = owner.read(cx).editor.animation().map(|a| a.playback_speed);
@@ -336,8 +328,19 @@ impl FunctionEditor {
                 cx,
             ));
         }
+        if !view_buttons.is_empty() {
+            right = right.child(compact::group(
+                "timeline-view-tools",
+                t!("timeline.view_group"),
+                Axis::Horizontal,
+                view_buttons,
+            ));
+        }
         (
-            curve_tools.into_any_element(),
+            super::add::tool_group()
+                .child(curve_tools)
+                .children(add)
+                .into_any_element(),
             Some(right.into_any_element()),
         )
     }
@@ -480,11 +483,22 @@ impl FunctionEditor {
             .flex()
             .items_center()
             .gap_1()
-            .pl(compact::rem(6. + row.depth as f32 * 12.))
             .pr_1()
             .border_b_1()
             .border_color(cx.theme().border.opacity(0.4))
             .when(selected, |e| e.bg(cx.theme().primary.opacity(0.18)));
+        let indent = row.depth as f32 * 12.;
+        let preview = self.clip_column(
+            format!("{id:?}"),
+            &name,
+            projection.preview_items(&row.id).cloned(),
+            cx,
+        );
+        let muted = preview.as_ref().is_some_and(|(_, excluded)| *excluded);
+        element = match preview {
+            Some((column, _)) => element.child(column.mr(compact::rem(indent))),
+            None => element.pl(compact::rem(6. + indent)),
+        };
         if group {
             let id = row.id.clone();
             element = element.child(
@@ -510,14 +524,6 @@ impl FunctionEditor {
                         }
                     })),
             );
-        }
-        let mut muted = false;
-        if let Some(items) = projection.preview_items(&row.id)
-            && let Some((buttons, excluded)) =
-                self.clip_buttons(format!("{id:?}"), &name, items.clone(), cx)
-        {
-            element = element.child(buttons);
-            muted = excluded;
         }
         let label = div()
             .when(muted, |label| label.opacity(0.45))

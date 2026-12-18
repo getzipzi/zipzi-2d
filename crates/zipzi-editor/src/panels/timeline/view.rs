@@ -37,6 +37,10 @@ impl FunctionEditor {
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && this.dismiss_add(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "k"
                     && event.keystroke.modifiers == Modifiers::default()
                     && this.focus.is_focused(window)
@@ -92,6 +96,10 @@ impl FunctionEditor {
                         return;
                     }
                     use zipzi_editor_core::CommandId::{CancelProperty, CommitProperty};
+                    if action.id == CancelProperty && this.dismiss_add(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if matches!(action.id, CommitProperty | CancelProperty)
                         && (this.finish_focused_sample(action.id == CommitProperty, window, cx)
                             || this.finish_focused_expression_input(
@@ -134,7 +142,9 @@ impl FunctionEditor {
             )
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
-                    if this.allowed(window, cx) && (this.interaction.is_some()) {
+                    if this.dismiss_add(window, cx) {
+                        cx.stop_propagation();
+                    } else if this.allowed(window, cx) && this.interaction.is_some() {
                         this.cancel(window, cx);
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
@@ -219,6 +229,7 @@ impl FunctionEditor {
     fn editing_tools(
         &mut self,
         add: Option<AnyElement>,
+        primary: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -232,11 +243,20 @@ impl FunctionEditor {
             .h_full();
         if let Some(host) = self.owner.upgrade() {
             if self.numeric(cx) {
-                let (modes, tools) = self.header_tools(None, window, cx);
+                let (modes, tools) = self.header_tools(None, add, window, cx);
                 return Some(
-                    row.overflow_x_scroll()
+                    row.gap(compact::rem(4.))
                         .child(modes)
-                        .children(add)
+                        .child(
+                            div()
+                                .id("function-primary-actions")
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .overflow_x_scroll()
+                                .children(primary),
+                        )
                         .children(tools)
                         .into_any_element(),
                 );
@@ -379,15 +399,15 @@ impl Render for FunctionEditor {
         );
         self.sync(window, cx);
         let toolbar = div()
-            .bg(compact::workspace(cx))
+            .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
             .flex()
             .items_center()
             .flex_shrink_0()
             .w_full()
-            .h(compact::rem(34.))
-            .px_1();
+            .h(compact::rem(compact::DOCK_HEADER))
+            .px(compact::header_padding(cx));
         use zipzi_editor_core::FunctionChannels;
         let editor = &owner.read(cx).editor;
         if self
@@ -399,7 +419,14 @@ impl Render for FunctionEditor {
         }
         let link = self.link_preview(cx);
         let outputs = self.output_preview(cx);
-        let tracks = self.track_choices(owner.read(cx), cx);
+        if self.view.connections
+            || self
+                .add_panel
+                .as_ref()
+                .is_some_and(|panel| !panel.address.valid(owner.read(cx)))
+        {
+            self.add_panel = None;
+        }
         let Some(active) = editor.function_projection() else {
             self.view.connections = false;
             self.axis = None;
@@ -413,7 +440,7 @@ impl Render for FunctionEditor {
                 _ => t!("timeline.empty"),
             };
             let target = editor.edit_target();
-            let controls = self.editing_tools(None, window, cx);
+            let controls = self.editing_tools(None, None, window, cx);
             return panel
                 .when_some(controls, |panel, controls| {
                     panel.child(toolbar.child(controls))
@@ -427,7 +454,6 @@ impl Render for FunctionEditor {
         let time = active.cursor;
         if self.view.connections {
             self.link_form = None;
-            self.track_picker = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
             self.channel_height = 0.;
@@ -525,31 +551,27 @@ impl Render for FunctionEditor {
         let mut state = self.view.clone();
         state.scroll = (scroll - channels.height).max(0.) as f64;
         let visible = (channels.height - scroll).max(0.);
-        let mut toolbar = toolbar.children(self.editing_tools(channels.add, window, cx));
         let mut tools = channels.tools.into_iter();
-        if !self.header_compact
-            && let Some(tool) = tools.next()
-        {
-            toolbar = toolbar.child(
-                div()
-                    .id("function-primary-actions")
-                    .flex()
-                    .max_w(relative(0.6))
-                    .overflow_x_scroll()
-                    .child(tool),
-            );
-        }
+        let primary = if self.header_compact {
+            None
+        } else {
+            tools.next()
+        };
+        let toolbar = toolbar.children(self.editing_tools(channels.add, primary, window, cx));
         panel = panel
             .child(toolbar)
+            .children(self.add_strip(channels.add_actions, cx))
             .children(self.source_bar(channels.context, cx))
             .children(link)
             .children(outputs)
-            .children(self.call_form.clone())
-            .children(tracks);
+            .children(self.call_form.clone());
         if tools.len() > 0 {
             panel = panel.child(
                 div()
                     .id("function-actions")
+                    .gap(compact::rem(4.))
+                    .px(compact::header_padding(cx))
+                    .h(compact::rem(compact::DOCK_HEADER))
                     .test_support()
                     .flex()
                     .items_center()

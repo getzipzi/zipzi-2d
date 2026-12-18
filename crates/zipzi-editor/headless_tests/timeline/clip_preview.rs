@@ -38,6 +38,15 @@ fn clip_preview_buttons_compare_restore_and_switch_motion(cx: &mut TestAppContex
         let original = sample(cx);
         assert_ne!(original, parameter.default_value);
         w.render_frame(cx);
+        for key in ["solo", "mute"] {
+            assert_eq!(
+                w.find(format!("timeline-{key}-Parameters"))
+                    .bounds()
+                    .origin
+                    .x,
+                w.find(format!("timeline-{key}-{row:?}")).bounds().origin.x,
+            );
+        }
         w.click(format!("timeline-mute-{row:?}"), cx);
         w.render_frame(cx);
         assert_eq!(sample(cx), parameter.default_value);

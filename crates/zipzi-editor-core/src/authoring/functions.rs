@@ -265,7 +265,6 @@ impl Document {
     /// write. Sampling a definition never enables the interactive player.
     pub fn plan_interactive_preset(
         &self,
-        breath_targets: Option<Vec<String>>,
         breath: Option<zipzi_core::function::BreathDef>,
         blink: Option<zipzi_core::function::AutoEyeBlinkDef>,
     ) -> Result<EditPreview<FunctionTarget>> {
@@ -275,7 +274,6 @@ impl Document {
             "Finish the active edit before changing preview settings"
         );
         let mut state = self.model().editor_state().clone();
-        state.breath_preview_parameters = breath_targets;
         state.breath_preset = breath;
         state.blink_timing = blink;
         Ok(EditPreview::prepare(
@@ -285,7 +283,7 @@ impl Document {
             |commands| {
                 commands
                     .replace_editor_state(state)
-                    .map(|_| FunctionTarget(self.tabs.generation, None, false))
+                    .map(|_| FunctionTarget(self.tabs.generation, None, true))
             },
         )?)
     }

@@ -238,7 +238,7 @@ impl FunctionEditor {
             Axis::Horizontal,
             transport,
         );
-        let (curve_tools, view_tools) = self.header_tools(Some(layout), window, cx);
+        let (curve_tools, view_tools) = self.header_tools(Some(layout), add, window, cx);
         if self.time_hint.read(cx).as_ref() != time_hint {
             self.time_hint.update(cx, |hint, cx| {
                 *hint = time_hint.into();
@@ -276,7 +276,7 @@ impl FunctionEditor {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(compact::rem(6.))
+            .gap(compact::rem(4.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(transport)
             .child(time_display);
@@ -286,7 +286,7 @@ impl FunctionEditor {
             .flex()
             .items_center()
             .justify_end()
-            .gap(compact::rem(6.))
+            .gap(compact::rem(4.))
             .when_some(self.error.clone(), |status, error| {
                 status.child(
                     div()
@@ -331,7 +331,7 @@ impl FunctionEditor {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(compact::rem(6.))
+            .gap(compact::rem(4.))
             .px_0()
             .child(
                 div()
@@ -339,9 +339,7 @@ impl FunctionEditor {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(compact::rem(6.))
-                    .child(curve_tools)
-                    .children(add),
+                    .child(curve_tools),
             )
             .child(center)
             .child(right)

@@ -302,14 +302,13 @@ impl ParametersPanel {
                 .default_value(format_value(parameter.value))
         });
         let number_input = cx.new(|cx| {
-            let number = SlideNumberInput::new(
+            SlideNumberInput::new(
                 input.clone(),
                 parameter.name.clone(),
                 slide_number_options(&parameter, parameter.value, false),
                 window,
                 cx,
-            );
-            number.readout_format(|v| format_value(v as f32))
+            )
         });
         let isolated = self.owner.upgrade().is_some_and(|h| {
             h.read(cx)

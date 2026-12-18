@@ -122,6 +122,11 @@ impl ParameterTimeline {
     pub fn source(&self) -> ParameterTimelineSource {
         self.source
     }
+    /// A horizontal sample alone is not a stored shape on an interpolated slice.
+    pub fn has_keyform(&self, row: usize) -> bool {
+        self.samples[row].iter().all(Option::is_some)
+    }
+
     pub fn interpolated_slice(&self, row: usize) -> bool {
         self.samples[row]
             .iter()
@@ -373,10 +378,17 @@ impl Document {
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| self.context().selection.as_ref() == Some(&r.mesh));
-            matches
-                .next()
-                .filter(|_| matches.next().is_none())
-                .map(|(i, _)| i)
+            match (matches.next(), matches.next()) {
+                (Some((i, _)), None) => Some(i),
+                (Some(_), Some(_)) => self.context().active_binding.as_ref().and_then(|binding| {
+                    rows.iter().position(|row| {
+                        binding.kind == ObjectKind::MeshBinding
+                            && row.binding == binding.id
+                            && Some(&row.mesh) == self.context().selection.as_ref()
+                    })
+                }),
+                _ => None,
+            }
         } else {
             None
         };

@@ -337,9 +337,19 @@ impl FunctionEditor {
                     .h_full()
                     .flex_shrink_0()
                     .pr_1()
-                    .when(!active, |d| d.border_r_1().border_color(cx.theme().border))
+                    .relative()
+                    .border_r_1()
+                    .border_color(cx.theme().border)
                     .when(active, |d| {
-                        d.bg(ink.opacity(0.11)).border_b_2().border_color(ink)
+                        d.bg(ink.opacity(0.11)).border_color(ink.opacity(0.)).child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(2.))
+                                .bg(ink),
+                        )
                     })
                     .when(!active, |d| d.hover(move |s| s.bg(hover)))
                     .child(
@@ -368,9 +378,7 @@ impl FunctionEditor {
                                 div()
                                     .max_w(compact::rem(148.))
                                     .truncate()
-                                    .when(active, |d| {
-                                        d.font_semibold().text_color(cx.theme().foreground)
-                                    })
+                                    .when(active, |d| d.text_color(cx.theme().foreground))
                                     .child(tab.name),
                             )
                             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

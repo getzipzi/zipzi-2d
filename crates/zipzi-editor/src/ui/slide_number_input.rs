@@ -769,11 +769,14 @@ impl Render for SlideNumberInput {
                 element.child(
                     div()
                         .id("slide-number-surface")
+                        .test_support()
                         .absolute()
                         .inset_0()
                         // The caller controls drag formatting separately from precision.
                         .when(sliding, |surface| {
+                            let text = SharedString::from(self.sliding_text(self.options.value));
                             surface
+                                .aria_value(text.clone())
                                 .bg(theme.input_background())
                                 .rounded(compact::rem(compact::RADIUS))
                                 .border_1()
@@ -786,7 +789,7 @@ impl Render for SlideNumberInput {
                                 .font_family(".AppleSystemUIFontMonospaced")
                                 .text_color(theme.foreground)
                                 .overflow_hidden()
-                                .child(self.sliding_text(self.options.value))
+                                .child(text)
                                 .when_some(self.suffix.clone(), |surface, suffix| {
                                     surface.gap(px(4.)).pr(px(8.)).child(suffix)
                                 })

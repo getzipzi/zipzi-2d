@@ -41,7 +41,6 @@ impl FunctionEditor {
         model: &DocumentState,
         address: &Address,
         panel: WeakEntity<Self>,
-        popover: WeakEntity<gpui_kit::component::popover::PopoverState>,
     ) -> AnyElement {
         let host = self.owner.clone();
         let at = address.clone();
@@ -67,7 +66,6 @@ impl FunctionEditor {
                     };
                     let (host, at, id, p) = (host.clone(), at.clone(), id.clone(), p.clone());
                     let panel = panel.clone();
-                    let popover = popover.clone();
                     menu = menu.submenu(p.name.clone(), window, cx, move |menu, _, _| {
                         let mut menu = compact::menu(menu);
                         let range = p.maximum - p.minimum;
@@ -102,7 +100,6 @@ impl FunctionEditor {
                             );
                         }
                         let (panel, at, id, p) = (panel.clone(), at.clone(), id.clone(), p.clone());
-                        let popover = popover.clone();
                         let key = SharedString::from(format!("control-custom-{id}"));
                         menu.item(
                             PopupMenuItem::element(move |_, _| {
@@ -112,8 +109,8 @@ impl FunctionEditor {
                                     .child(t!("timeline.custom_curve"))
                             })
                             .on_click(move |_, w, cx| {
-                                let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
                                 let _ = panel.update(cx, |this, cx| {
+                                    this.add_panel = None;
                                     this.create_link_form(
                                         at.clone(),
                                         id.clone(),

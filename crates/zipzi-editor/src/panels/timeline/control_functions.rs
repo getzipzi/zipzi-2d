@@ -30,29 +30,18 @@ pub(super) fn grid_row(height: f32) -> Div {
 impl FunctionEditor {
     fn parameter_actions(
         &self,
-        panel: WeakEntity<Self>,
-        cx: &Context<gpui_kit::component::popover::PopoverState>,
+        model: &zipzi_core::state::DocumentState,
+        view: &ParameterTimeline,
+        address: &Address,
+        cx: &Context<Self>,
     ) -> Option<Div> {
         let owner = self.owner.upgrade()?;
-        let editor = &owner.read(cx).editor;
-        let doc = editor.document()?;
-        let model = doc.skeletal_document();
-        let view = &doc.parameter_timeline()?;
-        let selection = editor.workspace_selection();
+        let selection = owner.read(cx).editor.workspace_selection();
         let axis = &view.context.axis;
         let Domain::Control(domain) = axis.domain else {
             return None;
         };
-        let address = Address {
-            parameter_source: Some(view.source()),
-            target: editor.inspection_context_token()?,
-            document: editor.active_id()?,
-            view: view.context.clone().into(),
-            at: view.cursor,
-            revision: model.content_id(),
-        };
-        let mut bar = div().flex().flex_col().gap_1().min_w(compact::rem(176.));
-        let popover = cx.weak_entity();
+        let mut bar = super::add::tool_group();
         let create = self.owner.clone();
         let create_address = address.clone();
         let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
@@ -60,11 +49,9 @@ impl FunctionEditor {
         let default_name = format!("{} · {}", axis.name, t!("timeline.parameter_function"));
         bar = bar.child(
             compact::button(Button::new("function-control-create"))
-                .primary()
                 .icon(IconName::Plus)
                 .label(t!("timeline.call_control"))
                 .on_click(move |_, w, cx| {
-                    let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
                     let port = create_input.clone();
                     confirm_batch(
                         create.clone(),
@@ -97,7 +84,7 @@ impl FunctionEditor {
                     )
                 }),
         );
-        bar = bar.child(self.link_controls(&model, &address, panel, cx.weak_entity()));
+        bar = bar.child(self.link_controls(model, address, cx.weak_entity()));
         let targets = view
             .rows
             .iter()
@@ -126,7 +113,6 @@ impl FunctionEditor {
         );
         let host = self.owner.clone();
         let extract = address.clone();
-        let popover = cx.weak_entity();
         if !bindings.is_empty() {
             let default_name = targets[0].label.clone();
             bar = bar.child(
@@ -138,7 +124,6 @@ impl FunctionEditor {
                     ))
                     .tooltip(t!("timeline.call_multiple"))
                     .on_click(move |_, w, cx| {
-                        let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
                         let selected = bindings.clone();
                         confirm(
                             host.clone(),
@@ -160,10 +145,10 @@ impl FunctionEditor {
                     }),
             );
         }
-        if let Some(add) = self.mapping_menu(&model, view, &address, cx.weak_entity()) {
+        if let Some(add) = self.mapping_menu(model, view, address, cx.weak_entity()) {
             bar = bar.child(add);
         }
-        bar = bar.children(self.template_menu(&model, &address, true));
+        bar = bar.children(self.template_menu(model, address, true));
 
         Some(bar)
     }
@@ -191,27 +176,15 @@ impl FunctionEditor {
         self.delta_links(channels, &model, &address);
         self.constraint_rows(channels, &model, &address, cx);
         let axis_id = axis.id.clone();
-        if !channels.inspector && !view.linked_preview {
-            let panel = cx.weak_entity();
-            channels.add = Some(
-                super::super::toolbar::PanelToolbarPopover::new(
-                    "axis-add-popover",
-                    Button::new("axis-add")
-                        .primary()
-                        .icon(IconName::Plus)
-                        .label(t!("timeline.add_content")),
-                )
-                .content(move |_, _, cx| {
-                    let actions = panel
-                        .upgrade()
-                        .and_then(|panel| panel.read(cx).parameter_actions(panel.downgrade(), cx));
-                    div().flex().flex_col().gap_1().children(actions)
-                })
-                .into_any_element(),
-            );
+        if !channels.inspector {
+            channels.add = Some(self.add_button(&address, !view.linked_preview, cx));
+            if self.add_panel.is_some() && !view.linked_preview {
+                channels.add_actions = self
+                    .parameter_actions(&model, view, &address, cx)
+                    .map(|bar| bar.into_any_element());
+            }
         }
         let Some(program) = model.function_program() else {
-            self.auto_drive_row(channels, &model, &address);
             return Some(());
         };
         let graph = program.graph();
@@ -432,7 +405,6 @@ impl FunctionEditor {
             channels.properties(&call.id, &template.name, label, header);
             add_mapping_rows(channels, cx);
         }
-        self.auto_drive_row(channels, &model, &address);
         Some(())
     }
 }

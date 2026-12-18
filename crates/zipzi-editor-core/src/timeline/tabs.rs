@@ -147,7 +147,8 @@ impl FunctionTabs {
 
     pub(crate) fn activate_character(&mut self, axis: &str, name: &str) {
         self.activate(Tab {
-            definition: CHARACTER_INSTANCE.into(),
+            // Each axis has its own tab but edits the same character instance.
+            definition: format!("parameter/{axis}"),
             name: name.to_owned(),
             show_parent: false,
             source: Source::Character(axis.into()),
