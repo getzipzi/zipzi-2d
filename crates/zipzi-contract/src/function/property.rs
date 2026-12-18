@@ -13,6 +13,9 @@ pub enum PropertyKey {
         mesh: String,
         channel: MeshAppearanceChannel,
     },
+    MeshOrder {
+        mesh: String,
+    },
     MeshGeometry {
         mesh: String,
     },
@@ -41,7 +44,9 @@ impl PropertyKey {
     pub fn object(&self) -> Option<&str> {
         Some(match self {
             Self::Parameter { parameter } => parameter,
-            Self::MeshAppearance { mesh, .. } | Self::MeshGeometry { mesh } => mesh,
+            Self::MeshAppearance { mesh, .. }
+            | Self::MeshGeometry { mesh }
+            | Self::MeshOrder { mesh } => mesh,
             Self::Bone { bone, .. } => bone,
             Self::SlotColor { slot, .. } => slot,
             Self::Constraint { constraint, .. } => constraint,
@@ -56,6 +61,7 @@ impl Target {
     pub fn property_key(&self) -> Option<PropertyKey> {
         use PropertyKey as K;
         Some(match self {
+            Self::Property { key, .. } => key.clone(),
             Self::Control { input_id, .. }
             | Self::Motion {
                 channel:
@@ -113,7 +119,7 @@ impl Target {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Contribution {
     Absolute,

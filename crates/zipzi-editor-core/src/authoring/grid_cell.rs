@@ -25,6 +25,38 @@ impl GridCellEdit {
             commands.edit_function(edit)?;
             return Ok(());
         }
+        if let Kind::Column(channel) = self.row.kind {
+            use zipzi_core::function::FunctionEdit as E;
+            ensure!(!self.row.extracted, "Choose a private table");
+            let mut edits = self
+                .coordinates
+                .iter()
+                .filter_map(|c| c.insertion())
+                .map(|operation| E::EditColumnLayout {
+                    application: id.clone(),
+                    operation,
+                })
+                .collect::<Vec<_>>();
+            if let Some(value) = opacity {
+                ensure!(
+                    channel == Some(zipzi_core::document::MeshAppearanceChannel::Opacity),
+                    "Select Opacity"
+                );
+                edits.push(E::SetColumnScalar {
+                    application: id.clone(),
+                    samples: self
+                        .coordinates
+                        .iter()
+                        .map(|c| (c.axis.clone(), c.sample.clone()))
+                        .collect(),
+                    value,
+                });
+            }
+            if !edits.is_empty() {
+                commands.edit_function_batch(edits)?;
+            }
+            return Ok(());
+        }
         if let Kind::Appearance(_) = self.row.kind {
             ensure!(
                 opacity.is_none() && !self.row.extracted,
@@ -96,14 +128,25 @@ impl GridCellEdit {
             "Grid source changed"
         );
         if let Some(value) = opacity {
-            let binding = candidate
-                .binding(id)
-                .ok_or_else(|| anyhow::anyhow!("Only mesh shapes have opacity"))?;
-            let mut form = binding.keyforms[source.slot.unwrap()].clone();
-            if form.appearance.opacity != value {
-                form.appearance.opacity = value;
-                commands.set_mesh_keyform(id, form)?;
-            }
+            let member = self
+                .row
+                .members
+                .iter()
+                .find(|m| {
+                    matches!(
+                        m.property,
+                        zipzi_core::function::PropertyKey::MeshAppearance {
+                            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                            ..
+                        }
+                    )
+                })
+                .ok_or_else(|| anyhow::anyhow!("Choose the independent opacity table"))?;
+            commands.edit_function(zipzi_core::function::FunctionEdit::SetColumnScalar {
+                application: member.application.clone(),
+                samples,
+                value,
+            })?;
         }
         Ok(())
     }
@@ -183,6 +226,17 @@ impl Document {
                             id: id.clone(),
                             key: row.sample.clone(),
                         })?;
+                        continue;
+                    }
+                    if matches!(kind, crate::ParameterGridKind::Column(_)) {
+                        commands.edit_function(
+                            zipzi_core::function::FunctionEdit::EditColumnLayout {
+                                application: id.clone(),
+                                operation: zipzi_core::document::GridOperation::DeleteSample {
+                                    sample_id: row.sample.clone(),
+                                },
+                            },
+                        )?;
                         continue;
                     }
                     if matches!(kind, crate::ParameterGridKind::Appearance(_)) {

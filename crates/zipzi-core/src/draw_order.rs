@@ -192,8 +192,8 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
                     add(max as f32);
                 }
                 if let Some(rows) = doc.mesh_rows(id) {
-                    for form in rows.keyforms {
-                        add(form.draw_order.unwrap_or(base));
+                    for order in rows.orders() {
+                        add(order.unwrap_or(base));
                     }
                 }
             } else {

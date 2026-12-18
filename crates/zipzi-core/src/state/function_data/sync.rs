@@ -38,7 +38,7 @@ impl Content {
             return Ok(false);
         };
         let invalid = || Status::error("FUNCTION_SOURCE_REQUIRED", id);
-        let before = base.mesh_grid(id).ok_or_else(invalid)?;
+        let before = base.mesh_shape(id).ok_or_else(invalid)?;
         let grid = self
             .bindings
             .get(id)
@@ -50,16 +50,31 @@ impl Content {
         if grid.call == before.call {
             return Ok(false);
         }
+        let application = root
+            .applications
+            .values()
+            .find(|a| a.id == id)
+            .ok_or_else(invalid)?;
         let output = root
             .outputs
             .values()
-            .find(|e| e.id == id)
+            .find(|e| e.id == application.output_id)
             .ok_or_else(invalid)?;
         let owner = root
             .calls
             .values()
             .find(|c| c.id == output.call_id)
             .ok_or_else(invalid)?;
+        if owner.function_id == grid.call.function_id {
+            let owner_id = owner.id.clone();
+            let root = Arc::make_mut(&mut self.function_wiring)
+                .roots
+                .get_mut(CHARACTER_INSTANCE)
+                .unwrap();
+            let call = root.calls.values_mut().find(|c| c.id == owner_id).unwrap();
+            call.arguments.clone_from(&grid.call.arguments);
+            return Ok(true);
+        }
         // A projected axis names a port of the extracted composite. An
         // ordinary rebind cannot invent ports or overwrite explicit mappings.
         for (axis, arg) in &grid.call.arguments {

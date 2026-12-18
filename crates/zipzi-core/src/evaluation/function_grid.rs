@@ -2,16 +2,13 @@
 //! character. Only the derived numeric keys and sampling precision are cached.
 use super::{parameters, prepared::SelectionAxis, selection, PreviewValues};
 use crate::document::GridOperation;
-use crate::function::{validate_cells, Grid, GridLayout, GridRow};
-use crate::model_validation::{
-    bindings::validate_mesh_keyform_payload,
-    conversion::grid_plan::{edit_axes, GridEditPlan},
-};
+use crate::function::{validate_cells, Grid, GridLayout, GridRow, MeshPorts};
+use crate::model_validation::conversion::grid_plan::{edit_axes, GridEditPlan};
 use crate::state::{ConversionControl, ConversionLimits};
 use crate::{Appearance, BindingSample, Parameter, ParameterKind, Status, Vec2};
 pub(crate) use selection::Selection as GridScratch;
 use std::collections::{BTreeMap, HashSet};
-use zipzi_contract::function::{FunctionDef, FunctionGraph, MeshGrid, ScalarCell, ScalarGrid};
+use zipzi_contract::function::{FunctionDef, FunctionGraph, SampleTable, ScalarCell, ScalarGrid};
 
 /// A source address is independent of the currently displayed axis order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +37,6 @@ impl GridPoint {
             }
             Some(FunctionDef::ScalarGrid(grid)) => self.slot(ScalarGrid::OUTPUT, &grid.table),
             Some(FunctionDef::DeformGrid(grid)) => resolve!(grid),
-            Some(FunctionDef::MeshGrid(grid)) => resolve!(grid),
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
             Some(FunctionDef::WarpGrid(grid)) => resolve!(grid),
@@ -254,25 +250,11 @@ pub(crate) fn edit_scalar_grid(
     validate_scalar_grid(id, grid)
 }
 
-pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
-    if grid.output_id.is_empty() {
-        return Err(Status::error("INVALID_BINDING", id));
-    }
-    // A mesh awaiting generation can have an empty layout. Payloads must still match.
-    if grid.vertex_ids.iter().collect::<HashSet<_>>().len() != grid.vertex_ids.len() {
-        return Err(Status::error("INVALID_VERTEX_IDS", id));
-    }
-    validate_cells(id, &grid.table)?;
-    for form in &grid.table.rows {
-        validate_mesh_keyform_payload(id, grid.vertex_ids.len(), form).into_result()?;
-    }
-    Ok(())
-}
-
 /// Prepared numeric selection for one mesh application. Definition data stays borrowed.
 pub struct PreparedMeshGrid<'a> {
     id: &'a str,
-    grid: &'a MeshGrid,
+    grid: &'a SampleTable,
+    ports: MeshPorts,
     inputs: Vec<Parameter>,
     axes: Vec<SelectionAxis>,
     mesh: &'a crate::Mesh,
@@ -282,14 +264,15 @@ pub struct PreparedMeshGrid<'a> {
 impl<'a> PreparedMeshGrid<'a> {
     pub(crate) fn bind(
         id: &'a str,
-        grid: &'a MeshGrid,
+        grid: &'a SampleTable,
+        ports: MeshPorts,
         inputs: Vec<Parameter>,
         mesh: &'a crate::Mesh,
         base_order: f32,
     ) -> Result<Self, Status> {
         let mut axes = Vec::with_capacity(inputs.len());
         let mut controls = HashSet::new();
-        for (i, (axis, input)) in GridLayout::new(&grid.table.axes)
+        for (i, (axis, input)) in GridLayout::new(&grid.axes)
             .active()
             .zip(&inputs)
             .enumerate()
@@ -308,6 +291,7 @@ impl<'a> PreparedMeshGrid<'a> {
         Ok(Self {
             id,
             grid,
+            ports,
             inputs,
             axes,
             mesh,
@@ -340,17 +324,26 @@ impl<'a> PreparedMeshGrid<'a> {
         }
         let mut selected = selection::Selection::default();
         selection::select_prepared_with(&self.axes, &mut selected, |i| values[i]);
-        let forms = &self.grid.table.rows;
+        let cols = self.ports.columns(self.grid);
         let mut positions = Vec::new();
-        selection::blend_positions(&selected, |i| &forms[i].positions, &mut positions)?;
+        selection::blend_positions(
+            &selected,
+            |i| {
+                cols.positions
+                    .map_or(self.mesh.base_positions.as_slice(), |v| &v[i])
+            },
+            &mut positions,
+        )?;
         Ok(MeshSample {
             positions,
-            appearance: selection::blend_appearance(&selected, |i| forms[i].appearance),
+            appearance: selection::blend_appearance(&selected, |i| {
+                cols.appearance(i, self.mesh.appearance)
+            }),
             draw_order: selected
                 .indices
                 .iter()
                 .zip(&selected.weights)
-                .map(|(&i, w)| forms[i].draw_order.unwrap_or(self.base_order) * w)
+                .map(|(&i, w)| cols.order.and_then(|v| v[i]).unwrap_or(self.base_order) * w)
                 .sum(),
             enabled: selected.enabled,
         })
@@ -363,10 +356,7 @@ impl<'a> PreparedMeshGrid<'a> {
             return Ok(None);
         }
         let mut samples = BTreeMap::new();
-        for (axis, prepared) in GridLayout::new(&self.grid.table.axes)
-            .active()
-            .zip(&self.axes)
-        {
+        for (axis, prepared) in GridLayout::new(&self.grid.axes).active().zip(&self.axes) {
             let Some(index) = selection::stored_axis_index(
                 &prepared.keys,
                 values[prepared.parameter],
@@ -378,7 +368,13 @@ impl<'a> PreparedMeshGrid<'a> {
         }
         Ok(Some(GridPoint {
             function_id: self.id.to_owned(),
-            output_id: self.grid.output_id.clone(),
+            output_id: self
+                .ports
+                .0
+                .get(crate::function::POSITIONS)
+                .or_else(|| self.ports.0.values().next())
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", self.id))?
+                .clone(),
             samples,
         }))
     }
@@ -389,7 +385,7 @@ impl<'a> PreparedMeshGrid<'a> {
         sample: BindingSample,
         limits: ConversionLimits,
         control: &ConversionControl,
-    ) -> Result<MeshGrid, Status> {
+    ) -> Result<SampleTable, Status> {
         self.convert(
             GridOperation::InsertSample {
                 axis_id: axis_id.to_owned(),
@@ -406,7 +402,7 @@ impl<'a> PreparedMeshGrid<'a> {
         axis_ids: Vec<String>,
         limits: ConversionLimits,
         control: &ConversionControl,
-    ) -> Result<MeshGrid, Status> {
+    ) -> Result<SampleTable, Status> {
         self.convert(GridOperation::ReorderAxes { axis_ids }, limits, control)
     }
 
@@ -417,10 +413,9 @@ impl<'a> PreparedMeshGrid<'a> {
         op: GridOperation,
         limits: ConversionLimits,
         control: &ConversionControl,
-    ) -> Result<MeshGrid, Status> {
+    ) -> Result<SampleTable, Status> {
         control.checkpoint()?;
-        let old = &self.grid.table.axes;
-        let mut axes = old.clone();
+        let old = &self.grid.axes;
         // The existing binding was admitted at bind time. Only a new
         // coordinate needs to be checked against this call's input domain.
         if let GridOperation::InsertSample { axis_id, value, .. } = &op {
@@ -434,38 +429,13 @@ impl<'a> PreparedMeshGrid<'a> {
                 }
             }
         }
-        edit_axes(&mut axes, op)?;
-        let bytes = self
-            .grid
-            .vertex_ids
-            .len()
-            .checked_mul(16)
-            .and_then(|n| n.checked_add(1024))
-            .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", self.id))?;
-        let (plan, _) = GridEditPlan::ordinary(old, axes, None, bytes, limits)?;
-        let rows = if self.axes.is_empty() {
-            vec![]
-        } else {
-            plan.mesh_forms(|i| &self.grid.table.rows[i], self.base_order, control)?
-        };
-        let grid = MeshGrid {
-            output_id: self.grid.output_id.clone(),
-            vertex_ids: self.grid.vertex_ids.clone(),
-            table: Grid {
-                axes: plan.axes,
-                rows,
-            },
-        };
-        control.check()?;
-        validate_grid(self.id, &grid)?;
-        Ok(grid)
+        crate::function::edit_table(self.grid, op, self.base_order, limits, control)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MeshKeyform;
     use zipzi_contract::{
         function::{GridAxis, OrdinaryGrid, Unit},
         model::{BoneKeyform, GlueKeyform, PartKeyform, RotationKeyform, WarpKeyform},
@@ -516,19 +486,15 @@ mod tests {
             };
             insert(
                 "mesh",
-                FunctionDef::MeshGrid(MeshGrid {
-                    output_id: "value".into(),
-                    vertex_ids: vec![],
-                    table: Grid {
-                        axes: axes.clone(),
-                        rows: cells
-                            .iter()
-                            .map(|samples| MeshKeyform {
-                                samples: samples.clone(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
+                FunctionDef::Table(SampleTable {
+                    axes: axes.clone().into(),
+                    sampling: crate::function::Sampling::Ordinary,
+                    outputs: BTreeMap::from([(
+                        "value".into(),
+                        crate::function::Column::OptionalOrder {
+                            values: vec![None; cells.len()].into(),
+                        },
+                    )]),
                 }),
             );
             macro_rules! ordinary {

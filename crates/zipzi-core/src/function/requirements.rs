@@ -50,7 +50,6 @@ impl<'a> Leaf<'a> {
             FunctionDef::Table(_)
             | FunctionDef::Steps(_)
             | FunctionDef::DeformGrid(_)
-            | FunctionDef::MeshGrid(_)
             | FunctionDef::WarpGrid(_)
             | FunctionDef::RotationGrid(_)
             | FunctionDef::BoneGrid(_)

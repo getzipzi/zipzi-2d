@@ -597,6 +597,7 @@ impl ControlFrame {
             samples.insert(
                 port.to_owned(),
                 FunctionSample {
+                    selection: None,
                     definition: leaf.function_id.clone(),
                     path,
                     arguments,

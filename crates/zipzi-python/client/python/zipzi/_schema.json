@@ -9991,6 +9991,88 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Move a single absolute mesh contribution to a private table, preserving its application.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "isolate_column",
+          "rust_name": "IsolateColumn"
+        },
+        {
+          "doc": "Reconfigure a private column's existing layout. An ordinary group requires a group edit.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "operation",
+              "rust_name": "operation",
+              "shape": {
+                "kind": "ref",
+                "name": "GridOperation"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "edit_column_layout",
+          "rust_name": "EditColumnLayout"
+        },
+        {
+          "doc": "Write a scalar column at stable sample IDs without copying unrelated buffers.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "application",
+              "rust_name": "application",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "string"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_column_scalar",
+          "rust_name": "SetColumnScalar"
+        },
+        {
           "doc": "Create an independent neutral deformation table with one or more parameter axes.",
           "fields": [
             {

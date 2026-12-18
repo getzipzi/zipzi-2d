@@ -3,8 +3,7 @@
 use crate::document::{MotionKey, MotionSegment, MotionTrackTarget};
 use crate::model::{
     BindingSample, BlendShapeTargetKind, BoneKeyform, ConstraintSample, DeltaKeyforms, GlueKeyform,
-    MeshKeyform, OffscreenKeyform, Parameter, ParameterKind, PartKeyform, RotationKeyform,
-    VertexId, WarpKeyform,
+    OffscreenKeyform, Parameter, ParameterKind, PartKeyform, RotationKeyform, WarpKeyform,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -255,7 +254,6 @@ pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
     ScalarOp(ScalarOp),
-    #[serde(skip)]
     Table(SampleTable),
     ScalarGrid(ScalarGrid),
     Mapping(ScalarMapping),
@@ -266,7 +264,6 @@ pub enum FunctionDef {
     Curve(Curve),
     Timeline(Timeline),
     Steps(StepTrack),
-    MeshGrid(MeshGrid),
     DeformGrid(OrdinaryGrid<DeformCell>),
     PartGrid(OrdinaryGrid<PartKeyform>),
     GlueGrid(OrdinaryGrid<GlueKeyform>),
@@ -702,7 +699,11 @@ pub enum Target {
         offscreen_id: String,
         part_id: String,
     },
-    Mesh {
+    Property {
+        key: PropertyKey,
+        contribution: Contribution,
+    },
+    MeshDomain {
         mesh_id: String,
     },
 }

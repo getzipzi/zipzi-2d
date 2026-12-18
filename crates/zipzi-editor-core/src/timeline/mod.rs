@@ -80,6 +80,10 @@ impl From<zipzi_core::function::PropertyKey> for TimelineChannelId {
                 channel,
             },
             K::MeshGeometry { mesh } => Self::MeshDeform(mesh),
+            K::MeshOrder { mesh } => Self::ObjectTrack {
+                owner: crate::ObjectRef::new(crate::ObjectKind::Mesh, &mesh),
+                track_id: "draw_order".into(),
+            },
             K::SlotColor { slot, channel } => Self::SlotColor { slot, channel },
             K::Bone { bone, channel } => Self::Bone {
                 bone_id: bone,

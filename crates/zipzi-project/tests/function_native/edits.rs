@@ -264,12 +264,12 @@ fn v53_rejects_numeric_coordinates_beside_sample_ids() {
     let bytes = upgrade(&base.document, &base.resources);
     let name = &base
         .document
-        .mesh_grid(&base.document.binding_order()[0])
+        .mesh_shape(&base.document.binding_order()[0])
         .unwrap()
         .call
         .function_id;
     let mut wire = project_json(&bytes);
-    wire["document"]["function_graph"]["functions"][name]["table"]["rows"][0]["keys"] =
+    wire["document"]["function_graph"]["functions"][name]["outputs"]["positions"]["keys"] =
         json!([0.78]);
     assert_eq!(
         load_native(&replace_project_json(&bytes, &wire))

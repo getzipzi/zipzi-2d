@@ -123,6 +123,21 @@ pub struct ExpressionCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
+    /// Move a single absolute mesh contribution to a private table, preserving its application.
+    IsolateColumn {
+        application: String,
+    },
+    /// Reconfigure a private column's existing layout. An ordinary group requires a group edit.
+    EditColumnLayout {
+        application: String,
+        operation: crate::document::GridOperation,
+    },
+    /// Write a scalar column at stable sample IDs without copying unrelated buffers.
+    SetColumnScalar {
+        application: String,
+        samples: std::collections::BTreeMap<String, String>,
+        value: f32,
+    },
     /// Create an independent neutral deformation table with one or more parameter axes.
     AddDeformGrid {
         id: String,

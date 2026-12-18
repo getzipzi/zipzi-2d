@@ -1,6 +1,7 @@
 //! Authoring at a composite boundary. A call has no playback state and
 //! never implicitly acquires event cursors or a second constraint solver.
 use super::*;
+mod columns;
 mod extract;
 #[cfg(test)]
 mod insertion_tests;
@@ -540,7 +541,10 @@ fn apply(
 ) -> Result<(), Status> {
     use FunctionEdit::*;
     match edit {
-        MapProperty { .. }
+        IsolateColumn { .. }
+        | EditColumnLayout { .. }
+        | SetColumnScalar { .. }
+        | MapProperty { .. }
         | SetProperty { .. }
         | SharePhysics { .. }
         | IndependentPhysics { .. }
@@ -1680,7 +1684,7 @@ impl DocumentBuilder {
         control: &ConversionControl,
     ) -> Result<(), Status> {
         use FunctionEdit::*;
-        let (stages, ordinary) = edits.into_iter().partition(|edit| {
+        let (stages, ordinary): (Vec<_>, Vec<_>) = edits.into_iter().partition(|edit| {
             matches!(
                 edit,
                 BindExpression { .. }
@@ -1694,6 +1698,13 @@ impl DocumentBuilder {
             // edit_functions takes a preview before changing the library. Install
             // stage references afterwards so they only see the finished graph.
             control.check()?;
+            let (columns, ordinary): (Vec<_>, Vec<_>) = ordinary.into_iter().partition(|e| {
+                matches!(
+                    e,
+                    IsolateColumn { .. } | EditColumnLayout { .. } | SetColumnScalar { .. }
+                )
+            });
+            this.edit_columns(columns, control)?;
             this.apply_ordinary_edits(ordinary, control)?;
             control.check()?;
             this.apply_stage_edits(stages)?;
@@ -1872,7 +1883,19 @@ fn extract_meshes(
     call: String,
     bindings: Vec<String>,
 ) -> Result<(), Status> {
-    let selected: HashSet<_> = bindings.iter().collect();
+    let bindings: HashSet<_> = bindings.iter().collect();
+    let outputs: HashSet<_> = graph.instances[CHARACTER_INSTANCE]
+        .applications
+        .iter()
+        .filter(|a| bindings.contains(&a.id) && matches!(a.target, Target::MeshDomain { .. }))
+        .map(|a| &a.output_id)
+        .collect();
+    let selected: HashSet<_> = definition(graph, CHARACTER_INSTANCE)?
+        .outputs
+        .iter()
+        .filter(|e| outputs.contains(&e.id))
+        .map(|e| e.call_id.clone())
+        .collect();
     let root = definition(graph, CHARACTER_INSTANCE)?;
     let calls: Vec<_> = root
         .calls
@@ -1881,7 +1904,7 @@ fn extract_meshes(
             selected.contains(&c.id)
                 && matches!(
                     graph.functions.get(&c.function_id),
-                    Some(FunctionDef::MeshGrid(_))
+                    Some(FunctionDef::Table(_))
                 )
         })
         .cloned()
@@ -1906,13 +1929,19 @@ fn extract_meshes(
     let outputs = root
         .outputs
         .iter()
-        .filter(|e| selected.contains(&e.id))
+        .filter(|e| selected.contains(&e.call_id))
         .cloned()
+        .collect();
+    let exported: HashSet<_> = root
+        .outputs
+        .iter()
+        .filter(|e| selected.contains(&e.call_id))
+        .map(|e| &e.id)
         .collect();
     let applications = graph.instances[CHARACTER_INSTANCE]
         .applications
         .iter()
-        .filter(|a| selected.contains(&a.id))
+        .filter(|a| exported.contains(&a.output_id))
         .cloned()
         .collect();
     insert(
@@ -1940,7 +1969,11 @@ fn extract_meshes(
         arguments,
         weights: None,
     });
-    for e in root.outputs.iter_mut().filter(|e| selected.contains(&e.id)) {
+    for e in root
+        .outputs
+        .iter_mut()
+        .filter(|e| selected.contains(&e.call_id))
+    {
         e.call_id = call.clone();
         e.output_id = e.id.clone();
     }

@@ -55,7 +55,7 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     let (mut doc, dir) = open("face")?;
     let original = doc.skeletal_document();
     let id = &original.binding_order()[0];
-    let before = original.mesh_grid(id).unwrap();
+    let before = original.mesh_shape(id).unwrap();
     doc.open_parameter_timeline(X)?;
     let x = doc.parameter_timeline().unwrap();
     let target = x.rows[0].target.clone();
@@ -75,18 +75,23 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     doc.open_parameter_timeline(Y)?;
     doc.open_parameter_timeline(X)?;
     assert!(doc.write_grid_cell(&cancelled, Some(0.25)).is_err());
-    assert_eq!(doc.skeletal_document().mesh_grid(id), Some(before));
+    assert_eq!(doc.skeletal_document().mesh_shape(id), Some(before));
     let write = doc.parameter_timeline().unwrap().cell(0).unwrap();
     assert!(doc.write_grid_cell(&write, Some(f32::NAN)).is_err());
     assert_eq!(doc.history_lengths(), (0, 0));
     doc.write_grid_cell(&write, Some(0.25))?;
     assert!(doc.write_grid_cell(&write, Some(0.75)).is_err());
     let edited = doc.skeletal_document();
-    let grid = edited.mesh_grid(id).unwrap();
+    let grid = edited.mesh_shape(id).unwrap();
     assert_eq!(grid.call, before.call);
-    assert_eq!(grid.definition.table.rows.len(), 16);
-    for old in &before.definition.table.rows {
-        assert!(grid.definition.table.rows.contains(old));
+    assert!(
+        grid.definition
+            .outputs
+            .values()
+            .all(|col| col.cells() == 16)
+    );
+    for old in &original.binding(id).unwrap().keyforms {
+        assert!(edited.binding(id).unwrap().keyforms.contains(old));
     }
     doc.open_parameter_timeline(Y)?;
     let y = doc.parameter_timeline().unwrap();
@@ -111,12 +116,12 @@ fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
     doc.write_grid_cell(&same, None)?;
     assert_eq!(doc.history_lengths(), (1, 0));
     doc.undo()?;
-    assert_eq!(doc.skeletal_document().mesh_grid(id), Some(before));
+    assert_eq!(doc.skeletal_document().mesh_shape(id), Some(before));
     assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
     doc.redo()?;
     let saved = doc.save(&dir.path().join("face-edited.zipzi"))?;
     let mut reopened = Document::open(&saved.path)?;
-    assert_eq!(reopened.skeletal_document().mesh_grid(id), Some(grid));
+    assert_eq!(reopened.skeletal_document().mesh_shape(id), Some(grid));
     reopened.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
     assert_eq!(
         reopened.snapshot()?.runtime_frame.drawables[0].opacity,
@@ -2400,5 +2405,83 @@ fn disconnecting_deform_releases_its_parameter() -> anyhow::Result<()> {
             .parameter(&axis)
             .is_none()
     );
+    Ok(())
+}
+
+#[test]
+fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Result<()> {
+    use zipzi_core::{
+        document::MeshAppearanceChannel as C,
+        function::{FunctionEdit, PropertyKey},
+    };
+    let (mut doc, dir) = open("face")?;
+    doc.open_parameter_timeline(X)?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    let axis = doc.parameter_timeline().unwrap();
+    assert_eq!(axis.rows[0].members.len(), 9);
+    let mesh = axis.rows[0].target.id.clone();
+    let opacity = axis.rows[0]
+        .members
+        .iter()
+        .find(|m| {
+            matches!(
+                m.property,
+                PropertyKey::MeshAppearance {
+                    channel: C::Opacity,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    let plan = doc.plan_function(FunctionEdit::IsolateColumn {
+        application: opacity.application.clone(),
+    })?;
+    assert_eq!(doc.history_lengths(), (0, 0));
+    doc.execute_function(&plan)?;
+    assert_eq!(doc.history_lengths(), (1, 0));
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
+    doc.undo()?;
+    assert_eq!(doc.parameter_timeline().unwrap().rows, axis.rows);
+    doc.redo()?;
+    let saved = doc.save(&dir.path().join("split.zipzi"))?;
+    let mut doc = Document::open(&saved.path)?;
+    doc.open_parameter_timeline(X)?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    doc.select_object(axis.rows[0].target.clone())?;
+    let split = doc.parameter_timeline().unwrap();
+    assert_eq!(split.rows.len(), 2);
+    assert_eq!(split.rows[0].members.len(), 8);
+    assert_eq!(split.rows[1].binding, opacity.application);
+    let plan = split.cell(1).unwrap();
+    assert_eq!((plan.row().size, plan.new_size()), (9, 16));
+    doc.write_grid_cell(&plan, None)?;
+    assert_eq!(doc.history_lengths(), (1, 0));
+    let keyed = doc.parameter_timeline().unwrap();
+    assert_eq!((keyed.rows[0].size, keyed.rows[1].size), (9, 16));
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
+    doc.write_grid_cell(&keyed.cell(1).unwrap(), Some(0.25))?;
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.25);
+    doc.undo()?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    let clip = editor.create_timeline_motion(id)?;
+    editor.seek_timeline(id, 0.5)?;
+    let channel = TimelineChannelId::MeshAppearance {
+        mesh_id: mesh.clone(),
+        channel: C::Opacity,
+    };
+    let cmd = editor.motion_field_command(&channel, Some(-0.1))?;
+    editor.execute_timeline(id, cmd)?;
+    let model = editor.document().unwrap().skeletal_document();
+    let mut player = zipzi_animation::MotionPreview::new(&model);
+    player.set_motion_fades_enabled(false);
+    player.set_base_parameter(X, 15.)?;
+    player.set_base_parameter(Y, 15.)?;
+    player.schedule_motion(&clip, 0.)?;
+    let (played, _) = player.observe_with_trace(0.5, &mesh, |_, _| true, None, None)?;
+    assert_eq!(played.local_appearance[&mesh].character.opacity, 0.75);
+    assert_eq!(played.local_appearance[&mesh].motion.opacity, 0.65);
+    assert_eq!(played.drawables[0].opacity, 0.65);
     Ok(())
 }

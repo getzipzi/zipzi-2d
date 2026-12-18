@@ -23,6 +23,8 @@ pub type Samples = BTreeMap<String, FunctionSample>;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct FunctionSample {
+    #[serde(skip)]
+    pub(crate) selection: Option<Arc<GridScratch>>,
     pub path: Vec<String>,
     pub definition: String,
     pub arguments: Arguments,
@@ -850,14 +852,19 @@ impl FunctionProgram {
                         }
                     })?
             };
+            let selection =
+                (active && matches!(def, FunctionDef::Table(_))).then(|| Arc::new(scratch));
             for &port in ports {
                 let value = match def {
-                    FunctionDef::Table(t) if active => sample_port(t, port, &scratch)?,
+                    FunctionDef::Table(t) if active => {
+                        sample_port(t, port, selection.as_deref().unwrap())?
+                    }
                     _ => value,
                 };
                 sampled.insert(
                     port.to_owned(),
                     FunctionSample {
+                        selection: selection.clone(),
                         definition: callee.clone(),
                         path: path.clone(),
                         arguments: args.clone(),

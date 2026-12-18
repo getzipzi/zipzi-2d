@@ -52,3 +52,8 @@ impl Column {
         }
     }
 }
+
+impl SampleTable {
+    /// Derived from the selection shared by the outputs of an ordinary table.
+    pub const DOMAIN: &'static str = "$domain";
+}

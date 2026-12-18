@@ -78,6 +78,13 @@ thread_local! {
     static VALIDATION_COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 #[cfg(test)]
+pub(crate) fn count_mesh_validation() {
+    VALIDATION_COUNTS.with(|counts| {
+        let (mesh, scene) = counts.get();
+        counts.set((mesh + 1, scene));
+    });
+}
+#[cfg(test)]
 pub(crate) fn take_validation_counts() -> (usize, usize) {
     VALIDATION_COUNTS.with(|counts| counts.replace((0, 0)))
 }
@@ -100,10 +107,7 @@ impl Model<'_> {
 
     pub(crate) fn validate_admitted_binding(&self, binding: &MeshBinding) -> Status {
         #[cfg(test)]
-        VALIDATION_COUNTS.with(|counts| {
-            let (mesh, scene) = counts.get();
-            counts.set((mesh + 1, scene));
-        });
+        count_mesh_validation();
         self.canonicalize_binding_forms(&mut binding.clone(), true)
     }
 

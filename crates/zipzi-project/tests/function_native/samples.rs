@@ -196,57 +196,31 @@ fn property_catalog_agrees_across_hosts_and_traces() {
 fn face_columns_share_one_layout_but_not_buffers() {
     use std::sync::Arc;
     use zipzi_core::{
-        document::{AxisReduction, GridOperation as Op, MeshAppearanceChannel as C},
+        document::{AxisReduction, GridOperation as Op},
         function::*,
     };
     let face = load_native(FACE).unwrap();
-    let source = face.mesh_grid(&face.binding_order()[0]).unwrap();
-    let original = &source.definition;
-    let rows = &original.table.rows;
-    let mut table = SampleTable {
-        axes: Arc::new(original.table.axes.clone()),
-        sampling: Sampling::Ordinary,
-        outputs: Default::default(),
+    let source = face.mesh_shape(&face.binding_order()[0]).unwrap();
+    let table = source.definition.clone();
+    let Column::Positions {
+        values: positions, ..
+    } = &table.outputs["positions"]
+    else {
+        panic!()
     };
-    for c in C::ALL {
-        table.outputs.insert(
-            c.label().into(),
-            Column::Scalar {
-                unit: Unit::Ratio,
-                values: Arc::new(rows.iter().map(|f| c.get(f.appearance)).collect()),
-            },
-        );
-    }
-    table.outputs.insert(
-        "z".into(),
-        Column::OptionalOrder {
-            values: Arc::new(rows.iter().map(|f| f.draw_order).collect()),
-        },
-    );
-    let positions = Arc::new(
-        rows.iter()
-            .map(|f| Arc::new(f.positions.clone()))
-            .collect::<Vec<_>>(),
-    );
-    table.outputs.insert(
-        "g".into(),
-        Column::Positions {
-            vertex_ids: Arc::new(original.vertex_ids.clone()),
-            values: positions.clone(),
-        },
-    );
+    assert_eq!(table.outputs.len(), 9);
     validate_table("face", &table).unwrap();
     let mut draft = table.clone();
     let address = GridLayout::new(&table.axes).address(8).unwrap();
-    set_table_scalar(&mut draft, "Opacity", &address, 0.125).unwrap();
-    let Column::Positions { values, .. } = &draft.outputs["g"] else {
+    set_table_scalar(&mut draft, "opacity", &address, 0.125).unwrap();
+    let Column::Positions { values, .. } = &draft.outputs["positions"] else {
         panic!()
     };
-    assert!(Arc::ptr_eq(values, &positions));
+    assert!(Arc::ptr_eq(values, positions));
     assert!(Arc::ptr_eq(&draft.axes, &table.axes));
-    assert_ne!(draft.outputs["Opacity"], table.outputs["Opacity"]);
+    assert_ne!(draft.outputs["opacity"], table.outputs["opacity"]);
     for (port, column) in &table.outputs {
-        if port != "Opacity" {
+        if port != "opacity" {
             assert_eq!(column, &draft.outputs[port]);
         }
     }
@@ -264,11 +238,11 @@ fn face_columns_share_one_layout_but_not_buffers() {
     assert!(twelve.outputs.values().all(|c| c.cells() == 12));
     let sixteen = change(&twelve, insert(y.clone()));
     assert!(sixteen.outputs.values().all(|c| c.cells() == 16));
-    let Column::Scalar { values, .. } = &sixteen.outputs["Opacity"] else {
+    let Column::Scalar { values, .. } = &sixteen.outputs["opacity"] else {
         panic!()
     };
     assert_eq!(values[10], 0.75);
-    let Column::Positions { values, .. } = &sixteen.outputs["g"] else {
+    let Column::Positions { values, .. } = &sixteen.outputs["positions"] else {
         panic!()
     };
     assert_eq!((values[10][0].x, values[10][0].y), (135.5, 31.5));
@@ -298,9 +272,105 @@ fn face_columns_share_one_layout_but_not_buffers() {
     assert!(reduced.outputs.values().all(|c| c.cells() == 4));
     assert!(set_table_scalar(
         &mut draft,
-        "Opacity",
+        "opacity",
         &GridLayout::new(&sixteen.axes).address(10).unwrap(),
         1.
     )
     .is_err());
+}
+
+#[test]
+fn face_isolate_absolute_opacity_edit_and_two_reopens() {
+    use std::sync::Arc;
+    use zipzi_core::document::GridOperation;
+    use zipzi_core::function::{FunctionEdit as Edit, *};
+    let base = load_native_with_resources(FACE).unwrap();
+    let doc = base.document;
+    let id = &doc.binding_order()[0];
+    let group = doc.mesh_shape(id).unwrap();
+    let application = format!("{id}/opacity");
+    let at = |d: &DocumentState, x: f32, y: f32| {
+        let mut frame = DrawableFrame::default();
+        let inputs = PreviewValues::from([
+            (doc.parameter_order()[0].clone(), x),
+            (doc.parameter_order()[1].clone(), y),
+        ]);
+        zipzi_core::evaluate_frame(d, &inputs, &mut frame)
+            .into_result()
+            .unwrap();
+        frame.drawables.remove(0)
+    };
+    let changed = prepare(&doc, |b| {
+        b.edit_function(Edit::SetColumnScalar {
+            application: application.clone(),
+            samples: GridLayout::new(&group.definition.axes).address(8).unwrap(),
+            value: 0.5,
+        })
+    });
+    let after = &changed.mesh_shape(id).unwrap().definition;
+    let Column::Positions { values: a, .. } = &group.definition.outputs["positions"] else {
+        panic!()
+    };
+    let Column::Positions { values: b, .. } = &after.outputs["positions"] else {
+        panic!()
+    };
+    assert!(Arc::ptr_eq(a, b));
+    assert_eq!(at(&changed, 15., 15.).opacity, 0.875);
+    let split = prepare(&doc, |b| {
+        b.edit_function(Edit::IsolateColumn {
+            application: application.clone(),
+        })
+    });
+    let graph = split.function_data().unwrap();
+    assert_eq!(
+        graph.function_graph.instances["character"].applications,
+        doc.function_data().unwrap().function_graph.instances["character"].applications
+    );
+    let reopened = load_native_with_resources(&upgrade(&split, &base.resources)).unwrap();
+    let split = reopened.document;
+    assert_eq!(graph, split.function_data().unwrap());
+    for x in [-30., -6., 0., 0.001, 15., 30.] {
+        for y in [-30., -2., 0., 9., 15., 30.] {
+            assert_eq!(at(&doc, x, y), at(&split, x, y));
+        }
+    }
+    let mut edits = vec![];
+    let mut samples = std::collections::BTreeMap::new();
+    for a in group.definition.axes.iter() {
+        let sample = uuid::Uuid::new_v4().to_string();
+        samples.insert(a.id.clone(), sample.clone());
+        edits.push(Edit::EditColumnLayout {
+            application: application.clone(),
+            operation: GridOperation::InsertSample {
+                axis_id: a.id.clone(),
+                id: sample,
+                value: 15.,
+            },
+        });
+    }
+    let keyed = prepare(&split, |b| b.edit_function_batch(edits));
+    assert_eq!(at(&keyed, 15., 15.), at(&doc, 15., 15.));
+    let edited = prepare(&keyed, |b| {
+        b.edit_function(Edit::SetColumnScalar {
+            application: application.clone(),
+            samples,
+            value: 0.25,
+        })
+    });
+    let edited = load_native(&upgrade(&edited, &reopened.resources)).unwrap();
+    assert_eq!(at(&edited, 15., 15.).opacity, 0.25);
+    assert_eq!(
+        at(&edited, 15., 15.).positions,
+        at(&doc, 15., 15.).positions
+    );
+    let ordinary = &edited.mesh_shape(id).unwrap().definition;
+    assert_eq!(ordinary.outputs.len(), 8);
+    assert!(ordinary.outputs.values().all(|c| c.cells() == 9));
+    let program = edited.function_snapshot().unwrap();
+    let (_, leaf, port) = program.output_source("character", &application).unwrap();
+    let Some(FunctionDef::Table(t)) = program.definition(leaf) else {
+        panic!()
+    };
+    assert_eq!(t.outputs.len(), 1);
+    assert_eq!(t.outputs[port].cells(), 16);
 }

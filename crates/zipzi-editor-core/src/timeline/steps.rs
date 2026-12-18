@@ -110,6 +110,7 @@ pub(super) fn row(
         return None;
     };
     Some(GridRow {
+        members: vec![],
         target: object(property),
         label: step_label(model, property)?,
         binding: id.into(),

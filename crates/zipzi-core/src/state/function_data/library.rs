@@ -118,7 +118,7 @@ impl Content {
                     }
                 }
                 _ if write.change != RecordChange::Deleted => {}
-                Binding => keep!(base.mesh_grid(id).unwrap(), MeshGrid),
+                Binding => keep!(base.mesh_shape(id).unwrap(), Table),
                 SceneBinding => match base.scene_function(id).unwrap() {
                     SceneFunction::Part(f) => keep!(f, PartGrid),
                     SceneFunction::Warp(f) => keep!(f, WarpGrid),

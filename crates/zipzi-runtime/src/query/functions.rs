@@ -91,7 +91,6 @@ fn serialize_body<S: serde::Serializer>(
         }};
     }
     match body {
-        FunctionDef::MeshGrid(g) => ordinary!("mesh_grid", g, vertex_ids),
         FunctionDef::PartGrid(g) => ordinary!("part_grid", g),
         FunctionDef::WarpGrid(g) => ordinary!("warp_grid", g),
         FunctionDef::RotationGrid(g) => ordinary!("rotation_grid", g),

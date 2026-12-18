@@ -34,7 +34,7 @@ impl Default for RuntimeRotationPose {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Selection {
     pub(super) indices: Vec<usize>,
     pub(super) weights: Vec<f32>,

@@ -345,7 +345,7 @@ impl FunctionEditor {
                 || template
                     .applications
                     .iter()
-                    .any(|a| matches!(a.target, Target::Mesh { .. }))
+                    .any(|a| matches!(a.target, Target::MeshDomain { .. }))
             {
                 channels.properties(&call.id, &template.name, label, header);
                 add_mapping_rows(channels, cx);

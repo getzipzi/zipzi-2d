@@ -2,54 +2,133 @@
 //! layout and the sampled geometry in the same snapshot as a topology edit.
 use super::shape_functions::{coordinates, project_axes, split_axes};
 use super::*;
-use crate::function::{Export, MeshGrid, Target};
+use crate::document::MeshAppearanceChannel as Channel;
+use crate::function::{
+    Application, Call, Column, Export, GridLayout, MeshPorts, SampleTable, Sampling, Target, Unit,
+    COMPONENTS, ORDER, POSITIONS,
+};
 
-impl ShapeFunction<MeshGrid> {
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshFunction {
+    pub call: Call,
+    pub application: Application,
+    pub definition: SampleTable,
+    pub ports: MeshPorts,
+}
+
+impl MeshFunction {
     pub fn export(&self) -> Export {
-        self.export_port(&self.definition.output_id)
+        Export {
+            id: self.application.output_id.clone(),
+            call_id: self.call.id.clone(),
+            output_id: SampleTable::DOMAIN.into(),
+        }
+    }
+    pub fn columns(&self) -> crate::function::MeshColumns<'_> {
+        self.ports.columns(&self.definition)
     }
 }
 
 impl FunctionPayload for MeshBinding {
-    type Source = ShapeFunction<MeshGrid>;
+    type Source = MeshFunction;
     type Layout = (Vec<VertexId>, Option<Arc<Self::Source>>);
 
-    fn into_source(mut self, (vertex_ids, previous): Self::Layout) -> Self::Source {
+    fn into_source(self, (vertex_ids, previous): Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
-        for form in &mut self.keyforms {
-            form.keys = Vec::new();
+        let prev = previous.as_deref();
+        let ports = prev.map_or_else(MeshPorts::all, |old| old.ports.clone());
+        let mut outputs = prev.map_or_else(BTreeMap::new, |f| f.definition.outputs.clone());
+        let mut rows = self.keyforms;
+        for (field, port) in &ports.0 {
+            let column = match field.as_str() {
+                POSITIONS => {
+                    let old = prev.and_then(|f| f.columns().positions);
+                    let values = rows
+                        .iter_mut()
+                        .enumerate()
+                        .map(|(i, row)| {
+                            if let Some(cell) = old
+                                .and_then(|cells| cells.get(i))
+                                .filter(|v| ***v == row.positions)
+                            {
+                                return cell.clone();
+                            }
+                            Arc::new(std::mem::take(&mut row.positions))
+                        })
+                        .collect();
+                    Column::Positions {
+                        vertex_ids: Arc::new(vertex_ids.clone()),
+                        values: Arc::new(values),
+                    }
+                }
+                ORDER => Column::OptionalOrder {
+                    values: Arc::new(rows.iter().map(|f| f.draw_order).collect()),
+                },
+                _ => {
+                    let channel = Channel::ALL[COMPONENTS.iter().position(|p| p == field).unwrap()];
+                    Column::Scalar {
+                        unit: Unit::Ratio,
+                        values: Arc::new(rows.iter().map(|f| channel.get(f.appearance)).collect()),
+                    }
+                }
+            };
+            if outputs.get(port) != Some(&column) {
+                outputs.insert(port.clone(), column);
+            }
         }
-        let grid = MeshGrid {
-            output_id: previous
-                .as_ref()
-                .map_or_else(|| "mesh".into(), |f| f.definition.output_id.clone()),
-            vertex_ids,
-            table: crate::function::Grid {
-                axes,
-                rows: self.keyforms,
-            },
+        let axes = prev
+            .filter(|f| *f.definition.axes == axes)
+            .map_or_else(|| Arc::new(axes), |f| f.definition.axes.clone());
+        let definition = SampleTable {
+            axes,
+            outputs,
+            sampling: Sampling::Ordinary,
         };
-        ShapeFunction::new(
-            previous.as_deref(),
-            "mesh",
-            self.id,
-            grid,
-            inputs,
-            Target::Mesh {
+        let call = Call {
+            weights: None,
+            id: self.id.clone(),
+            function_id: prev.map_or_else(
+                || format!("mesh/{}", self.id),
+                |f| f.call.function_id.clone(),
+            ),
+            arguments: inputs.into_iter().map(|(k, v)| (k, v.into())).collect(),
+        };
+        let application = Application {
+            bone_weight: None,
+            control: None,
+            id: self.id.clone(),
+            output_id: self.id,
+            target: Target::MeshDomain {
                 mesh_id: self.mesh_id,
             },
-        )
+        };
+        MeshFunction {
+            call,
+            application,
+            definition,
+            ports,
+        }
     }
 
     fn project(source: &Self::Source) -> Self {
-        let Target::Mesh { mesh_id } = &source.application.target else {
+        let Target::MeshDomain { mesh_id } = &source.application.target else {
             unreachable!()
         };
-        let axes = project_axes(&source.definition.table.axes, &source.call);
-        let mut keyforms = source.definition.table.rows.clone();
-        for (slot, form) in keyforms.iter_mut().enumerate() {
-            form.keys = coordinates(&axes, slot);
-        }
+        let axes = project_axes(&source.definition.axes, &source.call);
+        let layout = GridLayout::new(&axes);
+        let cols = source.columns();
+        let keyforms = (0..layout.row_count().expect("admitted axes"))
+            .map(|i| crate::MeshKeyform {
+                keys: coordinates(&axes, i),
+                samples: layout
+                    .coordinates_at(i)
+                    .map(|(_, s)| s.id.clone())
+                    .collect(),
+                positions: cols.positions.map_or_else(Vec::new, |v| (*v[i]).clone()),
+                draw_order: cols.order.and_then(|v| v[i]),
+                appearance: cols.appearance(i, Default::default()),
+            })
+            .collect();
         Self {
             id: source.application.id.clone(),
             mesh_id: mesh_id.clone(),
@@ -60,11 +139,11 @@ impl FunctionPayload for MeshBinding {
 }
 
 impl DocumentState {
-    pub fn mesh_grid_for_target(&self, mesh: &str) -> Option<&ShapeFunction<MeshGrid>> {
-        self.mesh_grid(self.mesh_binding_id(mesh)?)
+    pub fn mesh_shape_for_target(&self, mesh: &str) -> Option<&MeshFunction> {
+        self.mesh_shape(self.mesh_binding_id(mesh)?)
     }
 
-    pub fn mesh_grid(&self, id: &str) -> Option<&ShapeFunction<MeshGrid>> {
+    pub fn mesh_shape(&self, id: &str) -> Option<&MeshFunction> {
         self.content.bindings.get(id)?.source()
     }
 }
@@ -102,7 +181,17 @@ impl DocumentBuilder {
                 let FunctionRecord::Published { source, .. } = record else {
                     unreachable!()
                 };
-                Arc::make_mut(source).definition.vertex_ids = vertex_ids;
+                let source = Arc::make_mut(source);
+                if let Some(Column::Positions {
+                    vertex_ids: ids, ..
+                }) = source
+                    .ports
+                    .0
+                    .get(POSITIONS)
+                    .and_then(|p| source.definition.outputs.get_mut(p))
+                {
+                    *ids = Arc::new(vertex_ids);
+                }
                 self.touched
                     .entry(RecordDomain::Binding)
                     .or_default()

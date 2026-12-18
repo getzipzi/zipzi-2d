@@ -76,7 +76,7 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     let before = doc.skeletal_document();
     let id = |n| uuid::Uuid::from_u128(n).to_string();
     let target = ObjectRef::new(ObjectKind::Mesh, id(902));
-    let old_grid = before.mesh_grid_for_target(&target.id).unwrap();
+    let old_grid = before.mesh_shape_for_target(&target.id).unwrap();
     let other = before
         .blend_binding_order()
         .iter()
@@ -95,26 +95,25 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
             .document()
             .unwrap()
             .skeletal_document()
-            .mesh_grid_for_target(&target.id),
+            .mesh_shape_for_target(&target.id),
         Some(old_grid)
     );
     editor.execute(grid(&editor, 4))?;
     let transferred = editor.document().unwrap().skeletal_document();
-    let new_grid = transferred.mesh_grid_for_target(&target.id).unwrap();
+    let new_grid = transferred.mesh_shape_for_target(&target.id).unwrap();
     assert_eq!(new_grid.call, old_grid.call);
+    assert_eq!(new_grid.definition.axes, old_grid.definition.axes);
+    let zipzi_core::function::Column::Positions { vertex_ids, values } =
+        &new_grid.definition.outputs["positions"]
+    else {
+        panic!()
+    };
     assert_eq!(
-        new_grid.definition.table.axes,
-        old_grid.definition.table.axes
-    );
-    assert_eq!(
-        new_grid.definition.vertex_ids,
+        **vertex_ids,
         transferred.mesh(&target.id).unwrap().vertex_ids
     );
-    assert_eq!(new_grid.definition.vertex_ids.len(), 25);
-    assert_eq!(
-        new_grid.definition.table.rows[1].positions[12],
-        zipzi_core::Vec2::new(138., 133.)
-    );
+    assert_eq!(vertex_ids.len(), 25);
+    assert_eq!(values[1][12], zipzi_core::Vec2::new(138., 133.));
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
@@ -130,7 +129,7 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
             .document()
             .unwrap()
             .skeletal_document()
-            .mesh_grid_for_target(&target.id),
+            .mesh_shape_for_target(&target.id),
         Some(old_grid)
     );
     editor.execute(EditorCommand::Redo)?;
@@ -139,11 +138,11 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
             .document()
             .unwrap()
             .skeletal_document()
-            .mesh_grid_for_target(&target.id),
+            .mesh_shape_for_target(&target.id),
         Some(new_grid)
     );
     let after = save_reopen(&mut editor, &dir)?.skeletal_document();
-    assert_eq!(after.mesh_grid_for_target(&target.id), Some(new_grid));
+    assert_eq!(after.mesh_shape_for_target(&target.id), Some(new_grid));
     let shared = after.weight_function(&id(907)).unwrap();
     assert_eq!(before.weight_function(&id(907)), Some(shared));
     assert_eq!(after.delta_function(other), before.delta_function(other));

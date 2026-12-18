@@ -42,12 +42,23 @@ struct GridRows {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterGridKind {
     Ordinary,
+    Column(Option<zipzi_core::document::MeshAppearanceChannel>),
     Steps,
     Deform,
     Appearance(zipzi_core::document::MeshAppearanceChannel),
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct ShapeMember {
+    pub application: String,
+    pub label: String,
+    pub property: zipzi_core::function::PropertyKey,
+    pub output: String,
+    pub shared: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct GridRow {
+    pub members: Vec<ShapeMember>,
     pub target: ObjectRef,
     pub label: String,
     pub binding: String,
@@ -67,7 +78,7 @@ impl GridRow {
         let id = self.binding.clone();
         match self.kind {
             ParameterGridKind::Steps => Some(E::RemoveDiscrete { id }),
-            ParameterGridKind::Ordinary => None,
+            ParameterGridKind::Ordinary | ParameterGridKind::Column(_) => None,
             ParameterGridKind::Deform => Some(E::RemoveDeformGrid { id }),
             ParameterGridKind::Appearance(_) => Some(E::RemoveMeshAppearance { id }),
         }
@@ -126,13 +137,19 @@ impl<'a> OrdinaryGridSource<'a> {
         }
         match binding.kind {
             ObjectKind::MeshBinding => {
-                let f = model.mesh_grid(&binding.id)?;
-                from_table(
-                    &f.call,
-                    &f.definition.output_id,
-                    &f.definition.table,
-                    samples,
-                )
+                let f = model.mesh_shape(&binding.id)?;
+                let layout = zipzi_core::function::GridLayout::new(&f.definition.axes);
+                let size = layout.row_count().ok()?;
+                let slot = samples
+                    .map(|addr| layout.resolve_address(addr, size))
+                    .transpose()
+                    .ok()?;
+                Some(OrdinaryGridSource {
+                    call: &f.call,
+                    output: zipzi_core::function::SampleTable::DOMAIN,
+                    size,
+                    slot,
+                })
             }
             ObjectKind::GlueBinding => {
                 let f = model.glue_grid(&binding.id)?;
@@ -471,6 +488,57 @@ impl Document {
             .is_none_or(|cached| cached.revision != source.version.revision)
         {
             let index = snapshot.object_index();
+            let mut members = HashMap::<String, Vec<ShapeMember>>::new();
+            if let Some(program) = model.function_program() {
+                use zipzi_core::function::{Contribution, PropertyKey as K, Target};
+                let readers = program.output_readers();
+                let apps = &program.instances()[CHARACTER_INSTANCE].applications;
+                for app in apps {
+                    let Target::Property {
+                        key,
+                        contribution: Contribution::Absolute,
+                    } = &app.target
+                    else {
+                        continue;
+                    };
+                    let Some(mesh) = key.object() else { continue };
+                    let Some(group) = model.mesh_shape_for_target(mesh) else {
+                        continue;
+                    };
+                    let (path, leaf, port) = program
+                        .output_source(CHARACTER_INSTANCE, &app.output_id)
+                        .ok()?;
+                    if leaf != group.call.function_id {
+                        continue;
+                    }
+                    let Some(domain) = apps.iter().find(|a| a.id == group.application.id) else {
+                        continue;
+                    };
+                    if path
+                        != program
+                            .output_path(CHARACTER_INSTANCE, &domain.output_id)
+                            .ok()?
+                    {
+                        continue;
+                    }
+                    let label = match key {
+                        K::MeshAppearance { channel, .. } => channel.label(),
+                        K::MeshGeometry { .. } => "Positions",
+                        K::MeshOrder { .. } => "Draw order",
+                        _ => continue,
+                    };
+                    members
+                        .entry(group.application.id.clone())
+                        .or_default()
+                        .push(ShapeMember {
+                            label: label.into(),
+                            application: app.id.clone(),
+                            property: key.clone(),
+                            output: port.into(),
+                            shared: !readers.private_to(leaf, port, CHARACTER_INSTANCE, &app.id),
+                        });
+                }
+            }
             let mut rows = index
                 .bindings
                 .iter()
@@ -489,7 +557,13 @@ impl Document {
                     // tools. A remapped or fixed input isn't that grid's axis.
                     let mut extracted = false;
                     if let Some(program) = model.function_program() {
-                        let path = program.output_path(CHARACTER_INSTANCE, id).ok()?;
+                        let domain = program.instances()[CHARACTER_INSTANCE]
+                            .applications
+                            .iter()
+                            .find(|a| a.id == *id)?;
+                        let path = program
+                            .output_path(CHARACTER_INSTANCE, &domain.output_id)
+                            .ok()?;
                         if path.len() > 1 {
                             extracted = true;
                             let edge = model
@@ -515,7 +589,37 @@ impl Document {
                     let horizontal = axes
                         .iter()
                         .position(|a| a.parameter_id == session.parameter)?;
+                    let mut children = members.remove(id).unwrap_or_default();
+                    if model.function_program().is_none()
+                        && let Some(shape) = model.mesh_shape(id)
+                    {
+                        for (e, a) in shape.ports.edges(id, &binding.target.id) {
+                            let key = a.target.property_key()?;
+                            use zipzi_core::function::PropertyKey as K;
+                            let label = match &key {
+                                K::MeshAppearance { channel, .. } => channel.label(),
+                                K::MeshGeometry { .. } => "Positions",
+                                K::MeshOrder { .. } => "Draw order",
+                                _ => continue,
+                            };
+                            children.push(ShapeMember {
+                                application: a.id,
+                                label: label.into(),
+                                property: key,
+                                output: e.output_id,
+                                shared: false,
+                            });
+                        }
+                    }
+                    children.sort_by_key(|m| match &m.property {
+                        zipzi_core::function::PropertyKey::MeshAppearance { channel, .. } => {
+                            *channel as usize
+                        }
+                        zipzi_core::function::PropertyKey::MeshGeometry { .. } => 7,
+                        _ => 8,
+                    });
                     Some(GridRow {
+                        members: children,
                         target: binding.target.clone(),
                         label: if binding.target.kind == ObjectKind::Glue {
                             format!("{} · Strength", index.name(&binding.target))
@@ -559,8 +663,25 @@ impl Document {
                         }
                         continue;
                     }
-                    let Some(mesh) = app
-                        .mesh_deform()
+                    use zipzi_core::function::{Contribution, PropertyKey as K, Target};
+                    let column = if let Target::Property {
+                        key,
+                        contribution: Contribution::Absolute,
+                    } = &app.target
+                    {
+                        if rows
+                            .iter()
+                            .any(|row| row.members.iter().any(|m| m.application == app.id))
+                        {
+                            continue;
+                        }
+                        Some(key)
+                    } else {
+                        None
+                    };
+                    let Some(mesh) = column
+                        .and_then(K::object)
+                        .or_else(|| app.mesh_deform())
                         .or_else(|| app.mesh_appearance().map(|(mesh, _)| mesh))
                     else {
                         continue;
@@ -574,6 +695,26 @@ impl Document {
                         .find(|c| c.id == *id)?;
                     let (axes, kind, output, size, label) =
                         match (program.definition(&call.function_id), app.mesh_appearance()) {
+                            (Some(FunctionDef::Table(g)), None) if column.is_some() => {
+                                let (channel, label) = match column.unwrap() {
+                                    K::MeshAppearance { channel, .. } => {
+                                        (Some(*channel), channel.label())
+                                    }
+                                    K::MeshGeometry { .. } => (None, "Positions"),
+                                    K::MeshOrder { .. } => (None, "Draw order"),
+                                    _ => continue,
+                                };
+                                let (_, _, port) = program
+                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
+                                    .ok()?;
+                                (
+                                    &*g.axes,
+                                    ParameterGridKind::Column(channel),
+                                    port,
+                                    g.outputs[port].cells(),
+                                    label.to_string(),
+                                )
+                            }
                             (Some(FunctionDef::DeformGrid(g)), None) => (
                                 &g.table.axes,
                                 ParameterGridKind::Deform,
@@ -592,6 +733,7 @@ impl Document {
                         };
                     let Some(axes) = axes
                         .iter()
+                        .filter(|a| !a.unassigned)
                         .map(|a| {
                             Some(BindingAxis {
                                 id: a.id.clone(),
@@ -612,6 +754,7 @@ impl Document {
                     };
                     let target = ObjectRef::new(ObjectKind::Mesh, mesh);
                     rows.push(GridRow {
+                        members: vec![],
                         label: format!("{} · {}", index.name(&target), label),
                         target,
                         binding: app.id.clone(),
@@ -708,7 +851,10 @@ impl Document {
                                 .entry(id.clone())
                                 .or_insert_with(|| model.parameter(id).unwrap().name.clone());
                         }
-                        if row.kind == ParameterGridKind::Ordinary {
+                        if matches!(
+                            row.kind,
+                            ParameterGridKind::Ordinary | ParameterGridKind::Column(_)
+                        ) {
                             stored_keyform_slot(&*model, &values, std::slice::from_ref(axis))
                         } else {
                             // Direct tracks and grids do not snap to slider precision.
@@ -818,9 +964,9 @@ impl ParameterTimeline {
                     binding: row.binding_ref(),
                     independent: match row.kind {
                         ParameterGridKind::Ordinary => None,
-                        ParameterGridKind::Steps | ParameterGridKind::Deform => {
-                            Some((row.kind, row.binding.clone()))
-                        }
+                        ParameterGridKind::Column(_)
+                        | ParameterGridKind::Steps
+                        | ParameterGridKind::Deform => Some((row.kind, row.binding.clone())),
                         ParameterGridKind::Appearance(_) => {
                             Some((row.kind, row.definition.clone()))
                         }

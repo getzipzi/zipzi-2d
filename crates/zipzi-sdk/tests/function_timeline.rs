@@ -590,7 +590,7 @@ fn extracting_eye_shapes_keeps_binding_and_sample_ids_and_accepts_a_constant() {
     s.publish(p).unwrap();
     let projected = s.snapshot().document();
     for id in &keys {
-        assert_eq!(projected.mesh_grid(id), base.mesh_grid(id));
+        assert_eq!(projected.mesh_shape(id), base.mesh_shape(id));
     }
     assert_eq!(projected.binding_order(), base.binding_order());
     for x in [0., 0.5, 1.] {

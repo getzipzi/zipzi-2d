@@ -1112,9 +1112,10 @@ fields! {
     crate::function::DeltaGrid => [output_id, rows];
     crate::function::Application => [id, output_id, target, control];
     crate::function::ControlMix => [weight];
-    crate::function::MeshGrid => [output_id, vertex_ids, table];
+
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     crate::function::DeformCell => [samples,offsets];
+    MeshFunction => [call,application,definition,ports];
     crate::function::SampleTable => [axes,outputs];
     crate::function::ScalarGrid => [table];
     crate::function::ScalarCell => [samples];
@@ -1193,7 +1194,7 @@ impl Retained for crate::function::FunctionDef {
                 }
             }
             Self::DeformGrid(v) => v.retained(cost),
-            Self::MeshGrid(v) => v.retained(cost),
+
             Self::PartGrid(v) => v.retained(cost),
             Self::GlueGrid(v) => v.retained(cost),
             Self::WarpGrid(v) => v.retained(cost),
@@ -1260,7 +1261,12 @@ impl Retained for crate::function::Target {
                 input_id.retained(cost);
             }
             Target::Delta { target_id, .. } => target_id.retained(cost),
-            Target::Mesh { mesh_id } => mesh_id.retained(cost),
+            Target::Property { key, .. } => {
+                if let Some(id) = key.object() {
+                    cost.add(id.len());
+                }
+            }
+            Target::MeshDomain { mesh_id } => mesh_id.retained(cost),
             Target::Glue { glue_id } => glue_id.retained(cost),
             Target::Warp { transform_id } | Target::Rotation { transform_id } => {
                 transform_id.retained(cost)
@@ -1307,6 +1313,11 @@ impl<F: Retained> Retained for WeightFunction<F> {
     fn retained(&self, cost: &mut Footprint) {
         self.definition.retained(cost);
         self.call.retained(cost);
+    }
+}
+impl Retained for crate::function::MeshPorts {
+    fn retained(&self, cost: &mut Footprint) {
+        self.0.retained(cost);
     }
 }
 impl<F: Retained> Retained for ShapeFunction<F> {

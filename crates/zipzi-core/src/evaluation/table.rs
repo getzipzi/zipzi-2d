@@ -60,6 +60,9 @@ pub(crate) fn sample_port(
     port: &str,
     selection: &selection::Selection,
 ) -> Result<SampleValue, Status> {
+    if port == SampleTable::DOMAIN && table.sampling == Sampling::Ordinary {
+        return Ok(SampleValue::Shape);
+    }
     let column = table
         .outputs
         .get(port)

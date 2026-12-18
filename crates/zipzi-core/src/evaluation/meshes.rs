@@ -25,11 +25,16 @@ pub(super) fn evaluate(
     let mut deforms = std::collections::HashMap::new();
     let mut offsets = std::collections::HashMap::<&str, [Option<f32>; 7]>::new();
     let mut coordinates = std::collections::HashMap::new();
+    let mut absolute = std::collections::HashMap::<&str, [Option<f32>; 7]>::new();
+    let mut positions = std::collections::HashMap::new();
+    let mut orders = std::collections::HashMap::new();
     if let Some(model) = doc.character_calls() {
         use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
         if model.function_applications(CHARACTER_INSTANCE).any(|a| {
-            matches!(a.target, Target::Mesh { .. })
-                || a.mesh_appearance().is_some()
+            matches!(
+                a.target,
+                Target::MeshDomain { .. } | Target::Property { .. }
+            ) || a.mesh_appearance().is_some()
                 || a.mesh_deform().is_some()
         }) {
             let args = state
@@ -40,14 +45,52 @@ pub(super) fn evaluate(
                 .collect();
             let samples =
                 match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls, |a| {
-                    matches!(a.target, Target::Mesh { .. })
-                        || a.mesh_appearance().is_some()
+                    matches!(
+                        a.target,
+                        Target::MeshDomain { .. } | Target::Property { .. }
+                    ) || a.mesh_appearance().is_some()
                         || a.mesh_deform().is_some()
                 }) {
                     Ok(s) => s,
                     Err(e) => return e,
                 };
             for (a, sample) in samples {
+                use crate::function::{Column, Contribution, FunctionDef, PropertyKey as K};
+                if let Target::Property {
+                    key,
+                    contribution: Contribution::Absolute,
+                } = &a.target
+                {
+                    if sample.value == SampleValue::Inactive {
+                        continue;
+                    }
+                    if let K::MeshAppearance { mesh, channel } = key {
+                        absolute.entry(mesh).or_default()[*channel as usize] = sample.scalar();
+                        continue;
+                    }
+                    let Some(sel) = sample.selection else {
+                        continue;
+                    };
+                    let program = model.function_program().unwrap();
+                    let (_, _, port) = match program.output_source(CHARACTER_INSTANCE, &a.output_id)
+                    {
+                        Ok(route) => route,
+                        Err(e) => return e,
+                    };
+                    let Some(FunctionDef::Table(t)) = program.definition(&sample.definition) else {
+                        unreachable!()
+                    };
+                    match (key, &t.outputs[port]) {
+                        (K::MeshGeometry { mesh }, Column::Positions { values, .. }) => {
+                            positions.insert(mesh, (values, sel));
+                        }
+                        (K::MeshOrder { mesh }, Column::OptionalOrder { values }) => {
+                            orders.insert(mesh, (values, sel));
+                        }
+                        _ => unreachable!(),
+                    }
+                    continue;
+                }
                 if let (Some((mesh, channel)), Some(value)) = (a.mesh_appearance(), sample.scalar())
                 {
                     offsets.entry(mesh).or_default()[channel as usize] = Some(value);
@@ -61,8 +104,10 @@ pub(super) fn evaluate(
                     }
                     continue;
                 }
-                if let (Target::Mesh { mesh_id }, SampleValue::Shape) = (&a.target, sample.value) {
-                    coordinates.insert(mesh_id, sample.arguments);
+                if let (Target::MeshDomain { mesh_id }, SampleValue::Shape) =
+                    (&a.target, sample.value)
+                {
+                    coordinates.insert(mesh_id, sample.selection);
                 }
             }
         }
@@ -125,36 +170,15 @@ pub(super) fn evaluate(
                 .is_none_or(|slot| state.transforms[slot].enabled);
 
         let b = doc.mesh_rows(id);
-        let mut local = super::selection::Selection::default();
         let selection = layout.mesh_selections[mesh_index].map(|slot| {
-            if let Some(args) = coordinates.get(id) {
-                let source = doc
-                    .character_calls()
-                    .unwrap()
-                    .mesh_grid_for_target(id)
-                    .unwrap();
-                super::selection::select_prepared_with(
-                    &layout.selections[slot],
-                    &mut local,
-                    |parameter| {
-                        let p = &doc.parameter_order()[parameter];
-                        source
-                            .call
-                            .arguments
-                            .iter()
-                            .find_map(|(axis, driver)| {
-                                (driver.input() == Some(p.as_str()))
-                                    .then(|| args.get(axis).copied())
-                                    .flatten()
-                            })
-                            .unwrap_or(state.frame.parameters[parameter].value)
-                    },
-                );
-                &local
-            } else {
-                &state.selections[slot]
-            }
+            coordinates
+                .get(id)
+                .and_then(|s| s.as_deref())
+                .unwrap_or(&state.selections[slot])
         });
+        if coordinates.get(id).is_some_and(Option::is_none) {
+            d.visible = false;
+        }
         if let Some(sel) = selection {
             d.visible &= sel.enabled;
         }
@@ -172,11 +196,17 @@ pub(super) fn evaluate(
         }
         if d.visible || state.include_hidden_geometry {
             let sel_ref = selection.unwrap_or(default_selection());
+            let (geometry, geometry_selection) =
+                positions.get(id).map_or((None, sel_ref), |(values, sel)| {
+                    (Some(values), sel.as_ref())
+                });
             let blended = blend_positions(
-                sel_ref,
+                geometry_selection,
                 |i| {
-                    if let Some(b_ref) = b {
-                        &b_ref.keyforms[i].positions
+                    if let Some(values) = geometry {
+                        &values[i]
+                    } else if let Some(b_ref) = b {
+                        b_ref.positions(i, mesh)
                     } else {
                         &mesh.base_positions
                     }
@@ -199,27 +229,45 @@ pub(super) fn evaluate(
                         }
                     });
                     for (&index, &weight) in sel_ref.indices.iter().zip(&sel_ref.weights) {
-                        if let Err(e) = t.form("ordinary", b.id, &b.keyforms[index].samples, weight)
-                        {
+                        if let Err(e) = t.form("ordinary", b.id, &b.samples(index), weight) {
                             return e;
                         }
                     }
                 }
             }
             if let Some(b_ref) = b {
-                appearance = blend_appearance(sel_ref, |i| b_ref.keyforms[i].appearance);
+                appearance = blend_appearance(sel_ref, |i| b_ref.appearance(i, mesh));
                 if slot_order.is_none() {
                     let mut sum = 0.0f32;
                     for k in 0..sel_ref.indices.len() {
-                        sum += b_ref.keyforms[sel_ref.indices[k]]
-                            .draw_order
-                            .unwrap_or(order)
-                            * sel_ref.weights[k];
+                        sum +=
+                            b_ref.order(sel_ref.indices[k]).unwrap_or(order) * sel_ref.weights[k];
                     }
                     order = sum;
                 }
             }
 
+            if let Some(values) = absolute.get(id.as_str()) {
+                for (ch, value) in crate::document::MeshAppearanceChannel::ALL
+                    .into_iter()
+                    .zip(values)
+                {
+                    if let Some(v) = value {
+                        ch.set(&mut appearance, *v);
+                    }
+                }
+            }
+            if slot_order.is_none() {
+                if let Some((values, sel)) = orders.get(id) {
+                    let base = mesh.draw_order.unwrap_or(mesh_index as f32);
+                    order = sel
+                        .indices
+                        .iter()
+                        .zip(&sel.weights)
+                        .map(|(&i, w)| values[i].unwrap_or(base) * w)
+                        .sum();
+                }
+            }
             if let Some((application, grid, args)) = deforms.get(id.as_str()) {
                 let sel = super::function_grid::deform_selection(grid, args);
                 if sel.enabled {

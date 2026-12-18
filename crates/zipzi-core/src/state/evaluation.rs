@@ -48,8 +48,8 @@ impl DocumentState {
             self.binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let crate::function::Target::Mesh { mesh_id } =
-                        &self.mesh_grid(id)?.application.target
+                    let crate::function::Target::MeshDomain { mesh_id } =
+                        &self.mesh_shape(id)?.application.target
                     else {
                         return None;
                     };

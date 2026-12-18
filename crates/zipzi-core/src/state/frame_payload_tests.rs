@@ -1516,15 +1516,20 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
 #[test]
 fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows() {
     let base = fixture(true);
-    let grid = base.mesh_grid_for_target(&id(6)).unwrap();
-    assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
+    let grid = base.mesh_shape_for_target(&id(6)).unwrap();
+    let crate::function::Column::Positions { vertex_ids, values } =
+        &grid.definition.outputs["positions"]
+    else {
+        unreachable!()
+    };
+    assert_eq!(vertex_ids.as_slice(), [0, 1, 2]);
     assert_eq!(
-        grid.call.arguments[&grid.definition.table.axes[0].id]
+        grid.call.arguments[&grid.definition.axes[0].id]
             .input()
             .unwrap(),
         id(3)
     );
-    assert!(grid.definition.table.rows.iter().all(|f| f.keys.is_empty()));
+    assert_eq!(grid.definition.outputs.len(), 9);
     let FunctionRecord::Published { view, .. } = base.content.bindings.get(&id(7)).unwrap() else {
         panic!("missing mesh function");
     };
@@ -1539,11 +1544,18 @@ fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows()
     let mut builder = base.builder();
     builder.replace_mesh(changed).unwrap();
     let result = builder.freeze().unwrap();
-    let new = result.state.mesh_grid(&id(7)).unwrap();
+    let new = result.state.mesh_shape(&id(7)).unwrap();
     assert_eq!(new.call, grid.call);
-    assert_eq!(new.definition.table.rows, grid.definition.table.rows);
-    assert_eq!(new.definition.vertex_ids, [10, 11, 12]);
-    assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
+    let crate::function::Column::Positions {
+        vertex_ids: next,
+        values: rows,
+    } = &new.definition.outputs["positions"]
+    else {
+        unreachable!()
+    };
+    assert!(Arc::ptr_eq(rows, values));
+    assert_eq!(next.as_slice(), [10, 11, 12]);
+    assert_eq!(vertex_ids.as_slice(), [0, 1, 2]);
     assert!(result
         .writes
         .records()

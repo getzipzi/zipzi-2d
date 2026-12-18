@@ -114,7 +114,11 @@ impl Content {
         }
         for (id, record) in self.bindings.shared_map() {
             admit(id.as_str())?;
-            if id != &record.id {
+            if id
+                != record
+                    .source()
+                    .map_or_else(|| &record.id, |s| &s.application.id)
+            {
                 return Err(Status::error("INVALID_ID", id));
             }
         }
@@ -300,7 +304,70 @@ impl Content {
                 ));
             }
         }
+        let mut ordinary_targets = std::collections::HashSet::new();
         for value in self.bindings.shared_map().values().map(Arc::as_ref) {
+            if let Some(source) = value.source() {
+                use crate::function::{GridLayout, Target};
+                let Target::MeshDomain { mesh_id } = &source.application.target else {
+                    unreachable!()
+                };
+                if !ordinary_targets.insert(mesh_id) {
+                    return Err(Status::error("BINDING_CONFLICT", mesh_id));
+                }
+                let mesh = self
+                    .meshes
+                    .get(mesh_id)
+                    .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;
+                if self.bindings.shares_values(&base.bindings)
+                    && base
+                        .meshes
+                        .get(mesh_id)
+                        .is_some_and(|old| old.vertex_ids.len() == mesh.vertex_ids.len())
+                    && source
+                        .call
+                        .arguments
+                        .values()
+                        .filter_map(crate::function::Argument::input)
+                        .all(|p| {
+                            self.character_inputs
+                                .get(p)
+                                .zip(base.character_inputs.get(p))
+                                .is_some_and(|(a, b)| a.same_binding_domain(b))
+                        })
+                {
+                    continue;
+                }
+                #[cfg(test)]
+                crate::model_validation::bindings::count_mesh_validation();
+                if source.columns().positions.is_some_and(|rows| {
+                    rows.first()
+                        .is_some_and(|row| row.len() != mesh.vertex_ids.len())
+                }) {
+                    return Err(Status::error("INVALID_LENGTH", mesh_id));
+                }
+                let mut inputs = std::collections::HashSet::new();
+                for axis in GridLayout::new(&source.definition.axes).active() {
+                    let input = source.call.arguments[&axis.id].input().unwrap();
+                    let parameter = model
+                        .get_parameter(input)
+                        .ok_or_else(|| Status::error("MISSING_PARAMETER", input))?;
+                    if !inputs.insert(input) {
+                        return Err(Status::error("DUPLICATE_AXIS", input));
+                    }
+                    if parameter.kind != crate::ParameterKind::Normal {
+                        return Err(Status::error("INVALID_PARAMETER_KIND", input));
+                    }
+                    if axis.samples.first().unwrap().value < parameter.minimum
+                        || axis.samples.last().unwrap().value > parameter.maximum
+                    {
+                        return Err(Status::error("INVALID_KEYS", input));
+                    }
+                }
+                continue;
+            }
+            if !ordinary_targets.insert(&value.mesh_id) {
+                return Err(Status::error("BINDING_CONFLICT", &value.mesh_id));
+            }
             // Admitted keyform payloads are immutable. Revalidate them only if
             // their collection or a validation dependency changed; cloning all
             // keyforms on unrelated edits creates substantial allocation churn.
@@ -550,9 +617,11 @@ impl DocumentBuilder {
         normalize!(BlendConstraint, blend_constraints, |model, value| {
             model.normalize_constraint(&mut value)?;
         });
-        normalize!(Binding, bindings, |model, value| {
-            model.canonicalize_binding(&mut value).into_result()?;
-        });
+        if let Some(ids) = self.touched.get(&RecordDomain::Binding).cloned() {
+            for id in ids {
+                self.normalize_grid_source(&id)?;
+            }
+        }
         normalize!(SceneBinding, scene_bindings, |model, value| {
             model.canonicalize_scene_binding(&mut value).into_result()?;
         });

@@ -71,6 +71,7 @@ mod weight_sources;
 pub use weight_sources::WeightFunction;
 mod glue_functions;
 mod mesh_functions;
+pub use mesh_functions::MeshFunction;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};

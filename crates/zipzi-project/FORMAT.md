@@ -40,11 +40,19 @@ The catalog stores reusable composite names, output labels and suggested
 targets. Unused definitions, shared references and scalar grids survive
 a round trip.
 
-All seven grid definitions store their axes and rows in `table.axes` and
-`table.rows`. The first assigned axis varies fastest. Unassigned axes retain
-their samples without contributing a row coordinate. Ordinary output IDs,
-Mesh vertex IDs and the Scalar unit stay on the definition. The reader
-rejects flat or mixed development layouts, including unused definitions.
+A Mesh shape uses a `table` definition with one list of `axes`, a `sampling`
+rule and an `outputs` map keyed by stable port ID. A scalar column owns its
+unit. A position column owns its vertex order. Each column stores one value
+per Cartesian slot, with the first assigned axis varying fastest. Unassigned
+axes retain their samples and contribute no coordinate. No assigned axes
+means zero cells.
+
+A `mesh_domain` application reads the derived `$domain` port. Its ID retains
+the ordinary binding identity. The character exports each applied column
+separately and connects it to a `property` application. Membership follows
+the actual call path and mesh target. A private column retains its sampling
+rule, axes, sample IDs and argument mapping when split from the group.
+The reader validates even unused outputs and rejects mixed layouts.
 The SDK command and query fields are independent of this archive layout.
 
 Character control applications default to a full-strength overwrite. Their

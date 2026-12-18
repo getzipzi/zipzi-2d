@@ -356,7 +356,8 @@ impl Index {
                             channel: TimelineTarget::MeshDeform { .. },
                         }
                         | Target::Bone { .. }
-                        | Target::Mesh { .. }
+                        | Target::MeshDomain { .. }
+                        | Target::Property { .. }
                         | Target::Part { .. }
                         | Target::Delta { .. }
                         | Target::Rotation { .. }
@@ -711,11 +712,12 @@ fn target_id(target: &Target) -> Option<&str> {
     use MotionTrackTarget as M;
     use TimelineTarget as T;
     Some(match target {
+        Target::Property { key, .. } => return key.object(),
         Target::Steps { property } => property.object(),
         Target::Cursor { parameter: id }
         | Target::Breath { parameter: id }
         | Target::Control { input_id: id, .. }
-        | Target::Mesh { mesh_id: id }
+        | Target::MeshDomain { mesh_id: id }
         | Target::Part { part_id: id }
         | Target::Delta { target_id: id, .. }
         | Target::Warp { transform_id: id }

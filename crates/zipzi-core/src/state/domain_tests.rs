@@ -1374,10 +1374,10 @@ fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
 fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
     let state = complete();
     let mut data = state.function_data().unwrap();
-    let grid = state.mesh_grid(&state.binding_order()[0]).unwrap();
+    let grid = state.mesh_shape(&state.binding_order()[0]).unwrap();
     data.function_graph.functions.insert(
         "detached-grid".into(),
-        crate::function::FunctionDef::MeshGrid(grid.definition.clone()),
+        crate::function::FunctionDef::Table(grid.definition.clone()),
     );
     let before = DocumentState::from_function_data(static_scene(), data).unwrap();
     let mut draft = before.builder();

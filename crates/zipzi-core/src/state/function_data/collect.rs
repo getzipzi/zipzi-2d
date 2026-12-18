@@ -213,7 +213,28 @@ impl DocumentState {
             }};
         }
         for id in self.binding_order() {
-            shape!(self.mesh_grid(id).unwrap(), MeshGrid);
+            let source = self.mesh_shape(id).unwrap();
+            root.output(
+                &source.call,
+                FunctionDef::Table(source.definition.clone()),
+                source.export(),
+                &source.application,
+            )?;
+            if !self
+                .content
+                .function_wiring
+                .roots
+                .get(CHARACTER_INSTANCE)
+                .is_some_and(|r| r.projected.contains_key(id))
+            {
+                let Target::MeshDomain { mesh_id } = &source.application.target else {
+                    unreachable!()
+                };
+                for (e, a) in source.ports.edges(id, mesh_id) {
+                    root.definition.outputs.push(e);
+                    root.instance.applications.push(a);
+                }
+            }
         }
         for id in self.scene_binding_order() {
             match self.scene_function(id).unwrap() {

@@ -112,7 +112,16 @@ pub fn isolate_column(
         sampling: table.sampling,
         outputs: BTreeMap::from([(port.clone(), column.clone())]),
     };
-    let remove = exclusive && uses[original.as_str()] == 1 && table.outputs.len() > 1;
+    let remove = exclusive
+        && uses[original.as_str()] == 1
+        && (table.outputs.len() > 1
+            || matches!(
+                app.target,
+                Target::Property {
+                    contribution: Contribution::Absolute,
+                    ..
+                }
+            ));
     if graph.functions.contains_key(&definition) {
         return Err(Status::error("DUPLICATE_ID", definition));
     }

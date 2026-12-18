@@ -39,8 +39,8 @@ impl Document {
         c
     }
 
-    pub fn grid(&mut self, id: &str) -> &mut MeshGrid {
-        let FunctionDef::MeshGrid(grid) = self.function_graph.functions.get_mut(id).unwrap() else {
+    pub fn grid(&mut self, id: &str) -> &mut SampleTable {
+        let FunctionDef::Table(grid) = self.function_graph.functions.get_mut(id).unwrap() else {
             panic!("expected grid {id}")
         };
         grid
@@ -91,7 +91,7 @@ pub fn mesh_grid<'a>(plan: &'a FunctionPlan<'_>, mesh: &Mesh) -> &'a PreparedMes
         .unwrap()
         .iter()
         .find_map(|bound| match (&bound.application.target, &bound.output) {
-            (Target::Mesh { mesh_id }, BoundOutput::Mesh(grid)) if *mesh_id == mesh.id => {
+            (Target::MeshDomain { mesh_id }, BoundOutput::Mesh(grid)) if *mesh_id == mesh.id => {
                 Some(grid)
             }
             _ => None,
@@ -120,14 +120,18 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
     let mut meshes = Vec::new();
     for id in baseline.mesh_order() {
         let mesh = baseline.mesh(id).unwrap();
-        let grid = baseline.mesh_grid_for_target(id).unwrap();
+        let grid = baseline.mesh_shape_for_target(id).unwrap();
         graph.functions.insert(
             grid.call.function_id.clone(),
-            FunctionDef::MeshGrid(grid.definition.clone()),
+            FunctionDef::Table(grid.definition.clone()),
         );
         character.calls.push(grid.call.clone());
         character.outputs.push(grid.export());
         actor.applications.push(grid.application.clone());
+        for (e, a) in grid.ports.edges(&grid.application.id, id) {
+            character.outputs.push(e);
+            actor.applications.push(a);
+        }
         meshes.push(mesh.clone());
     }
     graph

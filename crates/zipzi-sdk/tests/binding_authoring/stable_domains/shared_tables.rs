@@ -164,7 +164,13 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
         base
     );
     assert_eq!(
-        rebased.mesh_grid(BINDING_ID).unwrap().definition.table.rows[0].positions[0].x,
+        rebased
+            .mesh_shape(BINDING_ID)
+            .unwrap()
+            .columns()
+            .positions
+            .unwrap()[0][0]
+            .x,
         56.
     );
     s.undo(s.version()).unwrap();

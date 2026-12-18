@@ -586,28 +586,28 @@ fn grid_mesh_reorder() {
             },
         );
     let grid = doc.grid(&source);
-    axes[0].id = grid.table.axes[0].id.clone();
-    let f = &grid.table.rows[0];
-    grid.table.rows = axes[1]
-        .samples
-        .iter()
-        .flat_map(|y| {
-            axes[0]
-                .samples
-                .iter()
-                .map(move |x| zipzi_core::MeshKeyform {
-                    samples: vec![x.id.clone(), y.id.clone()],
-                    ..f.clone()
-                })
-        })
-        .collect();
+    axes[0].id = grid.axes[0].id.clone();
+    for column in grid.outputs.values_mut() {
+        use zipzi_core::function::Column;
+        match column {
+            Column::Scalar { values, .. } => *values = vec![values[0]; 48 * 48].into(),
+            Column::OptionalOrder { values } => *values = vec![values[0]; 48 * 48].into(),
+            Column::Positions { values, .. } => {
+                *values = (0..48 * 48)
+                    .map(|_| std::sync::Arc::new((*values[0]).clone()))
+                    .collect::<Vec<_>>()
+                    .into()
+            }
+            _ => unreachable!(),
+        }
+    }
     let ids: Vec<_> = axes.iter().rev().map(|a| a.id.clone()).collect();
-    grid.table.axes = axes;
+    grid.axes = axes.into();
     let plan = doc.plan().unwrap();
     let lid = mesh_grid(&plan, &doc.meshes[0]);
     let result = measure_edit("Mesh 48x48 reorder", || {
         lid.reorder_axes(ids.clone(), Default::default(), &Default::default())
             .unwrap()
     });
-    assert_eq!(result.table.rows.len(), 48 * 48);
+    assert!(result.outputs.values().all(|col| col.cells() == 48 * 48));
 }

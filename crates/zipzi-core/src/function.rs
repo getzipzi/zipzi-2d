@@ -1,7 +1,6 @@
 //! Validate the source graph and bind its outputs to one frozen scene.
 //! This layer has no clock, session, history or native-format policy.
 use crate::document::{maximum_motion_curve_end_time, validate_parameter_range, MotionSourceRange};
-use crate::evaluation::function_grid::validate_grid;
 pub use crate::evaluation::function_grid::{GridPoint, MeshSample, PreparedMeshGrid};
 use crate::model_validation::{bindings, motions, Model};
 use crate::{Mesh, SceneSamples, Status};
@@ -13,6 +12,8 @@ pub(crate) mod deform;
 mod independent;
 pub use independent::*;
 mod layout;
+mod mesh;
+pub use mesh::*;
 mod program;
 mod slider;
 pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
@@ -302,7 +303,6 @@ fn routes<'a>(
                 }
             }
             FunctionDef::DeformGrid(grid) => deform::validate(id, grid)?,
-            FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
             FunctionDef::SampleWeights(t) => {
                 weights::validate_domain(
                     id,
@@ -636,10 +636,6 @@ fn link<'a>(
                 table: Grid { axes, .. },
                 ..
             })
-            | FunctionDef::MeshGrid(MeshGrid {
-                table: Grid { axes, .. },
-                ..
-            })
             | FunctionDef::DeformGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
@@ -726,16 +722,21 @@ fn link<'a>(
                     .filter_map(|p| direct(call, &p.id))
                     .collect(),
             },
-            FunctionDef::Table(table) if table.outputs.contains_key(output) => Route {
-                computed,
-                weights: None,
-                source_id: target,
-                port: output,
-                inputs: GridLayout::new(&table.axes)
-                    .active()
-                    .filter_map(|a| direct(call, &a.id))
-                    .collect(),
-            },
+            FunctionDef::Table(table)
+                if table.outputs.contains_key(output)
+                    || (output == SampleTable::DOMAIN && table.sampling == Sampling::Ordinary) =>
+            {
+                Route {
+                    computed,
+                    weights: None,
+                    source_id: target,
+                    port: output,
+                    inputs: GridLayout::new(&table.axes)
+                        .active()
+                        .filter_map(|a| direct(call, &a.id))
+                        .collect(),
+                }
+            }
             FunctionDef::ScalarGrid(grid) if output == ScalarGrid::OUTPUT => Route {
                 computed: true,
                 weights: None,
@@ -798,12 +799,7 @@ fn link<'a>(
                 port: output,
                 inputs: Vec::new(),
             },
-            FunctionDef::MeshGrid(MeshGrid {
-                table: Grid { axes, .. },
-                output_id,
-                ..
-            })
-            | FunctionDef::DeformGrid(OrdinaryGrid {
+            FunctionDef::DeformGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 output_id,
             })
@@ -997,6 +993,13 @@ impl<'a> FunctionPlan<'a> {
             unique(instance.applications.iter().map(|a| a.id.as_str()))?;
             let mut mesh_channels = HashSet::new();
             let mut deform_targets = HashSet::new();
+            let mut domains = HashSet::new();
+            let groups = if id == character {
+                mesh_groups(graph, instance)?
+            } else {
+                HashMap::new()
+            };
+            let mut absolutes = HashSet::new();
             for app in &instance.applications {
                 if let Some((mesh, channel)) = app.mesh_appearance() {
                     if !scene.contains_key(mesh) {
@@ -1493,13 +1496,34 @@ impl<'a> FunctionPlan<'a> {
                         }
                         BoundOutput::Computed
                     }
-                    (FunctionDef::MeshGrid(grid), Target::Mesh { mesh_id }) if id == character => {
+                    (
+                        FunctionDef::Table(grid),
+                        Target::Property {
+                            key,
+                            contribution: Contribution::Absolute,
+                        },
+                    ) if id == character => {
+                        if !absolutes.insert(key) {
+                            return Err(Status::error("BINDING_CONFLICT", &app.id));
+                        }
+                        let mesh_id = key.object().ok_or_else(|| {
+                            Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id)
+                        })?;
+                        let (_, mesh) = scene
+                            .get(mesh_id)
+                            .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;
+                        validate_mesh_column(grid, route.port, key, mesh)?;
+                        BoundOutput::Computed
+                    }
+                    (FunctionDef::Table(grid), Target::MeshDomain { mesh_id })
+                        if id == character && route.port == SampleTable::DOMAIN =>
+                    {
+                        if !domains.insert(mesh_id) {
+                            return Err(Status::error("BINDING_CONFLICT", mesh_id));
+                        }
                         let &(index, mesh) = scene
                             .get(mesh_id.as_str())
                             .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;
-                        if mesh.vertex_ids != grid.vertex_ids {
-                            return Err(Status::error("INCOMPATIBLE_MESH_LAYOUT", mesh_id));
-                        }
                         if route.computed {
                             BoundOutput::Computed
                         } else {
@@ -1511,6 +1535,7 @@ impl<'a> FunctionPlan<'a> {
                             BoundOutput::Mesh(PreparedMeshGrid::bind(
                                 route.source_id,
                                 grid,
+                                groups[&app.id].ports.clone(),
                                 inputs,
                                 mesh,
                                 mesh.draw_order.unwrap_or(index as f32),

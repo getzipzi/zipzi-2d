@@ -21,7 +21,54 @@ pub enum GridAxes<'a> {
 pub struct MeshRows<'a> {
     pub id: &'a str,
     pub axes: GridAxes<'a>,
-    pub keyforms: &'a [MeshKeyform],
+    pub columns: MeshValues<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub enum MeshValues<'a> {
+    Imported(&'a [MeshKeyform]),
+    Published(crate::function::MeshColumns<'a>),
+}
+
+impl<'a> MeshRows<'a> {
+    pub fn positions(&self, i: usize, mesh: &'a crate::Mesh) -> &'a [crate::Vec2] {
+        match self.columns {
+            MeshValues::Imported(rows) => &rows[i].positions,
+            MeshValues::Published(c) => c
+                .positions
+                .map_or(mesh.base_positions.as_slice(), |p| &p[i]),
+        }
+    }
+    pub fn appearance(&self, i: usize, mesh: &crate::Mesh) -> crate::Appearance {
+        match self.columns {
+            MeshValues::Imported(rows) => rows[i].appearance,
+            MeshValues::Published(c) => c.appearance(i, mesh.appearance),
+        }
+    }
+    pub fn order(&self, i: usize) -> Option<f32> {
+        match self.columns {
+            MeshValues::Imported(rows) => rows[i].draw_order,
+            MeshValues::Published(c) => c.order.and_then(|v| v[i]),
+        }
+    }
+    pub fn orders(&self) -> Box<dyn Iterator<Item = Option<f32>> + 'a> {
+        match self.columns {
+            MeshValues::Imported(rows) => Box::new(rows.iter().map(|r| r.draw_order)),
+            MeshValues::Published(c) => Box::new(c.order.unwrap_or_default().iter().copied()),
+        }
+    }
+    pub fn samples(&self, slot: usize) -> Vec<String> {
+        match self.axes {
+            GridAxes::Binding(axes) => crate::function::GridLayout::new(axes)
+                .coordinates_at(slot)
+                .map(|(_, s)| s.id.clone())
+                .collect(),
+            GridAxes::Function(axes, _) => crate::function::GridLayout::new(axes)
+                .coordinates_at(slot)
+                .map(|(_, s)| s.id.clone())
+                .collect(),
+        }
+    }
 }
 
 impl GridAxes<'_> {
@@ -168,7 +215,7 @@ pub trait EvaluationModel {
         (!binding.keyforms.is_empty()).then_some(MeshRows {
             id: &binding.id,
             axes: GridAxes::Binding(&binding.axes),
-            keyforms: &binding.keyforms,
+            columns: MeshValues::Imported(&binding.keyforms),
         })
     }
     fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
@@ -461,11 +508,11 @@ impl EvaluationModel for crate::state::DocumentState {
         self.glue_view(id)
     }
     fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
-        let source = self.mesh_grid_for_target(mesh)?;
-        (!source.definition.table.rows.is_empty()).then_some(MeshRows {
+        let source = self.mesh_shape_for_target(mesh)?;
+        (source.definition.axes.iter().any(|a| !a.unassigned)).then_some(MeshRows {
             id: &source.application.id,
-            axes: GridAxes::Function(&source.definition.table.axes, &source.call),
-            keyforms: &source.definition.table.rows,
+            axes: GridAxes::Function(&source.definition.axes, &source.call),
+            columns: MeshValues::Published(source.columns()),
         })
     }
     fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {

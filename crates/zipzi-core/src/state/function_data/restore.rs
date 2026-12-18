@@ -233,8 +233,9 @@ impl FunctionData {
         scene: &OwnedDocument,
     ) -> Result<BTreeMap<String, FunctionDef>, Status> {
         self.validate(scene, builder.content.rig())?;
-        builder.content.function_wiring = Arc::new(FunctionWiring::split(&mut self)?);
-        self.install_character(builder)?;
+        let (wiring, memberships) = FunctionWiring::split(&mut self)?;
+        builder.content.function_wiring = Arc::new(wiring);
+        self.install_character(builder, memberships)?;
         let mut definitions = BTreeMap::new();
         for id in std::mem::take(&mut self.motion_instances) {
             let previous = definitions.len();
@@ -268,7 +269,11 @@ impl FunctionData {
         Ok(self.function_graph.functions)
     }
 
-    fn install_character(&mut self, builder: &mut DocumentBuilder) -> Result<(), Status> {
+    fn install_character(
+        &mut self,
+        builder: &mut DocumentBuilder,
+        mut memberships: BTreeMap<String, MeshPorts>,
+    ) -> Result<(), Status> {
         let graph = &mut self.function_graph;
         let mut root = Root::take(graph, &self.character_instance)?;
         if root.function_id != self.character_instance {
@@ -282,8 +287,34 @@ impl FunctionData {
         }
         let mut glues = HashMap::new();
         let mut offscreens = HashMap::new();
+        let mut used = HashMap::new();
+        for call in &root.calls {
+            if memberships.contains_key(&call.id) {
+                *used.entry(call.function_id.clone()).or_insert(0usize) += 1;
+            }
+        }
         for call in std::mem::take(&mut root.calls) {
             let id = call.id.clone();
+            if let Some(ports) = memberships.remove(&id) {
+                let count = used.get_mut(&call.function_id).unwrap();
+                *count -= 1;
+                let Some(FunctionDef::Table(definition)) = (if *count == 0 {
+                    graph.functions.remove(&call.function_id)
+                } else {
+                    graph.functions.get(&call.function_id).cloned()
+                }) else {
+                    return Err(invalid(&call.function_id));
+                };
+                let application = root.application(&call)?;
+                let shape = MeshFunction {
+                    definition,
+                    call,
+                    application,
+                    ports,
+                };
+                install!(builder, bindings, Binding, id, shape);
+                continue;
+            }
             let body = graph
                 .functions
                 .remove(&call.function_id)
@@ -299,9 +330,6 @@ impl FunctionData {
                 }};
             }
             match body {
-                FunctionDef::MeshGrid(definition) => {
-                    install!(builder, bindings, Binding, id, shape!(definition))
-                }
                 FunctionDef::PartGrid(definition) => install!(
                     builder,
                     scene_bindings,

@@ -364,7 +364,7 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
     let base = load_native_with_resources(BLINK).unwrap();
     let doc = &base.document;
     let id = &doc.binding_order()[0];
-    let grid = doc.mesh_grid(id).unwrap();
+    let grid = doc.mesh_shape(id).unwrap();
     let detached = prepare(doc, |b| b.remove_binding(id));
     let detached = load_native_with_resources(&upgrade(&detached, &base.resources)).unwrap();
     assert!(detached.document.binding(id).is_none());
@@ -373,7 +373,7 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
     assert!(data.function_references(name).is_empty());
     assert_eq!(
         data.function_graph.functions[name],
-        zipzi_core::function::FunctionDef::MeshGrid(grid.definition.clone())
+        zipzi_core::function::FunctionDef::Table(grid.definition.clone())
     );
     let mut binding = doc.binding(id).unwrap().clone();
     binding.keyforms[0].appearance.opacity = 0.25;
@@ -394,14 +394,19 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
 fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
     let base = load_native_with_resources(BLINK).unwrap();
     let id = &base.document.binding_order()[0];
-    let original = &base.document.mesh_grid(id).unwrap().call.function_id;
+    let original = &base.document.mesh_shape(id).unwrap().call.function_id;
     let bytes = upgrade(&base.document, &base.resources);
     let mut wire = project_json(&bytes);
     let functions = wire["document"]["function_graph"]["functions"]
         .as_object_mut()
         .unwrap();
     let mut body = functions.remove(original).unwrap();
-    body["output_id"] = json!("opacity-and-shape");
+    let opacity = body["outputs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("opacity")
+        .unwrap();
+    body["outputs"]["alpha"] = opacity;
     functions.insert("Lid".into(), body);
     let root = functions.get_mut("character").unwrap();
     let call = root["calls"]
@@ -415,34 +420,34 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|port| port["call_id"] == *id)
+        .find(|port| port["call_id"] == *id && port["output_id"] == "opacity")
         .unwrap();
-    port["output_id"] = json!("opacity-and-shape");
+    port["output_id"] = json!("alpha");
     let opened = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
     let mut binding = opened.document.binding(id).unwrap().clone();
     binding.keyforms[0].appearance.opacity = 0.25;
     let edited = prepare(&opened.document, |b| b.replace_binding(binding.clone()));
     let saved = load_native(&upgrade(&edited, &opened.resources)).unwrap();
     assert_eq!(saved.binding(id), Some(&binding));
-    let grid = saved.mesh_grid(id).unwrap();
+    let grid = saved.mesh_shape(id).unwrap();
     assert_eq!(grid.call.function_id, "Lid");
-    assert_eq!(grid.definition.output_id, "opacity-and-shape");
+    assert_eq!(grid.ports.0["opacity"], "alpha");
 }
 
 #[test]
-fn grid_v53_all_seven_variants_share_one_table_and_validate_unused_rows() {
+fn grid_v53_validates_unused_columns_and_ordinary_rows() {
     use std::collections::BTreeSet;
-    use zipzi_core::{BoneKeyform, MeshKeyform, PartKeyform, RotationKeyform, WarpKeyform};
+    use zipzi_core::{BoneKeyform, PartKeyform, RotationKeyform, WarpKeyform};
     let seed = include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi");
     let mut raw = project_json(seed);
     let functions = &mut raw["document"]["function_graph"]["functions"];
     let scalar = functions["eye-weight"].clone();
     let cells = scalar["table"]["rows"].as_array().unwrap();
     let mut names = vec!["eye-weight"];
+    functions["dormant"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["table"]["axes"],"outputs":{"draw":{"kind":"optional_order","values":vec![None::<f32>;cells.len()]}}});
     // Inject dormant definitions using the actual v53 field names. Deliberately
     // do not serialize a Grid here: a simultaneous reader/writer rename must fail.
     for (name, mut payload) in [
-        ("mesh_grid", json!(MeshKeyform::default())),
         ("part_grid", json!(PartKeyform::default())),
         ("warp_grid", json!(WarpKeyform::default())),
         ("rotation_grid", json!(RotationKeyform::default())),
@@ -457,11 +462,14 @@ fn grid_v53_all_seven_variants_share_one_table_and_validate_unused_rows() {
             })
             .collect::<Vec<_>>();
         functions[name] = json!({"kind":name,"output_id":"value","table":{"axes":scalar["table"]["axes"],"rows":rows}});
-        if name == "mesh_grid" {
-            functions[name]["vertex_ids"] = json!([]);
-        }
         names.push(name);
     }
+    let mut corrupt = raw.clone();
+    corrupt["document"]["function_graph"]["functions"]["dormant"]["outputs"]["draw"]["values"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(load_native(&replace_project_json(seed, &corrupt)).is_err());
     let mut bytes = replace_project_json(seed, &raw);
     for _ in 0..2 {
         let project = load_native_with_resources(&bytes).unwrap();

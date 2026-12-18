@@ -60,14 +60,17 @@ fn combine<T: Clone>(direct: &mut Vec<T>, extra: &BTreeMap<usize, T>) {
 }
 
 impl FunctionWiring {
-    pub(super) fn split(data: &mut FunctionData) -> Result<Self, Status> {
+    pub(super) fn split(
+        data: &mut FunctionData,
+    ) -> Result<(Self, BTreeMap<String, MeshPorts>), Status> {
         let mut result = Self {
             catalog: std::mem::take(&mut data.catalog),
             ..Default::default()
         };
+        let mut memberships = BTreeMap::new();
         let graph = &mut data.function_graph;
         for id in std::iter::once(&data.character_instance).chain(&data.motion_instances) {
-            let Some(instance) = graph.instances.get_mut(id) else {
+            let Some(instance) = graph.instances.get(id) else {
                 return Err(Status::error("MISSING_INSTANCE", id));
             };
             let owner = &instance.function_id;
@@ -75,7 +78,7 @@ impl FunctionWiring {
                 return Err(Status::error("MISSING_COMPOSITE", owner));
             };
             let props = data.motion_properties.get(id);
-            let ids: HashSet<_> = c
+            let mut ids: HashSet<_> = c
                 .calls
                 .iter()
                 .filter(|call| {
@@ -85,6 +88,7 @@ impl FunctionWiring {
                             body,
                             Some(
                                 FunctionDef::Composite(_)
+                                    | FunctionDef::Table(_)
                                     | FunctionDef::ScalarOp(_)
                                     | FunctionDef::Steps(_)
                                     | FunctionDef::DeformGrid(_)
@@ -102,62 +106,98 @@ impl FunctionWiring {
                 .collect();
             let mut native = BTreeMap::new();
             let mut projected = BTreeMap::new();
+            let mut direct_members = HashSet::new();
             if id == &data.character_instance {
+                let mut groups = mesh_groups(graph, instance)?;
+                let positions: std::collections::HashMap<_, _> = c
+                    .outputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (e.id.as_str(), i))
+                    .collect();
                 let mut index = 0;
-                for app in &instance.applications {
-                    if !matches!(&app.target, Target::Mesh { .. }) {
+                for (ai, app) in instance.applications.iter().enumerate() {
+                    let Target::MeshDomain { mesh_id } = &app.target else {
                         continue;
+                    };
+                    let route = groups
+                        .remove(&app.id)
+                        .ok_or_else(|| Status::error("MISSING_APPLICATION", &app.id))?;
+                    let oi = positions[app.output_id.as_str()];
+                    let mut grid = route.path.last().unwrap().to_owned().clone();
+                    let canonical =
+                        route.path.len() == 1
+                            && grid.id == app.id
+                            && app.output_id == app.id
+                            && route.ports.edges(&app.id, mesh_id).enumerate().all(
+                                |(i, (e, a))| {
+                                    c.outputs.get(oi + 1 + i) == Some(&e)
+                                        && instance.applications.get(ai + 1 + i) == Some(&a)
+                                },
+                            );
+                    if canonical {
+                        ids.remove(&grid.id);
+                        direct_members
+                            .extend(route.ports.edges(&app.id, mesh_id).map(|(e, _)| e.id));
+                    } else {
+                        // The original edges remain at their positions in the wiring.
+                        // A private authoring projection only carries resolved input IDs.
+                        for arg in grid.arguments.values_mut() {
+                            for parent in route.path.iter().rev().skip(1) {
+                                let Some(input) = arg.input() else { break };
+                                let Some(next) = parent.arguments.get(input) else {
+                                    break;
+                                };
+                                if next.input().is_none() {
+                                    break;
+                                }
+                                *arg = next.clone();
+                            }
+                            if arg
+                                .input()
+                                .is_none_or(|i| !instance.drivers.contains_key(i))
+                            {
+                                return Err(Status::error("INVALID_GRID_INPUT", &grid.id));
+                            }
+                        }
+                        grid.id = app.id.clone();
+                        let mut local = app.clone();
+                        local.output_id = app.id.clone();
+                        projected.insert(grid.id.clone(), grid.function_id.clone());
+                        native.insert(
+                            index,
+                            (
+                                grid,
+                                Export {
+                                    id: app.id.clone(),
+                                    call_id: app.id.clone(),
+                                    output_id: SampleTable::DOMAIN.into(),
+                                },
+                                local,
+                            ),
+                        );
                     }
-                    let Some(e) = c.outputs.iter().find(|e| e.id == app.output_id) else {
-                        continue;
-                    };
-                    if !ids.contains(&e.call_id) {
-                        index += 1;
-                        continue;
-                    }
-                    let Some(edge) = c.calls.iter().find(|a| a.id == e.call_id) else {
-                        continue;
-                    };
-                    let Some(FunctionDef::Composite(child)) =
-                        graph.functions.get(&edge.function_id)
-                    else {
-                        continue;
-                    };
-                    let Some(export) = child.outputs.iter().find(|p| p.id == e.output_id) else {
-                        continue;
-                    };
-                    let Some(grid) = child.calls.iter().find(|a| a.id == export.call_id) else {
-                        continue;
-                    };
-                    if grid.id != app.id || app.id != app.output_id || export.id != app.id {
-                        continue;
-                    }
-                    if !matches!(
-                        graph.functions.get(&grid.function_id),
-                        Some(FunctionDef::MeshGrid(_))
-                    ) || grid
-                        .arguments
-                        .values()
-                        .any(|a| a.input().is_none_or(|i| !instance.drivers.contains_key(i)))
-                    {
-                        return Err(Status::error("INVALID_GRID_INPUT", &grid.id));
-                    }
-                    projected.insert(grid.id.clone(), grid.function_id.clone());
-                    native.insert(index, (grid.clone(), export.clone(), app.clone()));
+                    memberships.insert(app.id.clone(), route.ports);
                     index += 1;
                 }
             }
-            let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(owner) else {
+            let owner = owner.clone();
+            let instance = graph.instances.get_mut(id).unwrap();
+            let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(&owner) else {
                 unreachable!()
             };
             let calls = extract(&mut c.calls, |call| ids.contains(&call.id));
             let outputs = extract(&mut c.outputs, |e| {
-                ids.contains(&e.call_id) || e.id != e.call_id
+                ids.contains(&e.call_id) || (e.id != e.call_id && !direct_members.contains(&e.id))
             });
             let exported: HashSet<_> = outputs.values().map(|e| &e.id).collect();
             let applications = extract(&mut instance.applications, |a| {
                 exported.contains(&a.output_id)
             });
+            c.outputs.retain(|e| !direct_members.contains(&e.id));
+            instance
+                .applications
+                .retain(|a| !direct_members.contains(&a.id));
             for (index, (grid, export, app)) in native {
                 if index
                     > c.calls
@@ -191,7 +231,7 @@ impl FunctionWiring {
                 return Err(Status::error("FUNCTION_SOURCE_REQUIRED", owner));
             }
         }
-        Ok(result)
+        Ok((result, memberships))
     }
 
     pub(super) fn merge(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
@@ -546,18 +586,19 @@ impl DocumentState {
                     | Target::Timeline {
                         channel: TimelineTarget::MeshDeform { .. }
                     }
-                    | Target::Mesh { .. }
+                    | Target::MeshDomain { .. }
+                    | Target::Property { .. }
                     | Target::Timeline {
                         channel: TimelineTarget::Scalar { channel: _, .. }
                     }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
             }
-            if let Target::Mesh { mesh_id } = &app.target {
+            if let Target::MeshDomain { mesh_id } = &app.target {
                 let path = program.output_path(CHARACTER_INSTANCE, &app.output_id)?;
                 let leaf = program.definition_at(CHARACTER_INSTANCE, &path)?;
                 if self
-                    .mesh_grid_for_target(mesh_id)
+                    .mesh_shape_for_target(mesh_id)
                     .is_none_or(|grid| grid.call.function_id != leaf)
                 {
                     return Err(Status::error("INCOMPATIBLE_MESH_LAYOUT", mesh_id));
@@ -574,6 +615,14 @@ impl DocumentBuilder {
     /// cannot bypass ordinary track/key alias, shape or parameter invariants.
     pub fn edit_functions(
         &mut self,
+        edit: impl FnOnce(&mut FunctionGraph, &mut FunctionCatalog) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        self.edit_graph(&BTreeSet::new(), edit)
+    }
+
+    pub(super) fn edit_graph(
+        &mut self,
+        editable_groups: &BTreeSet<String>,
         edit: impl FnOnce(&mut FunctionGraph, &mut FunctionCatalog) -> Result<(), Status>,
     ) -> Result<(), Status> {
         self.write(|this| {
@@ -604,8 +653,18 @@ impl DocumentBuilder {
             // Check orphan definitions too. An invalid free body must not
             // first be discovered by Save.
             data.check_ordinary_functions()?;
-            let wiring = FunctionWiring::split(&mut data)?;
-            FunctionWiring::split(&mut before)?;
+            let (wiring, memberships) = FunctionWiring::split(&mut data)?;
+            let (_, old_memberships) = FunctionWiring::split(&mut before)?;
+            if memberships.keys().ne(old_memberships.keys())
+                || memberships.iter().any(|(id, ports)| {
+                    ports != &old_memberships[id] && !editable_groups.contains(id)
+                })
+            {
+                return Err(Status::error(
+                    "FUNCTION_SOURCE_REQUIRED",
+                    "Use the owning group command",
+                ));
+            }
             let mut native = before.function_graph;
             native
                 .functions
@@ -616,6 +675,46 @@ impl DocumentBuilder {
                     "FUNCTION_SOURCE_REQUIRED",
                     "Use the owning instance command",
                 ));
+            }
+            for binding in editable_groups {
+                let Some(ports) = memberships.get(binding) else {
+                    return Err(Status::error("MISSING_BINDING", binding));
+                };
+                let old = doc.mesh_shape(binding).unwrap();
+                let id = &old.call.function_id;
+                let Some(FunctionDef::Table(definition)) = graph.functions.get(id) else {
+                    return Err(Status::error("MISSING_FUNCTION", id));
+                };
+                if old.definition == *definition && &old.ports == ports {
+                    continue;
+                }
+                let mut source = old.clone();
+                source.ports = ports.clone();
+                source.definition = definition.clone();
+                if let Target::MeshDomain { mesh_id } = &source.application.target {
+                    let mesh = doc.mesh(mesh_id).unwrap();
+                    validate_table(id, definition)?;
+                    for (e, a) in ports.edges(binding, mesh_id) {
+                        validate_mesh_column(
+                            definition,
+                            &e.output_id,
+                            &a.target.property_key().unwrap(),
+                            mesh,
+                        )?;
+                    }
+                }
+                let record = this.content.bindings.get_mut(binding).unwrap();
+                *record = FunctionRecord::Published {
+                    source: Arc::new(source),
+                    view: Default::default(),
+                };
+                this.touched
+                    .entry(RecordDomain::Binding)
+                    .or_default()
+                    .insert(binding.clone());
+                native
+                    .functions
+                    .insert(id.clone(), FunctionDef::Table(definition.clone()));
             }
             for (id, expected) in native.functions {
                 if graph.functions.remove(&id).as_ref() != Some(&expected) {
@@ -811,7 +910,8 @@ fn target_id(target: &Target) -> Option<&str> {
             T::PhysicsReset { constraint } => constraint,
             _ => return None,
         },
-        Target::Mesh { mesh_id } => mesh_id,
+        Target::Property { key, .. } => return key.object(),
+        Target::MeshDomain { mesh_id } => mesh_id,
         Target::Part { part_id } => part_id,
         Target::Glue { glue_id } => glue_id,
         Target::Bone { bone_id } => bone_id,

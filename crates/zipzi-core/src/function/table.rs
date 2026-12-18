@@ -21,7 +21,7 @@ pub fn validate_table(id: &str, table: &SampleTable) -> Result<(), Status> {
         return Err(Status::error("RESOURCE_LIMIT", id));
     }
     for (port, column) in &table.outputs {
-        if port.is_empty() {
+        if port.is_empty() || port == SampleTable::DOMAIN {
             return Err(Status::error("INVALID_FUNCTION_OUTPUT", id));
         }
         if column.cells() != count {

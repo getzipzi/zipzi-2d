@@ -200,7 +200,7 @@ fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
         }
     }
     for binding in model.binding_order() {
-        let Some(grid) = model.mesh_grid(binding) else {
+        let Some(grid) = model.mesh_shape(binding) else {
             continue;
         };
         let Some(mesh) = model.binding(binding).and_then(|b| model.mesh(&b.mesh_id)) else {
