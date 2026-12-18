@@ -128,3 +128,102 @@ fn table_ports_preserve_types_order_and_per_call_weights() {
         Some(1.)
     );
 }
+
+fn selected_graph(shared: bool) -> FunctionGraph {
+    let mut g = two_outputs(Sampling::Ordinary);
+    if !shared {
+        let Some(FunctionDef::Composite(root)) = g.functions.get_mut("outer") else {
+            unreachable!()
+        };
+        root.calls.pop();
+        root.outputs.pop();
+    }
+    g.instances.insert(
+        "actor".into(),
+        Instance {
+            function_id: "outer".into(),
+            drivers: Default::default(),
+            applications: ["nose", "cheek"]
+                .into_iter()
+                .map(|id| Application {
+                    id: id.into(),
+                    output_id: "alpha".into(),
+                    control: None,
+                    bone_weight: None,
+                    target: Target::Motion {
+                        channel: crate::document::MotionTrackTarget::MeshAppearance {
+                            mesh_id: id.into(),
+                            channel: crate::document::MeshAppearanceChannel::Opacity,
+                        },
+                    },
+                })
+                .collect(),
+        },
+    );
+    g
+}
+
+#[test]
+fn isolate_only_the_selected_nested_reader() {
+    let mut g = selected_graph(false);
+    let before = compile(g.clone());
+    let split = isolate_column(&mut g, "actor", "nose").unwrap();
+    let apps = &g.instances["actor"].applications;
+    assert_eq!(
+        apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["nose", "cheek"]
+    );
+    let export = apps[0].output_id.clone();
+    assert_ne!(export, "alpha");
+    assert_eq!(apps[1].output_id, "alpha");
+    let after = compile(g.clone());
+    for v in [-1., 0., 0.001, 0.1, 0.5, 1., 2.] {
+        let old = before.sample("outer", &x(v)).unwrap();
+        let new = after.sample("outer", &x(v)).unwrap();
+        assert_eq!(old["alpha"].value, new[&export].value);
+        assert_eq!(old["alpha"].arguments, new[&export].arguments);
+        assert_eq!(new[&export].definition, split.definition);
+        assert_eq!(new[&export].path, ["one", &split.call]);
+        assert_eq!(old["alpha"], new["alpha"]);
+        assert_eq!(old["angle"], new["angle"]);
+    }
+    assert!(after
+        .output_readers()
+        .private_to(&split.definition, &split.port, "actor", "nose"));
+    let Some(FunctionDef::Table(t)) = g.functions.get_mut(&split.definition) else {
+        unreachable!()
+    };
+    assert_eq!(t.outputs.len(), 1);
+    let Some(Column::Scalar { values, .. }) = t.outputs.get_mut(&split.port) else {
+        unreachable!()
+    };
+    Arc::make_mut(values)[0] = 0.3;
+    let edited = compile(g);
+    let result = edited.sample("outer", &x(0.)).unwrap();
+    assert_eq!(result[&export].scalar(), Some(0.3));
+    assert_eq!(result["alpha"].scalar(), Some(1.));
+    assert!(after.same_output(&edited, "outer", "alpha", None));
+    assert!(!after.same_output(&edited, "outer", &export, None));
+}
+
+#[test]
+fn isolate_moves_an_exclusive_column_and_rejects_shared_parents_atomically() {
+    let mut g = selected_graph(true);
+    let old = g.clone();
+    assert!(isolate_column(&mut g, "actor", "nose").is_err());
+    assert_eq!(g, old);
+    let mut g = selected_graph(false);
+    g.instances.get_mut("actor").unwrap().applications.pop();
+    let before = compile(g.clone());
+    let split = isolate_column(&mut g, "actor", "nose").unwrap();
+    let FunctionDef::Table(original) = &g.functions["data"] else {
+        unreachable!()
+    };
+    assert!(!original.outputs.contains_key(&split.port));
+    let after = compile(g);
+    assert!(before.same_output(&after, "outer", "angle", None));
+    assert_eq!(
+        after.sample("outer", &x(0.5)).unwrap()["alpha"].scalar(),
+        Some(0.5)
+    );
+}

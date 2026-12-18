@@ -10,6 +10,8 @@ pub use layout::{GridDimension, GridLayout, GridRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
 pub(crate) mod deform;
+mod independent;
+pub use independent::*;
 mod layout;
 mod program;
 mod slider;

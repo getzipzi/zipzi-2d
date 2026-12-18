@@ -1048,6 +1048,15 @@ impl FunctionProgram {
                 return false;
             };
             let a = self.definition(id).expect("scheduled definition");
+            if let (FunctionDef::Table(a), FunctionDef::Table(b)) = (a, b) {
+                if a.axes != b.axes
+                    || a.sampling != b.sampling
+                    || a.outputs.get(port) != b.outputs.get(port)
+                {
+                    return false;
+                }
+                continue;
+            }
             let (FunctionDef::Composite(a), FunctionDef::Composite(b)) = (a, b) else {
                 if a != b {
                     return false;
