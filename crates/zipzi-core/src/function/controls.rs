@@ -28,7 +28,7 @@ impl BonePlan {
                 .ports
                 .iter()
                 .zip(apps)
-                .all(|((port, weight), app)| port == &app.output_id && weight == &app.bone_weight)
+                .all(|((port, weight), app)| port == &app.output_id && weight == &app.weight)
     }
 }
 
@@ -137,7 +137,7 @@ impl ControlPlan {
     ) -> Result<Self, Status> {
         for (id, instance) in &graph.instances {
             for a in &instance.applications {
-                if let Some(weight) = &a.bone_weight {
+                if let Some(weight) = a.weight().filter(|_| a.target.control_id().is_none()) {
                     let ordered = a.rotation_bone().is_some()
                         && id.starts_with("rig/")
                         && id == &instance.function_id
@@ -163,8 +163,9 @@ impl ControlPlan {
                         return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id));
                     }
                 }
-                if a.control.is_some()
-                    && (id != CHARACTER_INSTANCE || !matches!(&a.target, Target::Control { .. }))
+                if a.target.control_id().is_some()
+                    && id != CHARACTER_INSTANCE
+                    && (a.weight.is_some() || a.control_blend() != ExpressionBlend::Overwrite)
                 {
                     return Err(Status::error("INVALID_CONTROL_APPLICATION", &a.id));
                 }
@@ -176,7 +177,7 @@ impl ControlPlan {
         let apps = &instance.applications;
         if !apps
             .iter()
-            .any(|a| matches!(a.target, Target::Control { .. }) || a.bone_weight.is_some())
+            .any(|a| a.target.control_id().is_some() || a.weight.is_some())
         {
             return Ok(Self::default());
         }
@@ -234,21 +235,17 @@ impl ControlPlan {
                             ));
                         }
                         ports[j].insert(output_id.as_str());
-                        if app.control.is_some() {
+                        if app.target.control_id().is_some() {
                             sources[i].push((j, output_id.as_str()));
                         }
                     }
                     _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
                 }
             }
-            let Target::Control {
-                instance_id,
-                input_id,
-            } = &app.target
-            else {
+            let Some(input_id) = app.target.control_id() else {
                 continue;
             };
-            if instance_id != CHARACTER_INSTANCE || !domains.contains_key(input_id.as_str()) {
+            if !domains.contains_key(input_id.as_str()) {
                 return Err(Status::error("MISSING_CONTROL", input_id));
             }
             let (producer, export) = schedule.export(c, &app.output_id)?;
@@ -280,10 +277,7 @@ impl ControlPlan {
                 deps[node].push(prior);
             }
         }
-        if !apps
-            .iter()
-            .any(|a| matches!(a.target, Target::Control { .. }))
-        {
+        if !apps.iter().any(|a| a.target.control_id().is_some()) {
             return Ok(Self::default());
         }
         // Keep pre-physics siblings used by other applications, but don't
@@ -376,7 +370,7 @@ impl ControlPlan {
                     }
                     _ => steps.push(Step::Call(*call, std::mem::take(requested))),
                 }
-            } else if let Target::Control { input_id, .. } = &apps[i].target {
+            } else if let Some(input_id) = apps[i].target.control_id() {
                 steps.push(Step::Apply(i, domains[input_id.as_str()]));
             }
             for &reader in &readers[i] {
@@ -394,7 +388,7 @@ impl ControlPlan {
                     c.calls[groups[node - n].0].id.clone()
                 } else {
                     let app = &apps[node];
-                    let Target::Control { input_id, .. } = &app.target else {
+                    let Some(input_id) = app.target.control_id() else {
                         unreachable!()
                     };
                     format!("{}({input_id})", app.id)
@@ -509,22 +503,21 @@ impl FunctionProgram {
                 }
                 Step::Apply(i, domain) => {
                     let app = &instance.applications[*i];
-                    let Target::Control { input_id, .. } = &app.target else {
+                    let Some(input_id) = app.target.control_id() else {
                         unreachable!()
                     };
                     let export = &c.outputs[schedule.outputs[&app.output_id]];
                     let source =
                         self.contribution_sample(sample(&export.call_id, &export.output_id));
-                    let (blend, weight, weight_source) = match &app.control {
-                        None => (ExpressionBlend::Overwrite, Some(1.), None),
-                        Some(mix) => match &mix.weight {
-                            Argument::Constant { value, .. } => (mix.blend, Some(*value), None),
-                            Argument::Output { call_id, output_id } => {
-                                let result = self.contribution_sample(sample(call_id, output_id));
-                                (mix.blend, result.scalar(), Some(result))
-                            }
-                            _ => unreachable!(),
-                        },
+                    let blend = app.control_blend();
+                    let (weight, weight_source) = match app.weight() {
+                        None => (Some(1.), None),
+                        Some(Argument::Constant { value, .. }) => (Some(*value), None),
+                        Some(Argument::Output { call_id, output_id }) => {
+                            let result = self.contribution_sample(sample(call_id, output_id));
+                            (result.scalar(), Some(result))
+                        }
+                        _ => unreachable!(),
                     };
                     let before = local[input_id];
                     let after = blend_control(app, *domain, before, source.scalar(), weight)?;
@@ -584,7 +577,7 @@ impl FunctionProgram {
         let weights = || {
             let schedule = &self.schedules[root];
             apps.iter()
-                .filter_map(|a| match &a.bone_weight {
+                .filter_map(|a| match &a.weight {
                     Some(Argument::Output { call_id, output_id }) => {
                         Some((schedule.calls[call_id], output_id.as_str()))
                     }
@@ -602,7 +595,7 @@ impl FunctionProgram {
                         scalar: ScalarPlan::compile(self, root, &outputs(), &weights())?,
                         ports: apps
                             .iter()
-                            .map(|a| (a.output_id.clone(), a.bone_weight.clone()))
+                            .map(|a| (a.output_id.clone(), a.weight.clone()))
                             .collect(),
                     })
                 })
@@ -634,7 +627,7 @@ impl FunctionProgram {
             .into_iter()
             .zip(&values)
             .map(|(a, &value)| {
-                let weight = match &a.bone_weight {
+                let weight = match &a.weight {
                     None => Some(1.),
                     Some(Argument::Constant { value, .. }) => Some(*value),
                     Some(Argument::Output { .. }) => weights.next().expect("sampled local weight"),
@@ -691,11 +684,7 @@ fn blend_control(
     if w == 0. {
         return Ok(before);
     }
-    let next = match app
-        .control
-        .as_ref()
-        .map_or(ExpressionBlend::Overwrite, |m| m.blend)
-    {
+    let next = match app.control_blend() {
         ExpressionBlend::Overwrite if w == 1. => x,
         ExpressionBlend::Overwrite => before + (x - before) * w,
         ExpressionBlend::Add => before + x * w,

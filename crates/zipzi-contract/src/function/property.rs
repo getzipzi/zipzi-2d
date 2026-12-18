@@ -77,6 +77,29 @@ impl Contribution {
     }
 }
 impl Target {
+    pub fn parameter(parameter: String, blend: crate::document::ExpressionBlend) -> Self {
+        use crate::document::ExpressionBlend as B;
+        let contribution = match blend {
+            B::Add => Contribution::Offset,
+            B::Multiply => Contribution::Factor,
+            B::Overwrite => Contribution::Absolute,
+        };
+        Self::Property {
+            key: PropertyKey::Parameter { parameter },
+            contribution,
+        }
+    }
+
+    pub fn control_id(&self) -> Option<&String> {
+        match self {
+            Self::Property {
+                key: PropertyKey::Parameter { parameter },
+                contribution: Contribution::Absolute | Contribution::Offset | Contribution::Factor,
+            } => Some(parameter),
+            _ => None,
+        }
+    }
+
     pub fn skeletal(object: String, channel: Channel) -> Self {
         let (key, contribution) = match channel {
             Channel::Bone(channel) => (
@@ -154,8 +177,7 @@ impl Target {
         use PropertyKey as K;
         Some(match self {
             Self::Property { key, .. } => key.clone(),
-            Self::Control { input_id, .. }
-            | Self::Motion {
+            Self::Motion {
                 channel:
                     MotionTrackTarget::Parameter {
                         parameter_id: input_id,

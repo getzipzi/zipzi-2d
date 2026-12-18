@@ -809,7 +809,9 @@ pub(super) fn motion_outputs(model: &DocumentState, id: &str) -> String {
         )
         .chain(model.function_applications(id))
         .filter_map(|app| match &app.target {
-            Target::Control { input_id, .. } => Some(model.parameter(input_id)?.name.clone()),
+            t if let Some(input_id) = t.control_id() => {
+                Some(model.parameter(input_id)?.name.clone())
+            }
             t if let Some((target, channel)) = t.skeletal_channel() => Some(format!(
                 "{} {channel:?}",
                 model.bone(target).map_or(target, |b| &b.name)
@@ -910,7 +912,7 @@ impl FunctionEditor {
                                 continue;
                             };
                             let label = match &a.target {
-                                Target::Control { input_id, .. } => model
+                                t if let Some(input_id) = t.control_id() => model
                                     .parameter(input_id)
                                     .map_or(input_id, |p| &p.name)
                                     .clone(),
@@ -1520,7 +1522,7 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
                 _ => return None,
             };
             let name = match &a.target {
-                Target::Control { input_id, .. } => model.parameter(input_id)?.name.clone(),
+                t if let Some(input_id) = t.control_id() => model.parameter(input_id)?.name.clone(),
                 t if let Some((target, channel)) = t.skeletal_channel() => format!(
                     "{} {channel:?}",
                     model.bone(target).map_or(target, |b| &b.name)

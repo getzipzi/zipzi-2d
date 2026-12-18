@@ -243,12 +243,8 @@ pub(crate) fn parameter_sources<'a>(
         if curve.signature.is_none() || axis.is_some_and(|axis| axis != input) {
             continue;
         }
-        let Some(property) = property(
-            model,
-            channel,
-            Some(app.id.clone()),
-            app.control.as_ref().map_or(Blend::Overwrite, |m| m.blend),
-        ) else {
+        let Some(property) = property(model, channel, Some(app.id.clone()), app.control_blend())
+        else {
             continue;
         };
         sources.properties.push(ParameterPropertyRow {

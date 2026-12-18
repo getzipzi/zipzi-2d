@@ -112,7 +112,7 @@ pub(crate) fn constraint_menu(
         let name = if source.curves.iter().next().is_some()
             || model
                 .function_applications(id)
-                .any(|a| matches!(a.target, zipzi_core::function::Target::Control { .. }))
+                .any(|a| a.target.control_id().is_some())
         {
             format!("{} · {}", source.name, t!("skeletal.slider_rig_only"))
         } else {

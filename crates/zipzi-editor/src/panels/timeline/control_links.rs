@@ -164,7 +164,7 @@ impl FunctionEditor {
             };
             let input = axes.get(producer.id.as_str()).copied();
             let reads = input == Some(axis.as_str());
-            let reads_weight = || match app.control.as_ref().map(|mix| &mix.weight) {
+            let reads_weight = || match app.weight() {
                 Some(Argument::Output { call_id, .. }) => {
                     axes.get(call_id.as_str()).copied() == Some(axis.as_str())
                 }
@@ -317,7 +317,7 @@ impl FunctionEditor {
             }
             result = result.children(self.weight_sources(model, at, id, &p.name, cx));
             let w = item.weight.unwrap_or(0.);
-            let dynamic = app.control.as_ref().and_then(|mix| match &mix.weight {
+            let dynamic = app.weight().and_then(|weight| match weight {
                 Argument::Output { call_id, .. } => Some(call_id.clone()),
                 _ => None,
             });
@@ -338,9 +338,9 @@ impl FunctionEditor {
             } else {
                 let mut change = edit.clone();
                 if let FunctionEdit::ApplyControl { weight, .. } = &mut change
-                    && let Some(control) = &app.control
+                    && let Some(control) = app.weight()
                 {
-                    *weight = match &control.weight {
+                    *weight = match control {
                         Argument::Input(input) => FunctionValue::Input {
                             input: input.clone(),
                         },
@@ -386,9 +386,8 @@ impl FunctionEditor {
                 );
             }
             let direct = app
-                .control
-                .as_ref()
-                .is_none_or(|mix| matches!(mix.weight, Argument::Constant { .. }));
+                .weight()
+                .is_none_or(|weight| matches!(weight, Argument::Constant { .. }));
             let local = dynamic.as_ref().filter(|call| {
                 root.calls.iter().any(|c| {
                     c.id == **call

@@ -5,8 +5,7 @@ use super::{calls::Address, control_links::mode, *};
 use zipzi_core::{
     document::ExpressionBlend as Blend,
     function::{
-        Application, CHARACTER_INSTANCE, Call, FunctionDef, FunctionEdit, FunctionValue, Target,
-        Unit,
+        Application, CHARACTER_INSTANCE, Call, FunctionDef, FunctionEdit, FunctionValue, Unit,
     },
     state::DocumentState,
 };
@@ -141,10 +140,10 @@ impl FunctionEditor {
                             &[Blend::Overwrite, Blend::Add]
                         };
                         for app in model.function_applications(CHARACTER_INSTANCE) {
-                            let Target::Control { input_id, .. } = &app.target else {
+                            let Some(input_id) = app.target.control_id() else {
                                 continue;
                             };
-                            let blend = app.control.as_ref().map_or(Blend::Overwrite, |c| c.blend);
+                            let blend = app.control_blend();
                             if !blends.contains(&blend) {
                                 continue;
                             }
@@ -154,12 +153,12 @@ impl FunctionEditor {
                             let Some(target) = model.parameter(input_id) else {
                                 continue;
                             };
-                            let weight = app.control.as_ref().map_or(
+                            let weight = app.weight().map_or(
                                 FunctionValue::Constant {
                                     unit: Unit::Weight,
                                     value: 1.,
                                 },
-                                |c| (&c.weight).into(),
+                                Into::into,
                             );
                             let route = Route {
                                 id: app.id.clone(),

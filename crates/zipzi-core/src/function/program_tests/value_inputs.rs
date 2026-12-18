@@ -201,12 +201,8 @@ fn control_workspace_and_retained_outputs_obey_value_dependencies() {
         instance.applications.push(Application {
             id: port.into(),
             output_id: port.into(),
-            target: Target::Control {
-                instance_id: CHARACTER_INSTANCE.into(),
-                input_id: port.into(),
-            },
-            bone_weight: None,
-            control: None,
+            target: Target::parameter(port.into(), crate::document::ExpressionBlend::Overwrite),
+            weight: None,
         });
     }
     g.instances.insert(CHARACTER_INSTANCE.into(), instance);
@@ -254,10 +250,7 @@ fn control_dependency_is_per_port_even_when_both_outputs_are_used() {
         if both {
             let mut app = control_instance("P").applications.pop().unwrap();
             app.id = "other".into();
-            app.target = Target::Control {
-                instance_id: CHARACTER_INSTANCE.into(),
-                input_id: "y".into(),
-            };
+            app.target = Target::parameter("y".into(), crate::document::ExpressionBlend::Overwrite);
             g.instances
                 .get_mut(CHARACTER_INSTANCE)
                 .unwrap()

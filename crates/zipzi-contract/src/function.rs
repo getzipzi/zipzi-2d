@@ -621,13 +621,9 @@ pub struct Instance {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Application {
-    /// Only a character control application can carry a mix. When omitted,
-    /// the control is overwritten at full strength.
+    /// Ordered bone or parameter contribution. Omission means full strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub control: Option<ControlMix>,
-    /// Weight of a local bone component. Omission means full weight.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bone_weight: Option<Argument>,
+    pub weight: Option<Argument>,
     pub id: String,
     pub output_id: String,
     pub target: Target,
@@ -671,10 +667,6 @@ pub enum Target {
         target_id: String,
         target_kind: BlendShapeTargetKind,
     },
-    Control {
-        instance_id: String,
-        input_id: String,
-    },
     Warp {
         transform_id: String,
     },
@@ -703,21 +695,23 @@ pub enum Target {
     },
 }
 
-/// Interpolate an ordered contribution to a public input of this character.
-/// Output references for weights are local to the character composite.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ControlMix {
-    pub blend: crate::document::ExpressionBlend,
-    pub weight: Argument,
-}
-
 impl Application {
     pub fn weight(&self) -> Option<&Argument> {
-        self.control
-            .as_ref()
-            .map(|m| &m.weight)
-            .or(self.bone_weight.as_ref())
+        self.weight.as_ref()
+    }
+    pub fn control_blend(&self) -> crate::document::ExpressionBlend {
+        use crate::document::ExpressionBlend as B;
+        match self.target {
+            Target::Property {
+                key: PropertyKey::Parameter { .. },
+                contribution: Contribution::Factor,
+            } => B::Multiply,
+            Target::Property {
+                key: PropertyKey::Parameter { .. },
+                contribution: Contribution::Offset,
+            } => B::Add,
+            _ => B::Overwrite,
+        }
     }
     pub fn mesh_deform(&self) -> Option<&str> {
         match &self.target {

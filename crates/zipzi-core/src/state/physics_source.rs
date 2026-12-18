@@ -70,8 +70,7 @@ impl FunctionPayload for PhysicsSetting {
             .map(|row| Application {
                 id: row.id.clone(),
                 output_id: row.id.clone(),
-                bone_weight: None,
-                control: None,
+                weight: None,
                 target: Target::Physics { mapping: row },
             })
             .collect();

@@ -1282,7 +1282,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppContext) {
-    use zipzi_core::function::{CHARACTER_INSTANCE, Target};
+    use zipzi_core::function::CHARACTER_INSTANCE;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("drive.zipzi");
     std::fs::write(
@@ -1337,7 +1337,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         assert!(
             doc.skeletal_document()
                 .function_applications(CHARACTER_INSTANCE)
-                .all(|a| !matches!(a.target, Target::Control { .. }))
+                .all(|a| a.target.control_id().is_none())
         );
         let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.read(cx);
         let (inputs, review) = timeline.mapping_review(cx);
@@ -1381,7 +1381,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
             .unwrap()
             .skeletal_document()
             .function_applications(CHARACTER_INSTANCE)
-            .find(|a| matches!(a.target, Target::Control { .. }))
+            .find(|a| a.target.control_id().is_some())
             .unwrap()
             .id
             .clone()

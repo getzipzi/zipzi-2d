@@ -64,8 +64,7 @@ impl Contribution {
             application: Application {
                 id: entry.id.clone(),
                 output_id: entry.id,
-                bone_weight: None,
-                control: None,
+                weight: None,
                 target: Target::Expression {
                     parameter: entry.target,
                     blend: entry.blend,

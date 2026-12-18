@@ -36,8 +36,7 @@ impl TimelineUse {
                 weights: None,
             },
             application: Application {
-                bone_weight: None,
-                control: None,
+                weight: None,
                 id: id.into(),
                 output_id: id.into(),
                 target,

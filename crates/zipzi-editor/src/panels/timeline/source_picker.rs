@@ -5,7 +5,7 @@ use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialo
 use gpui_kit::component::input::Input;
 use zipzi_core::{
     document::ExpressionBlend as Blend,
-    function::{CHARACTER_INSTANCE, FunctionEdit, FunctionValue, PropertyAddress, Target, Unit},
+    function::{CHARACTER_INSTANCE, FunctionEdit, FunctionValue, PropertyAddress, Unit},
     state::ContentId,
 };
 use zipzi_editor_core::{EditTarget, InspectionContextToken};
@@ -354,8 +354,8 @@ pub(crate) fn parameter(
     let model = doc.skeletal_document();
     let mut options = Vec::new();
     for app in model.function_applications(CHARACTER_INSTANCE) {
-        if matches!(&app.target,Target::Control{input_id,..} if input_id==id) {
-            let blend = app.control.as_ref().map_or(Blend::Overwrite, |m| m.blend);
+        if app.target.control_id().is_some_and(|p| p == id) {
+            let blend = app.control_blend();
             let name = format!("{} · {}", control_links::mode(blend), app.id);
             options.push((
                 name.clone(),

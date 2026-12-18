@@ -242,7 +242,7 @@ pub(crate) fn apply_motion_tracks(
                 value,
                 motion_weight,
             ),
-            Target::Control { input_id, .. } => parameter_value(
+            t if let Some(input_id) = t.control_id() => parameter_value(
                 &mut trace,
                 snapshot,
                 &app.id,
@@ -267,7 +267,7 @@ pub(crate) fn apply_motion_tracks(
                 for (row, id) in group.members() {
                     let keyed = tracks().any(|track| {
                         matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                    }) || called().any(|(target, _)| matches!(target, Target::Control { input_id, .. } if input_id == id));
+                    }) || called().any(|(target, _)| target.control_id().is_some_and(|parameter|parameter==id));
                     if !keyed {
                         let parameter = document.parameter(id).expect("resolved effect member");
                         let before = trace.as_ref().map(|_| snapshot.parameters[id]);

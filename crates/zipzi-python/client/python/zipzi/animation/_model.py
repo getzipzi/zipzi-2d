@@ -9,7 +9,7 @@ from inspect import signature
 from math import isfinite
 from struct import pack, unpack
 from types import MappingProxyType
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 from .. import values as v
 from .._errors import SdkFailure
 from .._kernel import Session, WireMap, _run_steps
@@ -263,18 +263,14 @@ class Application(Ref):
     @property
     def sequence_mesh_id(self) -> str | None:
         """Timeline source mesh ID for a sequence output, otherwise None."""
-        if self.target["kind"] == "steps" and self.target["property"]["kind"] == "sequence":
-            return self.target["property"]["mesh"]
-        channel = self.target.get("channel")
-        if isinstance(channel, Mapping) and "sequence" in channel:
-            return cast(WireMap, channel)["sequence"]["attachment"]
+        key = self.target.get("key", {})
+        if key.get("kind") == "selection" and key["member"]["kind"] == "sequence":
+            return key["member"]["mesh"]
         return None
 
     def _supported(self) -> bool:
         channel = self.target.get("channel", {})
-        weight = self.record.get(
-            "bone_weight", self.record.get("control", {}).get("weight")
-        )
+        weight = self.record.get("weight")
         return (
             channel != "events"
             and "physics_reset" not in channel
@@ -298,19 +294,15 @@ class Presets(Items[Application]):
                 a
                 for a in self
                 if a._model == parameter._model
-                and a.target.get("input_id") == parameter.id
+                and a.target.get("key") == {"kind": "parameter", "parameter": parameter.id}
             ),
         )
 
     def for_bone(self, bone: Bone, channel: v.BoneChannel) -> Application:
         def matches(a: Application) -> bool:
-            c = a.target.get("channel")
-            return (
-                a._model == bone._model
-                and isinstance(c, Mapping)
-                and cast(WireMap, c).get("scalar")
-                == {"target": bone.id, "channel": {"Bone": channel.value}}
-            )
+            return a._model == bone._model and a.target.get("key") == {
+                "kind": "bone", "bone": bone.id, "channel": channel.value
+            }
 
         return self._one(f"bone={bone.id}, channel={channel}", filter(matches, self))
 

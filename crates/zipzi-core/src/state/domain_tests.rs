@@ -1209,10 +1209,7 @@ fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations(
     ));
     assert_eq!(
         curve.application.target,
-        crate::function::Target::Control {
-            instance_id: crate::function::CHARACTER_INSTANCE.into(),
-            input_id: id(4),
-        }
+        crate::function::Target::parameter(id(4), crate::document::ExpressionBlend::Overwrite)
     );
     assert!(std::ptr::eq(&source.events()[0], &current.events()[0]));
 }

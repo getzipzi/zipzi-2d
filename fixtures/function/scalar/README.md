@@ -9,7 +9,7 @@ with one new Cheek parameter and a dual-output SmileResponse call. The eye
 application keeps its ID and position. With Joy at 1, EyeOpen at 0.5 and
 strength at 0.5, both EyeOpen and Cheek resolve to 0.4 before physics.
 
-SHA-256 is `853a0bf1d22ac3769ccd4f35f457a81e3ad354d497f01c56eb517f16b9c95bbf`.
+SHA-256 is `10bd4ffdec5475cbf9bf3f155035dc187f575f3491b8689dd3868fcaf1ecaffb`.
 The fixture is frozen. Compare graph IDs, resources, keys and samples on
 round-trip. Regeneration can assign different archive metadata or object IDs.
 
@@ -41,7 +41,7 @@ The first axis varies fastest. The four weights are 0, 0.2, 0.6 and 0.8.
 At the center the weight is 0.4. With Joy and EyeOpen both at 1 the
 resulting values are EyeOpen 0.92 and Cheek 0.4.
 
-SHA-256 is `819be226b083d5d047757e8bdb294aba60a82101db40bbc54b8f30408ae06eb0`.
+SHA-256 is `f18c48013e7e38d6771bd046d530d9717c5648d070b037f61bdf29911f98f4ee`.
 Use the example's `grid` operation with the smile fixture and a fresh path
 to recreate the graph. Run `edit-narrow` on that copy, then `center` on
 a second copy. The latter inserts both center samples, changes the center

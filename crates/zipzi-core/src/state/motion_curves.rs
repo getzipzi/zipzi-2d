@@ -55,10 +55,9 @@ impl MotionCurveUse {
             });
         }
         let target = match track.target {
-            MotionTrackTarget::Parameter { parameter_id } => Target::Control {
-                instance_id: crate::function::CHARACTER_INSTANCE.into(),
-                input_id: parameter_id,
-            },
+            MotionTrackTarget::Parameter { parameter_id } => {
+                Target::parameter(parameter_id, crate::document::ExpressionBlend::Overwrite)
+            }
             channel => Target::Motion { channel },
         };
         let call = previous.map(|p| p.call.clone()).unwrap_or_else(|| Call {
@@ -92,8 +91,7 @@ impl MotionCurveUse {
             definition,
             key_aliases,
             application: Application {
-                bone_weight: None,
-                control: None,
+                weight: None,
                 id: track.id.clone(),
                 output_id: track.id,
                 target,
@@ -106,7 +104,7 @@ impl MotionCurveUse {
 
     fn project(&self) -> MotionTrack {
         let target = match &self.application.target {
-            Target::Control { input_id, .. } => MotionTrackTarget::Parameter {
+            t if let Some(input_id) = t.control_id() => MotionTrackTarget::Parameter {
                 parameter_id: input_id.clone(),
             },
             Target::Motion { channel } => channel.clone(),

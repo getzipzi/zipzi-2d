@@ -313,15 +313,8 @@ fn character() -> FunctionGraph {
         actor.applications.push(Application {
             id: target.into(),
             output_id: port.into(),
-            target: Target::Control {
-                instance_id: CHARACTER_INSTANCE.into(),
-                input_id: target.into(),
-            },
-            bone_weight: None,
-            control: Some(ControlMix {
-                blend,
-                weight: literal(Unit::Weight, 1.),
-            }),
+            target: Target::parameter(target.into(), blend),
+            weight: Some(literal(Unit::Weight, 1.)),
         });
     }
     graph.instances.insert(CHARACTER_INSTANCE.into(), actor);
@@ -530,7 +523,7 @@ fn weighted_grid() -> FunctionGraph {
     for key in ["AngleX", "AngleY"] {
         instance.drivers.insert(key.into(), Driver::KeyedValue);
     }
-    instance.applications[0].control.as_mut().unwrap().weight = Argument::Output {
+    *instance.applications[0].weight.as_mut().unwrap() = Argument::Output {
         call_id: "table".into(),
         output_id: SampleTable::VALUE.into(),
     };
@@ -661,8 +654,7 @@ fn bone_stage_consumes_both_retained_ports_without_reinvocation() {
         .get_mut(CHARACTER_INSTANCE)
         .unwrap()
         .applications[0];
-    app.control = None;
-    app.bone_weight = Some(Argument::Output {
+    app.weight = Some(Argument::Output {
         call_id: "mix".into(),
         output_id: "value".into(),
     });

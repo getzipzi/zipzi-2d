@@ -68,7 +68,7 @@ impl Document {
 pub fn pose(plan: &FunctionPlan, instance: &str, time: f32) -> PreviewValues {
     let mut inputs = PreviewValues::new();
     for bound in plan.applications(instance).unwrap() {
-        let Target::Control { input_id, .. } = &bound.application.target else {
+        let Some(input_id) = bound.application.target.control_id() else {
             unreachable!()
         };
         let BoundOutput::Curve {
@@ -164,14 +164,13 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
                 output_id: "value".into(),
             });
             applications.push(Application {
-                bone_weight: None,
-                control: None,
+                weight: None,
                 id: track.application.id.clone(),
                 output_id: "eye".into(),
-                target: Target::Control {
-                    instance_id: ACTOR.into(),
-                    input_id: eye.id.clone(),
-                },
+                target: Target::parameter(
+                    eye.id.clone(),
+                    zipzi_core::document::ExpressionBlend::Overwrite,
+                ),
             });
         }
         graph

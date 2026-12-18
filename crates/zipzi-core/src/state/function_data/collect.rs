@@ -108,7 +108,7 @@ pub(crate) fn slider_program(
         // Controls are never consumed by a slider. A projection cannot
         // distinguish a control-only clip from one with nested bone tracks.
         // The complete program still rejects control-only targets.
-        if projection && matches!(usage.application.target, Target::Control { .. }) {
+        if projection && usage.application.target.control_id().is_some() {
             continue;
         }
         root.output(

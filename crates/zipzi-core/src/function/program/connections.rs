@@ -383,25 +383,21 @@ impl FunctionProgram {
                     channel,
                 },
                 Unit::Weight,
-                app.bone_weight.as_ref().unwrap_or(&Argument::Constant {
+                app.weight().unwrap_or(&Argument::Constant {
                     unit: Unit::Weight,
                     value: 1.,
                 }),
             ));
         }
-        let Target::Control { input_id, .. } = &app.target else {
+        let Some(input_id) = app.target.control_id() else {
             return Err(Status::error("INVALID_CONTROL_APPLICATION", id));
         };
         // Calls that inherit a motion's targets omit the mix. Match the
         // control pass until the author explicitly changes the weight.
-        let implicit = ControlMix {
-            blend: crate::document::ExpressionBlend::Overwrite,
-            weight: Argument::Constant {
-                unit: Unit::Weight,
-                value: 1.,
-            },
-        };
-        let mix = app.control.as_ref().unwrap_or(&implicit);
+        let weight = app.weight().unwrap_or(&Argument::Constant {
+            unit: Unit::Weight,
+            value: 1.,
+        });
         Ok(self.binding(
             scope,
             Destination::Weight {
@@ -409,10 +405,10 @@ impl FunctionProgram {
                 call: export.call_id.clone(),
                 output: export.output_id.clone(),
                 parameter: input_id.clone(),
-                blend: mix.blend,
+                blend: app.control_blend(),
             },
             Unit::Weight,
-            &mix.weight,
+            weight,
         ))
     }
 }

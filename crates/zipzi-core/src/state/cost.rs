@@ -1110,8 +1110,7 @@ fields! {
     crate::function::SampleWeights => [input_id, output_id, samples, base_sample_id];
     crate::function::WeightConstraint => [input_id, output_id, samples];
     crate::function::DeltaGrid => [output_id, rows];
-    crate::function::Application => [id, output_id, target, control];
-    crate::function::ControlMix => [weight];
+    crate::function::Application => [id, output_id, target, weight];
 
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     MeshFunction => [call,application,definition,ports];
@@ -1243,13 +1242,6 @@ impl Retained for crate::function::Target {
             Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),
             Target::Motion { channel } => channel.retained(cost),
-            Target::Control {
-                instance_id,
-                input_id,
-            } => {
-                instance_id.retained(cost);
-                input_id.retained(cost);
-            }
             Target::Delta { target_id, .. } => target_id.retained(cost),
             Target::Property { key, .. } => {
                 if let Some(id) = key.object() {

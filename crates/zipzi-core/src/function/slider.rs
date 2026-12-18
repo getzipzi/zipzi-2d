@@ -49,7 +49,7 @@ fn binding(
         && motion
             .applications
             .iter()
-            .any(|a| matches!(a.target, Target::Control { .. }))
+            .any(|a| a.target.control_id().is_some())
     {
         return Err(Status::error(
             "UNSUPPORTED_SLIDER_TARGET",
@@ -61,13 +61,13 @@ fn binding(
         .applications
         .iter()
         .filter(|a| {
-            !matches!(
-                a.target,
-                Target::Control { .. }
-                    | Target::Timeline {
+            a.target.control_id().is_none()
+                && !matches!(
+                    a.target,
+                    Target::Timeline {
                         channel: TimelineTarget::Events
                     }
-            )
+                )
         })
         .cloned()
         .collect();

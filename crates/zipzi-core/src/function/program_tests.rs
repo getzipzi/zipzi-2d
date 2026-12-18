@@ -556,12 +556,8 @@ fn control_instance(port: &str) -> Instance {
         applications: vec![Application {
             id: "apply".into(),
             output_id: port.into(),
-            target: Target::Control {
-                instance_id: CHARACTER_INSTANCE.into(),
-                input_id: "x".into(),
-            },
-            bone_weight: None,
-            control: None,
+            target: Target::parameter("x".into(), crate::document::ExpressionBlend::Overwrite),
+            weight: None,
         }],
     }
 }
@@ -641,10 +637,7 @@ fn requirements_are_per_occurrence_and_control_weights_belong_to_the_application
         );
     }
     let mut weighted = actor;
-    weighted.applications[0].control = Some(ControlMix {
-        blend: crate::document::ExpressionBlend::Overwrite,
-        weight: output("w"),
-    });
+    weighted.applications[0].weight = Some(output("w"));
     g.instances.insert(CHARACTER_INSTANCE.into(), weighted);
     let err = FunctionProgram::compile(Arc::new(g)).unwrap_err();
     assert_eq!(err.code, "FUNCTION_SESSION_REQUIRED");

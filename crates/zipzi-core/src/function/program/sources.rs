@@ -239,7 +239,7 @@ impl Index {
                         row.path = program.output_path(root, &app.output_id)?;
                         row.output = Some(app.output_id.clone());
                         row.definition = Some(step.target.clone());
-                        row.weight = app.bone_weight.clone();
+                        row.weight = app.weight.clone();
                         row.channel = Some(Channel::Bone(crate::skeleton::BoneChannel::Rotation));
                         row.inputs = program
                             .output_inputs(root, &app.output_id)
@@ -328,7 +328,10 @@ impl Index {
                             StepTarget::Sequence { .. } => SourceKind::Sequence,
                             _ => SourceKind::DrawOrder,
                         },
-                        Target::Control { .. } => SourceKind::Control,
+                        Target::Property {
+                            key: PropertyKey::Parameter { .. },
+                            ..
+                        } => SourceKind::Control,
                         Target::Motion {
                             channel: MotionTrackTarget::MeshAppearance { .. },
                         } => SourceKind::Shape,
@@ -693,7 +696,6 @@ fn target_id(target: &Target) -> Option<&str> {
         Target::Property { key, .. } => return key.object(),
         Target::Cursor { parameter: id }
         | Target::Breath { parameter: id }
-        | Target::Control { input_id: id, .. }
         | Target::MeshDomain { mesh_id: id }
         | Target::Part { part_id: id }
         | Target::Delta { target_id: id, .. }

@@ -137,11 +137,11 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
     );
     let app = doc
         .function_applications(CHARACTER_INSTANCE)
-        .find(|a| matches!(a.target, Target::Control { .. }))
+        .find(|a| a.target.control_id().is_some())
         .unwrap();
     // A nested motion's default target has no explicit mix. The inspector
     // must be able to edit its implicit full-strength overwrite.
-    assert!(app.control.is_none());
+    assert!(app.weight.is_none());
     let binding = doc
         .function_snapshot()
         .unwrap()

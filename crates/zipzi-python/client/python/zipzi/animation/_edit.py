@@ -688,17 +688,20 @@ class MotionBuilder:
 
 def _target(a: Application) -> tuple[str, ...]:
     target = a.target
-    if target["kind"] == "control":
-        return ("parameter", target["input_id"])
-    channel = target.get("channel", {})
-    if "attachment" in channel:
-        return ("slot", channel["attachment"]["slot"])
-    if a.sequence_mesh_id is not None:
-        return ("sequence", a.sequence_mesh_id)
-    if "scalar" in channel:
-        scalar = channel["scalar"]
-        if "Bone" in scalar["channel"]:
-            return ("bone", scalar["target"], scalar["channel"]["Bone"])
+    key = target.get("key", {})
+    kind = key.get("kind")
+    if kind == "parameter":
+        return ("parameter", key["parameter"])
+    if kind in ("bone", "mesh_appearance", "slot_color"):
+        field = {"bone": "bone", "mesh_appearance": "mesh", "slot_color": "slot"}[kind]
+        return (kind, key[field], key["channel"])
+    if kind == "selection":
+        member = key["member"]
+        if member["kind"] == "attachment":
+            return ("slot", member["slot"])
+        if member["kind"] == "sequence":
+            return ("sequence", member["mesh"])
+        return ("order", member.get("mesh", member.get("slot")))
     return ("native", repr(target))
 
 
@@ -1140,10 +1143,7 @@ class Edit(_Graph):
         self._check(application, Application)
         if (
             application.instance_id != "character"
-            or not (
-                "control" in application.record
-                or "bone_weight" in application.record
-            )
+            or "weight" not in application.record
             or application.id in self._weights
         ):
             raise ValueError("Choose one unmodified, weighted character application")

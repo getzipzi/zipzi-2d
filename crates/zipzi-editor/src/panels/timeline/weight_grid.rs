@@ -74,7 +74,7 @@ impl GridSetup {
         let app = model
             .function_applications(CHARACTER_INSTANCE)
             .find(|a| a.id == application)?;
-        let zipzi_core::function::Target::Control { input_id, .. } = &app.target else {
+        let Some(input_id) = app.target.control_id() else {
             return None;
         };
         Some(input_id)

@@ -108,7 +108,7 @@ impl Layout {
                 }
                 Step::Apply(i, domain) => {
                     let app = &actor.applications[*i];
-                    let Target::Control { input_id, .. } = &app.target else {
+                    let Some(input_id) = app.target.control_id() else {
                         unreachable!()
                     };
                     let Operand::Parameter(target) = inputs[input_id.as_str()] else {
@@ -120,8 +120,8 @@ impl Layout {
                         target,
                         domain: *domain,
                         source: ports[&(export.call_id.as_str(), export.output_id.as_str())],
-                        weight: app.control.as_ref().map_or(Operand::Constant(1.), |mix| {
-                            operand(&mix.weight, &inputs, &ports)
+                        weight: app.weight().map_or(Operand::Constant(1.), |weight| {
+                            operand(weight, &inputs, &ports)
                         }),
                     });
                 }

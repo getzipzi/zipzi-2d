@@ -552,11 +552,9 @@ impl DocumentState {
             }
             if !matches!(
                 &app.target,
-                Target::Control { .. }
-                    | Target::Motion {
-                        channel: MotionTrackTarget::MeshAppearance { .. }
-                    }
-                    | Target::MeshDomain { .. }
+                Target::Motion {
+                    channel: MotionTrackTarget::MeshAppearance { .. }
+                } | Target::MeshDomain { .. }
                     | Target::Property { .. }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
@@ -828,14 +826,9 @@ impl DocumentState {
                     Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
                     _ => String::new(),
                 };
-                let mix = app.control.as_ref().map_or_else(
-                    || {
-                        app.bone_weight.as_ref().map_or_else(String::new, |w| {
-                            format!(", weighted local bone component {w:?}")
-                        })
-                    },
-                    |control| format!(", {:?} with weight {:?}", control.blend, control.weight),
-                );
+                let mix = app
+                    .weight()
+                    .map_or_else(String::new, |w| format!(", weight {w:?}"));
                 conflicts.push(format!(
                     "{id} / {}{source} → {:?} (application {}{mix}, sampled output would be lost)",
                     path.join(" / "),
@@ -858,7 +851,6 @@ impl DocumentState {
 fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
-        Target::Control { input_id, .. } => input_id,
         Target::Motion {
             channel:
                 MotionTrackTarget::PartOpacity { part_id }

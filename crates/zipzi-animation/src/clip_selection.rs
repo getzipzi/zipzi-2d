@@ -114,18 +114,19 @@ impl ClipFilter {
             }
             let supported = matches!(
                 &app.target,
-                Target::Control { .. }
-                    | Target::Property {
-                        key: zipzi_core::function::PropertyKey::Bone { .. },
-                        ..
-                    }
-                    | Target::Property {
-                        key: zipzi_core::function::PropertyKey::Selection {
-                            member: zipzi_core::function::StepTarget::Attachment { .. }
-                                | zipzi_core::function::StepTarget::Sequence { .. }
-                        },
-                        ..
-                    }
+                Target::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { .. },
+                    ..
+                } | Target::Property {
+                    key: zipzi_core::function::PropertyKey::Bone { .. },
+                    ..
+                } | Target::Property {
+                    key: zipzi_core::function::PropertyKey::Selection {
+                        member: zipzi_core::function::StepTarget::Attachment { .. }
+                            | zipzi_core::function::StepTarget::Sequence { .. }
+                    },
+                    ..
+                }
             );
             if !supported && (only || selected) {
                 return Err(invalid(format!("Unsupported application {}", app.id)));

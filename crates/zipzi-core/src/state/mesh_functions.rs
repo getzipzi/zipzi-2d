@@ -173,8 +173,7 @@ impl FunctionPayload for MeshBinding {
             arguments: inputs.into_iter().map(|(k, v)| (k, v.into())).collect(),
         };
         let application = Application {
-            bone_weight: None,
-            control: None,
+            weight: None,
             id: self.id.clone(),
             output_id: self.id,
             target: Target::MeshDomain {

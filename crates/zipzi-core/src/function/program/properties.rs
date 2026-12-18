@@ -499,12 +499,14 @@ impl DocumentState {
                 };
                 slot.disconnect = DisconnectPolicy::RemoveApplication;
                 if let Some(id) = application {
-                    let app = actor()?.applications.iter().find(|a| {
-                        a.id == *id && matches!(&a.target, Target::Control { input_id, .. } if input_id == parameter)
-                    }).ok_or_else(||Status::error("MISSING_CONTROL_APPLICATION", id))?;
+                    let app = actor()?
+                        .applications
+                        .iter()
+                        .find(|a| a.id == *id && a.target.control_id() == Some(parameter))
+                        .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))?;
                     slot.application = Some(id.clone());
                     slot.current = Some(value(app)?);
-                    slot.weight = app.control.as_ref().map(|m| (&m.weight).into());
+                    slot.weight = app.weight().map(Into::into);
                 }
             }
             PropertyAddress::State { .. } => {

@@ -148,8 +148,7 @@ fn selected_graph(shared: bool) -> FunctionGraph {
                 .map(|id| Application {
                     id: id.into(),
                     output_id: "alpha".into(),
-                    control: None,
-                    bone_weight: None,
+                    weight: None,
                     target: Target::Motion {
                         channel: crate::document::MotionTrackTarget::MeshAppearance {
                             mesh_id: id.into(),

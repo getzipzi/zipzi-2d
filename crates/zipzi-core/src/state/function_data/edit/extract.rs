@@ -475,12 +475,11 @@ mod tests {
                 .push(Application {
                     id: id.into(),
                     output_id: "one".into(),
-                    target: Target::Control {
-                        instance_id: CHARACTER_INSTANCE.into(),
-                        input_id: id.into(),
-                    },
-                    bone_weight: None,
-                    control: None,
+                    target: Target::parameter(
+                        id.into(),
+                        crate::document::ExpressionBlend::Overwrite,
+                    ),
+                    weight: None,
                 });
         }
         create_composite(&mut g, &mut catalog, "outer".into(), "Outer".into(), vec![]).unwrap();

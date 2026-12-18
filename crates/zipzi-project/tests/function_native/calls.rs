@@ -44,8 +44,7 @@ fn add_calls(base: &DocumentState) -> DocumentState {
         arguments: BTreeMap::from([(input.into(), argument)]),
     };
     let app = Application {
-        bone_weight: None,
-        control: None,
+        weight: None,
         id: "apply".into(),
         output_id: "result".into(),
         target: target.clone(),
@@ -82,8 +81,7 @@ fn add_calls(base: &DocumentState) -> DocumentState {
                     output_names: Default::default(),
                     name: "Blink".into(),
                     applications: vec![Application {
-                        bone_weight: None,
-                        control: None,
+                        weight: None,
                         id: "eye".into(),
                         output_id: "open".into(),
                         target,

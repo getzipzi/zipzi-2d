@@ -87,15 +87,7 @@ pub(super) fn curve_limits(id: &str, c: &Curve) -> Result<CurveLimits, Status> {
 }
 
 pub(super) fn application_unit(app: &Application) -> Option<Unit> {
-    if app
-        .control
-        .as_ref()
-        .is_some_and(|m| m.blend == crate::document::ExpressionBlend::Multiply)
-    {
-        Some(Unit::Ratio)
-    } else {
-        target_unit(&app.target)
-    }
+    target_unit(&app.target)
 }
 
 pub(super) fn target_unit(t: &Target) -> Option<Unit> {
@@ -105,7 +97,15 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             blend: Some(crate::document::ExpressionBlend::Multiply),
             ..
         } => Some(Unit::Ratio),
-        Target::Expression { .. } | Target::Control { .. } => Some(Unit::Control),
+        Target::Property {
+            key: PropertyKey::Parameter { .. },
+            contribution: Contribution::Factor,
+        } => Some(Unit::Ratio),
+        Target::Expression { .. }
+        | Target::Property {
+            key: PropertyKey::Parameter { .. },
+            ..
+        } => Some(Unit::Control),
         Target::Motion {
             channel: crate::document::MotionTrackTarget::MeshAppearance { .. },
         } => Some(Unit::Ratio),

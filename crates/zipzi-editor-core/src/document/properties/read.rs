@@ -25,10 +25,10 @@ impl Document {
         model: &zipzi_core::state::DocumentState,
         p: &zipzi_core::Parameter,
     ) -> Result<f32> {
-        use zipzi_core::function::{CHARACTER_INSTANCE, Target};
-        let driven = model.function_applications(CHARACTER_INSTANCE).any(
-            |app| matches!(&app.target, Target::Control { input_id, .. } if input_id == &p.id),
-        );
+        use zipzi_core::function::CHARACTER_INSTANCE;
+        let driven = model
+            .function_applications(CHARACTER_INSTANCE)
+            .any(|app| app.target.control_id() == Some(&p.id));
         if driven || self.shape_slice().contains_key(&p.id) {
             Ok(self.property_parameter_values(model)?[&p.id])
         } else {

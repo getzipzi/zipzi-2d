@@ -57,8 +57,7 @@ impl MeshPorts {
                 Application {
                     id: id.clone(),
                     output_id: id,
-                    control: None,
-                    bone_weight: None,
+                    weight: None,
                     target: Target::Property {
                         key,
                         contribution: Contribution::Absolute,

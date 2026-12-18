@@ -7,7 +7,7 @@ use zipzi_core::{
     document::{MotionCurve, MotionPoint},
     function::{
         Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
-        FunctionValue, Target, Timeline, Unit,
+        FunctionValue, Timeline, Unit,
     },
     skeleton::{BoneChannel, ScalarCurve},
     state::DocumentState,
@@ -184,7 +184,7 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
                 caller,
             });
         }
-        if let Target::Control { input_id, .. } = &a.target {
+        if let Some(input_id) = a.target.control_id() {
             let name = model.parameter(input_id)?.name.clone();
             controls.push(MotionMapping {
                 control: Some(input_id.clone()),

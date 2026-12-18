@@ -350,7 +350,7 @@ fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
         let step = &mut g["instances"][root];
         match change {
             0 => step["drivers"]["angle"]["bone"] = json!("unknown"),
-            1 => step["applications"][1]["bone_weight"]["value"] = json!(1.1),
+            1 => step["applications"][1]["weight"]["value"] = json!(1.1),
             2 => step["applications"][1]["id"] = step["applications"][0]["id"].clone(),
             3 => step["applications"][1]["target"] = step["applications"][0]["target"].clone(),
             4 => g["functions"][root]["calls"][0]["id"] = json!("forged"),

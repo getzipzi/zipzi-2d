@@ -294,7 +294,7 @@ class AnimationCases:
             with s.draft() as draft:
                 edit.apply(draft)
             for app in (switch, order):
-                self.assertEqual(s.model.applications.by_id(app.id).target["kind"], "steps")
+                self.assertEqual(s.model.applications.by_id(app.id).target["key"]["kind"], "selection")
             other = runtime.sessions.create()
             m = linked_sequence(other, animated=True)
             edit = m.edit()
@@ -391,8 +391,8 @@ class AnimationCases:
             updated = s.model
             for c, ref in refs.items():
                 app = updated.applications.by_id(ref.id)
-                self.assertEqual(app.target["channel"]["scalar"], {
-                    "target": head.id, "channel": {"Bone": c.value}
+                self.assertEqual(app.target["key"], {
+                    "kind": "bone", "bone": head.id, "channel": c.value
                 })
             s.undo()
             self.assertEqual(len(s.model.applications), 0)

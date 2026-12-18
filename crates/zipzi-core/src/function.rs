@@ -1261,13 +1261,16 @@ impl<'a> FunctionPlan<'a> {
                     }
                     (
                         FunctionDef::ScalarOp(_) | FunctionDef::Table(_),
-                        Target::Control {
-                            instance_id,
-                            input_id,
+                        Target::Property {
+                            key:
+                                PropertyKey::Parameter {
+                                    parameter: input_id,
+                                },
+                            ..
                         },
                     ) if id == character
                         && id == CHARACTER_INSTANCE
-                        && instance_id == character =>
+                        && app.target.control_id().is_some() =>
                     {
                         // ControlPlan already validated the output unit and blend.
                         if !matches!(actor.drivers.get(input_id), Some(Driver::Control { .. })) {
@@ -1296,21 +1299,22 @@ impl<'a> FunctionPlan<'a> {
                         }
                         BoundOutput::Computed
                     }
-                    (
-                        FunctionDef::Curve(curve),
-                        target @ (Target::Control { .. } | Target::Motion { .. }),
-                    ) => {
+                    (FunctionDef::Curve(curve), target)
+                        if target.control_id().is_some()
+                            || matches!(target, Target::Motion { .. }) =>
+                    {
                         match target {
-                            Target::Control {
-                                instance_id,
-                                input_id,
+                            Target::Property {
+                                key:
+                                    PropertyKey::Parameter {
+                                        parameter: input_id,
+                                    },
+                                ..
                             } => {
-                                if instance_id != character
-                                    || !matches!(
-                                        actor.drivers.get(input_id),
-                                        Some(Driver::Control { .. })
-                                    )
-                                {
+                                if !matches!(
+                                    actor.drivers.get(input_id),
+                                    Some(Driver::Control { .. })
+                                ) {
                                     return Err(Status::error("MISSING_CONTROL", input_id));
                                 }
                             }

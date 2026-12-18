@@ -10,7 +10,7 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/soften-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `81e659bec8642423a8ce6be33814a23aa65dcf4fef00cc606ab9356aee30f3e5`。
+提交文件的 SHA-256 为 `3414c1fdefc6c4dcc064e4c1e01a88d05f63c9e04b5e122dc19a410cfa0a29d9`。
 
 - 输入 `gain = 1.4`、`strength = 0.5` 时，Soften 返回 1.2。
 - 输入 `smile = 1`、`strength = 0.5` 时，SmileResponse 返回 0.75 和 0.5。
@@ -27,7 +27,7 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/turn-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `505a6e78c787e7970ed5545d8786a2810ee3f29e74908a99f321fd0478b555d5`。[双目标集成测试](../../../crates/zipzi-sdk/tests/function_properties.rs)对比直接采样、播放、追踪和重开。
+提交文件的 SHA-256 为 `7625452503fa0db5055d394dd2e8ca9b58df2f803aa1324fc24e1c4b0cbcb769`。[双目标集成测试](../../../crates/zipzi-sdk/tests/function_properties.rs)对比直接采样、播放、追踪和重开。
 
 ## 表情按激活时间调用共享函数
 
@@ -38,7 +38,7 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/happy-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `5aca96c61ec253a9bed37d3c2a09951ec5f10545d188d90495a6672f46902a4f`。
+提交文件的 SHA-256 为 `aec0cac9187aac6c5818cc8d4ca3ba26cabed6b04c399f03d0c2f6492743415d`。
 
 ## 在 IK 与世界空间约束之间调用 LookAt
 
@@ -49,4 +49,4 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/look-at-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `6e057e4bafab2ad32649f650e5b1d400b7499303ed32adda55de09bb39ea4cb2`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。
+提交文件的 SHA-256 为 `3b160fb92c75b63e8e3b1c0181ae19723ab93da5ef725746f218302f0990f901`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。

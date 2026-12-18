@@ -395,8 +395,7 @@ fn apply_preset(
             id: format!("{call}/{}", app.id),
             output_id: output.clone(),
             target: app.target.clone(),
-            bone_weight: app.bone_weight.clone(),
-            control: app.control.clone(),
+            weight: app.weight.clone(),
         });
     }
     definition_mut(graph, owner)?.outputs.extend(exports);
@@ -430,8 +429,7 @@ fn apply_character(
     call: String,
     output: String,
     target: Target,
-    mut control: Option<ControlMix>,
-    mut bone_weight: Option<Argument>,
+    mut weight: Option<Argument>,
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
     let previous = apps.iter().position(|a| a.id == app_id);
@@ -452,11 +450,9 @@ fn apply_character(
         return Err(Status::error("MISSING_FUNCTION_APPLICATION", &app_id));
     }
     if let Some(i) = previous {
-        if !matches!(
-            (&apps[i].target, &target),
-            (Target::Control { .. }, Target::Control { .. })
-        ) && !((apps[i].bone_channel().is_some() || apps[i].mesh_appearance().is_some())
-            && apps[i].target == target)
+        if !(apps[i].target.control_id().is_some() && target.control_id().is_some())
+            && !((apps[i].bone_channel().is_some() || apps[i].mesh_appearance().is_some())
+                && apps[i].target == target)
         {
             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
         }
@@ -465,23 +461,10 @@ fn apply_character(
         match update {
             ApplicationUpdate::Whole => {}
             ApplicationUpdate::Source => {
-                if let Some(mix) = &mut control {
-                    if let Some(weight) = old.weight() {
-                        mix.weight = weight.clone();
-                    }
-                } else {
-                    bone_weight = old.bone_weight.clone();
-                }
+                weight = old.weight.clone();
             }
             ApplicationUpdate::Weight => {
-                if let Some(mut mix) = control {
-                    if let Some(current) = &old.control {
-                        mix.blend = current.blend;
-                    }
-                    apps[i].control = Some(mix);
-                } else {
-                    apps[i].bone_weight = bone_weight;
-                }
+                apps[i].weight = weight;
                 return Ok(());
             }
         }
@@ -520,8 +503,7 @@ fn apply_character(
         id: app_id,
         output_id,
         target,
-        control,
-        bone_weight,
+        weight,
     };
     if let Some(i) = previous {
         apps[i] = app
@@ -945,15 +927,8 @@ fn apply(
                 app_id,
                 call,
                 output,
-                Target::Control {
-                    instance_id: CHARACTER_INSTANCE.into(),
-                    input_id: parameter,
-                },
-                Some(ControlMix {
-                    blend,
-                    weight: argument(weight),
-                }),
-                None,
+                Target::parameter(parameter, blend),
+                Some(argument(weight)),
             )?;
         }
         SetStep {
@@ -1015,7 +990,6 @@ fn apply(
                         contribution: Contribution::Selection,
                     },
                     None,
-                    None,
                 )?;
             }
         }
@@ -1066,7 +1040,6 @@ fn apply(
                     contribution: Contribution::Offset,
                 },
                 None,
-                None,
             )?;
         }
         EditDeformGrid { id, operation } => {
@@ -1099,7 +1072,7 @@ fn apply(
                     channel,
                 },
             };
-            apply_character(update, graph, writes, id, call, output, target, None, None)?;
+            apply_character(update, graph, writes, id, call, output, target, None)?;
         }
         RemoveMeshAppearance { id } => {
             remove_character(graph, writes, id, CharacterTarget::MeshAppearance)?
@@ -1121,7 +1094,6 @@ fn apply(
                 call,
                 output,
                 target,
-                None,
                 Some(argument(weight)),
             )?;
         }
@@ -1156,13 +1128,13 @@ fn apply(
             let app = apps.remove(index);
             let at = if let Some(before) = before {
                 let at = control_index(apps, &before)?;
-                if apps[at].target != app.target {
+                if apps[at].target.control_id() != app.target.control_id() {
                     return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &before));
                 }
                 at
             } else {
                 apps.iter()
-                    .rposition(|a| a.target == app.target)
+                    .rposition(|a| a.target.control_id() == app.target.control_id())
                     .map_or(index, |i| i + 1)
             };
             apps.insert(at, app);
@@ -1209,8 +1181,7 @@ fn apply(
                     output_id: "value".into(),
                 });
                 targets_mut(graph, catalog, &owner)?.push(Application {
-                    bone_weight: None,
-                    control: None,
+                    weight: None,
                     id: track.clone(),
                     output_id: track,
                     target,
@@ -1335,8 +1306,7 @@ fn set_setup_channel(
                     id: id(),
                     output_id: key,
                     target,
-                    bone_weight: None,
-                    control: None,
+                    weight: None,
                 });
             }
         }
@@ -1418,7 +1388,7 @@ fn remove_character(
 
 fn control_index(apps: &[Application], id: &str) -> Result<usize, Status> {
     apps.iter()
-        .position(|a| a.id == id && matches!(a.target, Target::Control { .. }))
+        .position(|a| a.id == id && a.target.control_id().is_some())
         .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))
 }
 

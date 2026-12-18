@@ -43,8 +43,7 @@ impl<F> ShapeFunction<F> {
                     .collect(),
             },
             application: Application {
-                bone_weight: None,
-                control: None,
+                weight: None,
                 id: id.clone(),
                 output_id: id,
                 target,

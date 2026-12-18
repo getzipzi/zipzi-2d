@@ -291,12 +291,11 @@ fn measure_shared_controls(lerp: bool) {
             actor.applications.push(Application {
                 id: id.clone(),
                 output_id: id,
-                target: Target::Control {
-                    instance_id: CHARACTER_INSTANCE.into(),
-                    input_id: "x".into(),
-                },
-                bone_weight: None,
-                control: None,
+                target: Target::parameter(
+                    "x".into(),
+                    zipzi_core::document::ExpressionBlend::Overwrite,
+                ),
+                weight: None,
             });
         }
         let ports: Vec<_> = root.outputs.iter().map(|e| e.id.clone()).collect();
