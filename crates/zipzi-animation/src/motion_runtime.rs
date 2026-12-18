@@ -251,7 +251,8 @@ impl MotionRuntime {
         fades_enabled: bool,
         snapshot: &mut MotionSnapshot,
         mut trace: Option<&mut crate::FunctionTrace>,
-    ) -> Result<(), AnimationError> {
+    ) -> Result<bool, AnimationError> {
+        let mut model_written = false;
         // Bound event expansion before mutating state. Empty-event loops can
         // still sample arbitrarily large deltas in constant time.
         let mut event_bound = 0.0f64;
@@ -375,7 +376,7 @@ impl MotionRuntime {
             if let Some(t) = trace.as_deref_mut() {
                 t.pose_activations.push(playing.activation);
             }
-            apply_motion_tracks(
+            model_written |= apply_motion_tracks(
                 document,
                 clip,
                 offset,
@@ -477,7 +478,7 @@ impl MotionRuntime {
             );
         }
         snapshot.active_motions = self.playing.iter().map(|item| item.id.clone()).collect();
-        Ok(())
+        Ok(model_written)
     }
 }
 

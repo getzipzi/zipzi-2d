@@ -50,11 +50,7 @@ impl Editor {
             ensure!(!axis.linked_preview, "Switch to shape editing first");
             for row in axis.properties.iter().filter(|r| r.source == source) {
                 ensure!(row.local, "Open the shared source to edit this property");
-                doc.ensure_editable(&[row
-                    .property
-                    .channel
-                    .object()
-                    .ok_or_else(|| anyhow!("Missing target"))?])?;
+                doc.ensure_editable(std::slice::from_ref(&row.property.target))?;
             }
         }
         let owner = match self.edit_target() {

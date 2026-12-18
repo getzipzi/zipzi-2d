@@ -11301,6 +11301,27 @@
           "doc": "One component of the slot multiplier before motion and ordered sliders.",
           "fields": [
             {
+              "default": null,
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionOutput"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_model_opacity",
+          "rust_name": "SetModelOpacity"
+        },
+        {
+          "fields": [
+            {
               "doc": "",
               "name": "slot",
               "rust_name": "slot",

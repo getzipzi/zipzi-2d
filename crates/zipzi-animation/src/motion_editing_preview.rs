@@ -217,6 +217,7 @@ impl MotionEditingPreview {
         let mut controls = BTreeMap::new();
         let pose = PoseRuntime::new(document, &mut parameters, &mut controls);
         let opacities = pose.opacities.clone();
+        let (model_opacity, diagnostics) = crate::model_opacity::initial(document, &parameters);
         Self {
             base_parameters: parameters.clone(),
             base_controls: controls.clone(),
@@ -236,11 +237,11 @@ impl MotionEditingPreview {
                 parameters,
                 part_opacity_channels: controls,
                 part_opacities: opacities,
-                model_opacity: 1.,
+                model_opacity,
                 active_motions: vec![],
                 active_expressions: vec![],
                 fired_events: vec![],
-                diagnostics: vec![],
+                diagnostics,
                 motion_positions: vec![],
             },
             geometry: Mutex::default(),
@@ -430,6 +431,10 @@ impl MotionEditingPreview {
         self.sample_controls(None, 0., false, None, None)?;
         self.snapshot.parameters = parameters;
         self.controls = Some(Arc::new(frame));
+        self.snapshot.model_opacity = self
+            .document
+            .character_model_opacity(&self.snapshot.parameters, self.controls.as_deref())
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
         self.resolve_pose();
         Ok(&self.snapshot)
     }
@@ -598,9 +603,10 @@ impl MotionEditingPreview {
         snapshot.fired_events.clear();
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
+        let mut model_written = false;
         if let Some(clip) = clip {
             let id = clip.id.as_str();
-            apply_motion_tracks(
+            model_written = apply_motion_tracks(
                 document,
                 clip,
                 time,
@@ -646,6 +652,15 @@ impl MotionEditingPreview {
             trace.controls(controls);
         }
         if apply {
+            if !model_written {
+                self.snapshot.model_opacity = self
+                    .document
+                    .character_model_opacity(&self.snapshot.parameters, self.controls.as_deref())
+                    .map_err(|s| AnimationError::Evaluation(s.message))?;
+            }
+            if let Some(t) = &mut self.trace {
+                t.model_opacity(model_written, self.snapshot.model_opacity);
+            }
             self.resolve_pose();
         }
         Ok(&self.snapshot)
@@ -864,6 +879,7 @@ impl MotionEditingPreview {
             pose.locals = Some(locals);
         }
         pose.controls = self.controls.as_deref();
+        pose.separate_model_opacity = true;
         pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(

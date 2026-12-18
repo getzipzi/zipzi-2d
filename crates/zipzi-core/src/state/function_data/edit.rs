@@ -481,7 +481,9 @@ fn apply_character(
     }
     if let Some(i) = previous {
         if !(apps[i].target.control_id().is_some() && target.control_id().is_some())
-            && !((apps[i].bone_channel().is_some() || apps[i].mesh_appearance().is_some())
+            && !((apps[i].bone_channel().is_some()
+                || apps[i].mesh_appearance().is_some()
+                || target.property_key() == Some(PropertyKey::ModelOpacity))
                 && apps[i].target == target)
         {
             return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app_id));
@@ -1125,6 +1127,37 @@ fn apply(
                 Some(argument(weight)),
             )?;
         }
+        SetModelOpacity { source } => {
+            let target = Target::Property {
+                key: PropertyKey::ModelOpacity,
+                contribution: Contribution::Absolute,
+            };
+            let previous = character_links(graph)?
+                .0
+                .iter()
+                .find(|a| a.target == target)
+                .map(|a| a.id.clone());
+            if let Some(FunctionOutput { call, output }) = source {
+                apply_character(
+                    update,
+                    graph,
+                    writes,
+                    previous.unwrap_or_else(id),
+                    call,
+                    output,
+                    target,
+                    None,
+                )?;
+            } else {
+                remove_character(
+                    graph,
+                    writes,
+                    previous
+                        .ok_or_else(|| Status::error("MISSING_APPLICATION", CHARACTER_INSTANCE))?,
+                    CharacterTarget::ModelOpacity,
+                )?;
+            }
+        }
         SetSlotColor {
             slot,
             channel,
@@ -1359,6 +1392,7 @@ fn character_links(
 }
 
 enum CharacterTarget {
+    ModelOpacity,
     Deform,
     Control,
     Bone,
@@ -1374,6 +1408,10 @@ fn remove_character(
 ) -> Result<(), Status> {
     let (apps, exports) = character_links(graph)?;
     let index = match target {
+        CharacterTarget::ModelOpacity => apps
+            .iter()
+            .position(|a| a.id == id && a.target.property_key() == Some(PropertyKey::ModelOpacity))
+            .ok_or_else(|| Status::error("MISSING_APPLICATION", &id))?,
         CharacterTarget::Control => control_index(apps, &id)?,
         CharacterTarget::Deform => apps
             .iter()

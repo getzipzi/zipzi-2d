@@ -192,6 +192,7 @@ impl MotionPreview {
         let mut parameters = base.clone();
         let mut virtual_controls = BTreeMap::new();
         let pose = PoseRuntime::new(&document, &mut parameters, &mut virtual_controls);
+        let (model_opacity, diagnostics) = crate::model_opacity::initial(&document, &parameters);
         Self {
             document: Arc::clone(&document),
             curves,
@@ -229,11 +230,11 @@ impl MotionPreview {
                 parameters,
                 part_opacity_channels: virtual_controls,
                 part_opacities: pose.opacities.clone(),
-                model_opacity: 1.0,
+                model_opacity,
                 active_motions: Vec::new(),
                 active_expressions: Vec::new(),
                 fired_events: Vec::new(),
-                diagnostics: Vec::new(),
+                diagnostics,
                 motion_positions: Vec::new(),
             },
             pose,
@@ -728,6 +729,8 @@ impl MotionPreview {
         self.physics = PhysicsStage::new(&self.document);
         self.expressions.reset();
         self.controls = None;
+        let (model_opacity, diagnostics) =
+            crate::model_opacity::initial(&self.document, &parameters);
         self.snapshot = MotionSnapshot {
             mesh_offsets: Default::default(),
             physics: Vec::new(),
@@ -735,11 +738,11 @@ impl MotionPreview {
             parameters,
             part_opacity_channels: virtual_controls,
             part_opacities: self.pose.opacities.clone(),
-            model_opacity: 1.0,
+            model_opacity,
             active_motions: Vec::new(),
             active_expressions: Vec::new(),
             fired_events: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics,
             motion_positions: Vec::new(),
         };
         if self.physics_enabled && self.physics_stabilized_start {
@@ -811,7 +814,7 @@ impl MotionPreview {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
         self.snapshot.mesh_offsets.clear();
-        self.motion.evaluate(
+        let model_written = self.motion.evaluate(
             &self.document,
             &self.curves,
             time,
@@ -947,6 +950,15 @@ impl MotionPreview {
             &self.pose.opacities,
         );
         self.canonical_step = None;
+        if !model_written {
+            self.snapshot.model_opacity = self
+                .document
+                .character_model_opacity(&self.snapshot.parameters, self.controls.as_deref())
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+        }
+        if let Some(t) = trace.as_deref_mut() {
+            t.model_opacity(model_written, self.snapshot.model_opacity);
+        }
         self.snapshot.time = time;
         self.snapshot.diagnostics.sort();
         self.snapshot.diagnostics.dedup();
@@ -1477,6 +1489,7 @@ impl MotionPreview {
         }
         let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
         pose.controls = self.controls.as_deref();
+        pose.separate_model_opacity = true;
         pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
@@ -1487,7 +1500,8 @@ impl MotionPreview {
                 capture,
                 vertex_trace,
             )
-        } else if !self.snapshot.mesh_offsets.is_empty()
+        } else if self.document.has_character_model_opacity()
+            || !self.snapshot.mesh_offsets.is_empty()
             || sampled.is_some()
             || capture.is_some()
             || self.controls.is_some()

@@ -2518,3 +2518,36 @@ fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Resul
     assert_eq!(played.drawables[0].opacity, 0.65);
     Ok(())
 }
+
+#[test]
+fn model_opacity_on_character_axis_can_be_selected_keyed_and_undone() -> anyhow::Result<()> {
+    let (doc, _dir) = open("face")?;
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let axis = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let c = TimelineChannelId::Property(StateProperty::ModelOpacity);
+    editor.add_parameter_property(id, axis(&editor).source(), &c)?;
+    let view = axis(&editor);
+    let p = view
+        .properties
+        .iter()
+        .find(|p| p.property.channel == c)
+        .unwrap();
+    assert!(view.property_selected(p));
+    assert_eq!(p.property.neutral, 1.);
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: X.into(),
+        value: 15.,
+    })?;
+    editor.key_function_selection(id)?;
+    editor.execute(EditorCommand::Undo)?;
+    editor.execute(EditorCommand::Undo)?;
+    assert!(
+        axis(&editor)
+            .properties
+            .iter()
+            .all(|p| p.property.channel != c)
+    );
+    Ok(())
+}

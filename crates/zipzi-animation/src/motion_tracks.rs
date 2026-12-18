@@ -46,7 +46,7 @@ pub(crate) fn apply_motion_tracks(
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
     mut trace: Option<(&mut crate::FunctionTrace, usize)>,
-) -> Result<(), crate::AnimationError> {
+) -> Result<bool, crate::AnimationError> {
     // Only the root host mixes effects. Model outputs from either source
     // must be available before any parameter is applied.
     let calls = motion_calls(document, &clip.id, time, overrides)
@@ -63,8 +63,24 @@ pub(crate) fn apply_motion_tracks(
     };
     let groups = MOTION_EFFECT_GROUPS.map(|name| document.motion_effect(name));
     let mut effects = [None, None];
+    let mut model_written = false;
     let mut model = |record: &str, runtime_id: &str, value: f32| {
         if runtime_id == "Opacity" {
+            if let Some((observer, activation)) = &mut trace {
+                observer.write(
+                    zipzi_core::function::SourceKind::Motion,
+                    &clip.id,
+                    record,
+                    crate::Contribution {
+                        activation: Some(*activation),
+                        value: Some(value),
+                        after: Some(value),
+                        weight: Some(1.),
+                        ..Default::default()
+                    },
+                );
+            }
+            model_written = true;
             snapshot.model_opacity = value;
         } else if let Some(index) = MOTION_EFFECT_GROUPS.iter().position(|&id| id == runtime_id) {
             if groups[index].is_some_and(|g| g.members().next().is_some()) {
@@ -342,7 +358,7 @@ pub(crate) fn apply_motion_tracks(
             }
         }
     }
-    Ok(())
+    Ok(model_written)
 }
 
 fn apply_value(

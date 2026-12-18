@@ -727,5 +727,25 @@ fn evaluate_into(
             }
         };
     }
+    if !pose.separate_model_opacity {
+        if let Some(model) = doc
+            .character_calls()
+            .filter(|m| m.has_character_model_opacity())
+        {
+            let args = state
+                .frame
+                .parameters
+                .iter()
+                .map(|p| (p.id.clone(), p.value))
+                .collect();
+            let opacity = match model.character_model_opacity(&args, controls) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
+            for d in &mut state.frame.drawables {
+                d.opacity *= opacity;
+            }
+        }
+    }
     status
 }

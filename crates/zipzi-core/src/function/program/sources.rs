@@ -310,6 +310,10 @@ impl Index {
                             .map(|g| g.binding.owner.as_str()),
                         SourceStatus::Available,
                     ),
+                    Target::Property {
+                        key: PropertyKey::ModelOpacity,
+                        ..
+                    } => (Some(doc.id()), SourceStatus::Available),
                     other => (target_id(other), SourceStatus::Available),
                 };
                 let kind = if id == CHARACTER_INSTANCE {

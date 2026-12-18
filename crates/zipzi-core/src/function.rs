@@ -1053,6 +1053,36 @@ impl<'a> FunctionPlan<'a> {
                 }
                 let output = match (leaf, &app.target) {
                     (
+                        _,
+                        Target::Property {
+                            key: key @ PropertyKey::ModelOpacity,
+                            contribution: Contribution::Absolute,
+                        },
+                    ) if id == CHARACTER_INSTANCE => {
+                        if !absolutes.insert(key) {
+                            return Err(Status::error("BINDING_CONFLICT", &app.id));
+                        }
+                        if !matches!(
+                            leaf,
+                            FunctionDef::Curve(Curve {
+                                signature: Some(_),
+                                ..
+                            }) | FunctionDef::ScalarOp(_)
+                                | FunctionDef::Table(_)
+                        ) || schedule::output_unit(
+                            graph,
+                            &routes,
+                            &units,
+                            &instance.function_id,
+                            &app.output_id,
+                        )? != Unit::Control
+                            || schedules[&instance.function_id].requires_session(&app.output_id)
+                        {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                        BoundOutput::Computed
+                    }
+                    (
                         FunctionDef::Steps(track),
                         Target::Property {
                             key: PropertyKey::Selection { member: property },

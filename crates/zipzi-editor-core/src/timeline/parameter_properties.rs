@@ -26,6 +26,7 @@ pub enum ParameterRowId {
 
 #[derive(Clone, Debug)]
 pub struct ParameterProperty {
+    pub target: ObjectRef,
     pub channel: TimelineChannelId,
     pub name: String,
     pub runtime_id: String,
@@ -72,6 +73,13 @@ fn property(
         blend: matches!(key, StateProperty::Parameter { .. }).then_some(blend),
     };
     let (name, runtime_id, range, unit, neutral) = match key {
+        StateProperty::ModelOpacity => (
+            "Model · Opacity".into(),
+            "Opacity".into(),
+            (0., 1.),
+            Unit::Control,
+            1.,
+        ),
         StateProperty::Parameter { parameter: id } => {
             let p = model.parameter(id)?;
             let (range, unit, neutral) = match blend {
@@ -177,6 +185,9 @@ fn property(
         _ => return None,
     };
     Some(ParameterProperty {
+        target: channel
+            .object()
+            .unwrap_or_else(|| ObjectRef::new(crate::ObjectKind::Document, model.id())),
         overrides_rotation: false,
         channel,
         name,
@@ -282,10 +293,10 @@ impl Document {
         };
         for d in catalog {
             let channel = TimelineChannelId::from(d.key);
-            let Some(object) = channel.object() else {
-                continue;
-            };
-            if self.ensure_editable(&[object]).is_err() {
+            if channel
+                .object()
+                .is_some_and(|object| self.ensure_editable(&[object]).is_err())
+            {
                 continue;
             }
             if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = &channel {
@@ -702,13 +713,14 @@ impl ParameterTimeline {
                     .target
                     .clone(),
             ),
-            ParameterRowId::Property { .. } => self
-                .properties
-                .iter()
-                .find(|r| r.id() == *id)?
-                .property
-                .channel
-                .object(),
+            ParameterRowId::Property { .. } => Some(
+                self.properties
+                    .iter()
+                    .find(|r| r.id() == *id)?
+                    .property
+                    .target
+                    .clone(),
+            ),
         }
     }
 }

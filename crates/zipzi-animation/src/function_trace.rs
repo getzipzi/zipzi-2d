@@ -219,6 +219,28 @@ impl FunctionTrace {
         }
     }
 
+    pub(crate) fn model_opacity(&mut self, overridden: bool, value: f32) {
+        for i in 0..self.sources.len() {
+            let s = &self.sources[i];
+            if s.kind == K::Shape
+                && s.property == Some(zipzi_core::function::PropertyKey::ModelOpacity)
+            {
+                if overridden {
+                    self.participation[i] = Participation::Overridden;
+                } else {
+                    self.push(Contribution {
+                        source: i,
+                        before: Some(1.),
+                        value: Some(value),
+                        after: Some(value),
+                        weight: Some(1.),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
+
     pub(crate) fn local_appearance(&mut self, frame: &zipzi_core::DrawableFrame) {
         for i in 0..self.sources.len() {
             let s = &self.sources[i];
@@ -522,7 +544,11 @@ impl FunctionTrace {
                 continue;
             }
             match source.kind {
-                K::Shape if source.mesh_channel.is_none() => {
+                K::Shape
+                    if source.mesh_channel.is_none()
+                        && source.property
+                            != Some(zipzi_core::function::PropertyKey::ModelOpacity) =>
+                {
                     for j in 0..source.inputs.len() {
                         let value = s.parameters.get(&self.sources[i].inputs[j]).copied();
                         self.push(Contribution {

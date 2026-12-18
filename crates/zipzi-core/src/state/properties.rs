@@ -159,6 +159,7 @@ impl DocumentState {
             }
         }
         let mut push = |key, unit, mode, neutral| push(key, Some(unit), mode, Some(neutral));
+        push(K::ModelOpacity, Unit::Control, Absolute, 1.);
         for parameter in self.ordered_parameter_ids() {
             let default = self.parameter(&parameter).unwrap().default_value;
             let (mode, neutral) = if axis.is_some() {

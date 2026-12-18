@@ -34,11 +34,9 @@ impl FunctionEditor {
             let selected = view.property_selected(row);
             let writable = !view.linked_preview
                 && row.local
-                && row
-                    .property
-                    .channel
-                    .object()
-                    .is_some_and(|o| doc.ensure_editable(&[o]).is_ok());
+                && doc
+                    .ensure_editable(std::slice::from_ref(&row.property.target))
+                    .is_ok();
             let stored = std::iter::once(&curve.initial)
                 .chain(curve.segments.iter().map(|s| &s.end))
                 .any(|k| k.time == view.cursor);

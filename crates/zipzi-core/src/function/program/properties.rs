@@ -12,6 +12,7 @@ pub enum ReadPosition {
     Constraint,
     Physics,
     BoneBase,
+    Model,
     MeshLocal,
     SlotColor,
 }
@@ -141,6 +142,17 @@ impl PropertySlot {
                         id: self.application.clone().ok_or_else(invalid)?,
                     }
                 }
+                DisconnectPolicy::RemoveApplication
+                    if matches!(
+                        self.address,
+                        PropertyAddress::State {
+                            key: PropertyKey::ModelOpacity,
+                            ..
+                        }
+                    ) =>
+                {
+                    FunctionEdit::SetModelOpacity { source: None }
+                }
                 DisconnectPolicy::RemoveApplication => FunctionEdit::RemoveControl {
                     id: self.application.clone().ok_or_else(|| {
                         Status::error("MISSING_CONTROL_APPLICATION", self.owner())
@@ -190,6 +202,12 @@ impl PropertySlot {
             }
         };
         let edit = match &self.address {
+            PropertyAddress::State {
+                key: PropertyKey::ModelOpacity,
+                ..
+            } => FunctionEdit::SetModelOpacity {
+                source: Some(FunctionOutput { call, output }),
+            },
             PropertyAddress::State {
                 key: PropertyKey::SlotColor { slot, channel },
                 ..
@@ -507,6 +525,27 @@ impl DocumentState {
                     slot.application = Some(id.clone());
                     slot.current = Some(value(app)?);
                     slot.weight = app.weight().map(Into::into);
+                }
+            }
+            PropertyAddress::State {
+                key: PropertyKey::ModelOpacity,
+                application,
+                blend: None,
+            } => {
+                slot.unit = Unit::Control;
+                slot.read_at = ReadPosition::Model;
+                slot.setup = Some(1.);
+                slot.disconnect = DisconnectPolicy::RemoveApplication;
+                if let Some(a) = actor()?
+                    .applications
+                    .iter()
+                    .find(|a| a.target.property_key() == Some(PropertyKey::ModelOpacity))
+                {
+                    if application.is_none() {
+                        return Err(Status::error("BINDING_CONFLICT", self.id()));
+                    }
+                    slot.application = Some(a.id.clone());
+                    slot.current = Some(value(a)?);
                 }
             }
             PropertyAddress::State { .. } => {

@@ -365,12 +365,7 @@ impl crate::Editor {
             .filter(|r| view.property_selected(r) && visible(&r.property.name))
         {
             ensure!(row.local, "Open the shared source to edit this property");
-            let object = row
-                .property
-                .channel
-                .object()
-                .ok_or_else(|| anyhow::anyhow!("Missing property target"))?;
-            doc.ensure_editable(&[object])?;
+            doc.ensure_editable(std::slice::from_ref(&row.property.target))?;
             if let Some(edit) = self.sample_local_key(&view.context, &row.source, view.cursor)? {
                 edits.push(edit);
             }

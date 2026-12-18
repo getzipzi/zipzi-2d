@@ -726,6 +726,42 @@ impl DocumentState {
         self.sample_calls_with_controls(instance, inputs, None, |_| true)
     }
 
+    pub fn has_character_model_opacity(&self) -> bool {
+        self.function_applications(CHARACTER_INSTANCE).any(|app| {
+            matches!(
+                app.target,
+                Target::Property {
+                    key: PropertyKey::ModelOpacity,
+                    ..
+                }
+            )
+        })
+    }
+    pub fn character_model_opacity(
+        &self,
+        inputs: &Arguments,
+        controls: Option<&ControlFrame>,
+    ) -> Result<f32, Status> {
+        if !self.has_character_model_opacity() {
+            return Ok(1.);
+        }
+        let values =
+            self.sample_calls_with_controls(CHARACTER_INSTANCE, inputs, controls, |app| {
+                matches!(
+                    app.target,
+                    Target::Property {
+                        key: PropertyKey::ModelOpacity,
+                        ..
+                    }
+                )
+            })?;
+        Ok(values
+            .first()
+            .and_then(|(_, s)| s.scalar())
+            .unwrap_or(1.)
+            .clamp(0., 1.))
+    }
+
     pub(crate) fn sample_calls_with_controls(
         &self,
         instance: &str,

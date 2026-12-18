@@ -29,6 +29,8 @@ pub struct SlotInputs {
 pub struct RigPoseInput<'a> {
     pub character_inputs: Option<&'a CharacterInputs>,
     /// Signed local appearance offsets mixed by the motion host.
+    /// A motion snapshot carries model opacity separately to final composition.
+    pub separate_model_opacity: bool,
     pub mesh_offsets: Option<&'a std::collections::BTreeMap<String, [f32; 7]>>,
     /// Present when the animation host has already applied character controls.
     pub controls: Option<&'a crate::function::ControlFrame>,

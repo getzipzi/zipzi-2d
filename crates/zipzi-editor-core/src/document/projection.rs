@@ -641,9 +641,7 @@ fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVi
             }
         }
         for row in crate::timeline::parameter_sources(model, None).properties {
-            let Some(target) = row.property.channel.object() else {
-                continue;
-            };
+            let target = &row.property.target;
             let Some(zipzi_core::function::FunctionDef::Curve(c)) = program.definition(&row.source)
             else {
                 continue;

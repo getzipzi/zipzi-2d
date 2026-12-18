@@ -116,6 +116,7 @@ pub struct SkeletalSample<'a> {
 impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
+            separate_model_opacity: false,
             mesh_offsets: None,
             controls: None,
             character_inputs: None,

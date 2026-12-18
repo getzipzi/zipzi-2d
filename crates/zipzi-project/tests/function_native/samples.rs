@@ -704,3 +704,42 @@ fn face_joint_insert_uses_four_original_corners_and_checks_the_final_budget() {
         previous = Some(cells.clone());
     }
 }
+
+#[test]
+fn model_opacity_composes_once_in_static_and_player_frames() {
+    use zipzi_core::function::*;
+    let doc = load_native_with_resources(FACE).unwrap().document;
+    let at = |doc: &DocumentState| {
+        let mut frame = DrawableFrame::default();
+        zipzi_core::evaluate_frame(doc, &PreviewValues::default(), &mut frame)
+            .into_result()
+            .unwrap();
+        frame.drawables[0].opacity
+    };
+    let original = at(&doc);
+    assert!(original > 0.);
+    let doc = prepare(&doc, |b| {
+        b.edit_function(FunctionEdit::SetProperty {
+            address: PropertyAddress::State {
+                key: PropertyKey::ModelOpacity,
+                application: None,
+                blend: None,
+            },
+            source: Some(FunctionValue::Constant {
+                unit: Unit::Control,
+                value: 0.25,
+            }),
+        })
+    });
+    assert_eq!(at(&doc), original * 0.25);
+    let mut player = zipzi_animation::MotionPreview::new(&doc);
+    let opacity = player.advance(0.).unwrap().model_opacity;
+    let mut frame = player.evaluate_drawables().unwrap();
+    assert_eq!(frame.drawables[0].opacity, original);
+    zipzi_animation::apply_model_opacity(&mut frame, opacity).unwrap();
+    assert_eq!(frame.drawables[0].opacity, at(&doc));
+    let reset = prepare(&doc, |b| {
+        b.edit_function(FunctionEdit::SetModelOpacity { source: None })
+    });
+    assert_eq!(at(&reset), original);
+}

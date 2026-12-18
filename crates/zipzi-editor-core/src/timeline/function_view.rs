@@ -799,7 +799,7 @@ impl Document {
                 if cached
                     .properties
                     .iter()
-                    .any(|p| p.property.channel.object().as_ref() == Some(target))
+                    .any(|p| &p.property.target == target)
                 {
                     return None;
                 }
