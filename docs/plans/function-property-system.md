@@ -29,7 +29,10 @@ Release 下 48 × 48 Mesh 换轴峰值从 729,068 降至 112,595 字节，单次
 
 **评审修复后复测。** 原生函数 68 项、属性与导出 6 项、动画预览 43 项、EditorCore 集成 909 项、Function 窗口 61 项通过。窗口用例覆盖从属性列表定位锁定来源且不创建撤销记录。Release 网格测试单线程复跑 5 轮，Face 单改透明度并发布与 48 × 48 Mesh 换轴的耗时中位数分别为 79.083 µs 和 269 µs，峰值仍分别为 55,946 和 112,595 字节。以上耗时仅供本机对照。
 
-**保留的两项基线差异。** 发梢轨迹第 2 个样本时间实测 0.01666666753590107，原期望 0.01666666567325592。Spine 弹簧重置次数实测 2，原期望 1。两项在切换前后均复现，严格断言保持不变。
+**播放基线复核。** 两项差异都早于属性系统切换。`9810ea52c` 改为在 60 Hz 网格上先减帧号再换算秒数，防止离散键迟一帧生效。临时恢复旧的浮点秒数减法可以通过两项旧测试，但会把恰好 0.5 秒的局部时间算成 0.49999997。
+
+- [发梢轨迹](../../fixtures/function/playback/README.md#回归与录制)首次差异出现在第 3 个样本的 ParamX。回放现在保留激活起点，整帧循环、事件和反向定位使用同一套帧号计算。逐帧核对后更新了编辑前后的两条轨迹，比较精度不变。
+- [Spine 弹簧](../../crates/zipzi-project/tests/spine_workflows.rs)在第 1 步激活，第 31 步命中 0.5 秒的重置键。旧测试用浮点减法选中了第 32 步，读到的 2 是重置后的求解步数。现在严格检查命中前没有重置、命中时仅重置一次且尚未积分、下一步恢复积分。
 
 ## 用同一个 Mesh 验收
 
@@ -287,4 +290,4 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ./tools/test-sdk.sh python-connected
 ```
 
-基线复核时单独报告 [Function 发梢轨迹](../../crates/zipzi-project/tests/function_playback.rs)和 [Spine 弹簧重置](../../crates/zipzi-project/tests/spine_workflows.rs)两项已在计划实施前复现的差异。保留严格断言，任何新增差异都要定位到具体阶段和输入。
+基线复核时逐帧比对 [Function 发梢轨迹](../../crates/zipzi-project/tests/function_playback.rs)，检查 [Spine 弹簧重置](../../crates/zipzi-project/tests/spine_workflows.rs)在键前、命中和下一步的状态。保留严格断言，任何新增差异都要定位到具体阶段和输入。

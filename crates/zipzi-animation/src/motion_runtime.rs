@@ -338,29 +338,20 @@ impl MotionRuntime {
             let clip = document.motion(&playing.id).expect("scheduled motion");
             let (fade_in, fade_out) = playing.fades;
             let elapsed = elapsed(playing.start_time, time).max(0.0);
-            let cycle = clip.duration + 1.0 / clip.fps;
-            let offset = if clip.looping && elapsed > cycle {
-                let remainder = elapsed % cycle;
-                // Framework samples the end of a cycle at exact multiples.
-                if remainder == 0.0 {
-                    cycle
-                } else {
-                    remainder
-                }
+            let cycle = clip.playback_period();
+            let (completed, cycle_origin, offset) = if clip.looping && elapsed > cycle {
+                crate::replay::wrapped_position(playing.start_time, time, cycle, elapsed)
             } else {
-                elapsed
-            };
-            let completed = if clip.looping && elapsed > cycle {
-                (elapsed / cycle).floor() as u64 - u64::from(elapsed % cycle == 0.0)
-            } else {
-                0
+                // Subtracting the rounded offset from time would move the
+                // origin even though the activation has not changed cycles.
+                (0, playing.start_time, elapsed)
             };
             snapshot.motion_positions.push(MotionPlaybackPosition {
                 motion_id: clip.id.clone(),
                 local_time: offset,
-                period: if clip.looping { cycle } else { clip.duration },
+                period: cycle,
                 loop_index: playing.loop_index.saturating_add(completed),
-                cycle_origin: time - offset,
+                cycle_origin,
             });
             let in_weight = if !fades_enabled || fade_in <= 0.0 {
                 1.0
@@ -408,17 +399,13 @@ impl MotionRuntime {
                 .expect("scheduled motion");
             if playing.preview_event_count != 0 {
                 let mut before = playing.previous_offset;
-                let mut after = elapsed;
-                if clip.looping {
-                    // Use unwrapped elapsed time: comparing wrapped offsets loses
-                    // events whenever one update spans a complete cycle or more.
-                    while after > cycle {
-                        fire_events(source, before, cycle, &mut snapshot.fired_events);
-                        after -= cycle;
-                        before = -f32::EPSILON;
-                    }
+                // Events and reset keys must see the same loop and local
+                // endpoint as curve sampling, including multi-cycle advances.
+                for _ in 0..completed {
+                    fire_events(source, before, cycle, &mut snapshot.fired_events);
+                    before = -f32::EPSILON;
                 }
-                fire_events(source, before, after, &mut snapshot.fired_events);
+                fire_events(source, before, offset, &mut snapshot.fired_events);
             }
             if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
                 let previous = (index < previously_playing).then_some(playing.previous_offset);
@@ -452,11 +439,10 @@ impl MotionRuntime {
                 }
             }
             playing.previous_offset = offset;
-            if clip.looping && elapsed >= cycle {
+            if completed != 0 {
                 playing.loop_index = playing.loop_index.saturating_add(completed);
-                playing.start_time = time - offset;
-                playing.previous_offset = offset;
-                playing.fade_in_start = playing.start_time;
+                playing.start_time = cycle_origin;
+                playing.fade_in_start = cycle_origin;
             }
             if !clip.looping && offset >= clip.duration {
                 playing.end_time = Some(time);

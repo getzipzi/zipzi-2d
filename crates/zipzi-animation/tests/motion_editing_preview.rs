@@ -119,12 +119,26 @@ fn sdk_seek_mapping_returns_requested_local_time_and_does_not_advance_loop_at_du
     let mut preview = MotionPreview::new(&document);
     preview.schedule_motion(&id(6), 0.).unwrap();
     for cycle in [0, 1, 5, 20] {
+        // One activation tick and 62 ticks per period (1 s plus 1/30 s).
+        for tick in 1..=62 {
+            let time = canonical_motion_seek_time(&clip, cycle, tick as f32 / 60.).unwrap();
+            assert_eq!(
+                time,
+                (1 + 62 * cycle + tick) as f32 / 60.,
+                "cycle {cycle}, tick {tick}"
+            );
+        }
         for local in [0., 0.1, 0.5, 1.] {
             let time = canonical_motion_seek_time(&clip, cycle, local).unwrap();
             let frame = preview.seek(time).unwrap();
             let position = &frame.motion_positions[0];
             assert_eq!(position.loop_index, cycle);
-            assert!((position.local_time - local).abs() < 0.00001);
+            if local == 0. && cycle > 0 {
+                // The exact seam still belongs to the previous cycle.
+                assert!(position.local_time > 0. && position.local_time < 0.00001);
+            } else {
+                assert_eq!(position.local_time, local);
+            }
             assert_eq!(position.period, 1. + 1. / 30.);
         }
     }

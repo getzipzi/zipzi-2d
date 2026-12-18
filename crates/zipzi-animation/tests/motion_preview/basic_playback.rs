@@ -24,6 +24,64 @@ fn canonical_sampling_reports_playback_local_time_distinct_from_raw_curve() {
 }
 
 #[test]
+fn canonical_cycles_keep_the_activation_tick_and_fire_the_first_local_key_on_time() {
+    // 120 ticks of motion plus the two-tick loop tail, as in the Hair recording.
+    let mut source: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    source["Meta"]["Duration"] = 2.into();
+    source["Meta"]["Fps"] = 30.into();
+    source["Curves"][0]["Segments"] = serde_json::json!([0, 0, 0, 2, 1]);
+    source["Meta"]["UserDataCount"] = 1.into();
+    source["Meta"]["TotalUserDataSize"] = 4.into();
+    source["UserData"] = serde_json::json!([{"Time":1_f32/60., "Value":"tick"}]);
+    let doc = import_motion3(&document(), MOTION, "Clock", &source.to_string())
+        .unwrap()
+        .candidate;
+    let mut player = MotionPreview::new(&doc);
+    player.schedule_motion(MOTION, 0.).unwrap();
+    for tick in 1..=246 {
+        let frame = player
+            .advance_to_with_progress(tick as f32 / 60., |_, _| true)
+            .unwrap();
+        let position = &frame.motion_positions[0];
+        // An exact end still belongs to the preceding cycle.
+        let cycle = (tick - 2).max(0) / 122;
+        let origin = 1 + 122 * cycle;
+        let local = tick - origin;
+        assert_eq!(position.loop_index, cycle as u64, "tick {tick}");
+        assert_eq!(position.local_time, local as f32 / 60., "tick {tick}");
+        assert_eq!(position.cycle_origin, origin as f32 / 60., "tick {tick}");
+        if local <= 120 {
+            assert_eq!(frame.parameters[PARAM], local as f32 / 120., "tick {tick}");
+        }
+        assert_eq!(
+            frame.fired_events.len(),
+            usize::from(local == 1),
+            "tick {tick}"
+        );
+    }
+    let first_key = 124_f32 / 60.;
+    assert!(player
+        .seek(first_key.next_down())
+        .unwrap()
+        .fired_events
+        .is_empty());
+    assert_eq!(player.seek(first_key).unwrap().fired_events.len(), 1);
+    assert!(player
+        .seek(first_key.next_up())
+        .unwrap()
+        .fired_events
+        .is_empty());
+
+    // A single update that spans two full cycles must include the same key.
+    player.reset();
+    player.advance(0.).unwrap();
+    let frame = player.advance(245. / 60.).unwrap();
+    assert_eq!(frame.motion_positions[0].loop_index, 2);
+    assert_eq!(frame.motion_positions[0].local_time, 1. / 60.);
+    assert_eq!(frame.fired_events.len(), 3);
+}
+
+#[test]
 fn bypassing_motion_fades_preserves_expression_blending_across_seeks() {
     let mut source: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
     source["Curves"][0]["FadeInTime"] = 1.into();

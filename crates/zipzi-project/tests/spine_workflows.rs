@@ -1002,30 +1002,39 @@ fn spring_call_state_is_per_session_and_resets_once_before_integration() {
     let doc = edit.freeze().unwrap().state;
     let mut warm = preview(&doc);
     warm.seek(1.1).unwrap();
-    // Seek starts the queued motion on the first positive step.
-    // In f32 the local time at step 31 is just below 0.5.
-    let reset_frame = (1..=60)
-        .map(|n| n as f32 / 60.)
-        .find(|t| t - 1. / 60. >= 0.5)
-        .unwrap();
-    for time in [reset_frame, 0.75, 0.25, 1.1, reset_frame] {
+    // Seek activates at tick 1. The authored half second is exactly 30 ticks
+    // later, even though subtracting the two rounded timestamps gives < 0.5.
+    let reset_frame = 31_f32 / 60.;
+    let next_frame = 32_f32 / 60.;
+    for time in [
+        reset_frame.next_down(),
+        reset_frame,
+        next_frame,
+        0.75,
+        0.25,
+        1.1,
+        reset_frame,
+    ] {
         let trace = warm.seek_with_trace(time, id, |_, _| true).unwrap();
         assert_eq!(trace.states.len(), 1);
         let state = &trace.states[0];
         assert_eq!(state.address.instance, format!("rig/{id}"));
         assert_eq!(state.address.path, ["solve"]);
+        let resets = trace
+            .contributions
+            .iter()
+            .filter(|w| trace.sources[w.source].record == reset)
+            .count();
         if time == reset_frame {
+            assert_eq!(warm.snapshot().motion_positions[0].local_time, 0.5);
             assert_eq!(state.steps, 1);
             assert_eq!(state.integrations, 0);
-            assert_eq!(
-                trace
-                    .contributions
-                    .iter()
-                    .filter(|w| trace.sources[w.source].record == reset)
-                    .count(),
-                1
-            );
+            assert_eq!(resets, 1);
         } else {
+            assert_eq!(resets, 0);
+            if time == next_frame {
+                assert_eq!(state.steps, 2);
+            }
             assert!(state.integrations > 0);
         }
         let mut cold = preview(&doc);

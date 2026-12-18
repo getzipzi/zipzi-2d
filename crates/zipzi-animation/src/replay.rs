@@ -1,17 +1,44 @@
 //! Absolute time grid shared by standalone and combined previews.
 use crate::AnimationError;
 
+/// Accept only an actual replay timestamp, never its adjacent floats.
+pub(crate) fn canonical_tick(time: f32) -> Option<u32> {
+    let tick = (time * 60.).round();
+    ((0.0..=1_000_000.).contains(&tick) && time == tick / 60.).then_some(tick as u32)
+}
+
 /// Subtract canonical ticks before converting back to seconds. Subtracting
 /// rounded seconds can put a sample one float before an exact discrete key.
 /// Preserve off-grid inputs, including the float immediately before a tick.
 pub(crate) fn elapsed(start: f32, time: f32) -> f32 {
-    let a = (start * 60.).round();
-    let b = (time * 60.).round();
-    if b <= 1_000_000. && start == a / 60. && time == b / 60. {
-        (b - a) / 60.
+    if let (Some(a), Some(b)) = (canonical_tick(start), canonical_tick(time)) {
+        (b as f32 - a as f32) / 60.
     } else {
         time - start
     }
+}
+
+/// Split a wrapped clock into completed cycles, absolute cycle origin and
+/// local seconds. An exact multiple samples the end of the preceding cycle.
+pub(crate) fn wrapped_position(start: f32, time: f32, period: f32, delta: f32) -> (u64, f32, f32) {
+    debug_assert!(delta > period && period > 0.);
+    if let (Some(a), Some(b), Some(span)) = (
+        canonical_tick(start),
+        canonical_tick(time),
+        canonical_tick(period),
+    ) {
+        let completed = (b - a - 1) / span;
+        let origin = a + completed * span;
+        return (
+            u64::from(completed),
+            origin as f32 / 60.,
+            (b - origin) as f32 / 60.,
+        );
+    }
+    let remainder = delta % period;
+    let cycles = (f64::from(delta) / f64::from(period)).floor() as u64;
+    let offset = if remainder == 0. { period } else { remainder };
+    (cycles - u64::from(remainder == 0.), time - offset, offset)
 }
 
 #[test]

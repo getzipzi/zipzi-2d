@@ -1,6 +1,6 @@
 # 播放对照与双束工程
 
-所有工程使用统一的 工程格式 v53。前三份样例保留了 `6f1b74fd4` 时的播放对照，换用统一格式时未重新录制轨迹。播放时间表与文档分开保存，工程不含检查点或播放历史。
+所有工程使用统一的工程格式 v53。换用统一格式时保留了 `6f1b74fd4` 的播放对照。此后仅为 60 Hz 回放时钟修正更新了发梢的两条轨迹。播放时间表与文档分开保存，工程不含检查点或播放历史。
 
 ## 在编辑器中试用
 
@@ -50,6 +50,8 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-playback \
 把第二条命令的 `ZIPZI_SCREENSHOT_SCENE` 分别改为 `function-playback-modeling` 和 `manual-mesh`，为每组指定不同的截图目录。前者在模型制作布局中打开动作面板并复查同一组操作。后者用[矩形样例](../../../crates/zipzi-editor-core/tests/support/rectangle.rs)进入 Setup，插入和移动顶点、增删约束、撤销重做，最后保存并重开核对网格。对比 `manual-mesh-01-enter.png`、`manual-mesh-03-drag.png` 和 `manual-mesh-11-saved.png`。
 
 [时间表](cache.rs)调度两次 Cache、两次 Add 和一次手动输入。[测试程序](../../../crates/zipzi-project/tests/function_playback.rs)逐帧检查轨迹，再单独验证去掉每项的影响、回拖、冷启动和两次重开。
+
+更新 `hair.jsonl` 和 `edited.jsonl` 时，各录制两次，每条 243 帧，两次结果逐字节相同。两次激活分别在第 1 和第 144 步，循环周期为 122 步，周期末仍采样上一轮的尾帧。按这些整数步独立核对了所有局部时间、循环序号和起点。相对旧轨迹，发梢单轴坐标最大绝对差小于 0.000036。这个数值仅记录本次差异，逐帧断言的精度保持不变。
 
 | 数据 | 时间和列顺序 |
 | --- | --- |

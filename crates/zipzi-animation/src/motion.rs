@@ -21,7 +21,18 @@ pub fn canonical_motion_seek_time(
     if loop_index == 0 && local == 0. {
         return Ok(0.);
     }
-    let mut time = (f64::from(period) * loop_index as f64 + f64::from(local) + 1. / 60.) as f32;
+    // Invert the replay clock in ticks when possible. Adding one frame to
+    // an already rounded local time can otherwise seek to an adjacent float.
+    use crate::replay::canonical_tick;
+    let origin_ticks = if loop_index == 0 {
+        Some(1.)
+    } else {
+        canonical_tick(period).map(|n| f64::from(n) * loop_index as f64 + 1.)
+    };
+    let mut time = match (origin_ticks, canonical_tick(local)) {
+        (Some(origin), Some(tick)) => ((origin + f64::from(tick)) / 60.) as f32,
+        _ => (f64::from(period) * loop_index as f64 + f64::from(local) + 1. / 60.) as f32,
+    };
     // An exact seam belongs to the preceding SDK cycle. A preview seek to the
     // next cycle's zero uses the next representable clock value, never a key edit.
     if loop_index > 0 && local == 0. {
