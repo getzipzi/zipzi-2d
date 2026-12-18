@@ -156,7 +156,7 @@ conflicts see [diagnostics](diagnostics.md#sequence-problems).
 Run after the two cancelled trials. Map Angle values 0 and 1 to Blink frames
 0 and 6. This publishes a Character application, samples it without launching
 a player, then disconnects and undoes the disconnection. It needs
-`function_values_v5` and `function_inspection_v5`.
+`function_values` and `function_inspection`.
 
 <!-- example: drive-sequence -->
 ```python

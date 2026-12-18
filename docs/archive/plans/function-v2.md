@@ -10,12 +10,12 @@
 
 ## 直接试用
 
-打开 [小猫眨眼工程](../../../fixtures/function_v2/blink-v53.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
+打开 [小猫眨眼工程](../../../fixtures/function/calls/blink-v53.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
 
 - **只改第二次眨眼**。停在第 48 帧，选中「Blink / 采样帧」行，按 `K`，把目标帧改成 5。小猫半闭眼，Idle 和第一次眨眼保持原样。撤销后再试下一项。
 - **改两处共用的姿势**。双击调用行进入 Blink。上方列出引用来源，「父级输出」可查看当前采样在父级对应的数值。修改 Lid 第 10 帧旋转后返回，Idle 和 Happy 共用新值。示例里的 Lid 是独立的验收骨，画面中的眼睛由 EyeOpen 驱动。
 - **只改当前分支**。例如回到 Happy 第 30 帧，通过调用行末尾菜单选择「仅此处独立并编辑」。确认后只沿选中路径复制。选中独立行可再次编辑该路径的独立键。撤销创建独立分支的那一步会恢复共享。
-- **按参数编辑**。打开 [二维转脸工程](../../../fixtures/function_v2/face-v53.zipzi) 的副本，在建模工作区双击参数名。选网格行，沿一个输入轴移动，其他输入保留当前值。按 `K` 检查补点数量并改不透明度。切到另一个轴后仍可编辑同一个位置。在参数轴上按住 Shift 选多个网格，还可把联动提取为函数。
+- **按参数编辑**。打开 [二维转脸工程](../../../fixtures/function/calls/face-v53.zipzi) 的副本，在建模工作区双击参数名。选网格行，沿一个输入轴移动，其他输入保留当前值。按 `K` 检查补点数量并改不透明度。切到另一个轴后仍可编辑同一个位置。在参数轴上按住 Shift 选多个网格，还可把联动提取为函数。
 - **试用 Slider**。从 [Diamond 导出目录](../../../third_party/spine-runtimes/examples/diamond/export/) 导入 `diamond-pro.json` 或 `diamond-pro.skel`，保留相邻图集和纹理，播放 `idle-rotating`。在约束面板可以改目标动作和映射。在有骨骼动作的工程中，从「添加约束 → 滑块」选择目标动作可新建手动 Slider。选中一根骨骼时，菜单还提供用它的局部旋转驱动的选项，初始映射为一圈对应目标动作时长，属性面板可以修改。新建时 Mix 为 0，调高后才会影响姿势。
 
 ### 复现眨眼截图
@@ -23,8 +23,8 @@
 在支持 Metal 的 macOS 上，从仓库根目录运行[原生窗口测试](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。它在编辑预览下读取已提交给画布的参数，双击进入源动作再返回，用 `K` 改第二次眨眼并撤销。原件保持不变。
 
 ```sh
-env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2 \
-  ZIPZI_SCREENSHOT_DIR="$PWD/target/function-v2/preview" \
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-workbench \
+  ZIPZI_SCREENSHOT_DIR="$PWD/target/function-workbench/preview" \
   cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 ```
 
@@ -46,7 +46,7 @@ from zipzi import values as v
 
 with zipzi.local() as runtime:
     session = runtime.sessions.create()
-    with session.open(Path("fixtures/function_v2/blink-v53.zipzi").resolve()) as job:
+    with session.open(Path("fixtures/function/calls/blink-v53.zipzi").resolve()) as job:
         job.wait(timeout=15)
     catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value
     happy = next(r["definition"] for r in catalog["records"] if r["name"] == "Happy")
@@ -208,7 +208,7 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 | v1 现状 | v2 要验证的变化 |
 | --- | --- |
 | [Call.arguments](../../../crates/zipzi-contract/src/function.rs#L287) 将被调端口映射到上层输入 ID，差分权重有专用连接 | 输入、常量、同一组合内其他调用的输出，都能成为有类型的实参 |
-| [编译器](../../../crates/zipzi-core/src/function.rs#L313) 能沿嵌套组合转发输入，[已有用例](../../../crates/zipzi-project/tests/function_v1.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
+| [编译器](../../../crates/zipzi-core/src/function.rs#L313) 能沿嵌套组合转发输入，[已有用例](../../../crates/zipzi-project/tests/function_bindings.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
 | [正式工程收集](../../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../../crates/zipzi-core/src/state/function_data/restore.rs)按角色、动作、私有表情分别组织记录 | 完整保留中间调用、多输出和未使用定义。嵌套图经过正式打开、编辑、撤销和重开仍能定位原源键 |
 | [动作曲线](../../../crates/zipzi-core/src/state/motion_curves.rs)可以共享定义，每条轨道保留自己的键身份 | 旧共享含义保持不变。新增「调用函数」独立拥有实参和输出连线。转换已有轨道需显式操作 |
 
@@ -264,7 +264,7 @@ Happy(time)
 
 | 阶段 | 要交付的内容 | 进入下一阶段前的证据 |
 | --- | --- | --- |
-| 0　固定基线 | 保留 [v1 对照工程](../../../fixtures/function_v1/README.md)。另用当前版本冻结 v53 单独曲线、共享曲线、小猫和二维转脸样本及预期结果 | 在当前参数面板、画布和 Timeline 复现关键操作。记录真实 ID、历史、保存结果和连续拖动的工作量 |
+| 0　固定基线 | 保留 [v1 对照工程](../../../fixtures/function/legacy/README.md)。另用当前版本冻结 v53 单独曲线、共享曲线、小猫和二维转脸样本及预期结果 | 在当前参数面板、画布和 Timeline 复现关键操作。记录真实 ID、历史、保存结果和连续拖动的工作量 |
 | 1　统一视图 | 先用新视图上下文承载现有动作 Timeline，再从参数面板打开已有 Mesh 网格的切片。复用 [SDK 绑定命令](../../../crates/zipzi-sdk/src/authoring/commands/bindings.rs) | 原动作编辑保持可用。用 v53 完成 X/Y 换轴、改值、补点、撤销、重开。切换视图不改数据 |
 | 2　打通调用 | Contract 和 Core 支持三种实参、多输出、嵌套、校验与定位。先从独立样例编译和求值，再用同一模型读取既有数据 | 跑通 `Performance → Happy → Blink`、同帧不同实参、常量、反向和错误图。既有工程逐帧结果一致 |
 | 3　接入文档和读写 | 在现有 DocumentState、Draft 和历史中接入通用定义及调用。先支持读新格式、保存已升级工程，再允许对副本试写 | 正式 Project、SDK、Runtime 与 Editor 均可重开和编辑嵌套样例。核对单层与嵌套调用使用相同格式 |
@@ -307,11 +307,11 @@ Happy(time)
 
 | 阶段 | 实现检查点 | 验证入口和结果 |
 | --- | --- | --- |
-| 0 | `4029dbba` | [四份 v53 样本](../../../fixtures/function_v2/README.md)保留原始身份、插值和共享关系 |
-| 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
+| 0 | `4029dbba` | [四份 v53 样本](../../../fixtures/function/calls/README.md)保留原始身份、插值和共享关系 |
+| 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
 | 2 | `7f509e23`、`2b4a275f` | [纯采样](../../../crates/zipzi-core/src/function/program_tests.rs)覆盖三层调用、同帧多个实参、反向、常量、类型、循环和预算 |
-| 3 | `0e1c0e67` | [原生往返](../../../crates/zipzi-project/tests/function_native/calls.rs)覆盖新旧格式与坏引用。[嵌套调用样例](../../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
-| 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../../crates/zipzi-sdk/tests/function_v2.rs)验证来源、锁、复制、撤销与保存。[Python](../../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
+| 3 | `0e1c0e67` | [原生往返](../../../crates/zipzi-project/tests/function_native/calls.rs)覆盖新旧格式与坏引用。[嵌套调用样例](../../../fixtures/function/calls/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
+| 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../../crates/zipzi-sdk/tests/function_timeline.rs)验证来源、锁、复制、撤销与保存。[Python](../../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
 | 5 | `682312fa` | [版本矩阵](../../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../../crates/zipzi-project/tests/function_native/samples.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
 | 6 | `ac88ab4c`、`17ce1cc2` | [Slider 小骨架](../../../crates/zipzi-spine/tests/slider.rs)覆盖手动和骨骼时间、约束顺序、源键刷新、负缩放、Mix、皮肤和失败回滚。[属性面板](../../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)验证创建、连续拖动、取消和撤销 |
 

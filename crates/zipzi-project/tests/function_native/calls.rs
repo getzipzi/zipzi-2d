@@ -182,7 +182,7 @@ fn roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
 
 #[test]
 fn missing_catalog_and_corrupt_wires_do_not_reach_a_document() {
-    let bytes = include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi");
+    let bytes = include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi");
     let mut wire = project_json(bytes);
     let before = wire.clone();
     wire["document"]

@@ -2,7 +2,7 @@ pub use zipzi_animation::MotionPreview;
 pub use zipzi_core::{state::DocumentState, Parameter};
 pub use zipzi_project::import_physics3;
 
-#[path = "../../../../fixtures/function_v3/cache.rs"]
+#[path = "../../../../fixtures/function/playback/cache.rs"]
 mod cache;
 pub use cache::{document, MINIMAL_POSE3, MOTION, PARAM, THIRTY_PHYSICS3};
 pub const MISSING_PHYSICS3: &str =

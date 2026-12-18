@@ -1,7 +1,7 @@
 //! Compare public observations of frozen Function projects with independent recordings.
-#[path = "../../../fixtures/function_v3/cache.rs"]
+#[path = "../../../fixtures/function/playback/cache.rs"]
 mod cache;
-#[path = "function_v3/record.rs"]
+#[path = "function_playback/record.rs"]
 mod record;
 mod support;
 
@@ -12,7 +12,8 @@ use zipzi_animation::MotionPreview;
 use zipzi_core::{function::FunctionEdit, skeleton::ConstraintChannel, state::DocumentState};
 
 fn fixture(file: &str) -> Vec<u8> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function/playback");
     std::fs::read(root.join(file)).unwrap()
 }
 

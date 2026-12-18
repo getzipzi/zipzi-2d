@@ -154,7 +154,7 @@ blink = shot.copy_attachment(source_track, source_frames=(49, 56), at=28)
 
 ### 两次引用同一段 Blink
 
-**v1 接口示例**。以下用[小猫样例](../../fixtures/function_v4/README.md)中的 Blink，分别引用 EyeOpen 参数和 Lid 旋转，两次到达源第 10 帧的时刻不同。父动作是 24 fps，源为 30 fps。
+**v1 接口示例**。以下用[小猫样例](../../fixtures/function/scalar/README.md)中的 Blink，分别引用 EyeOpen 参数和 Lid 旋转，两次到达源第 10 帧的时刻不同。父动作是 24 fps，源为 30 fps。
 
 ```python
 from zipzi import values as v
@@ -292,7 +292,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 独立 Agent 使用全新上下文，拿到匿名工程、原型、小猫样例、随包文档和运行入口。任务是制作约 3 秒的回应动作，轻轻偏头、眨一次眼，让发梢和蝴蝶结稍后摆动，再回到起始姿势。要求统一调幅时保持眨眼时机，保留已有动画，交付工程、视频和可重跑脚本。创作期间没有提供模型结构或接线提示。
 
-[小猫样例](../../fixtures/function_v4/README.md)有单独的 `Blink` 动作。盲测角色有 37 根骨骼、17 个网格、0 个参数，只有一个 6 秒的 `idle`，包含 44 条骨骼标量轨和一条 13 键的插槽附件轨。两者的“眨眼”需要不同的实现路径。
+[小猫样例](../../fixtures/function/scalar/README.md)有单独的 `Blink` 动作。盲测角色有 37 根骨骼、17 个网格、0 个参数，只有一个 6 秒的 `idle`，包含 44 条骨骼标量轨和一条 13 键的插槽附件轨。两者的“眨眼”需要不同的实现路径。
 
 **成功迁移的能力。** Agent 先用两个参数试出 −8° × 0.8 = −6.4°，再将 8 组动作节奏和 1 个幅度接入 `ListenResponse`。一次调用输出 25 个角度和 1 个共享权重。独立的附件轨控制眨眼。创作者用帧号编排节奏，用同一姿势的数值和 PNG 检查结果，保存后重新打开并试改单键。
 
@@ -386,7 +386,7 @@ def inspect_tracks(s):
 
     for m in rows(v.QueryMotionSummaries, v.MotionSummary):
         print(m.name, m.id, m.fps, m.track_count)
-        if m.track_count == 0 and "function_inspection_v5" in s.runtime.capabilities():
+        if m.track_count == 0 and "function_inspection" in s.runtime.capabilities():
             root = s.query(v.QueryFunctionInstance(instance=m.id), source=source).value
             print("  definition", root["definition"], "applications", len(root["applications"]))
         for t in rows(v.QueryMotionTracks, v.MotionTrackSummary,

@@ -1585,7 +1585,7 @@ class Lifecycle(AnimationCases, ObservationCases):
     def test_nested_functions_read_draft_edit_undo_and_reopen(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v2/blink-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/calls/blink-v53.zipzi') as job:
                 job.wait(timeout=15)
             catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
             names = {r['name']: r['definition'] for r in catalog}
@@ -1633,7 +1633,7 @@ class Lifecycle(AnimationCases, ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'hair.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/hair-v53.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function/playback/hair-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             mesh = '00000000-0000-4000-8000-000000000002'
@@ -1789,7 +1789,7 @@ class Lifecycle(AnimationCases, ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'strands.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/strands-v53.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function/playback/strands-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             root = v.QueryFunctionDefinition(definition='physics/00000000-0000-4000-8000-000000000e05')
@@ -1856,7 +1856,7 @@ class Lifecycle(AnimationCases, ObservationCases):
     def test_scalar_functions_upgrade_in_memory_and_keep_two_typed_outputs(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v3/joy-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/playback/joy-v53.zipzi') as job:
                 job.wait(timeout=15)
             domain = v.ControlDomain(minimum=0., maximum=1., default_value=0.,
                                      decimal_places=3, repeat=False)
@@ -1931,7 +1931,7 @@ class Lifecycle(AnimationCases, ObservationCases):
     def test_grid_commands_and_queries_keep_their_public_fields(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v4/grid-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/scalar/grid-v53.zipzi') as job:
                 job.wait(timeout=15)
             mesh = session.query(v.QueryFunctionDefinition(
                 definition='mesh/1d234209-b6fe-4dfe-b2d2-a3b798f93be5')).value['body']
@@ -1958,7 +1958,7 @@ class Lifecycle(AnimationCases, ObservationCases):
 
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v4/grid-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/scalar/grid-v53.zipzi') as job:
                 job.wait(timeout=15)
             table = v.QueryFunctionDefinition(definition='eye-weight')
             before = session.query(table).value['body']
@@ -2008,7 +2008,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             session = runtime.sessions.create()
             path = Path(folder) / "hair.zipzi"
             output = Path(folder) / "upgraded.zipzi"
-            shutil.copyfile(ROOT / "fixtures/function_v3/hair-v53.zipzi", path)
+            shutil.copyfile(ROOT / "fixtures/function/playback/hair-v53.zipzi", path)
             original = path.read_bytes()
             with session.open(path) as job:
                 job.wait(timeout=15)
@@ -2052,7 +2052,7 @@ class Lifecycle(AnimationCases, ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'slider.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/slider-v53.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function/playback/slider-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
@@ -2075,10 +2075,10 @@ class Lifecycle(AnimationCases, ObservationCases):
                 self.assertEqual(second['instance'], last['binding']['instance_id'])
                 self.assertEqual(trace['contributions'][-1]['after'], 15.)
 
-    def test_function_v5_insertion_has_no_implicit_exports_or_presets(self):
+    def test_function_insertion_has_no_implicit_exports_or_presets(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v5/soften-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/properties/soften-v53.zipzi') as job:
                 job.wait(timeout=15)
             child = session.query(v.QueryFunctionDefinition(definition='Soften')).value
             self.assertEqual(tuple(child['presets']), ())
@@ -2101,13 +2101,13 @@ class Lifecycle(AnimationCases, ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(query)
 
-    def test_function_v5_ordered_call_reads_pose_at_the_solver_position(self):
+    def test_function_ordered_call_reads_pose_at_the_solver_position(self):
         import json
         from zipzi.docs.recipes import read_all
         with self.factory() as runtime:
-            self.assertIn('function_solver_v5', runtime.capabilities())
+            self.assertIn('function_solver', runtime.capabilities())
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v5/look-at-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/properties/look-at-v53.zipzi') as job:
                 job.wait(timeout=15)
             key = lambda i: f'61000000-0000-4000-8000-{i:012}'
             query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=8)
@@ -2136,11 +2136,11 @@ class Lifecycle(AnimationCases, ObservationCases):
             session.undo()
             check(1, 15., 10.)
 
-    def test_function_v5_expressions_share_a_definition_and_keep_local_entries(self):
+    def test_function_expressions_share_a_definition_and_keep_local_entries(self):
         with self.factory() as runtime:
-            self.assertIn('function_expressions_v5', runtime.capabilities())
+            self.assertIn('function_expressions', runtime.capabilities())
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v5/happy-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/properties/happy-v53.zipzi') as job:
                 job.wait(timeout=15)
             uses = v.QueryFunctionLocations(definition='SmileResponse', offset=0, limit=8)
             occurrences = session.query(uses).value['records']
@@ -2164,11 +2164,11 @@ class Lifecycle(AnimationCases, ObservationCases):
             session.undo()
             self.assertEqual(values(session), [.8, .4])
 
-    def test_function_v5_periodic_and_independent_bone_weights(self):
+    def test_function_periodic_and_independent_bone_weights(self):
         with self.factory() as runtime:
-            self.assertIn('function_rotation_v5', runtime.capabilities())
+            self.assertIn('function_rotation', runtime.capabilities())
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v5/turn-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/properties/turn-v53.zipzi') as job:
                 job.wait(timeout=15)
             weight = v.PropertyAddressApplicationWeight(application='turn-link')
             query = v.QueryFunctionConnections(address=weight, offset=0, limit=8)
@@ -2193,11 +2193,11 @@ class Lifecycle(AnimationCases, ObservationCases):
             session.undo()
             self.assertEqual(session.query(query).value['current']['value'], .5)
 
-    def test_function_v5_value_ports_are_independent_and_persist(self):
+    def test_function_value_ports_are_independent_and_persist(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
-            self.assertIn('function_values_v5', runtime.capabilities())
+            self.assertIn('function_values', runtime.capabilities())
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v3/joy-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/playback/joy-v53.zipzi') as job:
                 job.wait(timeout=15)
             units = {'amount': v.Unit.RATIO, 'delta': v.Unit.DISTANCE, 'time': v.Unit.SECONDS}
             inputs = tuple(v.Input(id=k, name=k, domain=v.DomainValue(unit=u))
@@ -2237,12 +2237,12 @@ class Lifecycle(AnimationCases, ObservationCases):
             with self.assertRaises(zipzi.SdkFailure):
                 session.query(replace(query, inputs=dict(values, time=-1.)))
 
-    def test_function_v5_paged_occurrences_and_scoped_readers(self):
+    def test_function_paged_occurrences_and_scoped_readers(self):
         with self.factory() as runtime:
-            self.assertIn('function_inspection_v5', runtime.capabilities())
-            self.assertIn('function_properties_v5', runtime.capabilities())
+            self.assertIn('function_inspection', runtime.capabilities())
+            self.assertIn('function_properties', runtime.capabilities())
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v4/smile-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/scalar/smile-v53.zipzi') as job:
                 job.wait(timeout=15)
             def read(query):
                 return session.query(query).value
@@ -2271,14 +2271,14 @@ class Lifecycle(AnimationCases, ObservationCases):
                 with self.assertRaises(zipzi.SdkFailure):
                     read(q)
 
-    def test_function_v5_instance_identity_channel_reads_and_draft_cancel(self):
+    def test_function_instance_identity_channel_reads_and_draft_cancel(self):
         import json
         import shutil
         from zipzi.docs.recipes import read_all
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'slider.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v4/slider-v53.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function/scalar/slider-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
@@ -2361,7 +2361,7 @@ class Lifecycle(AnimationCases, ObservationCases):
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v2_5/joy-v53.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function/controls/joy-v53.zipzi') as job:
                 job.wait(timeout=15)
             root = session.query(v.QueryFunctionDefinition(definition='character')).value['body']
             ids = {p['name']: p['id'] for p in root['inputs']}
@@ -4034,7 +4034,7 @@ class Recovery(unittest.TestCase):
         for drop in ('read_blob_binary','release_job','query'):
             with self.subTest(drop=drop),connected(drop, ZIPZI_TEST_DROP_RESPONSE_AFTER='1' if drop=='release_job' else '0', ZIPZI_TEST_JOB_COUNT='1') as runtime:
                 s=runtime.sessions.create()
-                with s.open(ROOT/'fixtures/function_v4/smile-v53.zipzi') as job:job.wait()
+                with s.open(ROOT/'fixtures/function/scalar/smile-v53.zipzi') as job:job.wait()
                 model=s.model
                 if drop=='query':
                     with self.assertRaises(zipzi.OutcomeUnknown) as lost:model.describe()

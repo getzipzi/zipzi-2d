@@ -18,7 +18,7 @@ fn open_fixture(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
     let path = dir.path().join("original.zipzi");
     std::fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../fixtures/function_v2/{name}.zipzi")),
+            .join(format!("../../fixtures/function/calls/{name}.zipzi")),
         &path,
     )?;
     let doc = Document::open(&path)?;
@@ -325,7 +325,7 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/joy-v53.zipzi"),
     )?;
     let mut doc = Document::open(&path)?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
@@ -409,7 +409,7 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/controls/joy-v53.zipzi"),
     )?;
     let mut doc = Document::open(&path)?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();

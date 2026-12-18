@@ -50,19 +50,19 @@ fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
         samples::SHARED,
         samples::CAT,
         samples::FACE,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/hair-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/slider-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v5/happy-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v5/turn-v53.zipzi"),
-        include_bytes!("../../../../fixtures/function_v5/soften-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/controls/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/hair-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/strands-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/grid-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/happy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/turn-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/soften-v53.zipzi"),
     ] {
         let loaded = load_native_with_resources(source).unwrap();
         assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
@@ -73,7 +73,7 @@ fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
 #[test]
 fn stage_storage_has_one_owner_and_rejects_tampering() {
     let old = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v3/hair-v53.zipzi"
+        "../../../../fixtures/function/playback/hair-v53.zipzi"
     ))
     .unwrap();
     let mut doc = old.document.clone();
@@ -146,7 +146,7 @@ fn stage_storage_has_one_owner_and_rejects_tampering() {
 fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
     use std::sync::Arc;
     let old = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v3/hair-v53.zipzi"
+        "../../../../fixtures/function/playback/hair-v53.zipzi"
     ))
     .unwrap();
     let base = zipzi_project::import_physics3(
@@ -226,7 +226,7 @@ fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
 #[test]
 fn copy_preserves_stage_bindings_and_blocks_lossy_publication() {
     use zipzi_project::{TransferFormat, TransferSnapshot};
-    let source = include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi");
+    let source = include_bytes!("../../../../fixtures/function/playback/strands-v53.zipzi");
     let loaded = load_native_with_resources(source).unwrap();
     check_copy(&loaded);
     let dir = tempfile::tempdir().unwrap();
@@ -261,7 +261,7 @@ fn copy_preserves_stage_bindings_and_blocks_lossy_publication() {
 fn standalone_encoders_cannot_flatten_stages_even_when_loss_is_allowed() {
     use zipzi_cmo3::{Can3Options, Cmo3Error, DiagnosticSeverity, LossPolicy};
     let doc = load_native(include_bytes!(
-        "../../../../fixtures/function_v3/strands-v53.zipzi"
+        "../../../../fixtures/function/playback/strands-v53.zipzi"
     ))
     .unwrap();
     let blocked = |report: &zipzi_cmo3::Cmo3Report, id: &str| {
@@ -308,7 +308,7 @@ fn standalone_encoders_cannot_flatten_stages_even_when_loss_is_allowed() {
 fn ordinary_drafts_cannot_publish_stage_definitions_or_shadow_registered_sources() {
     use zipzi_core::function::*;
     let doc = load_native(include_bytes!(
-        "../../../../fixtures/function_v3/strands-v53.zipzi"
+        "../../../../fixtures/function/playback/strands-v53.zipzi"
     ))
     .unwrap();
     let root = &doc.physics_binding().unwrap().instance_id;
@@ -341,7 +341,7 @@ fn ordinary_drafts_cannot_publish_stage_definitions_or_shadow_registered_sources
 
 #[test]
 fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
-    let bytes = include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi");
+    let bytes = include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi");
     let wire = project_json(bytes);
     let root = "rig/61000000-0000-4000-8000-000000000011";
     for change in 0..6 {
@@ -367,7 +367,7 @@ fn ordered_steps_reject_forged_drivers_ports_and_weights_before_open() {
 fn locked_expression_calls_roundtrip_and_still_reject_edits() {
     use zipzi_core::function::FunctionEdit;
     let mut loaded = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v5/happy-v53.zipzi"
+        "../../../../fixtures/function/properties/happy-v53.zipzi"
     ))
     .unwrap();
     let original = loaded.document.clone();
@@ -397,7 +397,7 @@ fn locked_expression_calls_roundtrip_and_still_reject_edits() {
 fn duplicating_after_disconnect_copies_the_remaining_expression_outputs() {
     use zipzi_core::{document::ExpressionEdit, function::FunctionEdit};
     let loaded = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v5/happy-v53.zipzi"
+        "../../../../fixtures/function/properties/happy-v53.zipzi"
     ))
     .unwrap();
     let id = |i| format!("60000000-0000-4000-8000-{i:012}");

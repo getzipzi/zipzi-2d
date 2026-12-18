@@ -8,11 +8,11 @@
 
 [迁移清单](#迁移清单) · [交付顺序](#交付顺序) · [数据归属](#数据归属) · [状态和时钟](#状态和时钟) · [各系统怎样迁移](#各系统怎样迁移) · [编辑器与 SDK](#编辑器与-sdk) · [工程升级和回退](#工程升级和回退) · [验收](#验收)
 
-**当前版本统一写 v53。** 历史工程首次保存时可另存副本。[双束工程](../../../fixtures/function_v3/strands-v53.zipzi)可以检查共用物理配置、独立模拟状态和随激活时间变化的表情。见[试用与往返步骤](../../../fixtures/function_v3/README.md)。
+**当前版本统一写 v53。** 历史工程首次保存时可另存副本。[双束工程](../../../fixtures/function/playback/strands-v53.zipzi)可以检查共用物理配置、独立模拟状态和随激活时间变化的表情。见[试用与往返步骤](../../../fixtures/function/playback/README.md)。
 
 ## 第一份可以试用的工程
 
-[对照工程与操作步骤](../../../fixtures/function_v3/README.md)已留存。发梢工程与[组合播放测试](../../../crates/zipzi-animation/tests/motion_preview/common.rs)共用构造和调度代码。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
+[对照工程与操作步骤](../../../fixtures/function/playback/README.md)已留存。发梢工程与[组合播放测试](../../../crates/zipzi-animation/tests/motion_preview/common.rs)共用构造和调度代码。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
 
 ```text
 Cache [Composite] ─── ParamX ──┐
@@ -62,7 +62,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ### Joy 联动与物理
 
-阶段 0 已从 [Joy](../../../fixtures/function_v2_5/joy-v53.zipzi) 另存一份[带物理的副本](../../../fixtures/function_v3/joy-v53.zipzi)。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
+阶段 0 已从 [Joy](../../../fixtures/function/controls/joy-v53.zipzi) 另存一份[带物理的副本](../../../fixtures/function/playback/joy-v53.zipzi)。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
 
 在副本中增加范围为 −1 到 1、默认值为 0 的 ParamY，将 [30 FPS 物理组](../../../fixtures/animation_cpu/thirty.physics3.json)的输入改接 EyeOpen，输出接 ParamY。两边都从默认姿势启动，不激活动作。联动会话在 0.5 秒将 Joy 设为 1，1 秒恢复 0。无联动的对照会话在相同时刻直接将 EyeOpen 设为 0.6、1。逐步比较物理输入、粒子和 ParamY。重复绘制、稳定化和回拖后，EyeOpen 均只混合一次。
 
@@ -231,7 +231,7 @@ read(published_step, instance, call_path, output)        → value
 
 ### 2 · Expression 先打通整条编辑链
 
-阶段 2 已完成。[表情源](../../../crates/zipzi-core/src/state/expression_source.rs)按条目 ID 持有常量调用和有序应用。`expression_binding()` 返回贡献根，`function_snapshot()` 支持按根采样。播放从应用编译贡献，沿用[队列混合](../../../crates/zipzi-animation/src/expression.rs)。旧面板与 v55 保存按需还原 `entries`，私有动作场景仍单独保留。[工程测试](../../../crates/zipzi-project/tests/function_v3.rs)覆盖重复项、移动、单位与身份，窗口操作和五组 v55 交叉编辑已复测。
+阶段 2 已完成。[表情源](../../../crates/zipzi-core/src/state/expression_source.rs)按条目 ID 持有常量调用和有序应用。`expression_binding()` 返回贡献根，`function_snapshot()` 支持按根采样。播放从应用编译贡献，沿用[队列混合](../../../crates/zipzi-animation/src/expression.rs)。旧面板与 v55 保存按需还原 `entries`，私有动作场景仍单独保留。[工程测试](../../../crates/zipzi-project/tests/function_playback.rs)覆盖重复项、移动、单位与身份，窗口操作和五组 v55 交叉编辑已复测。
 
 | 原字段 | 新位置 | 从现有入口改动时 |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ v56 的[贡献曲线](../../../crates/zipzi-core/src/state/expression_source/cur
 
 ### 3–4 · Live2D Physics 先迁调度，再迁每组数据
 
-阶段 3 已用 [PhysicsStage](../../../crates/zipzi-animation/src/physics/stage.rs) 调度 `MotionPreview` 持有的 [PhysicsRuntime](../../../crates/zipzi-animation/src/physics.rs)。`function_states()` 按会话和调用返回节点、积分与稳定化计数，`physics_output()` 只读已发布端口。[独立对照](../../../crates/zipzi-project/tests/function_v3.rs)逐步比较旁路后输入与单独求解器的结果，同时覆盖取消、跨会话误读和缓存淘汰。阶段 4 已将[角色物理源](../../../crates/zipzi-core/src/state/physics_source.rs)移到按原序执行的 `PhysicsRig` 调用，按位置读参数，输出应用保留节点 ID。`requires_session()` 标明需要历史的输出。工程测试在 30 和 120 FPS 逐步核对串联组的读写，原面板、节点跳转和 v55 交叉编辑已复测。调度传入与 v55 相同的联动后参数表和 `dt`。稳定化启动时先解析基线联动，手动稳定化时复用已有的联动结果。独立 `PhysicsPreview` 仍只处理传入的物理输入。通过逐步对照后，[原编辑命令](../../../crates/zipzi-core/src/state/physics.rs)再按下表改写图。多组工程在整套组顺序可表达后一次切换，避免同一个物理资源被推进两遍。
+阶段 3 已用 [PhysicsStage](../../../crates/zipzi-animation/src/physics/stage.rs) 调度 `MotionPreview` 持有的 [PhysicsRuntime](../../../crates/zipzi-animation/src/physics.rs)。`function_states()` 按会话和调用返回节点、积分与稳定化计数，`physics_output()` 只读已发布端口。[独立对照](../../../crates/zipzi-project/tests/function_playback.rs)逐步比较旁路后输入与单独求解器的结果，同时覆盖取消、跨会话误读和缓存淘汰。阶段 4 已将[角色物理源](../../../crates/zipzi-core/src/state/physics_source.rs)移到按原序执行的 `PhysicsRig` 调用，按位置读参数，输出应用保留节点 ID。`requires_session()` 标明需要历史的输出。工程测试在 30 和 120 FPS 逐步核对串联组的读写，原面板、节点跳转和 v55 交叉编辑已复测。调度传入与 v55 相同的联动后参数表和 `dt`。稳定化启动时先解析基线联动，手动稳定化时复用已有的联动结果。独立 `PhysicsPreview` 仍只处理传入的物理输入。通过逐步对照后，[原编辑命令](../../../crates/zipzi-core/src/state/physics.rs)再按下表改写图。多组工程在整套组顺序可表达后一次切换，避免同一个物理资源被推进两遍。
 
 | 原数据 | 迁移目标 | 必须保留 |
 | --- | --- | --- |
@@ -311,7 +311,7 @@ v56 的[贡献曲线](../../../crates/zipzi-core/src/state/expression_source/cur
 | 给定输入会得到什么 | [`FunctionSamples` 和 `FunctionControls`](../../../crates/zipzi-runtime/src/query.rs) | 前者按定义纯采样，后者在给定输入上计算角色联动，返回入口参数、联动结果、贡献和选定输出。保留原接口语义 |
 | 这一帧为什么这样显示 | [`presented_motion_sample()` 与帧身份](../../../crates/zipzi-editor-core/src/animation/provenance.rs)、对应的已发布结果或隔离回放 | 按实际执行次序列出输入、权重、写前值、贡献、写后值或跳过原因，区分物理子步与帧末插值 |
 
-扩展 [`function_contributions`](../../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs) 和 Inspector 来源菜单。阶段 1 已接通[发梢来源菜单与 SDK](../../../fixtures/function_v3/README.md#从发梢查看来源)，普通网格可直接发起查询。Result 按已呈现帧查源，下一次 seek 尚未显示时，来源仍与屏幕上的旧帧一致。禁止用当前游标重新采样来解释旧帧。
+扩展 [`function_contributions`](../../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs) 和 Inspector 来源菜单。阶段 1 已接通[发梢来源菜单与 SDK](../../../fixtures/function/playback/README.md#从发梢查看来源)，普通网格可直接发起查询。Result 按已呈现帧查源，下一次 seek 尚未显示时，来源仍与屏幕上的旧帧一致。禁止用当前游标重新采样来解释旧帧。
 
 来源记录携带文档或 Draft 版本、会话与请求身份、激活项、根实例、完整 Call ID 路径、应用或宿主记录 ID、逻辑步、阶段、子步和目标。同一动作重复激活时按调度项区分，同一输出应用到多处时按应用 ID 区分。追踪按需开启，常规播放不逐帧留存完整历史。隔离回放使用对应帧的冻结输入和步长，缺失实时输入时显示原因。
 
@@ -349,7 +349,7 @@ v56 的[贡献曲线](../../../crates/zipzi-core/src/state/expression_source/cur
 | `scene.skeletal` | 骨架、皮肤和约束位置保留。各约束引用对应实例，求解配置只有一个保存位置 |
 | `model3_settings` 和编辑器设置 | 保留格式要求的注册信息和预览偏好。应用关系按唯一来源生成，临时输入、随机进度和求解缓存不落盘 |
 
-[阶段编解码](../../../crates/zipzi-project/src/codec/functions/stages.rs)和[往返测试](../../../crates/zipzi-project/tests/function_native/stages.rs)共同验证每个样例的宿主与图。物理配置共享和表情曲线见[双束工程](../../../fixtures/function_v3/README.md#双束工程与往返验证)。
+[阶段编解码](../../../crates/zipzi-project/src/codec/functions/stages.rs)和[往返测试](../../../crates/zipzi-project/tests/function_native/stages.rs)共同验证每个样例的宿主与图。物理配置共享和表情曲线见[双束工程](../../../fixtures/function/playback/README.md#双束工程与往返验证)。
 
 ### 版本与外部交换
 
@@ -386,7 +386,7 @@ v56 的[贡献曲线](../../../crates/zipzi-core/src/state/expression_source/cur
 | `24e38d76` · v54 历史记录 | 38 | 64 | 6 | 43 | 55 | 44 | 250 |
 | `6f1b74fd4` · v55 迁移基线 | 40 | 76 | 7 | 51 | 67 | 55 | 296 |
 
-这些结果覆盖迁移前的 v55 读写、联动、Slider 和统一编辑入口。阶段 0 另通过[三份工程轨迹和窗口验收](../../../fixtures/function_v3/README.md)。真实窗口已验证表情改值、撤销恢复画布、物理禁用和 Slider 时间修改后保存重开。
+这些结果覆盖迁移前的 v55 读写、联动、Slider 和统一编辑入口。阶段 0 另通过[三份工程轨迹和窗口验收](../../../fixtures/function/playback/README.md)。真实窗口已验证表情改值、撤销恢复画布、物理禁用和 Slider 时间修改后保存重开。
 
 以下命令用于复查迁移前的行为。测试按涉及的领域选跑。工程导入用例需要本地 `third_party/spine-runtimes/examples/diamond/export` 下的 JSON、二进制、图集和图片。
 
@@ -411,7 +411,7 @@ cargo test --locked -p zipzi-sdk --test authoring -- \
   pose_authoring:: \
   physics_authoring:: \
   physics_editing:: \
-  project_io::function_v2::
+  project_io::function_timeline::
 
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration -- \
   animation::physics_editing:: \
@@ -419,7 +419,7 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
   animation::expressions:: \
   expression_authoring:: \
   pose_authoring:: \
-  function_v2::
+  function_timeline::
 
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor --lib -- \
   headless_tests::ui_performance::animation_pose:: \
@@ -439,17 +439,17 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor --lib -- \
 | Editor | 100 项核心集成和 85 项界面测试通过。覆盖升级取消、文件冲突、来源导航、预览只读、共享和独立、网格与撤销 |
 | Metal 窗口 | 默认布局与模型制作布局均完成发梢追踪、从源返回、表情改值、物理禁用和 Slider 改时。第 30 帧 X 依次为 0.7、0.9、0.7，撤销后画布像素一致。手工网格重开后顶点和约束一致 |
 | Python | 194 项内核与客户端测试、1 项原生扩展切换和 17 项生成测试通过。安装版客户端另通过 110 项连接与恢复、15 项连接管理，以及正式 Editor 宿主的 81 项测试 |
-| 回退与成本 | [交叉编辑和测量](../../../fixtures/function_v3/README.md)保留 A 的构建步骤、校验值和操作记录。双束工程解码和冻结峰值分别为 301,580 和 136,364 字节，均在估算预算内。发梢回放保留三个检查点、零淘汰，回拖后重放 23 步 |
+| 回退与成本 | [交叉编辑和测量](../../../fixtures/function/playback/README.md)保留 A 的构建步骤、校验值和操作记录。双束工程解码和冻结峰值分别为 301,580 和 136,364 字节，均在估算预算内。发梢回放保留三个检查点、零淘汰，回拖后重放 23 步 |
 
 [Pose 读取器](../../../crates/zipzi-project/src/codec/functions/stages.rs)先恢复所有组的可见度应用，再按照写入顺序恢复链接。回退使用包含此修复的 A。共享物理和动态表情在 physics3、exp3 中无法无损表示，导出预检拒绝这些配置。Diamond 的 JSON 和二进制原件均保留各自首帧行为，完整导出仍报告 `SPINE_ATTACHMENT_SEQUENCE`。
 
-以下命令复查工程、SDK 和宿主。窗口和回退命令见[样例说明](../../../fixtures/function_v3/README.md)。可选的 Cubism 对照需先从 `tools/validation/probes` 构建 `zipzi_framework_animation_cpu_probe` 并用 `ZIPZI_FRAMEWORK_ANIMATION_PROBE` 指定路径。Spine 的额外对照依赖本地模型、官方运行时和 Node 24。
+以下命令复查工程、SDK 和宿主。窗口和回退命令见[样例说明](../../../fixtures/function/playback/README.md)。可选的 Cubism 对照需先从 `tools/validation/probes` 构建 `zipzi_framework_animation_cpu_probe` 并用 `ZIPZI_FRAMEWORK_ANIMATION_PROBE` 指定路径。Spine 的额外对照依赖本地模型、官方运行时和 Node 24。
 
 ```sh
 cargo test --locked -p zipzi-project --lib \
   --test authoring_formats --test cubism_tests --test expression_tests \
   --test physics_tests --test pose_tests --test function_native \
-  --test native_compatibility --test function_v1 --test function_v3 \
+  --test native_compatibility --test function_bindings --test function_playback \
   --test spine_workflows --test spine_dating --test model3_tests --test motion_tests
 cargo test --locked -p zipzi-project --test motion_tests --test spine_workflows -- --ignored
 cargo test --locked -p zipzi-sdk --test authoring -- --ignored \

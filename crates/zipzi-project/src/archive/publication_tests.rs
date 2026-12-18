@@ -481,7 +481,7 @@ fn save_progress_counts_payload_and_only_reports_published_after_commit() {
 fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("upgrade.zipzi");
-    let original = include_bytes!("../../../../fixtures/function_v1/blink-v48.zipzi");
+    let original = include_bytes!("../../../../fixtures/function/legacy/blink-v48.zipzi");
     fs::write(&target, original).unwrap();
     let reader = io(dir.path());
     let opened = reader.load(&target, || true).unwrap();
@@ -524,7 +524,10 @@ fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() 
             assert!(receipt.published);
             assert!(!receipt.durable);
             let loaded = reader.load(&target, || true).unwrap();
-            assert_eq!(loaded.document_version, crate::codec::CURRENT_DOCUMENT_VERSION);
+            assert_eq!(
+                loaded.document_version,
+                crate::codec::CURRENT_DOCUMENT_VERSION
+            );
             assert_eq!(loaded.metadata.fingerprint, receipt.fingerprint);
             assert_eq!(
                 loaded.document.function_data().unwrap(),

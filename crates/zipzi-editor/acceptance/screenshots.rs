@@ -13,8 +13,8 @@ mod deformer_original_scene;
 mod deletion_scene;
 mod dock_and_layout;
 mod external_status_scene;
+mod function_playback;
 mod function_scene;
-mod function_v3;
 mod glue_scene;
 mod hierarchy_guides;
 mod load_status_scene;
@@ -47,15 +47,12 @@ pub(super) fn run() -> anyhow::Result<()> {
         });
     std::fs::create_dir_all(&directory)?;
     match std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() {
-        Ok("function-v3") => return function_v3::run(&directory, "layout-default"),
-        Ok("function-v3-modeling") => return function_v3::run(&directory, "layout-modeling"),
+        Ok("function-playback") => return function_playback::run(&directory, "layout-default"),
+        Ok("function-playback-modeling") => {
+            return function_playback::run(&directory, "layout-modeling");
+        }
+        Ok("function-workbench") => return function_scene::run(&directory),
         _ => {}
-    }
-    if matches!(
-        std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref(),
-        Ok("function-v2" | "function-v2.6")
-    ) {
-        return function_scene::run(&directory);
     }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("hierarchy-guides") {
         return hierarchy_guides::run(&directory);

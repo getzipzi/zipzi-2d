@@ -10,15 +10,15 @@
 
 ## 直接试用
 
-打开 [Joy 小猫 v55](../../../fixtures/function_v2_5/joy-v53.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
+打开 [Joy 小猫 v55](../../../fixtures/function/controls/joy-v53.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
 
-要自己接一条线，用 [Blink v54](../../../fixtures/function_v2/blink-v53.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../../fixtures/function_v2_5/README.md)。
+要自己接一条线，用 [Blink v54](../../../fixtures/function/calls/blink-v53.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../../fixtures/function/controls/README.md)。
 
 现有面板承载本次功能。[Function Editor 的布局和重写顺序](function-v2.6.md)单独讨论。
 
 ## 先在小猫身上看出区别
 
-使用[小猫眨眼工程](../../../fixtures/function_v2/blink-v53.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
+使用[小猫眨眼工程](../../../fixtures/function/calls/blink-v53.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
 
 | 作者的选择 | Smile = 0.5 时两个指定网格的输入 | 其余四个网格的输入 | 角色 EyeOpen 的有效值 |
 | --- | ---: | ---: | ---: |

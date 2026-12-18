@@ -358,7 +358,7 @@ fn registration_fades_are_per_activation_and_track_fades_take_precedence() {
 fn turn_uses_the_control_input_even_when_only_rotation_reads_an_extra_node() {
     use zipzi_core::{evaluation::EvaluatedRigPose, function::*};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v5/turn-v53.zipzi");
+        .join("../../fixtures/function/properties/turn-v53.zipzi");
     let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
         .load(&path, || true)
         .unwrap();

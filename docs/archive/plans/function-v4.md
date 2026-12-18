@@ -10,7 +10,7 @@
 
 ## 首个工程
 
-从[带物理的 Joy 小猫](../../../fixtures/function_v3/joy-v53.zipzi)另存副本。原工程已有 `HappyFace` 给 Smile 加上 `0.8 × Joy`，`NarrowEyes` 根据生效的 Smile 输出 `1 − 0.5 × Smile`，乘到 EyeOpen。两条应用在文件里按依赖的反序排列，物理会接着读取 EyeOpen。这份工程能同时检查计算顺序、复用和下游影响。
+从[带物理的 Joy 小猫](../../../fixtures/function/playback/joy-v53.zipzi)另存副本。原工程已有 `HappyFace` 给 Smile 加上 `0.8 × Joy`，`NarrowEyes` 根据生效的 Smile 输出 `1 − 0.5 × Smile`，乘到 EyeOpen。两条应用在文件里按依赖的反序排列，物理会接着读取 EyeOpen。这份工程能同时检查计算顺序、复用和下游影响。
 
 ### 作者要完成的操作
 
@@ -218,7 +218,7 @@ EyeOpen                           输入 0.50     生效 0.40
 
 | 步骤 | 实现落点 | 完成条件 |
 | --- | --- | --- |
-| 0 固定对照 | [Joy 联动](../../../crates/zipzi-project/tests/function_native/controls.rs)、[回放](../../../crates/zipzi-project/tests/function_v3.rs)、[成本](../../../crates/zipzi-project/tests/function_costs.rs) | 保存基线提交、平台、输入、采样值和分配记录。现有夹具保持原样 |
+| 0 固定对照 | [Joy 联动](../../../crates/zipzi-project/tests/function_native/controls.rs)、[回放](../../../crates/zipzi-project/tests/function_playback.rs)、[成本](../../../crates/zipzi-project/tests/function_costs.rs) | 保存基线提交、平台、输入、采样值和分配记录。现有夹具保持原样 |
 | 1 纯采样 | [Contract](../../../crates/zipzi-contract/src/function.rs)、[Program](../../../crates/zipzi-core/src/function/program.rs)、[执行要求](../../../crates/zipzi-core/src/function/requirements.rs) | 在内存构造两个不同签名的 Lerp。单取、全取、交换存储顺序、混入未激活源及错误单位都有用例 |
 | 2 接入角色 | [联动](../../../crates/zipzi-core/src/function/controls.rs)、[工作区](../../../crates/zipzi-core/src/function/playback.rs)、[编辑](../../../crates/zipzi-core/src/state/function_data/edit.rs) | 同一次调用两处应用。完整求值与普通推进逐步一致。先在测试 Draft 验证，生产入口随可保存版本开放 |
 | 3 工程往返 | [图的收集与恢复](../../../crates/zipzi-core/src/state/function_data/wiring.rs)、[原生编码](../../../crates/zipzi-project/src/codec/functions.rs) | 拒绝非法自由定义。试写新版本副本、重开、再编辑、再重开，保留原件用于回退 |
@@ -321,7 +321,7 @@ EyeOpen                           输入 0.50     生效 0.40
 | 连续输入 | 通过真实控件覆盖按下、连续移动至少两次、松开、Esc 和一次 Undo。检查候选、画布、目标值与来源一起刷新，无关轨道不重建，不通知整个编辑器 |
 | 运行时 | 详细求值与普通推进逐步比较。检查两个会话、冷暖回拖、取消、重复绘制、小预算淘汰和关闭缓存。状态、工作区和追踪数据不进入文件或 Undo |
 | 工程与 SDK | 每个支持版本打开、按新当前格式保存并再次打开。损坏布局和越权阶段记录拒绝发布。Local、Connected、真实 Editor 宿主均核对已发布版本与 Draft |
-| 既有工程 | [Joy、发梢、双束和 Slider](../../../fixtures/function_v3/README.md) 的旧轨迹与共享关系保持。追加笑容对照，不能用重录历史预期值掩盖回归 |
+| 既有工程 | [Joy、发梢、双束和 Slider](../../../fixtures/function/playback/README.md) 的旧轨迹与共享关系保持。追加笑容对照，不能用重录历史预期值掩盖回归 |
 
 **性能对照。** 以 [v3.1 的测量方法](function-v3.1.md#审查与实测)在同机比较旧 Joy、笑容、无联动输入和 1、10、100 次共享调用。分别测编译、首帧、稳态、带绘制推进、来源查询、冷暖回拖。记录分配次数和字节、中位数、P95、检查点占用和回退到详细采样的原因。保留原稳态零分配用例，新纯运算的普通推进不按调用次数分配字符串或映射。查源成本单列。UI 检查遵循[界面性能参考](../../references/ui-performance.md)。
 
@@ -333,9 +333,9 @@ EyeOpen                           输入 0.50     生效 0.40
 # 端口、调用、角色联动与文件边界
 cargo test --locked -p zipzi-core --lib function::program_tests::
 cargo test --locked -p zipzi-project --test function_native -- controls:: stages::
-cargo test --locked -p zipzi-project --test function_v3
+cargo test --locked -p zipzi-project --test function_playback
 cargo test --locked -p zipzi-project --test native_compatibility
-cargo test --locked -p zipzi-sdk --test authoring -- project_io::function_v2:: project_io::function_v4::
+cargo test --locked -p zipzi-sdk --test authoring -- project_io::function_timeline:: project_io::function_properties::
 
 # Grid、差分、约束和播放成本
 cargo test --locked -p zipzi-core --lib evaluation::selection::
@@ -344,8 +344,8 @@ cargo test --locked -p zipzi-spine --test slider
 cargo test --release --locked -p zipzi-project --test function_costs -- --nocapture --test-threads=1
 
 # 编辑、交互和客户端
-./tools/test-editor.sh fast function_v2::
-./tools/test-editor.sh fast function_v3::
+./tools/test-editor.sh fast function_timeline::
+./tools/test-editor.sh fast function_playback::
 ./tools/test-editor.sh ui headless_tests::ui_performance::function::
 cargo test --locked -p zipzi-contract
 uv run --locked python tools/test_tools.py -p test_python_codegen.py
@@ -361,7 +361,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.0 · 0 固定对照
 
-2026-12-17，代码基线 `8e2c35855`，Apple M4、macOS 27.2.1 arm64、Rust 1.100.1。[原始 Joy 对照](../../../crates/zipzi-project/tests/function_v4.rs)在旧乘法应用上调整权重，和移除该应用后直接输入眼睛开合的独立会话比较。五组输入、每组五次定位的参数和粒子快照一致。零秒尚未推进，后续每次定位均包含一个物理组。原 v55 轨迹与两次重开通过。
+2026-12-17，代码基线 `8e2c35855`，Apple M4、macOS 27.2.1 arm64、Rust 1.100.1。[原始 Joy 对照](../../../crates/zipzi-project/tests/function_properties.rs)在旧乘法应用上调整权重，和移除该应用后直接输入眼睛开合的独立会话比较。五组输入、每组五次定位的参数和粒子快照一致。零秒尚未推进，后续每次定位均包含一个物理组。原 v55 轨迹与两次重开通过。
 
 按上面的 Release 单线程命令运行 function_costs，4 项通过。下表单列原工程，单位为微秒。Joy 首次推进 42 次分配、4534 字节。1、10、100 个活跃共享调用的稳态推进均无分配。耗时只供同机复测。
 
@@ -386,7 +386,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.0 · 4a SDK 命令与编辑
 
-通过 [SDK 示例](../../../crates/zipzi-sdk/examples/function_roundtrip/smile.rs)创建双输入、两次 Lerp、同一调用的两个导出及两处应用。保留眼睛应用 ID 和次序。修改共享曲线并将力度接到 Joy 的 Weight 曲线，每次都重开并核对完整图、目录和宿主记录。见[复现步骤与固定工程](../../../fixtures/function_v4/README.md)。
+通过 [SDK 示例](../../../crates/zipzi-sdk/examples/function_roundtrip/smile.rs)创建双输入、两次 Lerp、同一调用的两个导出及两处应用。保留眼睛应用 ID 和次序。修改共享曲线并将力度接到 Joy 的 Weight 曲线，每次都重开并核对完整图、目录和宿主记录。见[复现步骤与固定工程](../../../fixtures/function/scalar/README.md)。
 
 新增 CreateComposite、EditInputs、SetArguments、AddScalarOp、RenameOutput、ReplaceOutput、RemoveOutput。复用 AddCall 共享运算定义。修改签名时同批修正所有使用处，遗漏未激活的调用者也会拒绝。定义查询附带数值端口的 ID、单位和显示名。SDK 工程组 26 项通过，Python Local / Connected 双输出、Draft、Undo、Redo、重开通过。
 
@@ -491,7 +491,7 @@ ExtractPure 按局部调用 ID 选择分支，连同所需的上游一起移动�
 
 ## 验证与限制
 
-**当前版本写入 v53。** 可从[笑容](../../../fixtures/function_v4/smile-v53.zipzi)、[二维权重表](../../../fixtures/function_v4/grid-v53.zipzi)或[手动 Slider](../../../fixtures/function_v4/slider-v53.zipzi)开始。需要旧构建继续编辑时，首次保存选另存副本，保留原件。差分约束相乘使用测试构造的归档验证。三个固定样例和该归档都按 v53 保存并重开两次。
+**当前版本写入 v53。** 可从[笑容](../../../fixtures/function/scalar/smile-v53.zipzi)、[二维权重表](../../../fixtures/function/scalar/grid-v53.zipzi)或[手动 Slider](../../../fixtures/function/scalar/slider-v53.zipzi)开始。需要旧构建继续编辑时，首次保存选另存副本，保留原件。差分约束相乘使用测试构造的归档验证。三个固定样例和该归档都按 v53 保存并重开两次。
 
 | 范围 | 已验证的边界 |
 | --- | --- |

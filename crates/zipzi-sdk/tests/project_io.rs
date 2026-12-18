@@ -408,7 +408,7 @@ fn moved_archive_opens_in_new_process_without_sources_and_stale_process_conflict
 fn function_upgrade_is_independent_of_history_and_only_published_saves_change_the_format() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v48.zipzi");
-    let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
     fs::write(&path, bytes).unwrap();
     let default = io(dir.path());
     let (mut session, _) = AuthoringSession::open(&default, &path, || true).unwrap();
@@ -469,7 +469,7 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
     let path = dir.path().join("blink.zipzi");
     fs::write(
         &path,
-        include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi"),
+        include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi"),
     )
     .unwrap();
     let io = io(dir.path());
@@ -688,8 +688,8 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
         .contains_key(&format!("motion/{idle}")));
 }
 
-#[path = "function_v2.rs"]
-mod function_v2;
+#[path = "function_timeline.rs"]
+mod function_timeline;
 
 #[test]
 fn current_writer_preserves_history_and_original_across_copy_and_replacement() {
@@ -730,5 +730,5 @@ fn current_writer_preserves_history_and_original_across_copy_and_replacement() {
     s.replace(s.version(), prior.snapshot().clone()).unwrap();
     assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
 }
-#[path = "function_v4.rs"]
-mod function_v4;
+#[path = "function_properties.rs"]
+mod function_properties;

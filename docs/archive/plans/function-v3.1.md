@@ -89,7 +89,7 @@ Constant(Control, 0.8) ───────────────────
 
 若以后确需“本步物理后的 Y 再驱动参数 Z”，另案评估一个显式的物理后联动位置。先定义它读帧末插值还是子步结果、能写哪些目标、哪些后续调用可见、回拖如何复现。直接重跑原 `ControlPlan` 会重复叠加已有 Add 和 Multiply。v3.1 不增加第二次联动、隐式上一帧反馈或全局重排。
 
-**保留每个字段的唯一写入处。** [已发布的源记录](../../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../../fixtures/function_v3/strands-v53.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
+**保留每个字段的唯一写入处。** [已发布的源记录](../../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../../fixtures/function/playback/strands-v53.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
 
 ## 播放成本
 
@@ -108,11 +108,11 @@ Constant(Control, 0.8) ───────────────────
 
 **常量实验。** `Constant(Control, 0.8)` 被同一组合中的 `out_0` 到 `out_n−1` 调用，各导出一个同名输出。无输入，预建请求列表，每种请求先预热一次，再统计一次 `sample_outputs`。这个接口返回拥有完整路径的样本，数字包含结果装配。额外记录申请字节数和耗时，单取一个输出时分配次数相同也可能分配了更大的数组。
 
-**Joy 实验。** 使用[带物理的 Joy](../../../fixtures/function_v3/joy-v53.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
+**Joy 实验。** 使用[带物理的 Joy](../../../fixtures/function/playback/joy-v53.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
 
 1. A 保留两条联动，在 0.5 秒输入 Joy = 1。
 2. B 在同一个 Builder 中移除 `apply-NarrowEyes` 和 `apply-HappyFace`，冻结后在 0.5 秒同时输入 Joy = 1、Smile = 0.8、EyeOpen = 0.6。
-3. 各执行 120 次 `advance(1.0 / 60.0)`，每次只统计 `advance` 内的分配。每步在计数窗口外比较整个参数表和 `physics_snapshot()`。两组实测逐步一致。此实验不在 1 秒恢复 Joy，也不调用绘制，和[已录制的轨迹测试](../../../crates/zipzi-project/tests/function_v3.rs)分开保留。
+3. 各执行 120 次 `advance(1.0 / 60.0)`，每次只统计 `advance` 内的分配。每步在计数窗口外比较整个参数表和 `physics_snapshot()`。两组实测逐步一致。此实验不在 1 秒恢复 Joy，也不调用绘制，和[已录制的轨迹测试](../../../crates/zipzi-project/tests/function_playback.rs)分开保留。
 
 ### 建立可回归的基线
 
@@ -149,7 +149,7 @@ FunctionProgram   端口索引、依赖、单位、采样器、稳定 ID 对照
 | 依赖传播 | 最小反例增加两层转发、未导出的发生器、同一定义两次调用各接常量和发生器。两次调用的要求不同。交换存储顺序后结果与错误原因不变 |
 | 纯采样与宿主 | 同一组合独立导出曲线和弹簧，单取曲线成功。IK 需要当前姿势，弹簧还需历史。自动眨眼与手工 Blink 分开。查定义、实参或来源均不推进播放 |
 | 角色联动 | Joy = 1 后 Smile = 0.8、EyeOpen = 0.6。对照 Add、Multiply、Overwrite、动态权重、零权重、Repeat、首键和循环。贡献路径、权重路径、写前写后值、应用次序均保留 |
-| 播放与缓存 | 复跑 [v3 录制轨迹](../../../fixtures/function_v3/README.md)、物理子步、Slider 正反序和双束。对比普通推进与同输入同初值同步长的隔离追踪。冷暖回拖一致，重复绘制无额外积分，取消不替换已呈现帧 |
+| 播放与缓存 | 复跑 [v3 录制轨迹](../../../fixtures/function/playback/README.md)、物理子步、Slider 正反序和双束。对比普通推进与同输入同初值同步长的隔离追踪。冷暖回拖一致，重复绘制无额外积分，取消不替换已呈现帧 |
 | SDK 与编辑器 | [Python Local 和 Connected](../../../crates/zipzi-python/tests/test_kernel.py)分别核对已发布版本和 Draft 的定义、采样、贡献。Joy 滑杆连续两次移动，候选、画布和控件一起更新。映射改键分别验证取消、提交、一次 Undo，检查无整窗通知或无关投影重建 |
 | 存储与恢复 | 旧工程升级和 v3 工程保存后各重开两次，核对调用 ID、共享关系、曲线、Pose 链接和约束次序。对照旧面板与 SDK 交替编辑。缓存、索引、工作区和来源记录均不入工程或 Undo |
 
@@ -162,14 +162,14 @@ cargo test --locked -p zipzi-core --test skeletal_rig ik_calls_bind_the_chain_on
 
 # 联动、阶段、回放与工程往返
 cargo test --locked -p zipzi-project --test function_native -- controls:: stages::
-cargo test --locked -p zipzi-project --test function_v3
+cargo test --locked -p zipzi-project --test function_playback
 cargo test --locked -p zipzi-animation --test motion_preview -- seek_cache:: continuous_playback::
 cargo test --locked -p zipzi-spine --test slider
 cargo test --release --locked -p zipzi-project --test function_costs -- --nocapture --test-threads=1
-cargo test --release --locked -p zipzi-project --test function_v3 -- playback_costs recorded_function --nocapture --test-threads=1
+cargo test --release --locked -p zipzi-project --test function_playback -- playback_costs recorded_function --nocapture --test-threads=1
 
 # 查询和编辑入口
-./tools/test-editor.sh fast function_v2::
+./tools/test-editor.sh fast function_timeline::
 ./tools/test-editor.sh ui headless_tests::ui_performance::function::
 ./tools/test-sdk.sh python
 ./tools/test-sdk.sh python-connected

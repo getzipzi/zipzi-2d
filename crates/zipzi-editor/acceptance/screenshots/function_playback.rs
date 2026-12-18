@@ -10,7 +10,7 @@ fn open(h: &mut Harness, root: &Path, name: &str, layout: &str) -> anyhow::Resul
     let file = root.join(name);
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/function_v3")
+            .join("../../fixtures/function/playback")
             .join(name),
         &file,
     )?;

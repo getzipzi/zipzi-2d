@@ -20,9 +20,9 @@
 uv run --locked python tools/dev.py editor run
 ```
 
-- 打开 [blink-v53.zipzi](../../../fixtures/function_v2/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
+- 打开 [blink-v53.zipzi](../../../fixtures/function/calls/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
 - 在 Happy 中打开“曲线”，拖动菱形键，或用采样值旁的插值按钮选择 Bézier，直接拖动圆形手柄。横向时间按 Happy 的帧率换算，纵向采样值按 Blink 的帧率换算。按住 Shift 在同一行的空白处拖动可框选多个键，支持移动、复制、粘贴和删除。粘贴使用当前精确位置，范围越界或键重叠时整次拒绝。
-- 打开 [face-v53.zipzi](../../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v53.zipzi](../../../fixtures/function_v2_5/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
+- 打开 [face-v53.zipzi](../../../fixtures/function/calls/face-v53.zipzi) 或 [joy-v53.zipzi](../../../fixtures/function/controls/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
 - 两套内置布局分别使用 `layout-function-modeling.json` 和 `layout-function-animation.json`，缺失时使用所选模板的默认布局。
 - 工程数据沿用 v53，标签、试摆位置和编辑目标只在文档会话内有效。
 
@@ -194,7 +194,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 ### 只改第二次眨眼，再改共享源
 
-使用 [Blink v53](../../../fixtures/function_v2/blink-v53.zipzi) 和[样例生成测试](../../../crates/zipzi-sdk/tests/function_v2.rs#L140)。Happy 的两次眨眼来自同一个 Call。
+使用 [Blink v53](../../../fixtures/function/calls/blink-v53.zipzi) 和[样例生成测试](../../../crates/zipzi-sdk/tests/function_timeline.rs#L140)。Happy 的两次眨眼来自同一个 Call。
 
 1. 在 Happy 第 48 帧单击 `Blink 采样帧`，把 10 改成 5。EyeOpen 应为 0.5，Lid 为 9°。Happy 第 30 帧与 Idle 第 20 帧仍是 0 和 18°。没有打开 Blink 标签。
 2. 将同一映射值改为 3.25，双击名称。Blink 落在 3.25 帧，两条线性通道分别为 0.675 和 5.85°。这里只是插值位置。给 EyeOpen 按 K，新增的键只在 Blink 的 3.25 帧，撤销一次只移除这个键。
@@ -203,8 +203,8 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 ### 无动作工程与参数联动
 
-- [二维转脸 v53](../../../fixtures/function_v2/face-v53.zipzi)。在任一布局双击 AngleX，固定 AngleY = +15，移到 X = +15。Nose 不透明度为 0.75。K 提示两轴各增一点，9 个形态变为 16 个。取消仍为 9 个。重新操作，在同一次确认中把交点改为 0.25。换到 Y 轴仍是 0.25，撤销一次恢复 9 个形态和 0.75。
-- [Joy 小猫 v53](../../../fixtures/function_v2_5/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
+- [二维转脸 v53](../../../fixtures/function/calls/face-v53.zipzi)。在任一布局双击 AngleX，固定 AngleY = +15，移到 X = +15。Nose 不透明度为 0.75。K 提示两轴各增一点，9 个形态变为 16 个。取消仍为 9 个。重新操作，在同一次确认中把交点改为 0.25。换到 Y 轴仍是 0.25，撤销一次恢复 9 个形态和 0.75。
+- [Joy 小猫 v53](../../../fixtures/function/controls/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
 - **无动作注册的函数**。另建一份只接受控制输入的组合，从函数库和 Call 各打开一次。独立打开可填实参并改源键，通过调用打开可看角色结果，两条路径都不要求 `clip_id`、FPS 或可播放对象。
 
 ## 实现改动
@@ -257,11 +257,11 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 | 检查范围 | 从现有用例开始 |
 | --- | --- |
-| 文档状态、写入与回调所有权 | [工作区](../../../crates/zipzi-editor-core/tests/cases/workspaces.rs)、[视口捕获](../../../crates/zipzi-editor-core/tests/cases/viewport_targets.rs)、[函数调用和多维网格](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs)、[Timeline](../../../crates/zipzi-editor-core/tests/cases/timeline/mod.rs) |
+| 文档状态、写入与回调所有权 | [工作区](../../../crates/zipzi-editor-core/tests/cases/workspaces.rs)、[视口捕获](../../../crates/zipzi-editor-core/tests/cases/viewport_targets.rs)、[函数调用和多维网格](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)、[Timeline](../../../crates/zipzi-editor-core/tests/cases/timeline/mod.rs) |
 | 真实面板与输入 | [布局恢复](../../../crates/zipzi-editor/headless_tests/workspaces.rs)、[参数与函数操作](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)、[蒙皮笔刷](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) |
-| 原生窗口与保存 | [小猫窗口](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)、[角色联动存储](../../../crates/zipzi-project/tests/function_native/controls.rs)、[Blink 与转脸样例](../../../fixtures/function_v2/README.md) |
+| 原生窗口与保存 | [小猫窗口](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)、[角色联动存储](../../../crates/zipzi-project/tests/function_native/controls.rs)、[Blink 与转脸样例](../../../fixtures/function/calls/README.md) |
 
-每阶段先跑对应过滤项，例如 `./tools/test-editor.sh fast function_v2::`、`./tools/test-editor.sh fast workspaces::`、`./tools/test-editor.sh ui headless_tests::ui_performance::function`。旧用例中绑定“两种视口类型”或“切布局必切编辑状态”的断言单列为预期变化，替换成新行为断言。保留原有镜头、工具、保存和手势隔离检查。
+每阶段先跑对应过滤项，例如 `./tools/test-editor.sh fast function_timeline::`、`./tools/test-editor.sh fast workspaces::`、`./tools/test-editor.sh ui headless_tests::ui_performance::function`。旧用例中绑定“两种视口类型”或“切布局必切编辑状态”的断言单列为预期变化，替换成新行为断言。保留原有镜头、工具、保存和手势隔离检查。
 
 新增连续输入都从真实控件触发，分开检查开始、连续两次移动、释放、取消及文档编辑后的 Undo。确认候选、已呈现画面和关联控件同步更新，无关列表和投影不重建，不通知整个窗口。补测窄窗口、长通道列表、同名调用、多文档和延迟到达的旧结果。按 [UI 性能参考](../../references/ui-performance.md)决定何时做原生帧对照。
 

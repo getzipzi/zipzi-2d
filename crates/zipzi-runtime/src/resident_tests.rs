@@ -2306,7 +2306,7 @@ fn function_upgrade_survives_cancel_retry_and_second_save() {
     let (mut r, c, s) = setup();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgrade.zipzi");
-    let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
     std::fs::write(&path, bytes).unwrap();
     let default = ProjectIo::new(dir.path().join("cache"), ResourceStore::default());
     let open = r
@@ -2339,7 +2339,13 @@ fn function_upgrade_survives_cancel_retry_and_second_save() {
         assert!(!current.is_dirty());
         assert!(!current.upgrade_pending());
         assert_eq!(current.history_state().undo_steps, 0);
-        assert_eq!(current.project().unwrap().document_version(), CURRENT_DOCUMENT_VERSION);
-        assert_eq!(default.load(&path, || true).unwrap().document_version, CURRENT_DOCUMENT_VERSION);
+        assert_eq!(
+            current.project().unwrap().document_version(),
+            CURRENT_DOCUMENT_VERSION
+        );
+        assert_eq!(
+            default.load(&path, || true).unwrap().document_version,
+            CURRENT_DOCUMENT_VERSION
+        );
     }
 }

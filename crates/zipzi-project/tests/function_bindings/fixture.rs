@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use zipzi_animation::{sample_motion_curve, CompiledCurve};
 use zipzi_core::{function::*, state::DocumentState, Mesh, PreviewValues, Status};
 
-pub const BLINK: &[u8] = include_bytes!("../../../../fixtures/function_v1/blink-v48.zipzi");
+pub const BLINK: &[u8] = include_bytes!("../../../../fixtures/function/legacy/blink-v48.zipzi");
 pub const PREVIEW_VERSION: u64 = 53;
 pub const ACTOR: &str = "actor";
 pub const CHARACTER: &str = "character";

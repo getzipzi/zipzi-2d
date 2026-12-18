@@ -191,12 +191,12 @@ impl Protocol {
             "editor_sdk_authoring",
             "editor_mesh_generate_job",
             "sourced_queries",
-            "function_inspection_v5",
-            "function_values_v5",
-            "function_properties_v5",
-            "function_rotation_v5",
-            "function_expressions_v5",
-            "function_solver_v5",
+            "function_inspection",
+            "function_values",
+            "function_properties",
+            "function_rotation",
+            "function_expressions",
+            "function_solver",
             "isolated_drafts",
             "sessions",
             "jobs",
@@ -681,7 +681,7 @@ impl Protocol {
                     "INVALID_REQUEST",
                     "Request recovery requires an authenticated connection",
                 )
-                .into())
+                .into());
             }
         })
     }

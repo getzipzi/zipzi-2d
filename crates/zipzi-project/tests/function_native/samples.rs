@@ -1,10 +1,10 @@
 use super::*;
 use zipzi_core::{DrawableFrame, PreviewValues};
 
-pub const SINGLE: &[u8] = include_bytes!("../../../../fixtures/function_v2/single-v53.zipzi");
-pub const SHARED: &[u8] = include_bytes!("../../../../fixtures/function_v2/shared-v53.zipzi");
-pub const CAT: &[u8] = include_bytes!("../../../../fixtures/function_v2/cat-v53.zipzi");
-pub const FACE: &[u8] = include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi");
+pub const SINGLE: &[u8] = include_bytes!("../../../../fixtures/function/calls/single-v53.zipzi");
+pub const SHARED: &[u8] = include_bytes!("../../../../fixtures/function/calls/shared-v53.zipzi");
+pub const CAT: &[u8] = include_bytes!("../../../../fixtures/function/calls/cat-v53.zipzi");
+pub const FACE: &[u8] = include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi");
 
 #[test]
 fn v53_source_identity_and_key_aliases() {

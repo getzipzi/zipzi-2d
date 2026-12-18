@@ -22,7 +22,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("face.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -231,7 +231,7 @@ fn parameter_toolbar_completes_interpolated_slice_at_existing_axis_key(cx: &mut 
     let path = dir.path().join("face.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -368,7 +368,7 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
     let path = dir.path().join("face.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/face-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -411,7 +411,7 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -738,7 +738,7 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
     let path = dir.path().join("scrub.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -839,7 +839,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
     let path = dir.path().join("controls.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -965,7 +965,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
     let path = dir.path().join("mapping.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1129,7 +1129,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
     let path = dir.path().join("empty.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1247,7 +1247,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
     let path = dir.path().join("drive.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1390,7 +1390,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
     let path = dir.path().join("link.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1481,7 +1481,7 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/controls/joy-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -1598,7 +1598,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let h = super::super::setup_function_document(cx, Document::open(&path).unwrap(), dir);
@@ -1803,7 +1803,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
     let path = dir.path().join("definition.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2106,7 +2106,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
     let path = dir.path().join("scrub.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2363,7 +2363,7 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
     let path = dir.path().join("ruler.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2519,7 +2519,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2624,7 +2624,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
     let path = dir.path().join("strands.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/strands-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2779,7 +2779,7 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/joy-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2860,7 +2860,7 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/joy-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2991,7 +2991,7 @@ fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/playback/joy-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3202,7 +3202,7 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3323,7 +3323,7 @@ fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3477,7 +3477,7 @@ fn smile_strength(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3690,7 +3690,7 @@ fn secondary_input_through_two_mappings_shows_both_control_results(cx: &mut Test
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3741,7 +3741,7 @@ fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3800,7 +3800,7 @@ fn weight_grid_view(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     let path = dir.path().join("grid.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/grid-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3958,7 +3958,7 @@ fn delta_mix_controls_one_binding_of_a_shared_table(cx: &mut TestAppContext) {
     let path = dir.path().join("shared.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v1/shared-table-v48.zipzi"),
+        include_bytes!("../../../../fixtures/function/legacy/shared-table-v48.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -4054,7 +4054,7 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
     let path = dir.path().join("slider.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -4138,7 +4138,7 @@ fn parameter_mapping_breath_blink_reset_and_undo(cx: &mut TestAppContext) {
     let path = dir.path().join("slider.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -4218,7 +4218,7 @@ fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -4426,7 +4426,7 @@ fn value_only_definition_edits_raw_numbers_without_a_ruler(cx: &mut TestAppConte
     let path = dir.path().join("values.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/scalar/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -4520,7 +4520,7 @@ fn expression_mapping_disconnects_one_entry_and_reconnects_both(cx: &mut TestApp
     let path = dir.path().join("happy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v5/happy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/happy-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();

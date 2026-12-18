@@ -5,7 +5,7 @@ use zipzi_editor_core::*;
 fn open_v48(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
     let dir = tempfile::tempdir()?;
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v1")
+        .join("../../fixtures/function/legacy")
         .join(format!("{name}-v48.zipzi"));
     let path = dir.path().join("source.zipzi");
     std::fs::copy(src, &path)?;

@@ -1,5 +1,5 @@
 //! Character input migration from v48 and isolated tests of Function composition.
-#[path = "function_v1/fixture.rs"]
+#[path = "function_bindings/fixture.rs"]
 mod fixture;
 mod support;
 
@@ -466,7 +466,7 @@ fn production_reader_rejects_partial_graphs_as_malformed_v53() {
 #[test]
 fn part_function_and_appearance_link_in_either_order() {
     let loaded = support::load_native_with_resources(include_bytes!(
-        "../../../fixtures/function_v1/nearby-v48.zipzi"
+        "../../../fixtures/function/legacy/nearby-v48.zipzi"
     ))
     .unwrap();
     let state = support::prepare(&loaded.document, |b| {

@@ -10,7 +10,7 @@
 
 ## 用一张表验收
 
-打开 [grid-v53.zipzi](../../fixtures/function_v4/grid-v53.zipzi)。定义 `eye-weight` 的两个轴分别由 AngleX 和 AngleY 驱动，端点都是 −30 和 30。以下用 X+、Y− 表示原工程中对应的样本 ID。表内槽位从 0 开始，首个有效轴变化最快。第一行是现状，后续各行是实施后的预期结果。
+打开 [grid-v53.zipzi](../../fixtures/function/scalar/grid-v53.zipzi)。定义 `eye-weight` 的两个轴分别由 AngleX 和 AngleY 驱动，端点都是 −30 和 30。以下用 X+、Y− 表示原工程中对应的样本 ID。表内槽位从 0 开始，首个有效轴变化最快。第一行是现状，后续各行是实施后的预期结果。
 
 | 在同一份草稿中依次操作 | 有效轴与格数 | 按存储顺序列出的权重 | 原地址 X+、Y− 的槽位 |
 | --- | --- | --- | ---: |
@@ -196,13 +196,13 @@ struct ScalarGrid {
 
 本次实现基于 `b2f1f22d9`。在权重来源菜单中插入 X 轴样本，选择“继续编辑”，插入 Y 轴样本，再选择“继续编辑”将 Y 轴前移。确认前预览读取候选表，取消会丢弃全部操作。移动和删除按当前轴从 1 开始选择样本，例如输入 `2 = 10` 将第二个样本移到 10。预览会显示原坐标、范围变化、受影响格数和调用位置。
 
-- [菜单测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)覆盖连续编辑、整批取消、确认与撤销重做。[SDK 测试](../../crates/zipzi-sdk/tests/function_v4.rs)另核对槽位 1 → 2 → 2 → 6、重开后命中原地址、移动后的中心权重 0.375、删除后的失效地址和未激活调用的常量冲突。
+- [菜单测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)覆盖连续编辑、整批取消、确认与撤销重做。[SDK 测试](../../crates/zipzi-sdk/tests/function_properties.rs)另核对槽位 1 → 2 → 2 → 6、重开后命中原地址、移动后的中心权重 0.375、删除后的失效地址和未激活调用的常量冲突。
 - [文件测试](../../crates/zipzi-project/tests/function_native.rs)在原始 v53 数据中加入未调用定义，检查七类字段和行序，拒绝扁平布局、混合布局或行错序的工程。
 - [成本测试](../../crates/zipzi-project/tests/function_costs.rs)在插值和搬移两段分别中途取消，并验证超限的第二次插点不会发布第一步。
 
 [绑定测试](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)还检查了锁定 Offscreen、混合 Bézier 控制器有无、控制器密度不同这三种失败情形。每次都比较操作前后的函数数据、历史和版本。
 
-[Core 用例](../../crates/zipzi-core/src/state/frame_payload_tests.rs)覆盖未排好序的 Mesh 和场景记录、数值键降维及冲突输入。[SDK 同批用例](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)覆盖反序列化 Glue 后立即换轴、仅含数值键时降维及撤销。[编辑器用例](../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖追加选择、主对象不变和切回原选择。权重菜单另测非 Mesh 选择变更。
+[Core 用例](../../crates/zipzi-core/src/state/frame_payload_tests.rs)覆盖未排好序的 Mesh 和场景记录、数值键降维及冲突输入。[SDK 同批用例](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)覆盖反序列化 Glue 后立即换轴、仅含数值键时降维及撤销。[编辑器用例](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖追加选择、主对象不变和切回原选择。权重菜单另测非 Mesh 选择变更。
 
 #### 成本对照
 
@@ -224,10 +224,10 @@ Mesh 分配次数由 32,711 降到 9,341。Scalar 的整次测试还包含草稿
 ```sh
 # 布局、选择、单格写入与结构转换
 cargo test --locked -p zipzi-core --lib -- grid evaluation::selection:: state::frame_payload::tests
-cargo test --locked -p zipzi-sdk --test authoring -- binding_authoring::stable_domains:: binding_authoring::conversions::mesh_grid:: project_io::function_v4::scalar_grid
+cargo test --locked -p zipzi-sdk --test authoring -- binding_authoring::stable_domains:: binding_authoring::conversions::mesh_grid:: project_io::function_properties::scalar_grid
 
 # 工程读写与文件边界
-cargo test --locked -p zipzi-project --test function_v1 --test function_v4 --test native_compatibility
+cargo test --locked -p zipzi-project --test function_bindings --test function_properties --test native_compatibility
 cargo test --locked -p zipzi-project --test function_native -- grid every_supported_document_version all_function_fixtures frozen_projects
 
 # 契约、生成客户端与编辑器
@@ -236,7 +236,7 @@ uv run --locked python crates/zipzi-python/tools/generate.py --check
 uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ./tools/test-sdk.sh python
 ./tools/test-sdk.sh python-connected
-./tools/test-editor.sh fast function_v2::
+./tools/test-editor.sh fast function_timeline::
 ./tools/test-editor.sh ui headless_tests::ui_performance::function::
 
 # 播放成本，新增 Grid 案例后与同机基线比较

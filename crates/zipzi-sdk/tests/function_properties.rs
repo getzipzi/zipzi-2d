@@ -6,8 +6,8 @@ mod smile;
 use smile::{CHEEK, RESPONSE, USE};
 
 fn joy(io: &ProjectIo, dir: &Path) -> AuthoringSession {
-    let input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/joy-v53.zipzi");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/playback/joy-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(io, &input, || true).unwrap();
     assert!(!session.upgrade_pending());
     prepared(&session, smile::create).unwrap();
@@ -490,8 +490,8 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     use zipzi_core::BindingSample;
     let dir = tempfile::tempdir().unwrap();
     let io = io(dir.path());
-    let input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/smile-v53.zipzi");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/scalar/smile-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(&io, &input, || true).unwrap();
     let (_, change) = prepared(&session, smile::grid).unwrap();
     session.publish(change).unwrap();
@@ -1516,7 +1516,7 @@ fn scalar_grid_draft_preserves_addresses_and_rejects_stale_and_shared_edits() {
     let dir = tempfile::tempdir().unwrap();
     let io = io(dir.path());
     let input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/grid-v53.zipzi");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function/scalar/grid-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(&io, &input, || true).unwrap();
     let start = session.snapshot().document().function_data().unwrap();
     let point = GridPoint {

@@ -91,15 +91,15 @@ Document
 
 ## 分阶段迁移
 
-[迁移对照工程](../../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../../crates/zipzi-contract/src/function.rs) 和 [Core](../../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../../crates/zipzi-project/tests/function_v1.rs) 中使用，该阶段的生产格式仍为 v48。
+[迁移对照工程](../../../fixtures/function/legacy/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../../crates/zipzi-contract/src/function.rs) 和 [Core](../../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../../crates/zipzi-project/tests/function_bindings.rs) 中使用，该阶段的生产格式仍为 v48。
 
 阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../../crates/zipzi-project/tests/support/v48/view.rs)从输入和驱动生成旧格式参数。
 
-阶段 3 的第一批已迁入 [Part 普通网格和 Offscreen 映射](../../../crates/zipzi-core/src/state/shape_functions.rs)。网格保存稳定的轴和样本，角色调用传入参数，应用项指向目标。逐帧求值直接借用源行。旧接口需要的数值坐标从样本派生。[SDK 插点、换轴与撤销](../../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)和 [Editor 近邻编辑](../../../crates/zipzi-editor-core/tests/cases/function_v1.rs)会在保存重开后核对源记录。
+阶段 3 的第一批已迁入 [Part 普通网格和 Offscreen 映射](../../../crates/zipzi-core/src/state/shape_functions.rs)。网格保存稳定的轴和样本，角色调用传入参数，应用项指向目标。逐帧求值直接借用源行。旧接口需要的数值坐标从样本派生。[SDK 插点、换轴与撤销](../../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)和 [Editor 近邻编辑](../../../crates/zipzi-editor-core/tests/cases/function_bindings.rs)会在保存重开后核对源记录。
 
 第二批已迁入 Warp、Rotation 和 Bone。预处理从轴和调用参数生成插值布局，无需复制形态。[旋转轴激活](../../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/rotation.rs)保留未分配轴的身份。[骨骼画布用例](../../../crates/zipzi-editor-core/tests/cases/canvas_rig_roundtrip.rs)验证同一姿势从建模拖动到撤销、重做、动画编辑和重开都保留正确的源。
 
-第三批已迁入 [Mesh 普通网格](../../../crates/zipzi-core/src/state/mesh_functions.rs)。定义保留顶点顺序，未分配轴保留样本且不参与寻址。[联合建网](../../../crates/zipzi-editor-core/tests/cases/function_v1.rs)在差分和 Glue 仍由旧记录持有时，先验证失败没有历史，再核对成功后的顶点布局、普通形态、差分、共享表和 Glue。
+第三批已迁入 [Mesh 普通网格](../../../crates/zipzi-core/src/state/mesh_functions.rs)。定义保留顶点顺序，未分配轴保留样本且不参与寻址。[联合建网](../../../crates/zipzi-editor-core/tests/cases/function_bindings.rs)在差分和 Glue 仍由旧记录持有时，先验证失败没有历史，再核对成功后的顶点布局、普通形态、差分、共享表和 Glue。
 
 第四批已迁入 [Glue 强度网格](../../../crates/zipzi-core/src/state/glue_functions.rs)。静态顶点对和基础强度仍由场景持有。可区分尚未创建的绑定和已创建的空网格。删除最后一根轴时，按选定的切片或重新采样结果更新基础强度。
 
@@ -206,7 +206,7 @@ Document
 
 ```sh
 cargo test --locked -p zipzi-core --lib state::character_input::
-cargo test --locked -p zipzi-project --test function_v1
+cargo test --locked -p zipzi-project --test function_bindings
 ./tools/test-sdk.sh fast binding_authoring::conversions::parameter_range::
 ./tools/test-editor.sh fast parameter_creation::
 ./tools/test-editor.sh fast ordinary_binding::

@@ -6,7 +6,7 @@ fn open() -> anyhow::Result<(Editor, tempfile::TempDir, ObjectRef)> {
     let path = dir.path().join("hair.zipzi");
     std::fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/function_v3/hair-v53.zipzi"),
+            .join("../../fixtures/function/playback/hair-v53.zipzi"),
         &path,
     )?;
     let doc = Document::open(&path)?;
@@ -181,7 +181,7 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
     let path = dir.path().join("look.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi"),
     )?;
     let mut e = super::support::editor_from_document(Document::open(&path)?);
     let eye = ObjectRef::new(ObjectKind::Bone, "61000000-0000-4000-8000-000000000004");

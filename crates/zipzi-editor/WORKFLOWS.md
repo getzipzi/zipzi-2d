@@ -18,7 +18,7 @@ Use **Add** to expand the available actions below the toolbar. Press **Esc** or 
 
 Use **… → Layout** to switch, save or restore layouts. Layout is shared by the window and each document keeps its own editing target. Shortcut overrides in `keybindings.json` use the [command catalog](../zipzi-editor-core/src/commands/catalog.rs).
 
-[Workbench implementation and acceptance](../../docs/archive/plans/function-editor-ui.md) · [Function v4 port and property semantics](../../docs/archive/plans/function-v4.md)
+[Workbench implementation and acceptance](../../docs/archive/plans/function-editor-ui.md) · [Function port and property semantics](../../docs/archive/plans/function-v4.md)
 
 ## Parameters panel
 

@@ -17,9 +17,9 @@ use support::*;
 use zipzi_core::state::DocumentState;
 use zipzi_project::{codec::CURRENT_DOCUMENT_VERSION, ProjectIo, ResourceStore, ResourceView};
 
-const BLINK: &[u8] = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
-const NEARBY: &[u8] = include_bytes!("../../../fixtures/function_v1/nearby-v48.zipzi");
-const SHARED: &[u8] = include_bytes!("../../../fixtures/function_v1/shared-table-v48.zipzi");
+const BLINK: &[u8] = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
+const NEARBY: &[u8] = include_bytes!("../../../fixtures/function/legacy/nearby-v48.zipzi");
+const SHARED: &[u8] = include_bytes!("../../../fixtures/function/legacy/shared-table-v48.zipzi");
 const V22: &[u8] = include_bytes!("../../../fixtures/animation_curves/v22-motion.zipzi");
 
 fn upgrade(doc: &DocumentState, resources: &ResourceView) -> Vec<u8> {
@@ -42,7 +42,7 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
         samples::SHARED,
         samples::CAT,
         samples::FACE,
-        include_bytes!("../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi"),
     ] {
         let base = load_native_with_resources(source).unwrap();
         let graph = base.document.function_data().unwrap();
@@ -433,7 +433,7 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
 fn grid_v53_all_seven_variants_share_one_table_and_validate_unused_rows() {
     use std::collections::BTreeSet;
     use zipzi_core::{BoneKeyform, MeshKeyform, PartKeyform, RotationKeyform, WarpKeyform};
-    let seed = include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi");
+    let seed = include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi");
     let mut raw = project_json(seed);
     let functions = &mut raw["document"]["function_graph"]["functions"];
     let scalar = functions["eye-weight"].clone();

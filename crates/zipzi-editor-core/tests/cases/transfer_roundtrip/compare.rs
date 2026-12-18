@@ -433,7 +433,7 @@ fn transfer_audit_keeps_native_curve_edits_visible_without_local_models() -> Res
     let path = dir.path().join("blink.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../../fixtures/function_v1/blink-v48.zipzi"),
+        include_bytes!("../../../../../fixtures/function/legacy/blink-v48.zipzi"),
     )?;
     let mut session = super::load(&path, "K")?;
     let before = canonical_document(&session)?;

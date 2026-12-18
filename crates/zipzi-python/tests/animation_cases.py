@@ -10,7 +10,7 @@ import zipzi
 from zipzi import values as v
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
-SMILE = FIXTURES / "function_v4/smile-v53.zipzi"
+SMILE = FIXTURES / "function/scalar/smile-v53.zipzi"
 
 
 def linked_sequence(session, *, animated):
@@ -217,6 +217,33 @@ class AnimationCases:
                     [c.args[0].limit for c in query.call_args_list],
                     [32, 16, 8, 4, 2, 1],
                 )
+
+    def test_function_capabilities_checked_before_edit(self):
+        with self.factory() as runtime:
+            caps = runtime.capabilities()
+            self.assertCountEqual(
+                [name for name in caps if name.startswith("function_")],
+                [
+                    "function_inspection",
+                    "function_values",
+                    "function_properties",
+                    "function_rotation",
+                    "function_expressions",
+                    "function_solver",
+                ],
+            )
+            session = runtime.sessions.create()
+            scene(session)
+            edit, *_ = listen(session)
+            remaining = tuple(c for c in caps if c != "function_rotation")
+            with session.draft() as draft:
+                with patch.object(runtime, "capabilities", return_value=remaining):
+                    with self.assertRaisesRegex(zipzi.SdkFailure, "function_rotation"):
+                        edit.apply(draft)
+                self.assertEqual(draft.source.sequence, 0)
+                edit.apply(draft)
+                self.assertEqual(draft.source.sequence, 1)
+                draft.cancel()
 
     def test_animation_batch(self):
         with self.factory() as runtime:

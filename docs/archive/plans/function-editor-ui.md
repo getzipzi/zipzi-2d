@@ -120,7 +120,7 @@
 
 **形态编辑时，点在 0.50、游标显示 0.50、提交坐标也必须是 0.50。** 参数输入、联动结果和形态坐标分别命名，严禁从最终结果反推并写回输入。
 
-以 [Joy 小猫](../../../fixtures/function_v2_5/README.md) 为例。Joy 为 1、Smile 输入为 0 时，HappyFace 加入 0.80，NarrowEyes 的乘数为 0.60。EyeOpen 输入 0.50，联动结果就是 0.30。
+以 [Joy 小猫](../../../fixtures/function/controls/README.md) 为例。Joy 为 1、Smile 输入为 0 时，HappyFace 加入 0.80，NarrowEyes 的乘数为 0.60。EyeOpen 输入 0.50，联动结果就是 0.30。
 
 | 操作位置 | 数值含义 | 画布与写入规则 |
 | --- | --- | --- |
@@ -186,7 +186,7 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 
 ### 首批开发记录
 
-从 [时间导航测试](../../../crates/zipzi-editor/headless_tests/timeline_navigation.rs) 新增播控稳定性用例开始。复用 [原生采样测试](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs) 和 [拖动预览测试](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 的工程。先测当前实现，再改 [transport.rs](../../../crates/zipzi-editor/src/panels/timeline/transport.rs)、[view.rs](../../../crates/zipzi-editor/src/panels/timeline/view.rs) 和 [controls.rs](../../../crates/zipzi-editor/src/panels/timeline/controls.rs)。在此提交中不改 Dock 树、参数语义和执行器。下一提交接 [calls.rs](../../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[tabs.rs](../../../crates/zipzi-editor/src/panels/timeline/tabs.rs) 与 [数值输入](../../../crates/zipzi-editor/src/ui/slide_number_input.rs)，让内联采样复用现有映射编辑与历史。
+从 [时间导航测试](../../../crates/zipzi-editor/headless_tests/timeline_navigation.rs) 新增播控稳定性用例开始。复用 [原生采样测试](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs) 和 [拖动预览测试](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 的工程。先测当前实现，再改 [transport.rs](../../../crates/zipzi-editor/src/panels/timeline/transport.rs)、[view.rs](../../../crates/zipzi-editor/src/panels/timeline/view.rs) 和 [controls.rs](../../../crates/zipzi-editor/src/panels/timeline/controls.rs)。在此提交中不改 Dock 树、参数语义和执行器。下一提交接 [calls.rs](../../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[tabs.rs](../../../crates/zipzi-editor/src/panels/timeline/tabs.rs) 与 [数值输入](../../../crates/zipzi-editor/src/ui/slide_number_input.rs)，让内联采样复用现有映射编辑与历史。
 
 ### 实现边界
 
@@ -200,14 +200,14 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 | 编号 | 原生操作 | 通过条件 |
 | --- | --- | --- |
 | A　播放稳定 | 在同一面板宽度下连续播放，跨 9→10、99→100、子帧、循环和播放／暂停，切换帧与秒后分别重测 | 同档位下播放按钮中心、读数槽左右边界和右侧按钮横向漂移不超过 0.5 逻辑像素。读数实际变化，悬浮提示跟随，轨道缓存不因时钟重建。另测长动作、缩放、窄栏与上下文条 |
-| B　父子动作 | [Blink 工程](../../../fixtures/function_v2/blink-v53.zipzi) 中 Happy 48 帧，将本地采样 10 改成 5。进入 Blink、移到 2、回采样点、返回 | 第 48 帧 Lid 由 18° 变为 9°。回到 5 再回 Happy 48。仅该处映射键变化，Blink 源、Happy 第 30 帧和 Idle 第 20 帧取样不变。拖动取消不写，提交一次可撤销。独立副本改动不影响另一引用 |
+| B　父子动作 | [Blink 工程](../../../fixtures/function/calls/blink-v53.zipzi) 中 Happy 48 帧，将本地采样 10 改成 5。进入 Blink、移到 2、回采样点、返回 | 第 48 帧 Lid 由 18° 变为 9°。回到 5 再回 Happy 48。仅该处映射键变化，Blink 源、Happy 第 30 帧和 Idle 第 20 帧取样不变。拖动取消不写，提交一次可撤销。独立副本改动不影响另一引用 |
 | C　边界 | 在动作中点选参数、切换布局、进入基础装配、恢复动作，进入只读结果后尝试文本、快捷键、拖动与右键写入 | 选中、打开、返回各自行为明确。结果预览零写入。旧布局、隐藏面板、列宽、命名副本、快捷键与两种预设可恢复。切文档后旧回调无效 |
-| D　坐标 | [Joy 工程](../../../fixtures/function_v3/joy-v53.zipzi) 设 Joy=1、Smile 输入=0、EyeOpen 输入=0.50。对比联动预览和编辑形态 | 联动结果 0.30，形态页手动定位 0.50 后写入位置严格为 0.50。退出回到 0.30。将 NarrowEyes 本次应用权重调至 0.50 时结果为 0.40，撤销恢复。不得烘焙结果 |
-| E　形态与联动 | [二维转脸](../../../fixtures/function_v2/face-v53.zipzi) 已有交点与双轴增点分别按 K。再检查 EyeOpen 与 Joy 两个标签 | 已有格点无弹窗、无重复点。3×3 → 4×4 显示新增 7 点，可取消或一步撤销。EyeOpen 下不出现 HappyFace 属性行，直接依赖的曲线与形态轨仍可达 |
-| F　发梢与表情 | [发梢工程](../../../fixtures/function_v3/hair-v53.zipzi) 在 Cache 第一轮 30 帧查 Add，将 +0.20 改成 +0.40 后返回。另测 [双束工程](../../../fixtures/function_v3/strands-v53.zipzi) | 物理前 X 从 0.70 变成 0.90，撤销恢复，动作键未改。返回恢复发梢选区与同帧结果，旁路不进历史。双束保留激活曲线和独立求解历史 |
+| D　坐标 | [Joy 工程](../../../fixtures/function/playback/joy-v53.zipzi) 设 Joy=1、Smile 输入=0、EyeOpen 输入=0.50。对比联动预览和编辑形态 | 联动结果 0.30，形态页手动定位 0.50 后写入位置严格为 0.50。退出回到 0.30。将 NarrowEyes 本次应用权重调至 0.50 时结果为 0.40，撤销恢复。不得烘焙结果 |
+| E　形态与联动 | [二维转脸](../../../fixtures/function/calls/face-v53.zipzi) 已有交点与双轴增点分别按 K。再检查 EyeOpen 与 Joy 两个标签 | 已有格点无弹窗、无重复点。3×3 → 4×4 显示新增 7 点，可取消或一步撤销。EyeOpen 下不出现 HappyFace 属性行，直接依赖的曲线与形态轨仍可达 |
+| F　发梢与表情 | [发梢工程](../../../fixtures/function/playback/hair-v53.zipzi) 在 Cache 第一轮 30 帧查 Add，将 +0.20 改成 +0.40 后返回。另测 [双束工程](../../../fixtures/function/playback/strands-v53.zipzi) | 物理前 X 从 0.70 变成 0.90，撤销恢复，动作键未改。返回恢复发梢选区与同帧结果，旁路不进历史。双束保留激活曲线和独立求解历史 |
 | G　来源与连接 | 在 Happy、Joy、EyeOpen、发梢间切换，点不同节点进源并返回。测试共享、跨阶段同名参数、切文档和过期帧 | 每张图跟随明确范围。节点定位到正确调用和阶段，已失效的记录不可写。展开与关闭检查器不会多算一次物理，普通播放不生成完整追踪 |
 
-以真实面板可用宽度覆盖 320、480、780、1024 逻辑像素及实际折叠边界，另测 1440×900 桌面、640×480 小窗口和非默认 UI 缩放。原型中 9→10 帧播放按钮移动约 3.6 像素，只作为复现线索。原生发梢数值以[现有工程对照](../../../fixtures/function_v3/README.md)为准。
+以真实面板可用宽度覆盖 320、480、780、1024 逻辑像素及实际折叠边界，另测 1440×900 桌面、640×480 小窗口和非默认 UI 缩放。原型中 9→10 帧播放按钮移动约 3.6 像素，只作为复现线索。原生发梢数值以[现有工程对照](../../../fixtures/function/playback/README.md)为准。
 
 ### 分批验证命令
 
@@ -218,12 +218,12 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 ./tools/test-editor.sh ui headless_tests::timeline::panel_layout
 ./tools/test-editor.sh ui headless_tests::ui_performance::function::
 ./tools/test-editor.sh ui workspaces::
-./tools/test-editor.sh fast function_v2::
-./tools/test-editor.sh fast function_v3::
+./tools/test-editor.sh fast function_timeline::
+./tools/test-editor.sh fast function_playback::
 ./tools/test-editor.sh fast expression_authoring::
 ```
 
-保留 [Function Editor 截图入口](../../../crates/zipzi-editor/README.md#function-editor) 和 [v3 窗口验收](../../../fixtures/function_v3/README.md#回归与录制)。在临时副本完成保存、重开与撤销对照，不能覆盖原夹具。每批记录原生截图、已跑用例和未覆盖项。回退按批次撤回界面与会话改动，不要求用户重置布局或降级工程。
+保留 [Function Editor 截图入口](../../../crates/zipzi-editor/README.md#function-editor) 和 [v3 窗口验收](../../../fixtures/function/playback/README.md#回归与录制)。在临时副本完成保存、重开与撤销对照，不能覆盖原夹具。每批记录原生截图、已跑用例和未覆盖项。回退按批次撤回界面与会话改动，不要求用户重置布局或降级工程。
 
 **另案处理。** Motion 引用的独立混合模式、权重曲线、片段区间、通道遮罩，以及 Flow 拉线、自动插映射和自由节点排版，均不进入本轮。以后先明确可写目标、求值和文件往返，再增加对应控件。
 
@@ -231,9 +231,9 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 
 ### 第 0 批 · a2136f165
 
-- 1440×900 原生截图场景 `function-v2.6` 完成 14 张，本机输出在 `target/workbench/baseline/`。Happy-48 中标题下重复动作名，工具行同时有插值、首尾、逐帧、单位、映射摘要和调用按钮。Blink 引用占两行。Happy 写本地映射，进入 Blink 后写共享源。
+- 1440×900 原生截图场景 `function-workbench` 完成 14 张，本机输出在 `target/workbench/baseline/`。Happy-48 中标题下重复动作名，工具行同时有插值、首尾、逐帧、单位、映射摘要和调用按钮。Blink 引用占两行。Happy 写本地映射，进入 Blink 后写共享源。
 - 在 60 fps、120 帧测试动作中，工具栏宽 766.5 逻辑像素。第 9、10、19.125、99、100、110.0625 帧，时间槽左边界依次为 713、707、680、707、700、667，右边界为 806。播放中心 558、倍速左边界 812 在该用例保持稳定。新增回归测试在旧版失败，其余同批 UI 用例 31 个通过。
-- Joy=1、Smile=0、EyeOpen 输入 0.50 时，已有联动游标取生效值 0.30。形态编辑需要单独的手动坐标，不能以联动结果替代。核心用例 `function_v2::` 18 个和 `function_v3::` 3 个通过。
+- Joy=1、Smile=0、EyeOpen 输入 0.50 时，已有联动游标取生效值 0.30。形态编辑需要单独的手动坐标，不能以联动结果替代。核心用例 `function_timeline::` 18 个和 `function_playback::` 3 个通过。
 
 ### 第 1 批 · 播控
 

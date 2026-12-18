@@ -14,7 +14,7 @@ fn id(n: u32) -> String {
 }
 fn source(io: &ProjectIo, name: &str) -> AuthoringSession {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../fixtures/function_v2/{name}-v53.zipzi"));
+        .join(format!("../../fixtures/function/calls/{name}-v53.zipzi"));
     let a = io.load(&path, || true).unwrap();
     AuthoringSession::new(Snapshot::new(a.document, a.resources).unwrap())
 }
@@ -1268,8 +1268,8 @@ fn constraint_input_motion_overrides_active_sample_and_records_its_track() {
 #[test]
 fn constraint_input_combines_preceding_slider_writes_and_distinguishes_zero_mix() {
     let dir = tempfile::tempdir().unwrap();
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/slider-v53.zipzi");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/playback/slider-v53.zipzi");
     let loaded = io(dir.path()).load(&path, || true).unwrap();
     let doc = &loaded.document;
     let first = &doc.rig().unwrap().constraints[0];

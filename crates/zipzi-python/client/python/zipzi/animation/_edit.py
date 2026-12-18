@@ -1217,11 +1217,11 @@ class Edit(_Graph):
         if self._uses_sequences and "mesh_sequences_v1" not in caps:
             raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
         if self._graph or any(m._calls for m in self._motions.values()):
-            required = {"function_values_v5", "function_inspection_v5"}
+            required = {"function_values", "function_inspection"}
             if any(isinstance(e, v.FunctionEditApplyRotation) for e in self._graph):
-                required.add("function_rotation_v5")
+                required.add("function_rotation")
             if self._weights:
-                required.add("function_properties_v5")
+                required.add("function_properties")
             if missing := required.difference(caps):
                 raise SdkFailure("UNSUPPORTED_OPERATION", str(sorted(missing)))
         if self._calls:

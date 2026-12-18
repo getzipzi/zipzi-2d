@@ -1,7 +1,7 @@
 //! Run with --release -- --nocapture. Only the calling thread is measured.
 //! Timed passes never run inside the allocation window.
 #[allow(dead_code)]
-#[path = "function_v1/fixture.rs"]
+#[path = "function_bindings/fixture.rs"]
 mod fixture;
 mod support;
 use std::{
@@ -118,8 +118,8 @@ fn shared_constant() {
     }
 }
 
-const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v53.zipzi");
-const SMILE: &[u8] = include_bytes!("../../../fixtures/function_v4/smile-v53.zipzi");
+const JOY: &[u8] = include_bytes!("../../../fixtures/function/playback/joy-v53.zipzi");
+const SMILE: &[u8] = include_bytes!("../../../fixtures/function/scalar/smile-v53.zipzi");
 
 #[test]
 fn joy() {
@@ -393,9 +393,9 @@ fn compare_replay(seed: &[u8]) {
 #[test]
 fn rotation_expression_and_ordered_pose_costs() {
     use zipzi_core::evaluation::EvaluatedRigPose;
-    let turn = include_bytes!("../../../fixtures/function_v5/turn-v53.zipzi").as_slice();
-    let happy = include_bytes!("../../../fixtures/function_v5/happy-v53.zipzi").as_slice();
-    let look = include_bytes!("../../../fixtures/function_v5/look-at-v53.zipzi").as_slice();
+    let turn = include_bytes!("../../../fixtures/function/properties/turn-v53.zipzi").as_slice();
+    let happy = include_bytes!("../../../fixtures/function/properties/happy-v53.zipzi").as_slice();
+    let look = include_bytes!("../../../fixtures/function/properties/look-at-v53.zipzi").as_slice();
     for (name, bytes, target) in [
         ("turn", turn, "59000000-0000-4000-8000-000000000002"),
         ("happy", happy, "57000000-0000-4000-8000-000000000001"),
@@ -465,7 +465,7 @@ fn measure_edit<T>(name: &str, mut edit: impl FnMut() -> T) -> T {
 #[test]
 fn grid_scalar_playback_reuses_the_workspace() {
     let doc = support::load_native(include_bytes!(
-        "../../../fixtures/function_v4/grid-v53.zipzi"
+        "../../../fixtures/function/scalar/grid-v53.zipzi"
     ))
     .unwrap();
     let mut preview = MotionPreview::new(&doc);

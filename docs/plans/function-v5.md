@@ -4,7 +4,7 @@
 
 **作者可以只选中笑容里控制眼睛开合的插值计算，把它提取成一个函数，再把同一段插值用在别的比例上。** 提取前后，原角色每一帧的结果都应一致。选中受影响的属性，能看到本帧谁写了它、写了多少、其他来源为什么没有生效。
 
-继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。编号表示交付顺序。5.0 至 5.6 的实际行为和验收入口见各阶段的实施记录。[样例目录](../../fixtures/function_v5/README.md)包含四个可重开的工程。
+继承 [v4 的端口与应用](../archive/plans/function-v4.md#端口与接线)、[v3.1 的求值要求](../archive/plans/function-v3.1.md#输出需要什么)和[工作台的编辑范围](../archive/plans/function-editor-ui.md)。本文中“现状”和“实测”指基线已有行为。编号表示交付顺序。5.0 至 5.6 的实际行为和验收入口见各阶段的实施记录。[样例目录](../../fixtures/function/properties/README.md)包含四个可重开的工程。
 
 [交付路线](#交付路线) · [基线与反例](#基线与反例) · [模型与所有权](#模型与所有权) · [查询与追踪](#查询与追踪) · [端口与求值](#端口与求值) · [提取与重接](#提取与重接) · [属性与应用](#属性与应用) · [表情与骨架](#表情与骨架) · [工程与接口](#工程与接口) · [分阶段实施](#分阶段实施) · [回归与发布](#回归与发布)
 
@@ -28,7 +28,7 @@
 
 ### 笑容工程
 
-打开[笑容样例](../../fixtures/function_v4/smile-v53.zipzi)，进入函数库的 SmileResponse。下图的名字是当前工程中的调用和端口 ID。单位写在方括号内。
+打开[笑容样例](../../fixtures/function/scalar/smile-v53.zipzi)，进入函数库的 SmileResponse。下图的名字是当前工程中的调用和端口 ID。单位写在方括号内。
 
 ```text
 SmileResponse(smile [Control], strength [Weight])
@@ -69,7 +69,7 @@ g = Grid(x)                  b = x + x
 
 ### Slider 工程
 
-打开[手动 Slider](../../fixtures/function_v4/slider-v53.zipzi)。以下问题在基线 SDK 和原生归档中可以交叉验证。
+打开[手动 Slider](../../fixtures/function/scalar/slider-v53.zipzi)。以下问题在基线 SDK 和原生归档中可以交叉验证。
 
 | 操作 | 实测 | 原因与修复位置 |
 | --- | --- | --- |
@@ -322,7 +322,7 @@ struct PropertySlot {
 
 沿用 [blend_control](../../crates/zipzi-core/src/function/controls.rs#L501) 的浮点计算顺序、非有限检查和每次写后的域处理。来源或权重未激活时跳过该应用，w 为 0 时保留 b。函数参数、应用权重、Grid 样本权重和宿主淡化分别记录，避免重复乘算。
 
-**验收样例 B**　打开[二维权重表](../../fixtures/function_v4/grid-v53.zipzi)，Joy 和 EyeOpen 都为 1，AngleX、AngleY 在中心。属性检查器应能展开以下计算。
+**验收样例 B**　打开[二维权重表](../../fixtures/function/scalar/grid-v53.zipzi)，Joy 和 EyeOpen 都为 1，AngleX、AngleY 在中心。属性检查器应能展开以下计算。
 
 ```text
 EyeOpen                                         0.92
@@ -468,14 +468,14 @@ Happy（本次激活经过的秒数 t）
 
 ### 5.0　修复实例查询和来源追踪
 
-1. **冻结对照。** 用 [Slider](../../fixtures/function_v4/slider-v53.zipzi) 固定归档中的定义、两个 Motion 实例及驱动。用 SDK 建立 0.4 秒的 Constant 调用，记录查询、采样及实际追踪的矛盾。保留“有参数输入”和“没有参数输入”两条路径。
+1. **冻结对照。** 用 [Slider](../../fixtures/function/scalar/slider-v53.zipzi) 固定归档中的定义、两个 Motion 实例及驱动。用 SDK 建立 0.4 秒的 Constant 调用，记录查询、采样及实际追踪的矛盾。保留“有参数输入”和“没有参数输入”两条路径。
 2. **按身份拆分查询。** 改 [Runtime 查询](../../crates/zipzi-runtime/src/query/functions.rs)和 [来源索引](../../crates/zipzi-core/src/function/program/sources.rs)。覆盖无实例的库函数、定义与实例 ID 不同、多次引用、同名局部 Call 及多个通道。已有宿主不允许的多实例布局只做内存查询测试。
 3. **在读取处观测。** 给骨架求解的读值过程增加可选观测，连到 FunctionTrace 和结果检查器。保留原有 SliderStep、写入次序和子步信息。记录函数、动画、Setup 和前序写入的关系。
-4. **验证过期结果。** 查询 Draft，取消后与正式文档对比。连续请求不同帧并交换回调顺序，使用[已有结果预览测试](../../crates/zipzi-editor-core/tests/cases/function_v3.rs)确保旧响应不能覆盖新帧。
+4. **验证过期结果。** 查询 Draft，取消后与正式文档对比。连续请求不同帧并交换回调顺序，使用[已有结果预览测试](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)确保旧响应不能覆盖新帧。
 
-**完成条件**　两个 Clock 可分别查询。0.4 秒常量来源正确归类且被使用。用 [Slider 优先级测试](../../crates/zipzi-sdk/tests/function_v2.rs#L1145)核对 0.5 秒对应 X = 15、轨道 0.75 秒对应 X = 17.5、解除后 X = 10。打开和关闭追踪的姿势、事件及物理步数一致。此阶段没有原生文件变更。
+**完成条件**　两个 Clock 可分别查询。0.4 秒常量来源正确归类且被使用。用 [Slider 优先级测试](../../crates/zipzi-sdk/tests/function_timeline.rs#L1145)核对 0.5 秒对应 X = 15、轨道 0.75 秒对应 X = 17.5、解除后 X = 10。打开和关闭追踪的姿势、事件及物理步数一致。此阶段没有原生文件变更。
 
-**5.0 实施记录**　实例驱动和应用由 `FunctionInstance` 或 `FunctionInstances` 查询，调用位置使用 `FunctionLocations` 分页。通过 `FunctionCallAddress` 区分定义内的局部调用和实例路径。Python 客户端可检查 `function_inspection_v5`，见[查询用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses)。骨架追踪中的 `candidates` 记录候选值，`reads` 记录求解位置和实际通道，`constraint_decisions` 关联本帧参与情况。弹簧积分读数保留在 `simulation` 中，姿势求解保留在 `rig` 中。沿用 v3、v4 的 Slider 样例，未新增原生字段。回归入口为 [SDK 的 constraint_input 用例](../../crates/zipzi-sdk/tests/function_v2.rs)、[Local 与 Connected 的 test_function_v5 用例](../../crates/zipzi-python/tests/test_kernel.py)和[编辑器乱序回调](../../crates/zipzi-editor-core/tests/cases/function_v3.rs)。
+**5.0 实施记录**　实例驱动和应用由 `FunctionInstance` 或 `FunctionInstances` 查询，调用位置使用 `FunctionLocations` 分页。通过 `FunctionCallAddress` 区分定义内的局部调用和实例路径。Python 客户端可检查 `function_inspection`，见[查询用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses)。骨架追踪中的 `candidates` 记录候选值，`reads` 记录求解位置和实际通道，`constraint_decisions` 关联本帧参与情况。弹簧积分读数保留在 `simulation` 中，姿势求解保留在 `rig` 中。沿用 v3、v4 的 Slider 样例，未新增原生字段。回归入口为 [SDK 的 constraint_input 用例](../../crates/zipzi-sdk/tests/function_timeline.rs)、[Local 与 Connected 的 test_function_v5 用例](../../crates/zipzi-python/tests/test_kernel.py)和[编辑器乱序回调](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)。
 
 ### 5.1　增加传值端口和按输出求值
 
@@ -497,7 +497,7 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 A 通过。仅提取产生一个调用的子函数，包含上游产生两个调用的子函数。两种结果保留原角色应用和上游共享。对比提取前后的输出、错误归因和下游状态。形成可供作者独立试用的第一份构建。
 
-**5.2 实施记录**　工作台插入、纯标量复用与 SDK 样例用 `AddCall` 显式传入实参。插入动作、映射动作、采用库预设或同步新增旋转目标时另发 `ApplyPreset`。动作写入明确指定来源实例，映射按应用 ID 选择。连接视图的多选和单行提取共用 [ExtractPure](../../crates/zipzi-core/src/state/function_data/edit/extract.rs)，选择范围显式传入，预览显示移动调用、输入、转发端口和前后试算结果。单个公开出口在子函数中使用 `result`，外部 ID 不变。见[样例和复现步骤](../../fixtures/function_v5/README.md)、[Python 调用方法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#extract-and-reuse-a-function)。
+**5.2 实施记录**　工作台插入、纯标量复用与 SDK 样例用 `AddCall` 显式传入实参。插入动作、映射动作、采用库预设或同步新增旋转目标时另发 `ApplyPreset`。动作写入明确指定来源实例，映射按应用 ID 选择。连接视图的多选和单行提取共用 [ExtractPure](../../crates/zipzi-core/src/state/function_data/edit/extract.rs)，选择范围显式传入，预览显示移动调用、输入、转发端口和前后试算结果。单个公开出口在子函数中使用 `result`，外部 ID 不变。见[样例和复现步骤](../../fixtures/function/properties/README.md)、[Python 调用方法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#extract-and-reuse-a-function)。
 
 ### 5.3　统一从属性选择来源
 
@@ -519,7 +519,7 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 B、C 通过。Periodic 取周期 4 秒、中心 0.5、振幅 0.25、相位 0，在 0 / 1 / 2 / 3 / 4 秒得到 0.5 / 0.75 / 0.5 / 0.25 / 0.5。关闭交互呼吸不应关掉由显式时间驱动的普通函数。旧呼吸预设和种子眨眼回放保持一致。
 
-**5.4 实施记录**　局部旋转应用的可选 `rotation_weight` 接受 Weight 常量或同层输出。在骨骼检查器可按应用选择来源和权重。[联动阶段计数测试](../../crates/zipzi-core/src/function/program_tests/scalar_ops.rs)验证骨骼读取复用已计算的端口。[双目标工程](../../fixtures/function_v5/README.md)覆盖两种应用的独立编辑与追踪。Periodic 复用 BreathDef，显式接入 time，保持宿主时钟独立。
+**5.4 实施记录**　局部旋转应用的可选 `rotation_weight` 接受 Weight 常量或同层输出。在骨骼检查器可按应用选择来源和权重。[联动阶段计数测试](../../crates/zipzi-core/src/function/program_tests/scalar_ops.rs)验证骨骼读取复用已计算的端口。[双目标工程](../../fixtures/function/properties/README.md)覆盖两种应用的独立编辑与追踪。Periodic 复用 BreathDef，显式接入 time，保持宿主时钟独立。
 
 ### 5.5　由表情使用库函数
 
@@ -530,7 +530,7 @@ Happy（本次激活经过的秒数 t）
 
 **完成条件**　样例 D 通过。两个表情引用同一份定义时，改共享键同时影响两者。改一个表情的实参只影响该处。删除仍被引用的函数被拒绝。保存重开后条目、路径、首条匹配、淡化和来源追踪都可复查。
 
-**5.5 实施记录**　[表情根](../../crates/zipzi-core/src/state/expression_source/links.rs)按条目 ID 解析输出，保留断开时恢复的本地常量或曲线。库定义只保存一次。[表情面板](../../crates/zipzi-editor/src/panels/timeline/expressions/links.rs)可选择参数、常量、经过时间或线性力度曲线并分配多个条目，完整曲线可通过 [SDK](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#use-a-function-in-an-expression) 传入。[Happy 工程](../../fixtures/function_v5/README.md)与[回放测试](../../crates/zipzi-animation/tests/motion_preview/expression_schedules.rs)覆盖独立预览、同帧重复激活、回拖和来源追踪。
+**5.5 实施记录**　[表情根](../../crates/zipzi-core/src/state/expression_source/links.rs)按条目 ID 解析输出，保留断开时恢复的本地常量或曲线。库定义只保存一次。[表情面板](../../crates/zipzi-editor/src/panels/timeline/expressions/links.rs)可选择参数、常量、经过时间或线性力度曲线并分配多个条目，完整曲线可通过 [SDK](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#use-a-function-in-an-expression) 传入。[Happy 工程](../../fixtures/function/properties/README.md)与[回放测试](../../crates/zipzi-animation/tests/motion_preview/expression_schedules.rs)覆盖独立预览、同帧重复激活、回拖和来源追踪。
 
 ### 5.6　骨架求解位置的函数调用
 
@@ -543,13 +543,13 @@ Happy（本次激活经过的秒数 t）
 
 **5.6 实施记录**　[约束列表](../../crates/zipzi-editor/src/authoring/constraints/function.rs)按库定义提供可输出角度的函数。选择插入位置、局部角度来源、参数或常量，并为每个输出选择骨骼和权重。默认读取当前位置，也可指定必须在前的步骤。属性面板能重新绑定。把 LookAt 拖到 IK 前可预览，释放后只产生一条历史，取消不会写入。查看结果时，来源行显示当时的输入、求解序号、权重和角度，跳到约束后可返回原播放位置。
 
-[编译和求解](../../crates/zipzi-core/src/skeleton/constraints/function.rs)以骨骼所属 Part 为边界。每步先读取全部输入，筛掉不活动的依赖，再计算所有可用输出，检查合成结果后一次写入并更新世界矩阵。应用权重为 0 到 1 的常量。允许同一步读取并写入同一根骨骼，重复写同一通道会被拒绝。库调用只接受纯标量子图。原生 v53 用一个阶段绑定保存调用，普通函数库保留一份定义。Spine 和扁平导出拒绝丢失此步骤。参见 [LookAt 工程](../../fixtures/function_v5/look-at-v53.zipzi)、[Python 用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#run-a-library-function-after-ik)、[SDK 验收](../../crates/zipzi-sdk/tests/function_v4.rs)和[编辑器测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)。
+[编译和求解](../../crates/zipzi-core/src/skeleton/constraints/function.rs)以骨骼所属 Part 为边界。每步先读取全部输入，筛掉不活动的依赖，再计算所有可用输出，检查合成结果后一次写入并更新世界矩阵。应用权重为 0 到 1 的常量。允许同一步读取并写入同一根骨骼，重复写同一通道会被拒绝。库调用只接受纯标量子图。原生 v53 用一个阶段绑定保存调用，普通函数库保留一份定义。Spine 和扁平导出拒绝丢失此步骤。参见 [LookAt 工程](../../fixtures/function/properties/look-at-v53.zipzi)、[Python 用法](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#run-a-library-function-after-ik)、[SDK 验收](../../crates/zipzi-sdk/tests/function_properties.rs)和[编辑器测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)。
 
 ## 回归与发布
 
 ### 交付证据
 
-复用 [v4 三份工程](../../fixtures/function_v4/README.md)、[双束表情与物理](../../fixtures/function_v3/README.md)和 [Blink](../../fixtures/function_v2/README.md)。新增样例放在 `fixtures/function_v5/`，由 SDK 命令从固定输入生成，随各阶段提交生成步骤、预期输出、文件校验值和对应测试。保留基线样例原件。
+复用 [v4 三份工程](../../fixtures/function/scalar/README.md)、[双束表情与物理](../../fixtures/function/playback/README.md)和 [Blink](../../fixtures/function/calls/README.md)。新增样例放在 `fixtures/function/properties/`，由 SDK 命令从固定输入生成，随各阶段提交生成步骤、预期输出、文件校验值和对应测试。保留基线样例原件。
 
 | 证据 | 每次检查什么 | 阻止交付的情况 |
 | --- | --- | --- |
@@ -569,13 +569,13 @@ Happy（本次激活经过的秒数 t）
 ```sh
 # 5.0–5.2  查询、执行要求、提取、属性驱动基线
 cargo test --locked -p zipzi-core --lib function::program_tests::
-cargo test --locked -p zipzi-sdk --test authoring -- project_io::function_v4:: project_io::function_v2::constraint_input
-./tools/test-editor.sh fast function_v3::
+cargo test --locked -p zipzi-sdk --test authoring -- project_io::function_properties:: project_io::function_timeline::constraint_input
+./tools/test-editor.sh fast function_playback::
 
 # 5.3–5.4  调用、角色联动、格点和编辑入口
 cargo test --locked -p zipzi-project --test function_native -- calls:: controls::
 cargo test --locked -p zipzi-core --lib evaluation::selection::
-./tools/test-editor.sh fast function_v2::
+./tools/test-editor.sh fast function_timeline::
 ./tools/test-editor.sh ui headless_tests::ui_performance::function::
 
 # 5.5–5.6  表情、阶段注册、骨架与 Slider
@@ -587,11 +587,11 @@ cargo test --locked -p zipzi-spine --test slider
 
 cargo test --locked -p zipzi-sdk --test authoring ordered_look_at
 ./tools/test-editor.sh ui constraint_workflow::
-./tools/test-editor.sh fast function_v3::
+./tools/test-editor.sh fast function_playback::
 
 # 触及文件边界时，补充历史工程与 Function 工程往返
 cargo test --locked -p zipzi-project --test native_compatibility
-cargo test --locked -p zipzi-project --test function_v1 --test function_v3 --test function_v4
+cargo test --locked -p zipzi-project --test function_bindings --test function_playback --test function_properties
 cargo test --locked -p zipzi-project --test function_native frozen_projects_keep_graph_resources_and_order_through_two_saves
 
 # 触及契约与生成客户端时

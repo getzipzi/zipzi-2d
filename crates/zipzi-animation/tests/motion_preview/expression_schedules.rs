@@ -171,7 +171,7 @@ fn immediate_expression_transitions_replace_the_queue_and_invalidate_cached_fade
 #[test]
 fn shared_expression_call_samples_pre_queue_inputs_and_each_activation_clock() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v5/happy-v53.zipzi");
+        .join("../../fixtures/function/properties/happy-v53.zipzi");
     let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
         .load(&path, || true)
         .unwrap();
@@ -241,7 +241,7 @@ fn shared_expression_call_samples_pre_queue_inputs_and_each_activation_clock() {
 fn linked_expression_failure_preserves_frame_queue_and_motion_history() {
     use zipzi_core::function::{FunctionEdit::*, *};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v5/happy-v53.zipzi");
+        .join("../../fixtures/function/properties/happy-v53.zipzi");
     let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
         .load(&path, || true)
         .unwrap();

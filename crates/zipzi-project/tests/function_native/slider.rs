@@ -166,7 +166,7 @@ fn diamond_binary() {
 
 #[test]
 fn manual_time_roundtrips_and_rejects_duplicate_writers() {
-    let bytes = include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi");
+    let bytes = include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi");
     let doc = load_native_with_resources(bytes).unwrap();
     assert_eq!(doc.document_version, CURRENT_DOCUMENT_VERSION);
     verify_function_archive(&doc.document, &doc.resources);

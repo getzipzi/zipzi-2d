@@ -2112,7 +2112,7 @@ fn ordered_function_insertion_commits_one_undo_and_reorder_previews_the_call(
     let path = dir.path().join("ordered.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v5/look-at-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();

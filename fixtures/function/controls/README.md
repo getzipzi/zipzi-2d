@@ -1,6 +1,6 @@
-# Function v2.5 · Joy 驱动小猫
+# Joy 驱动小猫
 
-[joy-v53.zipzi](joy-v53.zipzi) 从 [blink-v53.zipzi](../function_v2/blink-v53.zipzi) 的副本制作，保留 Happy、Idle 和共用的 Blink。新增 Joy 输入和两个具名组合函数。先保存读取 Smile 的调用，再保存写入 Smile 的调用，用来检查依赖顺序。
+[joy-v53.zipzi](joy-v53.zipzi) 从 [blink-v53.zipzi](../calls/blink-v53.zipzi) 的副本制作，保留 Happy、Idle 和共用的 Blink。新增 Joy 输入和两个具名组合函数。先保存读取 Smile 的调用，再保存写入 Smile 的调用，用来检查依赖顺序。
 
 ## 在建模里试用
 
@@ -24,10 +24,10 @@
 
 ```sh
 work=$(mktemp -d)
-cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v2_5/joy-v53.zipzi "$work/edited.zipzi" edit-joy
+cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function/controls/joy-v53.zipzi "$work/edited.zipzi" edit-joy
 cargo run --locked -p zipzi-sdk --example function_roundtrip -- "$work/edited.zipzi" "$work/reopened.zipzi"
 ```
 
 两次都应读到 Smile 0.4 和 EyeOpen 0.8。交叉验证还使用过单独保留的 Rust 示例构建和重新编译的本地 Python SDK。前者将源键改为 0.4，后者验证结果再改回 0.8，撤销、重做、另存。前者重新读取后，EyeOpen 为 0.6，Happy 和 Idle 保留原有 Blink 采样。
 
-[原生工程测试](../../crates/zipzi-project/tests/function_native/controls.rs)还检查第七个网格、局部传值、同一调用的骨骼输出、循环、权重、首键、Repeat 和两次重开。[SDK 测试](../../crates/zipzi-python/tests/test_kernel.py)用 `QueryFunctionControls` 与纯采样对照。[原生窗口测试](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)捕获 Joy 两端的实际画布。
+[原生工程测试](../../../crates/zipzi-project/tests/function_native/controls.rs)还检查第七个网格、局部传值、同一调用的骨骼输出、循环、权重、首键、Repeat 和两次重开。[SDK 测试](../../../crates/zipzi-python/tests/test_kernel.py)用 `QueryFunctionControls` 与纯采样对照。[原生窗口测试](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)捕获 Joy 两端的实际画布。

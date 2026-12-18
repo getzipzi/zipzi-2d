@@ -54,7 +54,7 @@ for motion in summary.motions:
         if track.kind == v.MotionTrackKind.ATTACHMENT:
             slot = model.slots.by_id(track.target_id)
             print(slot.name, slot.options(), tuple(slot.placeholders))
-    if "function_inspection_v5" in summary.capabilities:
+    if "function_inspection" in summary.capabilities:
         print([(call.path, call.definition) for call in motion.calls])
 ```
 
@@ -335,7 +335,7 @@ exist. Build an equivalent [small character](functions.md) first. Use
 
 ### Pass a scalar without an axis
 
-Check for `function_values_v5` in `runtime.capabilities()`. Use a value port for
+Check for `function_values` in `runtime.capabilities()`. Use a value port for
 an intermediate quantity whose unit matters but which has no sampling range.
 
 ```python
@@ -419,7 +419,7 @@ effect on this operation.
 
 ### Run a library function after IK
 
-Check for `function_solver_v5`. In the LookAt fixture, read the current
+Check for `function_solver`. In the LookAt fixture, read the current
 local Head rotation at the call's position in the rig's constraint order.
 The library owns the math. Each step owns its input sources, output bones
 and weights. Every bone in a step must belong to the same Part.
@@ -450,7 +450,7 @@ motion playback or event dispatch inside the call.
 
 ### Connect a property
 
-Check for `function_properties_v5` in the runtime capabilities. Resolve the
+Check for `function_properties` in the runtime capabilities. Resolve the
 address against the session or draft you intend to edit. For a manual Slider
 identified by `slider`, inspect the unit, current output and disconnection
 policy before creating a constant in seconds.
@@ -477,7 +477,7 @@ to convert units. A rejected direct connection never inserts a mapping.
 
 ### Inspect a function and its uses
 
-Check for `function_inspection_v5` in `runtime.capabilities()`. Read the same
+Check for `function_inspection` in `runtime.capabilities()`. Read the same
 source on every page. Use `draft.query` while editing a candidate.
 
 <!-- example: function-inventory -->

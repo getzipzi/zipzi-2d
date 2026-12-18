@@ -1,6 +1,6 @@
 # 计划索引
 
-- **Parameter 与 Motion 的属性行和独立打键**（待评审）。逐项对照两页的属性支持，区分已有曲线、整组形态和缺失的写入目标。说明如何统一添加与打键、补齐底层能力及迁移参数面板工具栏。[属性对照](editor-parameter-keyforms.md#属性支持对照) · [计划代号清理与 v53 兼容边界](editor-parameter-keyforms.md#命名与工程版本) · [实施方案与验收](editor-parameter-keyforms.md#实施顺序)
+- **Parameter 与 Motion 的属性行和独立打键**（实施中）。逐项对照两页的属性支持，区分已有曲线、整组形态和缺失的写入目标。说明如何统一添加与打键、补齐底层能力及迁移参数面板工具栏。[属性对照](editor-parameter-keyforms.md#属性支持对照) · [计划代号清理与 v53 兼容边界](editor-parameter-keyforms.md#命名与工程版本) · [实施方案与验收](editor-parameter-keyforms.md#实施顺序)
 - **帧动画与 Function 属性驱动**（实施中）。先补齐序列帧创作，再让参数直接控制换帧和 Slot 选择，最后支持不依赖 Slot 的普通 Mesh。[求值规则、交付顺序与验收](function-frame-animation.md)
 - **Python SDK 动画创作与随包文档**（API v1 已定稿，待实现）。规定模型发现、Function 接线、动作复用、按键 ID 修改和同源预览，区分 Python 基础接口与 Runtime 选择、追踪能力。[调用示例、实测与验收](python-sdk-animation-authoring.md)
 - **Function Grid 统一**（已实施）。七类 Grid 共用容器、寻址、结构编辑和 v53 表结构，保留各自的采样精度与载荷规则。[方案与验收](function-grid.md)

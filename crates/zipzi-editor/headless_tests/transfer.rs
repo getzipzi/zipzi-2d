@@ -447,18 +447,18 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
     check_function_upgrade(
         cx,
         48,
-        include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi"),
+        include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi"),
     );
 }
 
 #[gpui_kit::test]
 fn function_fixtures_open_without_an_upgrade_prompt(cx: &mut TestAppContext) {
     for bytes in [
-        include_bytes!("../../../fixtures/function_v2/shared-v53.zipzi").as_slice(),
-        include_bytes!("../../../fixtures/function_v2/blink-v53.zipzi"),
-        include_bytes!("../../../fixtures/function_v2_5/joy-v53.zipzi"),
-        include_bytes!("../../../fixtures/function_v3/strands-v53.zipzi"),
-        include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/calls/shared-v53.zipzi").as_slice(),
+        include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/controls/joy-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/playback/strands-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi"),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("current.zipzi");

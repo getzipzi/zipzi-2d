@@ -18,12 +18,12 @@ mod commands;
 mod document;
 #[path = "cases/editor.rs"]
 mod editor;
-#[path = "cases/function_v1.rs"]
-mod function_v1;
-#[path = "cases/function_v2.rs"]
-mod function_v2;
-#[path = "cases/function_v3.rs"]
-mod function_v3;
+#[path = "cases/function_bindings.rs"]
+mod function_bindings;
+#[path = "cases/function_playback.rs"]
+mod function_playback;
+#[path = "cases/function_timeline.rs"]
+mod function_timeline;
 #[path = "cases/keyboard.rs"]
 mod keyboard;
 #[path = "cases/locks.rs"]

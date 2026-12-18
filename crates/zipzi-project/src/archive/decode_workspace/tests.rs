@@ -181,7 +181,7 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
 fn shared_stages_fit_the_decode_and_freeze_budgets() {
     use std::io::{Cursor, Read};
 
-    let fixture = include_bytes!("../../../../../fixtures/function_v3/strands-v53.zipzi");
+    let fixture = include_bytes!("../../../../../fixtures/function/playback/strands-v53.zipzi");
     let mut zip = zip::ZipArchive::new(Cursor::new(fixture)).unwrap();
     let mut bytes = Vec::new();
     zip.by_name("project.json")

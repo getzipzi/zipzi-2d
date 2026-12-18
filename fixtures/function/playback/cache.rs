@@ -6,8 +6,8 @@ pub const DOC: &str = "00000000-0000-4000-8000-000000000d01";
 pub const PARAM: &str = "00000000-0000-4000-8000-000000000d02";
 pub const MOTION: &str = "00000000-0000-4000-8000-000000000d03";
 
-pub const THIRTY_PHYSICS3: &str = include_str!("../animation_cpu/thirty.physics3.json");
-pub const MINIMAL_POSE3: &str = include_str!("../animation_cpu/minimal.pose3.json");
+pub const THIRTY_PHYSICS3: &str = include_str!("../../animation_cpu/thirty.physics3.json");
+pub const MINIMAL_POSE3: &str = include_str!("../../animation_cpu/minimal.pose3.json");
 
 pub fn document() -> DocumentState {
     let document =

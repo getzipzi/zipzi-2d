@@ -3,8 +3,8 @@
 Local or Connected, CPU. These examples use the client with `zipzi.animation`
 (check `hasattr(zipzi.Session, "model")`). For direct commands see
 [native wiring](#native-wiring). Run the fragments in order with a new empty
-`session`. They publish an unsaved test rig. Check for `function_values_v5`,
-`function_rotation_v5` and `function_inspection_v5`. The rig uses an unmapped
+`session`. They publish an unsaved test rig. Check for `function_values`,
+`function_rotation` and `function_inspection`. The rig uses an unmapped
 eye slot so you can see the distinction between a selection and a mesh.
 [Add artwork and skins](rig.md) for a visible blink.
 For a blink that swaps images on a single mesh, follow

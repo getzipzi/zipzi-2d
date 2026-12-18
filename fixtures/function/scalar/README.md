@@ -1,10 +1,10 @@
-# Function v4 projects
+# Scalar function projects
 
 All three fixtures use document v53. Open them with the current build.
 
 ## Smile
 
-[smile-v53.zipzi](smile-v53.zipzi) extends the [Joy project](../function_v3/joy-v53.zipzi)
+[smile-v53.zipzi](smile-v53.zipzi) extends the [Joy project](../playback/joy-v53.zipzi)
 with one new Cheek parameter and a dual-output SmileResponse call. The eye
 application keeps its ID and position. With Joy at 1, EyeOpen at 0.5 and
 strength at 0.5, both EyeOpen and Cheek resolve to 0.4 before physics.
@@ -15,7 +15,7 @@ round-trip. Regeneration can assign different archive metadata or object IDs.
 
 ## Round-trip check
 
-Build [function_roundtrip](../../crates/zipzi-sdk/examples/function_roundtrip.rs)
+Build [function_roundtrip](../../../crates/zipzi-sdk/examples/function_roundtrip.rs)
 and use new paths. Each operation reopens its output and compares graph and
 host data. All steps read and write v53.
 
@@ -23,14 +23,14 @@ host data. All steps read and write v53.
 work=$(mktemp -d)
 cargo build --locked -p zipzi-sdk --example function_roundtrip
 tool=target/debug/examples/function_roundtrip
-"$tool" fixtures/function_v3/joy-v53.zipzi "$work/smile.zipzi" smile
+"$tool" fixtures/function/playback/joy-v53.zipzi "$work/smile.zipzi" smile
 "$tool" "$work/smile.zipzi" "$work/edited.zipzi" edit-narrow
 "$tool" "$work/edited.zipzi" "$work/dynamic.zipzi" dynamic
 ```
 
 The example uses an EyeOpen base value of 1. At Joy 1 the expected values
 are 0.8, 0.7 and 0.4. Both outputs keep the same caller. The
-[SDK tests](../../crates/zipzi-sdk/tests/function_v4.rs) also exercise the
+[SDK tests](../../../crates/zipzi-sdk/tests/function_properties.rs) also exercise the
 unmodified curve, the original particle trajectory, signature edits,
 dormant callers and Undo.
 

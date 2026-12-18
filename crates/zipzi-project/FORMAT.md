@@ -27,7 +27,7 @@ a historical file leaves it unchanged and allows immediate editing. Save
 and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
-Function v1 through v5 share one native format. The [v53 codec](src/codec/functions.rs)
+All Function data uses the same native document layout. The [v53 codec](src/codec/functions.rs)
 reads the complete layout, including the required `function_catalog` and
 stage registrations. Intermediate development layouts have no reader.
 The legacy reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)

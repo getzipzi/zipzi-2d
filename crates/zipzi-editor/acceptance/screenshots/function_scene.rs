@@ -7,7 +7,7 @@ use zipzi_editor_core::{
 
 pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v2/blink-v53.zipzi");
+        .join("../../fixtures/function/calls/blink-v53.zipzi");
     let document = Document::open(&file)?;
     let eye_id = document.skeletal_document().parameter_order()[0].clone();
     let eye = TimelineChannelId::Parameter(eye_id.clone());
@@ -221,7 +221,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         );
     })?;
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v2_5/joy-v53.zipzi");
+        .join("../../fixtures/function/controls/joy-v53.zipzi");
     let document = Document::open(&file)?;
     let joy = document.skeletal_document().parameter_order()[2].clone();
     h.cx.update_window(h.window, |_, w, cx| {

@@ -7,7 +7,7 @@ use zipzi_animation::MotionPreview;
 use zipzi_core::{document::ExpressionBlend, function::*, state::DocumentState};
 use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
 
-const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v53.zipzi");
+const JOY: &[u8] = include_bytes!("../../../fixtures/function/playback/joy-v53.zipzi");
 
 fn reference(doc: &DocumentState, strength: f32) -> DocumentState {
     prepare(doc, |b| {
@@ -67,7 +67,7 @@ use support::{
 
 #[test]
 fn legacy_files_accept_new_edits_in_memory_but_not_new_fields_on_disk() {
-    let seed = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    let seed = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
     let source = load_native_with_resources(seed).unwrap();
     assert_eq!(source.document_version, 48);
     let mut prefs = source.document.editor_state().clone();
@@ -160,7 +160,7 @@ fn intermediate_headers_cannot_open_a_function_graph() {
 fn flat_exports_report_both_lerp_paths_before_writing() {
     use zipzi_project::{TransferFormat, TransferSnapshot};
     let loaded = load_native_with_resources(include_bytes!(
-        "../../../fixtures/function_v4/smile-v53.zipzi"
+        "../../../fixtures/function/scalar/smile-v53.zipzi"
     ))
     .unwrap();
     let doc = &loaded.document;
@@ -224,7 +224,7 @@ fn flat_exports_report_both_lerp_paths_before_writing() {
 
 #[test]
 fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
-    let bytes = include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi");
     let loaded = load_native_with_resources(bytes).unwrap();
     assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
     support::verify_function_archive(&loaded.document, &loaded.resources);
@@ -241,7 +241,7 @@ fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
         }
         assert!(load_native(&replace_project_json(bytes, &damaged)).is_err());
     }
-    let seed = include_bytes!("../../../fixtures/function_v3/strands-v53.zipzi");
+    let seed = include_bytes!("../../../fixtures/function/playback/strands-v53.zipzi");
     let mut dormant = project_json(seed);
     dormant["document"]["function_graph"]["functions"]["unused"] =
         original["document"]["function_graph"]["functions"]["eye-weight"].clone();

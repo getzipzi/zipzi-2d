@@ -3,7 +3,7 @@ use super::*;
 use zipzi_animation::{MotionEditingPreview, MotionPreview};
 use zipzi_core::{document::ExpressionBlend as Blend, function::*, DrawableFrame, PreviewValues};
 
-const CAT: &[u8] = include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi");
+const CAT: &[u8] = include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi");
 const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
 const BLINK: &str = "54000000-0000-4000-8000-000000000003";
 fn scalar(call: &str, axis: &str, unit: Unit, coordinate: f32, value: f32) -> FunctionEdit {
@@ -248,7 +248,7 @@ fn ordered_mixes_dynamic_weight_no_feedback_or_double_application() {
     assert_eq!(frame(&doc, values).parameters[0].value, 0.2);
 }
 
-const JOY: &[u8] = include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi");
+const JOY: &[u8] = include_bytes!("../../../../fixtures/function/controls/joy-v53.zipzi");
 const JOY_ID: &str = "55000000-0000-4000-8000-000000000001";
 
 #[test]

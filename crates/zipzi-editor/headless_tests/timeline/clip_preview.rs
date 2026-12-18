@@ -94,7 +94,7 @@ fn clip_preview_blink_call_matches_sdk_at_the_same_local_frame(cx: &mut TestAppC
     let path = dir.path().join("blink.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();

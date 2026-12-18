@@ -115,7 +115,7 @@ fn hair() -> (DocumentState, ResourceView) {
 
 fn joy() -> (DocumentState, ResourceView) {
     let loaded = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v2_5/joy-v53.zipzi"
+        "../../../../fixtures/function/controls/joy-v53.zipzi"
     ))
     .unwrap();
     let doc = prepare(&loaded.document, |b| {
@@ -151,7 +151,7 @@ fn slider() -> (DocumentState, ResourceView) {
     zipzi_spine::import_animation(
         &mut b,
         id(6).into(),
-        include_str!("../../../../fixtures/function_v3/slider.json"),
+        include_str!("../../../../fixtures/function/playback/slider.json"),
         &Default::default(),
     )
     .unwrap();

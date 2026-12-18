@@ -1,11 +1,11 @@
-# Function v3 · 播放对照与双束工程
+# 播放对照与双束工程
 
-所有工程使用统一的 Function v53 格式。前三份样例保留了 `6f1b74fd4` 时的播放对照，换用统一格式时未重新录制轨迹。播放时间表与文档分开保存，工程不含检查点或播放历史。
+所有工程使用统一的 工程格式 v53。前三份样例保留了 `6f1b74fd4` 时的播放对照，换用统一格式时未重新录制轨迹。播放时间表与文档分开保存，工程不含检查点或播放历史。
 
 ## 在编辑器中试用
 
 - [发梢](hair-v53.zipzi)　打开 Cache，暂停在第 0 帧，选 Add。进入结果预览，定位到第 30 帧，X 应为 0.7。回到第 0 帧的编辑模式，在函数编辑器总览把 Add 行改成 0.4，结果预览第 30 帧的 X 变为 0.9，发梢随之偏移。退出预览后撤销，再看同一帧。重做后进入建模，在物理面板禁用 Probe，另存并重开。检查 Add、动作键和组开关。
-- [Joy](joy-v53.zipzi)　沿用[联动小猫](../function_v2_5/README.md)的逆序应用。新增的 Probe 读 EyeOpen、写 ParamY。将 Joy 拉至 1，Smile 为 0.8，EyeOpen 为 0.6。EyeOpen 的输入改成 0.5 时结果为 0.3。
+- [Joy](joy-v53.zipzi)　沿用[联动小猫](../controls/README.md)的逆序应用。新增的 Probe 读 EyeOpen、写 ParamY。将 Joy 拉至 1，Smile 为 0.8，EyeOpen 为 0.6。EyeOpen 的输入改成 0.5 时结果为 0.3。
 - [串联 Slider](slider-v53.zipzi)　由 [Spine 输入](slider.json) 导入。在约束面板选 face，将时间从 0.5 改成 0.25，pose 接收到的新时间将 lid 的世界 X 从 15 改为 12.5。该样例只含骨架。
 
 ## 从发梢查看来源
@@ -41,15 +41,15 @@ for write in trace["contributions"]:
 从仓库根目录执行。第二条命令需要 macOS 和 Metal，真实窗口通过控件改值、撤销、重做、保存并重开临时副本。三张发梢截图依次对应编辑前、编辑后和撤销后。
 
 ```sh
-cargo test --locked -p zipzi-project --test function_v3 -- --nocapture --test-threads=1
-env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
-  ZIPZI_SCREENSHOT_DIR="$PWD/target/function-v3/shots" \
+cargo test --locked -p zipzi-project --test function_playback -- --nocapture --test-threads=1
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-playback \
+  ZIPZI_SCREENSHOT_DIR="$PWD/target/function-playback/shots" \
   cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 ```
 
-把第二条命令的 `ZIPZI_SCREENSHOT_SCENE` 分别改为 `function-v3-modeling` 和 `manual-mesh`，为每组指定不同的截图目录。前者在模型制作布局中打开动作面板并复查同一组操作。后者用[矩形样例](../../crates/zipzi-editor-core/tests/support/rectangle.rs)进入 Setup，插入和移动顶点、增删约束、撤销重做，最后保存并重开核对网格。对比 `manual-mesh-01-enter.png`、`manual-mesh-03-drag.png` 和 `manual-mesh-11-saved.png`。
+把第二条命令的 `ZIPZI_SCREENSHOT_SCENE` 分别改为 `function-playback-modeling` 和 `manual-mesh`，为每组指定不同的截图目录。前者在模型制作布局中打开动作面板并复查同一组操作。后者用[矩形样例](../../../crates/zipzi-editor-core/tests/support/rectangle.rs)进入 Setup，插入和移动顶点、增删约束、撤销重做，最后保存并重开核对网格。对比 `manual-mesh-01-enter.png`、`manual-mesh-03-drag.png` 和 `manual-mesh-11-saved.png`。
 
-[时间表](cache.rs)调度两次 Cache、两次 Add 和一次手动输入。[测试程序](../../crates/zipzi-project/tests/function_v3.rs)逐帧检查轨迹，再单独验证去掉每项的影响、回拖、冷启动和两次重开。
+[时间表](cache.rs)调度两次 Cache、两次 Add 和一次手动输入。[测试程序](../../../crates/zipzi-project/tests/function_playback.rs)逐帧检查轨迹，再单独验证去掉每项的影响、回拖、冷启动和两次重开。
 
 | 数据 | 时间和列顺序 |
 | --- | --- |
@@ -59,9 +59,9 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
 
 基线机为 Apple Silicon。debug 下独立连续运行 9 次的中位数约为首帧 139 µs、随后 60 帧 1.09 ms、冷跳 3.37 秒 1.75 ms、回拖再跳 266 µs。默认预算保留 3 个检查点，估算 41,602 字节，无淘汰，最后重放 23 步。耗时用于同机对比。测试不以墙钟设阈值。
 
-阶段 8 同机独立运行 `cargo test --locked -p zipzi-project --test function_v3 playback_costs -- --nocapture`，中位数依次约为 99 µs、893 µs、1.48 ms、217 µs。保留的 3 个检查点共 41,914 字节，增加 312 字节，包含调用计数等回放状态。无淘汰，仍只重放 23 步。
+阶段 8 同机独立运行 `cargo test --locked -p zipzi-project --test function_playback playback_costs -- --nocapture`，中位数依次约为 99 µs、893 µs、1.48 ms、217 µs。保留的 3 个检查点共 41,914 字节，增加 312 字节，包含调用计数等回放状态。无淘汰，仍只重放 23 步。
 
-[一次性录制器](../../crates/zipzi-project/tests/function_v3/record.rs)的 `record_function_fixtures` 默认忽略。显式录制时用 `ZIPZI_RECORD_FUNCTION` 指定尚不存在的目录。导入器会分配新 UUID，请保留已提交的工程与轨迹配对。
+[一次性录制器](../../../crates/zipzi-project/tests/function_playback/record.rs)的 `record_function_fixtures` 默认忽略。显式录制时用 `ZIPZI_RECORD_FUNCTION` 指定尚不存在的目录。导入器会分配新 UUID，请保留已提交的工程与轨迹配对。
 
 ## 双束工程与往返验证
 
@@ -69,7 +69,7 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
 
 - 建模时打开物理，选 Right。属性面板列出共用设置的组和锁定状态。改第二个节点的移动性，两边同步更新。选“仅此处独立”后可以单独改右束。在输入和节点数量一致的组上，可选用另一组的设置。
 - 打开 Cache，选中 Add，在暂停的第 0 帧点表情行的 ƒ(t)。输入 `0.5=0.3 2=0.8`。第一个数字是激活后的秒数。行内数值控制第 0 秒，清空后续键可恢复常量。直接采样将 `time` 传给表情根，队列在播放时负责淡化。
-- Python 的 `CommandFunction` 接受 `FunctionEditSharePhysics`、`FunctionEditIndependentPhysics` 和 `FunctionEditExpressionCurve`。独立和属性变更可放入同一次操作，撤销一次即可恢复共享。[Local 和 Connected 的可运行例子](../../crates/zipzi-python/tests/test_kernel.py)见 `test_stage_shared_uses_and_activation_curve`。
+- Python 的 `CommandFunction` 接受 `FunctionEditSharePhysics`、`FunctionEditIndependentPhysics` 和 `FunctionEditExpressionCurve`。独立和属性变更可放入同一次操作，撤销一次即可恢复共享。[Local 和 Connected 的可运行例子](../../../crates/zipzi-python/tests/test_kernel.py)见 `test_stage_shared_uses_and_activation_curve`。
 - 同时复制多个物理组会保留所选组之间的共享。单独复制一组会得到独立配置。导出 physics3 前，在副本里独立各组。exp3 只能保存常量，动态贡献会阻止导出。
 
 用当前 SDK 从发梢工程创建双束，再编辑共享配置并重开。原件保持不变。
@@ -78,7 +78,7 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
 work=$(mktemp -d)
 cargo build --locked -p zipzi-sdk --example function_roundtrip
 tool=target/debug/examples/function_roundtrip
-"$tool" fixtures/function_v3/hair-v53.zipzi "$work/shared.zipzi" share
+"$tool" fixtures/function/playback/hair-v53.zipzi "$work/shared.zipzi" share
 "$tool" "$work/shared.zipzi" "$work/edited.zipzi" edit-shared
 "$tool" "$work/edited.zipzi" "$work/reopened.zipzi"
 ```
