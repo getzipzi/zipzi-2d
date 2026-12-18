@@ -327,7 +327,7 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
                 let owner = owner.clone();
                 menu = menu.item(
                     PopupMenuItem::new(label)
-                        .disabled(targets.is_empty())
+                        .disabled(targets.is_empty() || !state.editor.can_edit_tree_state())
                         .on_click(move |_, window, cx| {
                             execute(
                                 &owner,

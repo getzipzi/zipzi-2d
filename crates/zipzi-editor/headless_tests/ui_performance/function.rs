@@ -402,7 +402,7 @@ fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
+fn function_editor_tree_lock_disables_the_diamond_and_blocks_k(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
     std::fs::write(
@@ -414,8 +414,6 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
     doc.set_preview_parameter(Y, 15.).unwrap();
     doc.open_parameter_timeline(X).unwrap();
     let row = doc.parameter_timeline().unwrap().rows[0].clone();
-    doc.set_objects_locked(&[row.target], true).unwrap();
-    let history = doc.history_lengths();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
         w.activate_window();
@@ -426,6 +424,19 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{X}"), cx);
         w.render_frame(cx);
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::PartsTree, w, cx));
+        w.render_frame(cx);
+        let visible = format!("parts-vis-{}", row.target.id);
+        let lock = format!("parts-lock-{}", row.target.id);
+        w.click(visible, cx);
+        w.render_frame(cx);
+        assert!(!h.document(cx).object_state(&row.target).visible());
+        w.click(lock.clone(), cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).object_state(&row.target).locked());
+        let history = h.document(cx).history_lengths();
+        assert_eq!(history, (2, 0));
         assert!(!h.document(cx).parameter_timeline().unwrap().has_keyform(0));
         assert_eq!(
             w.find(format!("axis-key-{}", row.binding)).disabled(),
@@ -437,6 +448,12 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), history);
+        w.click(lock, cx);
+        w.render_frame(cx);
+        assert_ne!(
+            w.find(format!("axis-key-{}", row.binding)).disabled(),
+            Some(true)
+        );
     });
 }
 
@@ -477,6 +494,33 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     });
     cx.run_until_parked();
     h
+}
+
+#[gpui_kit::test]
+fn function_editor_tree_controls_follow_preview_mode(cx: &mut TestAppContext) {
+    use zipzi_editor_core::AnimationPreviewMode::{Editing, Result};
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::PartsTree, w, cx));
+        w.render_frame(cx);
+        let mesh = h.document(cx).skeletal_document().mesh_order()[0].clone();
+        for mode in [Editing, Result, Editing] {
+            h.view.update(cx, |v, cx| {
+                v.editor
+                    .set_animation_preview_mode(v.editor.active_id().unwrap(), mode)
+                    .unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            for column in ["vis", "lock"] {
+                assert_eq!(
+                    w.find(format!("parts-{column}-{mesh}")).disabled() == Some(true),
+                    mode == Result
+                );
+            }
+        }
+    });
 }
 
 #[gpui_kit::test]

@@ -446,6 +446,14 @@ impl Editor {
             command,
         )
     }
+    /// Tree flags belong to the editor, independent of the active function's keys.
+    pub fn can_edit_tree_state(&self) -> bool {
+        !matches!(
+            self.edit_target(),
+            crate::EditTarget::SetupWeights | crate::EditTarget::Unavailable
+        ) && !self.read_only_preview()
+    }
+
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
         let policy = command.policy();
@@ -506,9 +514,14 @@ impl Editor {
                 matches!(target, T::Setup | T::Character),
                 "Choose Setup or a character axis"
             );
+        } else if matches!(policy.effect, E::Locks | E::Visibility) {
+            ensure!(
+                self.can_edit_tree_state(),
+                "Exit preview or weight editing to change tree state"
+            );
         } else if matches!(
             policy.effect,
-            E::Authoring | E::Property { .. } | E::AppearancePreview | E::Locks | E::Visibility
+            E::Authoring | E::Property { .. } | E::AppearancePreview
         ) {
             ensure!(target == T::Setup, "Enter Setup to change base data");
         }
@@ -516,12 +529,7 @@ impl Editor {
             ensure!(
                 !matches!(
                     policy.effect,
-                    E::History
-                        | E::Authoring
-                        | E::Property { .. }
-                        | E::AppearancePreview
-                        | E::Locks
-                        | E::Visibility
+                    E::History | E::Authoring | E::Property { .. } | E::AppearancePreview
                 ),
                 "Exit read-only preview before editing"
             );

@@ -810,6 +810,7 @@ impl Render for HierarchyTreePanel {
             document: target,
             selections,
             disabled,
+            state_disabled: !owner.read(cx).editor.can_edit_tree_state(),
             filtered,
             query: self.view.filter.query(),
         };

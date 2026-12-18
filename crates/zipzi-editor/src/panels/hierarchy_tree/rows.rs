@@ -27,6 +27,7 @@ pub(super) struct TreeRows {
     pub(super) document: Option<DocumentId>,
     pub(super) selections: Vec<ObjectRef>,
     pub(super) disabled: bool,
+    pub(super) state_disabled: bool,
     pub(super) filtered: bool,
     pub(super) query: String,
 }
@@ -395,6 +396,7 @@ impl TreeRows {
                 },
             )
             .when_some(state_object.zip(target), |mut element, (object, target)| {
+                let disabled = disabled || self.state_disabled;
                 for column in [StateColumn::Visibility, StateColumn::Lock] {
                     let suffix = match column {
                         StateColumn::Visibility => "vis",

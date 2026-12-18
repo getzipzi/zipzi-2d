@@ -1128,6 +1128,56 @@ fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() ->
 }
 
 #[test]
+fn function_editor_tree_state_follows_history_without_changing_the_motion() -> anyhow::Result<()> {
+    let (doc, _dir) = open("blink")?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.skeletal_document().mesh_order()[0]);
+    let motions = doc.motion_resources();
+    let motion = |clip: &str| {
+        motions
+            .iter()
+            .find(|r| r.selection.clip_id == clip)
+            .unwrap()
+    };
+    assert!(!motion(HAPPY).referenced);
+    assert!(motion(BLINK).referenced);
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.select_motion(id, motion(HAPPY).selection.clone())?;
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+    editor.set_timeline_visible(TimelineId::new(), true);
+    editor.seek_timeline(id, 48. / 30.)?;
+    let hide = || EditorCommand::SetObjectsVisible {
+        objects: vec![mesh.clone()],
+        visible: false,
+    };
+    let lock = || EditorCommand::SetObjectsLocked {
+        objects: vec![mesh.clone()],
+        locked: true,
+    };
+    editor.execute(hide())?;
+    editor.execute(lock())?;
+    let state = editor.document().unwrap().object_state(&mesh);
+    assert!(!state.visible() && state.locked());
+    editor.execute(EditorCommand::Undo)?;
+    let state = editor.document().unwrap().object_state(&mesh);
+    assert!(!state.visible() && !state.locked());
+    editor.execute(EditorCommand::Undo)?;
+    assert!(editor.document().unwrap().object_state(&mesh).visible());
+    assert_eq!(editor.animation().unwrap().edit_time, 48. / 30.);
+    assert_eq!(editor.current_function_name().as_deref(), Some("Happy"));
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
+    assert!(editor.execute(lock()).is_err());
+    assert!(editor.execute(hide()).is_err());
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+    editor.enter_function(id, "blink")?;
+    editor.toggle_parent_preview(id)?;
+    assert!(editor.execute(hide()).is_err());
+    assert!(editor.execute(lock()).is_err());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 2));
+    Ok(())
+}
+
+#[test]
 fn function_editor_result_rejects_resource_edits_and_setup_is_explicit() -> anyhow::Result<()> {
     let (doc, _dir) = open_fixture("blink-v53")?;
     let mut editor = Editor::from_document(doc);
