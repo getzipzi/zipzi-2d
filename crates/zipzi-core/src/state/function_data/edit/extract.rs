@@ -349,6 +349,111 @@ fn plan(
     })
 }
 
+pub(super) fn meshes(
+    graph: &mut FunctionGraph,
+    catalog: &mut FunctionCatalog,
+    source: String,
+    name: String,
+    call: String,
+    bindings: Vec<String>,
+) -> Result<(), Status> {
+    let bindings: HashSet<_> = bindings.iter().collect();
+    let outputs: HashSet<_> = graph.instances[CHARACTER_INSTANCE]
+        .applications
+        .iter()
+        .filter(|a| bindings.contains(&a.id) && matches!(a.target, Target::MeshDomain { .. }))
+        .map(|a| &a.output_id)
+        .collect();
+    let selected: HashSet<_> = definition(graph, CHARACTER_INSTANCE)?
+        .outputs
+        .iter()
+        .filter(|e| outputs.contains(&e.id))
+        .map(|e| e.call_id.clone())
+        .collect();
+    let root = definition(graph, CHARACTER_INSTANCE)?;
+    let calls: Vec<_> = root
+        .calls
+        .iter()
+        .filter(|c| {
+            selected.contains(&c.id)
+                && matches!(
+                    graph.functions.get(&c.function_id),
+                    Some(FunctionDef::Table(_))
+                )
+        })
+        .cloned()
+        .collect();
+    if calls.is_empty() || calls.len() != bindings.len() {
+        return Err(Status::error("INVALID_FUNCTION_SELECTION", source));
+    }
+    let dependencies: HashSet<_> = calls
+        .iter()
+        .flat_map(|c| c.arguments.values().filter_map(Argument::input))
+        .collect();
+    let inputs: Vec<_> = root
+        .inputs
+        .iter()
+        .filter(|i| dependencies.contains(i.id.as_str()))
+        .cloned()
+        .collect();
+    let arguments = inputs
+        .iter()
+        .map(|p| (p.id.clone(), p.id.clone().into()))
+        .collect();
+    let outputs = root
+        .outputs
+        .iter()
+        .filter(|e| selected.contains(&e.call_id))
+        .cloned()
+        .collect();
+    let exported: HashSet<_> = root
+        .outputs
+        .iter()
+        .filter(|e| selected.contains(&e.call_id))
+        .map(|e| &e.id)
+        .collect();
+    let applications = graph.instances[CHARACTER_INSTANCE]
+        .applications
+        .iter()
+        .filter(|a| exported.contains(&a.output_id))
+        .cloned()
+        .collect();
+    insert(
+        graph,
+        source.clone(),
+        FunctionDef::Composite(Composite {
+            inputs,
+            calls,
+            outputs,
+        }),
+    )?;
+    catalog.insert(
+        source.clone(),
+        FunctionTemplate {
+            name,
+            applications,
+            output_names: Default::default(),
+        },
+    );
+    let root = definition_mut(graph, CHARACTER_INSTANCE)?;
+    root.calls.retain(|a| !selected.contains(&a.id));
+    root.calls.push(Call {
+        id: call.clone(),
+        function_id: source,
+        arguments,
+        weights: None,
+    });
+    for e in root
+        .outputs
+        .iter_mut()
+        .filter(|e| selected.contains(&e.call_id))
+    {
+        e.call_id = call.clone();
+        e.output_id = e.id.clone();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,7 +587,8 @@ mod tests {
                     weight: None,
                 });
         }
-        create_composite(&mut g, &mut catalog, "outer".into(), "Outer".into(), vec![]).unwrap();
+        calls::create_composite(&mut g, &mut catalog, "outer".into(), "Outer".into(), vec![])
+            .unwrap();
         definition_mut(&mut g, "outer").unwrap().calls.push(Call {
             id: "use".into(),
             function_id: "root".into(),

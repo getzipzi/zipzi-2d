@@ -411,6 +411,15 @@ fn face_isolate_absolute_opacity_edit_and_two_reopens() {
             },
         });
     }
+    // The layout matches at preflight, but the insertions invalidate the join.
+    let mut mixed = edits.clone();
+    mixed.push(join());
+    let mut candidate = split.builder();
+    assert_eq!(
+        candidate.edit_function_batch(mixed).unwrap_err().code,
+        "INCOMPATIBLE_COLUMN_LAYOUT"
+    );
+    assert!(candidate.freeze().is_err());
     let keyed = prepare(&split, |b| b.edit_function_batch(edits));
     assert_eq!(at(&keyed, 15., 15.), at(&doc, 15., 15.));
     let mut lossy = keyed.builder();
@@ -1335,6 +1344,20 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
         "CONFLICTING_FUNCTION_EDIT"
     );
     assert!(rejected.freeze().is_err());
+    let mut mixed = d.builder();
+    assert_eq!(
+        mixed
+            .edit_function_batch(vec![
+                write(id, 0.5),
+                FunctionEdit::DisconnectColumn {
+                    application: readers[0].id.clone(),
+                },
+            ])
+            .unwrap_err()
+            .code,
+        "CONFLICTING_FUNCTION_EDIT"
+    );
+    assert!(mixed.freeze().is_err());
     let edited = prepare(d, |builder| {
         builder.edit_function(FunctionEdit::SetSharedScalar {
             binding: id.clone(),

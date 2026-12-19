@@ -86,34 +86,9 @@ impl DocumentBuilder {
                         .iter()
                         .find(|a| a.id == *binding)
                         .unwrap();
-                    let mut target_path =
-                        program.output_path(CHARACTER_INSTANCE, &domain.output_id)?;
-                    let dest = target_path.pop().unwrap();
-                    if target_path != path[..path.len() - 1]
-                        || dest == *path.last().unwrap()
-                        || !readers.private_to(definition, port, CHARACTER_INSTANCE, application)
-                        || !readers.private_to(
-                            &group.call.function_id,
-                            SampleTable::DOMAIN,
-                            CHARACTER_INSTANCE,
-                            binding,
-                        )
-                    {
-                        return Err(Status::error("FUNCTION_SOURCE_REQUIRED", application));
-                    }
-                    let mut parent = CHARACTER_INSTANCE;
-                    for step in &target_path {
-                        let Some(FunctionDef::Composite(body)) = program.definition(parent) else {
-                            unreachable!()
-                        };
-                        parent = &body
-                            .calls
-                            .iter()
-                            .find(|c| c.id == *step)
-                            .unwrap()
-                            .function_id;
-                    }
-                    joins.insert(application.clone(), (parent.to_owned(), dest));
+                    let join =
+                        program.column_join(&readers, app, domain, (&path, definition, port))?;
+                    joins.insert(application.clone(), join);
                     groups.insert(binding.clone());
                 }
             } else if matches!(edit, IsolateColumn { .. }) {
@@ -164,8 +139,7 @@ impl DocumentBuilder {
                         sources.insert(application, source);
                     }
                     RejoinColumn { application } => {
-                        let (parent, dest) = &joins[&application];
-                        rejoin(graph, parent, dest, &sources[&application])?;
+                        rejoin(graph, &joins[&application], &sources[&application])?;
                     }
                     DisconnectColumn { application } => {
                         let (apps, exports) = character_links(graph)?;
@@ -233,38 +207,111 @@ impl DocumentBuilder {
     }
 }
 
-// Resolve both calls in their common parent. The comparison runs on the
-// candidate so a layout change earlier in this batch cannot bypass it.
+struct ColumnJoin {
+    parent: String,
+    dest: String,
+}
+
+impl FunctionProgram {
+    /// Check ownership and layout against a single frozen graph. The builder
+    /// also checks authoring locks and rechecks the layout after earlier edits.
+    pub fn can_rejoin_column(
+        &self,
+        readers: &OutputReaders<'_>,
+        app: &Application,
+        domain: &Application,
+    ) -> bool {
+        let Ok((path, definition, port)) = self.output_source(CHARACTER_INSTANCE, &app.output_id)
+        else {
+            return false;
+        };
+        let Ok(join) = self.column_join(readers, app, domain, (&path, definition, port)) else {
+            return false;
+        };
+        let Some(FunctionDef::Composite(body)) = self.definition(&join.parent) else {
+            return false;
+        };
+        path.last().is_some_and(|source| {
+            join.compatible(body, source, |id| self.definition(id))
+                .is_some()
+        })
+    }
+
+    fn column_join(
+        &self,
+        readers: &OutputReaders<'_>,
+        app: &Application,
+        domain: &Application,
+        (path, definition, port): (&[String], &str, &str),
+    ) -> Result<ColumnJoin, Status> {
+        let invalid = || Status::error("FUNCTION_SOURCE_REQUIRED", &app.id);
+        let Target::MeshDomain { mesh_id } = &domain.target else {
+            return Err(invalid());
+        };
+        if app.target.mesh_absolute().and_then(PropertyKey::object) != Some(mesh_id.as_str()) {
+            return Err(invalid());
+        }
+        let (mut target, group, _) = self.output_source(CHARACTER_INSTANCE, &domain.output_id)?;
+        let dest = target.pop().ok_or_else(invalid)?;
+        let (source, parent) = path.split_last().ok_or_else(invalid)?;
+        if target != parent
+            || dest == *source
+            || !readers.private_to(definition, port, CHARACTER_INSTANCE, &app.id)
+            || !readers.private_to(group, SampleTable::DOMAIN, CHARACTER_INSTANCE, &domain.id)
+        {
+            return Err(invalid());
+        }
+        Ok(ColumnJoin {
+            parent: self.definition_at(CHARACTER_INSTANCE, parent)?.to_owned(),
+            dest,
+        })
+    }
+}
+
+impl ColumnJoin {
+    fn compatible<'a>(
+        &self,
+        body: &'a Composite,
+        source: &str,
+        definition: impl Fn(&str) -> Option<&'a FunctionDef>,
+    ) -> Option<(&'a SampleTable, &'a str)> {
+        let call = |id: &str| body.calls.iter().find(|c| c.id == id);
+        let from = call(source)?;
+        let to = call(&self.dest)?;
+        if from.arguments != to.arguments
+            || from.weights != to.weights
+            || from.function_id == to.function_id
+        {
+            return None;
+        }
+        let FunctionDef::Table(table) = definition(&from.function_id)? else {
+            return None;
+        };
+        let FunctionDef::Table(group) = definition(&to.function_id)? else {
+            return None;
+        };
+        (group.axes == table.axes && group.sampling == table.sampling)
+            .then_some((table, to.function_id.as_str()))
+    }
+}
+
+// Resolve both calls on the candidate so a layout change earlier in this
+// batch cannot bypass the compatibility check.
 fn rejoin(
     graph: &mut FunctionGraph,
-    parent: &str,
-    dest: &str,
+    join: &ColumnJoin,
     source: &IndependentColumn,
 ) -> Result<(), Status> {
     let invalid = || Status::error("INCOMPATIBLE_COLUMN_LAYOUT", &source.definition);
-    let body = definition(graph, parent)?;
-    let call = |id: &str| body.calls.iter().find(|c| c.id == id).ok_or_else(invalid);
-    let from = call(&source.call)?;
-    let to = call(dest)?;
-    if from.arguments != to.arguments
-        || from.weights != to.weights
-        || from.function_id == to.function_id
-    {
-        return Err(invalid());
-    }
-    let dest_id = to.function_id.clone();
-    let Some(FunctionDef::Table(table)) = graph.functions.get(&from.function_id) else {
-        return Err(invalid());
-    };
+    let body = definition(graph, &join.parent)?;
+    let (table, dest_id) = join
+        .compatible(body, &source.call, |id| graph.functions.get(id))
+        .ok_or_else(invalid)?;
     let column = table.outputs.get(&source.port).ok_or_else(invalid)?.clone();
-    let axes = table.axes.clone();
-    let sampling = table.sampling;
+    let dest_id = dest_id.to_owned();
     let Some(FunctionDef::Table(group)) = graph.functions.get_mut(&dest_id) else {
         return Err(invalid());
     };
-    if group.axes != axes || group.sampling != sampling {
-        return Err(invalid());
-    }
     // Never overwrite or alias a retained output, even if values agree today.
     let port = if group.outputs.contains_key(&source.port) {
         id()
@@ -272,18 +319,18 @@ fn rejoin(
         source.port.clone()
     };
     group.outputs.insert(port.clone(), column);
-    let body = definition_mut(graph, parent)?;
+    let body = definition_mut(graph, &join.parent)?;
     let e = body
         .outputs
         .iter_mut()
         .find(|e| e.call_id == source.call && e.output_id == source.port)
         .ok_or_else(invalid)?;
-    e.call_id = dest.into();
+    e.call_id = join.dest.clone();
     e.output_id = port;
     let mut writes = BatchWrites::default();
     writes
         .released
-        .entry(parent.into())
+        .entry(join.parent.clone())
         .or_default()
         .insert(source.call.clone());
     writes.finish(graph)

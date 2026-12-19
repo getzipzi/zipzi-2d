@@ -1,3 +1,4 @@
+use super::keys::{key, new_curve};
 use super::*;
 use crate::curve::{sample_motion_curve, CompiledCurve};
 use crate::document::MotionPoint;
