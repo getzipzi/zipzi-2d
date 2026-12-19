@@ -14,22 +14,27 @@ impl ObjectIndex {
     pub fn add(&mut self, r: ObjectRef, name: impl Into<String>, enabled: Option<bool>) {
         let name = name.into();
         let structure = std::sync::Arc::make_mut(&mut self.structure);
-        let slot = self.objects.len();
-        structure.slots.insert(r.clone(), slot);
+        let slot = self.objects.push(ObjectInfo {
+            name: if name.is_empty() { r.id.clone() } else { name },
+            reference: r.clone(),
+            diagnostic: None,
+            enabled,
+        });
         if matches!(
             r.kind,
             K::Part | K::Mesh | K::Deformer | K::Bone | K::Slot | K::Placeholder | K::ControlShape
         ) {
             structure.tree_slots.push(slot);
         }
-        self.objects.push(ObjectInfo {
-            name: if name.is_empty() { r.id.clone() } else { name },
-            reference: r,
-            diagnostic: None,
-            enabled,
-        });
+        structure.slots.insert(r, slot);
     }
-    fn edge(&mut self, source: &ObjectRef, kind: R, target: ObjectRef, detail: impl Into<String>) {
+    pub(super) fn edge(
+        &mut self,
+        source: &ObjectRef,
+        kind: R,
+        target: ObjectRef,
+        detail: impl Into<String>,
+    ) {
         let i = self.relations.len();
         let structure = std::sync::Arc::make_mut(&mut self.structure);
         structure
@@ -380,30 +385,51 @@ impl ObjectIndex {
             if let Some(x) = m.motion(id) {
                 let r = ObjectRef::new(K::Motion, id);
                 self.add(r.clone(), &x.name, None);
-                let clip_id: Arc<str> = Arc::from(id.as_str());
-                let mut ordinals = super::motions::TrackOrdinals::default();
-                for track in x.all_tracks() {
-                    let tr = ObjectRef::new(K::MotionTrack, track.id());
-                    Arc::make_mut(&mut self.structure).motion_tracks.insert(
-                        self.objects.len(),
-                        ordinals.location(clip_id.clone(), track),
-                    );
-                    self.add(tr.clone(), format!("Track {}", track.id()), None);
-                    for key in track.keys() {
-                        let kr = ObjectRef::new(K::MotionKey, key.id);
-                        self.add(kr.clone(), format!("Key {}", key.time), None);
-                        self.edge(&tr, R::Contains, kr, "");
-                    }
-                }
+                let rows = Self::motion_rows(m, x);
+                Arc::make_mut(&mut self.motions).push((id.clone(), Arc::new(rows)));
             }
         }
-        for id in m.motion_order() {
-            for e in &m.motion(id).unwrap().events {
-                let r = ObjectRef::new(K::MotionEvent, &e.id);
-                self.add(r.clone(), &e.value, None);
-                self.edge(&ObjectRef::new(K::Motion, id), R::Contains, r, "");
+    }
+
+    pub(super) fn motion_rows(m: &Model, x: &zipzi_core::document::MotionClip) -> Self {
+        let mut rows = Self::default();
+        let id = &x.id;
+        let clip_id: Arc<str> = Arc::from(id.as_str());
+        let mut ordinals = super::motions::TrackOrdinals::default();
+        for track in x.all_tracks() {
+            let tr = ObjectRef::new(K::MotionTrack, track.id());
+            Arc::make_mut(&mut rows.structure).motion_tracks.insert(
+                rows.objects.len(),
+                ordinals.location(clip_id.clone(), track),
+            );
+            rows.add(tr.clone(), format!("Track {}", track.id()), None);
+            for key in track.keys() {
+                let kr = ObjectRef::new(K::MotionKey, key.id);
+                rows.add(kr.clone(), format!("Key {}", key.time), None);
+                rows.edge(&tr, R::Contains, kr, "");
             }
         }
+
+        for event in &x.events {
+            let r = ObjectRef::new(K::MotionEvent, &event.id);
+            rows.add(r.clone(), &event.value, None);
+            rows.edge(&ObjectRef::new(K::Motion, id), R::Contains, r, "");
+        }
+        dependencies::visit_motion_track_dependencies(m, id, |edge, detail| {
+            let label = match detail {
+                DependencyDetail::Text(s) => s.to_owned(),
+                DependencyDetail::ModelChannel(channel) => format!("Model channel {channel}"),
+                DependencyDetail::Unresolved(..) => String::new(),
+                DependencyDetail::Axis(_) => unreachable!("a motion is not a parameter binding"),
+            };
+            rows.edge(
+                &edge.source.into(),
+                edge.relation.into(),
+                edge.target.into(),
+                label,
+            );
+        });
+        rows
     }
 
     fn add_expressions(&mut self, m: &Model) {
@@ -674,7 +700,11 @@ impl ObjectIndex {
                     String::new()
                 }
             };
-            self.edge(&source, edge.relation.into(), target, label);
+            // Motion rows own these edges. Unresolved target diagnostics above
+            // remain shared with all other document references.
+            if source.kind != K::MotionTrack && target.kind != K::MotionTrack {
+                self.edge(&source, edge.relation.into(), target, label);
+            }
         });
         influences
     }
@@ -747,11 +777,13 @@ impl ObjectIndex {
             }
         }
 
+        self.objects.set_sections(std::iter::empty());
         if let Some(previous) = self.combined_parameters.take() {
             self.objects.truncate(previous.object_start);
             self.relations.truncate(previous.relation_start);
         }
         if rows.objects.is_empty() {
+            self.attach_motion_rows();
             return;
         }
         self.combined_parameters = Some(super::CombinedParameterRows {
@@ -765,6 +797,12 @@ impl ObjectIndex {
         for edge in &rows.relations {
             self.relations.push(edge.clone());
         }
+        self.attach_motion_rows();
+    }
+
+    pub(super) fn attach_motion_rows(&mut self) {
+        self.objects
+            .set_sections(self.motions.iter().map(|(_, rows)| rows.objects.clone()));
     }
 
     fn pose_ref(&mut self, p: &PosePartRef) -> ObjectRef {

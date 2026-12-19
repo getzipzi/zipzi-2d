@@ -2,15 +2,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use zipzi_contract::authoring::ObjectKind as K;
 use zipzi_core::{
+    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
     document::{AttachmentRef, ExpressionTarget, MotionTrackTarget, MotionTrackView},
     state::DocumentState,
-    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
 };
 
+use DependencyRelation as R;
 pub use zipzi_contract::authoring::reports::{
     DependencyEdge, DependencyNode, DependencyRelation, DependencyRole, DependencySpecial,
 };
-use DependencyRelation as R;
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }
@@ -227,6 +227,81 @@ impl Relations<'_> {
             );
         }
     }
+    fn motion_tracks(&mut self, d: &DocumentState, id: &str) {
+        let Some(clip) = d.motion(id) else { return };
+        for t in clip.all_tracks() {
+            let track = node(K::MotionTrack, t.id());
+            self.edge(node(K::Motion, id), R::Contains, track.clone());
+            if let MotionTrackView::Curve(c) = t {
+                use zipzi_core::function::PropertyKey as P;
+                let target = match &c.target {
+                    MotionTrackTarget::Property {
+                        key: P::PartOrder { part },
+                    } => node(K::Part, part),
+                    MotionTrackTarget::Property {
+                        key: P::Rotation { deformer, .. } | P::DeformerAppearance { deformer, .. },
+                    } => node(K::Transform, deformer),
+                    MotionTrackTarget::Property {
+                        key: P::GlueIntensity { glue },
+                    } => node(K::Glue, glue),
+                    MotionTrackTarget::Property {
+                        key:
+                            zipzi_core::function::PropertyKey::Parameter {
+                                parameter: parameter_id,
+                            },
+                    } => node(K::Parameter, parameter_id),
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+                    } => node(K::Mesh, mesh_id),
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
+                    } => node(K::Part, part_id),
+                    MotionTrackTarget::Model { .. } | MotionTrackTarget::Property { .. } => {
+                        DependencyNode::special(DependencySpecial::Document, d.id())
+                    }
+                    MotionTrackTarget::Unresolved {
+                        category,
+                        runtime_id,
+                    } => {
+                        self.unresolved(track, R::MotionWrites, category, runtime_id);
+                        continue;
+                    }
+                    MotionTrackTarget::Unspecified => {
+                        self.unresolved(track, R::MotionWrites, "NeedsConfiguration", t.id());
+                        continue;
+                    }
+                };
+                let detail = match &c.target {
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::ModelOpacity,
+                    } => DependencyDetail::ModelChannel("Opacity"),
+                    MotionTrackTarget::Model { runtime_id } => {
+                        DependencyDetail::ModelChannel(runtime_id)
+                    }
+                    _ => DependencyDetail::Text(""),
+                };
+                self.detail(track, R::MotionWrites, target, detail);
+            } else {
+                if let MotionTrackView::Warp(id, _) = t {
+                    self.edge(track.clone(), R::MotionWrites, node(K::Transform, id));
+                }
+                if let MotionTrackView::Attachment(a) = t {
+                    for p in a.selected_placeholders() {
+                        self.detail(
+                            track.clone(),
+                            R::Reference,
+                            DependencyNode::special(DependencySpecial::Placeholder, p),
+                            DependencyDetail::Text("selects"),
+                        );
+                    }
+                }
+                t.visit_skeletal_targets(
+                    |id| d.mesh(id).is_some(),
+                    |n| self.edge(track.clone(), R::MotionWrites, n.into()),
+                );
+            }
+        }
+    }
     fn animation(&mut self, d: &DocumentState) {
         for entry in d.motion_registrations() {
             self.edge(
@@ -247,82 +322,7 @@ impl Relations<'_> {
             }
         }
         for id in d.motion_order() {
-            for t in d.motion(id).unwrap().all_tracks() {
-                let track = node(K::MotionTrack, t.id());
-                self.edge(node(K::Motion, id), R::Contains, track.clone());
-                if let MotionTrackView::Curve(c) = t {
-                    use zipzi_core::function::PropertyKey as P;
-                    let target = match &c.target {
-                        MotionTrackTarget::Property {
-                            key: P::PartOrder { part },
-                        } => node(K::Part, part),
-                        MotionTrackTarget::Property {
-                            key:
-                                P::Rotation { deformer, .. } | P::DeformerAppearance { deformer, .. },
-                        } => node(K::Transform, deformer),
-                        MotionTrackTarget::Property {
-                            key: P::GlueIntensity { glue },
-                        } => node(K::Glue, glue),
-                        MotionTrackTarget::Property {
-                            key:
-                                zipzi_core::function::PropertyKey::Parameter {
-                                    parameter: parameter_id,
-                                },
-                        } => node(K::Parameter, parameter_id),
-                        MotionTrackTarget::Property {
-                            key:
-                                zipzi_core::function::PropertyKey::MeshAppearance {
-                                    mesh: mesh_id, ..
-                                },
-                        } => node(K::Mesh, mesh_id),
-                        MotionTrackTarget::Property {
-                            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
-                        } => node(K::Part, part_id),
-                        MotionTrackTarget::Model { .. } | MotionTrackTarget::Property { .. } => {
-                            DependencyNode::special(DependencySpecial::Document, d.id())
-                        }
-                        MotionTrackTarget::Unresolved {
-                            category,
-                            runtime_id,
-                        } => {
-                            self.unresolved(track, R::MotionWrites, category, runtime_id);
-                            continue;
-                        }
-                        MotionTrackTarget::Unspecified => {
-                            self.unresolved(track, R::MotionWrites, "NeedsConfiguration", t.id());
-                            continue;
-                        }
-                    };
-                    let detail = match &c.target {
-                        MotionTrackTarget::Property {
-                            key: zipzi_core::function::PropertyKey::ModelOpacity,
-                        } => DependencyDetail::ModelChannel("Opacity"),
-                        MotionTrackTarget::Model { runtime_id } => {
-                            DependencyDetail::ModelChannel(runtime_id)
-                        }
-                        _ => DependencyDetail::Text(""),
-                    };
-                    self.detail(track, R::MotionWrites, target, detail);
-                } else {
-                    if let MotionTrackView::Warp(id, _) = t {
-                        self.edge(track.clone(), R::MotionWrites, node(K::Transform, id));
-                    }
-                    if let MotionTrackView::Attachment(a) = t {
-                        for p in a.selected_placeholders() {
-                            self.detail(
-                                track.clone(),
-                                R::Reference,
-                                DependencyNode::special(DependencySpecial::Placeholder, p),
-                                DependencyDetail::Text("selects"),
-                            );
-                        }
-                    }
-                    t.visit_skeletal_targets(
-                        |id| d.mesh(id).is_some(),
-                        |n| self.edge(track.clone(), R::MotionWrites, n.into()),
-                    );
-                }
-            }
+            self.motion_tracks(d, id);
         }
         for id in d.expression_order() {
             for e in &d.expression(id).unwrap().entries {
@@ -386,6 +386,16 @@ pub fn visit_mask_dependencies(doc: &DocumentState, mut visit: impl FnMut(Depend
             target: node(K::Mesh, reference.mask_id),
         });
     }
+}
+
+/// Visit only track ownership, targets and references for one motion.
+/// Registration and sound edges belong to the document library.
+pub fn visit_motion_track_dependencies(
+    doc: &DocumentState,
+    motion: &str,
+    mut visit: impl FnMut(DependencyEdge, DependencyDetail<'_>),
+) {
+    Relations(&mut visit).motion_tracks(doc, motion);
 }
 
 /// Enumerate the common model relationships once, independently of UI projections.

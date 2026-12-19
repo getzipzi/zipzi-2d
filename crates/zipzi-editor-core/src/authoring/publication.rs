@@ -40,6 +40,21 @@ impl Document {
         if receipt.kind == zipzi_sdk::PublicationKind::Unchanged {
             return;
         }
+        let revision = receipt.version.revision;
+        let (seen, choices) = self.hierarchy_revisions;
+        let writes = &receipt.writes;
+        let motion_only = receipt.kind != zipzi_sdk::PublicationKind::Replace
+            && seen.checked_add(1) == Some(revision)
+            && !writes.setup_changed()
+            && !writes.root_changed(RootDomain::EditorState)
+            && writes.changed_content_roots().next().is_none()
+            && writes.changed_orders().next().is_none()
+            && !writes.records().is_empty()
+            && writes
+                .records()
+                .iter()
+                .all(|r| r.domain == RecordDomain::Motion && r.change == RecordChange::Replaced);
+        self.hierarchy_revisions = (revision, if motion_only { choices } else { revision });
         self.pristine_blank = None;
         let after = self.session.document();
         let cached = if before.is_none() && receipt.content == after.content_id() {
@@ -55,7 +70,6 @@ impl Document {
             self.after_history(true);
             return;
         }
-        let writes = &receipt.writes;
         if writes.root_changed(RootDomain::Functions) {
             self.tabs.refresh_definition_inputs(&after);
         }
@@ -128,7 +142,7 @@ pub(in crate::document) fn keeps_hierarchy_trees(
                 .is_some_and(|(old, new)| {
                     old.name == new.name && old.setup_placeholder_id == new.setup_placeholder_id
                 }),
-            RecordDomain::Binding => true,
+            RecordDomain::Binding | RecordDomain::Motion => true,
             _ => false,
         })
 }

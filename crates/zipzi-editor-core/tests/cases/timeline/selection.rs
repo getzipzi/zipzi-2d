@@ -831,6 +831,10 @@ fn motion_mesh_keys_match_cold_geometry_across_publication_and_undo() -> anyhow:
         .mesh(&mesh)
         .unwrap()
         .vertex_ids[0];
+    let doc = editor.document().unwrap();
+    let scene = doc.object_index();
+    let choices = doc.hierarchy_choices_revision();
+    let reference = ObjectRef::new(ObjectKind::Mesh, &mesh);
     let mut previous = None;
     for (time, offset) in [(0.5, Some(5.)), (0.7, Some(25.)), (0.7, None)] {
         if let Some(offset) = offset {
@@ -849,6 +853,30 @@ fn motion_mesh_keys_match_cold_geometry_across_publication_and_undo() -> anyhow:
         } else {
             editor.execute(EditorCommand::Undo)?;
         }
+        let doc = editor.document().unwrap();
+        let index = doc.object_index();
+        assert_eq!(choices, doc.hierarchy_choices_revision());
+        assert!(std::ptr::eq(
+            scene.get(&reference).unwrap(),
+            index.get(&reference).unwrap()
+        ));
+        let cold_index = zipzi_editor_core::ObjectIndex::build(&doc.skeletal_document());
+        let describe = |idx: &zipzi_editor_core::ObjectIndex| {
+            idx.objects
+                .iter()
+                .map(|row| {
+                    let r = &row.reference;
+                    format!(
+                        "{:?} {:?} {:?} {:?}",
+                        row,
+                        idx.get(r),
+                        idx.incoming(r).collect::<Vec<_>>(),
+                        idx.outgoing(r).collect::<Vec<_>>()
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(describe(&index), describe(&cold_index));
         let request = editor.animation_request().unwrap();
         let cached = eval.evaluate(&request, |_, _| true)?.geometry.unwrap();
         let cold = AnimationEvaluator::default()

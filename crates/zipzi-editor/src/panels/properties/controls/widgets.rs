@@ -254,16 +254,22 @@ impl PropertiesPanel {
             draft.raw.clone()
         };
         let desired = (!references).then_some(&value);
+        let hierarchy = self
+            .target
+            .as_ref()
+            .filter(|target| hierarchy_field(target, id));
         let key = ChoiceKey {
             revision: self
                 .owner
                 .upgrade()
                 .and_then(|owner| {
-                    owner
-                        .read(cx)
-                        .editor
-                        .document()
-                        .map(|doc| doc.model_generation())
+                    owner.read(cx).editor.document().map(|doc| {
+                        if hierarchy.is_some() {
+                            doc.hierarchy_choices_revision()
+                        } else {
+                            doc.model_generation()
+                        }
+                    })
                 })
                 .unwrap_or_default(),
             locale: rust_i18n::locale().to_string(),
@@ -274,36 +280,70 @@ impl PropertiesPanel {
             .get(&id)
             .is_none_or(|control| control.key != key)
         {
-            #[cfg(test)]
-            {
-                self.choice_builds += 1;
+            if let Some(target) = hierarchy {
+                let source = (
+                    target.document,
+                    target.object.clone(),
+                    key.revision,
+                    key.locale.clone(),
+                );
+                if self.tree_choices.source.as_ref() != Some(&source) {
+                    self.tree_choices.source = Some(source);
+                    self.tree_choices.fields.clear();
+                }
             }
-            let mut choices = self
-                .owner
-                .upgrade()
-                .and_then(|owner| {
-                    owner.read(cx).editor.document().map(|document| {
-                        self.target
-                            .as_ref()
-                            .and_then(|target| {
-                                if let Some(choices) = target
-                                    .timeline()
-                                    .and_then(|timeline| timeline.choices(document, id))
-                                {
-                                    return Some(choices);
-                                }
-                                (properties::provider(target.object.kind).choices)(
-                                    document,
-                                    &target.object,
-                                    id,
-                                )
-                            })
-                            .unwrap_or_else(|| {
-                                spec.choices.expect("Select requires a choices provider")(document)
-                            })
+            let cached = hierarchy.and_then(|_| self.tree_choices.fields.get(&id).cloned());
+            let mut choices = if let Some(choices) = cached {
+                gpui_kit::frame_trace::emit(
+                    gpui_kit::frame_trace::next_id(),
+                    "property_tree_reused",
+                    &[],
+                );
+                choices
+            } else {
+                #[cfg(test)]
+                {
+                    self.choice_builds += 1;
+                }
+                gpui_kit::frame_trace::emit(
+                    gpui_kit::frame_trace::next_id(),
+                    "property_choices_built",
+                    &[("tree", hierarchy.is_some() as u64)],
+                );
+                let candidates = self
+                    .owner
+                    .upgrade()
+                    .and_then(|owner| {
+                        owner.read(cx).editor.document().map(|document| {
+                            self.target
+                                .as_ref()
+                                .and_then(|target| {
+                                    if let Some(choices) = target
+                                        .timeline()
+                                        .and_then(|timeline| timeline.choices(document, id))
+                                    {
+                                        return Some(choices);
+                                    }
+                                    (properties::provider(target.object.kind).choices)(
+                                        document,
+                                        &target.object,
+                                        id,
+                                    )
+                                })
+                                .unwrap_or_else(|| {
+                                    spec.choices.expect("Select requires a choices provider")(
+                                        document,
+                                    )
+                                })
+                        })
                     })
-                })
-                .unwrap_or_default();
+                    .unwrap_or_default();
+
+                if hierarchy.is_some() {
+                    self.tree_choices.fields.insert(id, candidates.clone());
+                }
+                candidates
+            };
 
             // Retain imported unknown values until the user explicitly replaces them.
             if references {

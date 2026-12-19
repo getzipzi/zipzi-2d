@@ -253,6 +253,8 @@ pub struct Document {
     object_clipboard: authoring::ObjectClipboardState,
     projection_revision: u64,
     animation_input_revision: u64,
+    // (last observed publication, last revision affecting hierarchy choices)
+    hierarchy_revisions: (u64, u64),
     preview_revision: u64,
     pending_effect: std::sync::Mutex<DocumentEffect>,
     projections: Arc<view::DocumentProjections>,
@@ -462,6 +464,16 @@ impl Document {
         self.consume_authoring_receipt(&receipt, Some(&before));
         Ok(())
     }
+    /// Revision for scene parent, part and mask candidates. A gap in the
+    /// publication stream conservatively invalidates the cached candidates.
+    pub fn hierarchy_choices_revision(&self) -> u64 {
+        let revision = self.model_generation();
+        match self.hierarchy_revisions {
+            (seen, choices) if seen == revision => choices,
+            _ => revision,
+        }
+    }
+
     pub fn model_generation(&self) -> u64 {
         // SDK generation identifies project replacement; revision advances on
         // every committed content change, including checkpoint Undo / Redo.
@@ -656,6 +668,7 @@ impl Document {
         };
         Self {
             animation_input_revision: version.revision,
+            hierarchy_revisions: (version.revision, version.revision),
             session,
             import_name: None,
             context: crate::PanelContext::default(),

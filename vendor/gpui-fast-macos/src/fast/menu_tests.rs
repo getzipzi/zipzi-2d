@@ -471,3 +471,39 @@ fn appkit_menu_update_validates_through_the_app_delegate() {
         }
     });
 }
+
+#[test]
+fn patches_follow_creation_order_and_reject_changed_commands() {
+    use super::{MenuPatch, menu_patches};
+    use gpui::{Menu, MenuItem};
+    let menu = |leaf, disabled| {
+        Menu::new("Root").items([
+            MenuItem::Separator,
+            MenuItem::submenu(Menu::new("Child").items([leaf]).disabled(disabled)),
+            MenuItem::action("Other", Second),
+        ])
+    };
+    let old = [menu(MenuItem::action("Undo", First).disabled(true), false).owned()];
+    let unchanged = menu(MenuItem::action("Undo", First).disabled(true), false);
+    assert_eq!(menu_patches(&old, &[unchanged]), Some(vec![]));
+    let changed = menu(MenuItem::action("Undo edit", First).checked(true), true);
+    assert_eq!(
+        menu_patches(&old, &[changed]),
+        Some(vec![
+            MenuPatch {
+                slot: 1,
+                title: Some("Undo edit".into()),
+                checked: Some(true),
+                enabled: Some(true)
+            },
+            MenuPatch {
+                slot: 2,
+                enabled: Some(false),
+                ..Default::default()
+            }
+        ])
+    );
+    let different = menu(MenuItem::action("Undo", Second), false);
+    assert!(menu_patches(&old, &[different]).is_none());
+    assert!(menu_patches(&old, &[Menu::new("Root")]).is_none());
+}

@@ -25,6 +25,29 @@ impl SelectItem for Choice {
 
 pub(super) use compact::property_select;
 
+/// Only retain one inspector's raw candidates. Selection filtering and
+/// unknown imported values are per-control and never enter the cache.
+#[derive(Default)]
+pub(super) struct TreeChoices {
+    source: Option<(DocumentId, ObjectRef, u64, String)>,
+    fields: std::collections::HashMap<PropertyKey, Vec<Choice>>,
+}
+
+fn hierarchy_field(target: &InspectorTarget, id: PropertyKey) -> bool {
+    use zipzi_editor_core::{
+        ObjectKind,
+        property::{bone, deformer, mesh},
+    };
+    // MeshDeform also presents ordinary mesh fields. These object-scoped
+    // keys exclude timeline-only vertex, influence and curve selectors.
+    match target.object.kind {
+        ObjectKind::Mesh => [mesh::PART.key, mesh::ATTACHED_TO.key, mesh::MASKS.key].contains(&id),
+        ObjectKind::Deformer => [deformer::PART.key, deformer::PARENT.key].contains(&id),
+        ObjectKind::Bone => id == bone::PARENT.key,
+        _ => false,
+    }
+}
+
 #[derive(PartialEq, Eq)]
 struct ChoiceKey {
     revision: u64,

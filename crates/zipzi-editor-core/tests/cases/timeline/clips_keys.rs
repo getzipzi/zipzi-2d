@@ -637,3 +637,43 @@ fn selection_insert_preserves_channels_and_matches_fresh_projection() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn changing_one_clip_retains_other_track_rows_through_history() -> anyhow::Result<()> {
+    let (mut editor, _temp) = fixture(false, false)?;
+    let doc = editor.active_id().unwrap();
+    let previous = editor.document().unwrap().hierarchy_choices_revision();
+    editor.create_timeline_motion(doc)?;
+    let document = editor.document().unwrap();
+    let choices = document.hierarchy_choices_revision();
+    assert_ne!(previous, choices);
+    let original = document.object_index();
+    let track = ObjectRef::new(ObjectKind::MotionTrack, id(8));
+    let retained = original.get(&track).unwrap();
+    editor.seek_timeline(doc, 0.37)?;
+    editor.execute_timeline(
+        doc,
+        TimelineCommand::WriteSelection(vec![write(2, None, 0.43)]),
+    )?;
+    let inserted = editor.document().unwrap().object_index();
+    assert!(inserted.objects.len() > original.objects.len());
+    for command in [None, Some(EditorCommand::Undo), Some(EditorCommand::Redo)] {
+        if let Some(command) = command {
+            editor.execute(command)?;
+        }
+        let document = editor.document().unwrap();
+        assert_eq!(choices, document.hierarchy_choices_revision());
+        let index = document.object_index();
+        assert!(std::ptr::eq(retained, index.get(&track).unwrap()));
+        let fresh = ObjectIndex::build(&document.skeletal_document());
+        let refs = |index: &ObjectIndex| {
+            index
+                .objects
+                .iter()
+                .map(|r| r.reference.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(refs(&index), refs(&fresh));
+    }
+    Ok(())
+}

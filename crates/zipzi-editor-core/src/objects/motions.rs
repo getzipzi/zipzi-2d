@@ -1,4 +1,4 @@
-//! Payload refreshes for Motion library fields with unchanged relationships.
+//! Per-clip object slots, track locations and Motion library fields.
 use super::*;
 use serde_json::{Value, json};
 use zipzi_core::document::{MotionClip, MotionKeyView, MotionTrack, MotionTrackView};
@@ -122,10 +122,18 @@ impl TrackLocation {
 }
 
 impl ObjectIndex {
+    pub(super) fn motion_owner(&self, object: &ObjectRef) -> Option<&ObjectIndex> {
+        self.motions
+            .iter()
+            .find(|(_, rows)| rows.structure.slots.contains_key(object))
+            .map(|(_, rows)| rows.as_ref())
+    }
+
     pub(crate) fn motion_child_details(&self, model: &Model, object: &ObjectRef) -> Option<Value> {
-        let key_slot = *self.structure.slots.get(object)?;
+        let rows = self.motion_owner(object)?;
+        let key_slot = *rows.structure.slots.get(object)?;
         let track = if object.kind == ObjectKind::MotionKey {
-            &self
+            &rows
                 .incoming(object)
                 .find(|edge| {
                     edge.kind == RelationKind::Contains
@@ -135,8 +143,8 @@ impl ObjectIndex {
         } else {
             object
         };
-        let track_slot = *self.structure.slots.get(track)?;
-        let view = self.structure.motion_tracks.get(&track_slot)?.read(model)?;
+        let track_slot = *rows.structure.slots.get(track)?;
+        let view = rows.structure.motion_tracks.get(&track_slot)?.read(model)?;
         if view.id() != track.id {
             return None;
         }
@@ -149,11 +157,42 @@ impl ObjectIndex {
         (key.id == object.id).then(|| key_properties(key))
     }
 
-    /// Preserve the index only while all indexed children and endpoints keep their slots.
     pub(crate) fn refresh_motion_clip(&mut self, model: &Model, before: &MotionClip) -> bool {
         let Some(after) = model.motion(&before.id) else {
             return false;
         };
+        let Some(pos) = self.motions.iter().position(|(id, _)| id == &before.id) else {
+            return false;
+        };
+        let old = &self.motions[pos].1;
+        let mut rows = old.clone();
+        if !Self::update_shared(&mut rows, |local| {
+            local.refresh_motion_payload(before, after)
+        }) {
+            // A missing or unresolved endpoint can add/remove shared diagnostics.
+            // Only the document builder may change those objects.
+            let next = Self::motion_rows(model, after);
+            for local in [old.as_ref(), &next] {
+                if local.relations.iter().any(|edge| {
+                    let r = &edge.target;
+                    !local.structure.slots.contains_key(r)
+                        && (r.kind == ObjectKind::Unresolved
+                            || self.get(r).is_none_or(|info| info.diagnostic.is_some()))
+                }) {
+                    return false;
+                }
+            }
+            rows = Arc::new(next);
+        }
+        if !Arc::ptr_eq(old, &rows) {
+            Arc::make_mut(&mut self.motions)[pos].1 = rows;
+            self.attach_motion_rows();
+        }
+        before.name == after.name
+            || self.refresh_motion_labels(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
+    }
+
+    fn refresh_motion_payload(&mut self, before: &MotionClip, after: &MotionClip) -> bool {
         match (&before.skeletal, &after.skeletal) {
             (Some(old), Some(new))
                 if Arc::ptr_eq(&old.channels, &new.channels)
@@ -215,8 +254,7 @@ impl ObjectIndex {
                 }
             }
         }
-        before.name == after.name
-            || self.refresh_motion_labels(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
+        true
     }
 
     /// Timings and values can reuse every relation. A changed identity, target or
