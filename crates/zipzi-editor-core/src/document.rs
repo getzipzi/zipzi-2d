@@ -139,6 +139,7 @@ enum Gesture {
     Properties(u64),
     ExpressionEntry(Uuid),
     ScalarCurve(crate::TimelineBinding, Uuid),
+    ParameterBone(Uuid),
 }
 
 enum PendingOriginal {
@@ -299,6 +300,7 @@ pub struct Document {
 
 #[path = "authoring.rs"]
 mod authoring;
+pub(crate) use authoring::canvas_keys::{CanvasSample, ParameterBoneEdit};
 pub(crate) use authoring::function_curve::changed_curve;
 pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,

@@ -21,6 +21,7 @@ pub(super) struct InflateGesture {
     settings: BrushSelectionSettings,
     candidates: Vec<ComponentRef>,
     targets: Option<Vec<ControlEdit>>,
+    sampled: Option<crate::runtime_host::HostedDraft>,
     baseline: Vec<ModelPoint>,
     points: Vec<ViewportPoint>,
     elapsed: Duration,
@@ -49,6 +50,7 @@ impl InflateGesture {
             settings,
             candidates,
             targets: None,
+            sampled: None,
             baseline: Vec::new(),
             points: Vec::new(),
             elapsed: Duration::ZERO,
@@ -72,7 +74,7 @@ impl InflateGesture {
                 objects.push(component.object.clone());
             }
         }
-        let targets = ControlEdit::prepare_targets(
+        let (targets, sampled) = ControlEdit::prepare_targets(
             document,
             &self.press.scene,
             &objects,
@@ -104,6 +106,7 @@ impl InflateGesture {
             self.baseline.push(point);
             self.points.push(self.press.transform.to_viewport(point));
         }
+        self.sampled = sampled;
         self.targets = Some(targets);
         Ok(())
     }
@@ -152,7 +155,7 @@ impl InflateGesture {
             .collect();
         let targets = self.targets.as_ref().unwrap();
         if !self.editing {
-            document.begin_control_edit(targets)?;
+            document.begin_sampled_control_edit(targets, self.sampled.take())?;
             self.editing = true;
         }
         if let Err(error) = document.preview_brush_edit(targets, &displacement) {

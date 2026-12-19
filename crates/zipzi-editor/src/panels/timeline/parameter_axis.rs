@@ -279,18 +279,31 @@ impl FunctionEditor {
                     })),
             );
         }
-        if show_grid {
+        let first_pose = self.owner.upgrade().is_some_and(|owner| {
+            owner
+                .read(cx)
+                .editor
+                .first_parameter_pose_binding(view)
+                .is_some()
+        });
+        if show_grid || first_pose {
             bar = bar.child(
                 compact::header_button(Button::new("grid-cell-key"))
                     .label(format!("{}  K", t!("timeline.keyform")))
-                    .tooltip(t!("timeline.cell_legend"))
+                    .tooltip(if first_pose {
+                        t!("parameter.add_keyform")
+                    } else {
+                        t!("timeline.cell_legend")
+                    })
                     .disabled(
                         view.linked_preview
-                            || (!view.properties.iter().any(|r| {
-                                view.property_selected(r) && channels.matches(&r.property.name)
-                            }) && !view
-                                .missing_selected_rows()
-                                .any(|i| channels.matches(&view.rows[i].label)))
+                            || (!first_pose
+                                && !view.properties.iter().any(|r| {
+                                    view.property_selected(r) && channels.matches(&r.property.name)
+                                })
+                                && !view
+                                    .missing_selected_rows()
+                                    .any(|i| channels.matches(&view.rows[i].label)))
                             || view.missing_selected_rows().any(|i| {
                                 channels.matches(&view.rows[i].label) && (locked(i) || shared(i))
                             }),

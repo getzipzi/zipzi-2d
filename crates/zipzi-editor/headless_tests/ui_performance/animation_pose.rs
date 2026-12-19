@@ -964,6 +964,32 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             );
             v.redraw(cx);
         });
+        window.render_frame(cx);
+        window.press("k", cx);
+        let view = h.view.read(cx);
+        let bone = view
+            .editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone_order()[0]
+            .clone();
+        for channel in zipzi_core::skeleton::BoneChannel::ALL {
+            let field = zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                bone: bone.clone(),
+                channel,
+            });
+            assert_eq!(
+                view.editor.motion_field_key_at_head(&field),
+                Some(true),
+                "{:?}",
+                view.feedback.error
+            );
+        }
+        assert_eq!(
+            view.editor.document().unwrap().history_lengths().0,
+            history.0
+        );
     });
 }
 
@@ -1579,6 +1605,28 @@ fn function_editor_vertex_drag(cx: &mut TestAppContext) {
             window.render_frame(cx);
         });
     }
+    h.in_window(cx, |window, cx| {
+        window.press("k", cx);
+        window.render_frame(cx);
+        window.press("k", cx);
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.motion_field_key_at_head(&channel),
+            Some(true),
+            "{:?}",
+            view.feedback.error
+        );
+        assert_eq!(
+            view.editor.document().unwrap().history_lengths().0,
+            history.0 + 1
+        );
+        assert_eq!(
+            view.editor
+                .mesh_deform_position(&mesh.id, vertex, None, 0.5)
+                .unwrap(),
+            start
+        );
+    });
 }
 
 #[gpui_kit::test]

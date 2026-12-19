@@ -795,6 +795,7 @@ impl Render for ViewportSurface {
             .track_focus(&self.focus)
             // The focused container owns keyboard dispatch; the canvas body is
             // its child and is outside the focus node's modifier-event path.
+            .on_key_down(cx.listener(Self::key_pose))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .key_context(if modal {
                 "ZipziViewport ZipziModal"

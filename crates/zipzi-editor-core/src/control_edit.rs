@@ -1,6 +1,8 @@
 //! Fixed authoring target for one pointer gesture. Selection and evaluated pixels
 //! never become implicit write destinations during a drag.
 mod space;
+use crate::document::CanvasSample;
+use crate::runtime_host::HostedDraft;
 use crate::{CanvasScene, Document, ModelPoint, ObjectKind, ObjectRef};
 use anyhow::{Result, bail, ensure};
 pub(crate) use space::ControlSpace;
@@ -294,10 +296,50 @@ enum ControlTarget {
 }
 
 enum MeshSource<'a> {
+    Sample(CanvasSample),
     Deform(EditOriginal),
     Base,
     Keyform(&'a MeshBinding, usize),
     BlendShape(&'a zipzi_core::BlendShapeBinding, usize, f32),
+}
+
+fn sampled_mesh<'a>(
+    doc: &'a zipzi_core::state::DocumentState,
+    object: &ObjectRef,
+    sample: &CanvasSample,
+) -> Result<MeshSource<'a>> {
+    if let CanvasSample::Cell(cell) = sample
+        && cell.row().kind == crate::ParameterGridKind::Deform
+    {
+        let row = cell.row();
+        let samples = cell
+            .coordinates()
+            .iter()
+            .map(|c| (c.axis.clone(), c.sample.clone()))
+            .collect();
+        let Some(zipzi_core::function::FunctionDef::Table(grid)) =
+            doc.function_definition(&row.definition)
+        else {
+            bail!("Missing Deform grid")
+        };
+        let values = grid
+            .offsets(&row.output)
+            .ok_or_else(|| anyhow::anyhow!("Missing deformation output"))?;
+        let index = zipzi_core::function::GridLayout::new(&grid.axes)
+            .resolve_address(&samples, values.len())?;
+        return Ok(MeshSource::Deform(EditOriginal::Deform {
+            application: row.binding.clone(),
+            definition: row.definition.clone(),
+            samples,
+            output: row.output.clone(),
+            offsets: (*values[index]).clone(),
+        }));
+    }
+    let binding = doc
+        .binding_for_mesh(&object.id)
+        .ok_or_else(|| anyhow::anyhow!("Missing shape binding"))?;
+    let index = sample.ordinary_slot(doc)?;
+    Ok(MeshSource::Keyform(binding, index))
 }
 
 enum ResolvedControl<'a> {
@@ -333,63 +375,31 @@ fn resolve_target<'a>(
             let mesh = doc
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
-            let source = if let Some((view, n)) = document
-                .character_axis_active()
-                .then(|| document.parameter_timeline())
-                .flatten()
-                .and_then(|v| {
-                    let n = v
-                        .rows
-                        .iter()
-                        .enumerate()
-                        .find(|(i, r)| {
-                            v.row_selected(*i)
-                                && r.target == *object
-                                && r.kind == crate::ParameterGridKind::Deform
-                        })?
-                        .0;
-                    Some((v, n))
-                }) {
-                ensure!(
-                    !view.linked_preview
-                        && view.selected_ids().len() == 1
-                        && !view.rows[n].extracted,
-                    "Choose one editable Deform row"
-                );
-                ensure!(
-                    view.has_keyform(n),
-                    "Insert a Deform key at this coordinate first"
-                );
-                let row = &view.rows[n];
-                let address = view
-                    .cell(n)
-                    .ok_or_else(|| anyhow::anyhow!("Invalid Deform cell"))?;
-                let samples = address
-                    .coordinates()
-                    .iter()
-                    .map(|c| (c.axis.clone(), c.sample.clone()))
-                    .collect();
-                let Some(zipzi_core::function::FunctionDef::Table(grid)) =
-                    doc.function_definition(&row.definition)
-                else {
-                    bail!("Missing Deform grid")
-                };
-                let values = grid
-                    .offsets(&row.output)
-                    .ok_or_else(|| anyhow::anyhow!("Missing deformation output"))?;
-                let index = zipzi_core::function::GridLayout::new(&grid.axes)
-                    .resolve_address(&samples, values.len())?;
-                MeshSource::Deform(EditOriginal::Deform {
-                    application: row.binding.clone(),
-                    definition: row.definition.clone(),
-                    samples,
-                    output: row.output.clone(),
-                    offsets: (*values[index]).clone(),
+            let view = if document.character_axis_active() {
+                ensure!(!document.linked_preview(), "Switch to Edit Shape");
+                document.parameter_timeline()
+            } else {
+                None
+            };
+            let deform = view.as_ref().is_some_and(|v| {
+                v.rows.iter().enumerate().any(|(i, r)| {
+                    v.row_selected(i)
+                        && r.target == *object
+                        && r.kind == crate::ParameterGridKind::Deform
                 })
-            } else if let Some((binding, index, weight)) =
-                blend_edit_target(document, doc, scene.parameter_values(), object)?
+            });
+            let source = if !deform
+                && let Some((binding, index, weight)) =
+                    blend_edit_target(document, doc, scene.parameter_values(), object)?
             {
                 MeshSource::BlendShape(binding, index, weight)
+            } else if let Some(view) = view {
+                let sample = document.canvas_sample(&view, object)?;
+                if sample.missing() {
+                    MeshSource::Sample(sample)
+                } else {
+                    sampled_mesh(doc, object, &sample)?
+                }
             } else if let Some(binding) =
                 doc.binding_for_mesh(&object.id).filter(|b| active(&b.axes))
             {
@@ -543,6 +553,7 @@ impl ControlEdit {
                     ));
                 }
                 match source {
+                    MeshSource::Sample(_) => ("Keyform · current value".into(), Some(1.), false),
                     MeshSource::Deform(_) => ("Deform".into(), Some(1.), false),
                     MeshSource::Base => ("Base shape".into(), Some(1.), false),
                     MeshSource::Keyform(binding, _) => {
@@ -581,7 +592,7 @@ impl ControlEdit {
         scene: &CanvasScene,
         targets: &[ObjectRef],
         original_points: bool,
-    ) -> Result<Vec<Self>> {
+    ) -> Result<(Vec<Self>, Option<HostedDraft>)> {
         ensure!(
             !targets.iter().any(|r| scene
                 .ancestors(r)
@@ -595,23 +606,75 @@ impl ControlEdit {
                     && !document.model().glues_for_mesh(&r.id).is_empty()),
             "Edit Glue-connected meshes separately from deformer controls"
         );
-        targets
+        document.ensure_editable(targets)?;
+        let doc = document.model();
+        let resolved = targets
             .iter()
-            .map(|object| {
-                let mut target = Self::prepare(document, scene, object)?;
-                target.set_original_points(original_points);
-                Ok(target)
+            .map(|object| resolve_target(document, &doc, scene, object))
+            .collect::<Result<Vec<_>>>()?;
+
+        // Stage every missing coordinate together, then capture the sampled
+        // positions as the gesture baseline. A no-op drops the whole draft.
+        let mut samples = resolved
+            .iter()
+            .filter_map(|target| match target {
+                ResolvedControl::Mesh(_, MeshSource::Sample(sample)) => Some(sample),
+                _ => None,
             })
-            .collect()
+            .peekable();
+        let draft = if samples.peek().is_some() {
+            ensure!(
+                !document.has_pending_edit(),
+                "Finish the current edit first"
+            );
+            let mut draft = document
+                .session
+                .begin_draft("Edit canvas controls", None)?
+                .interactive()?;
+            draft.apply(|commands| samples.try_for_each(|sample| sample.apply(commands)))?;
+            Some(draft)
+        } else {
+            None
+        };
+        let staged = draft.as_ref().map(HostedDraft::candidate_document);
+        let mut edits = Vec::with_capacity(targets.len());
+        for (object, source) in targets.iter().zip(resolved) {
+            let source = match source {
+                ResolvedControl::Mesh(mesh, MeshSource::Sample(sample)) => {
+                    let model = staged.as_deref().expect("staged missing coordinates");
+                    ResolvedControl::Mesh(mesh, sampled_mesh(model, object, &sample)?)
+                }
+                source => source,
+            };
+            let mut edit = Self::from_resolved(document, scene, object, source)?;
+            edit.set_original_points(original_points);
+            edits.push(edit);
+        }
+        Ok((edits, draft))
     }
 
     pub fn prepare(document: &Document, scene: &CanvasScene, object: &ObjectRef) -> Result<Self> {
         document.ensure_editable(std::slice::from_ref(object))?;
         let doc = document.model();
-        let resolved = resolve_target(document, &doc, scene, object)?;
+        Self::from_resolved(
+            document,
+            scene,
+            object,
+            resolve_target(document, &doc, scene, object)?,
+        )
+    }
+
+    fn from_resolved(
+        document: &Document,
+        scene: &CanvasScene,
+        object: &ObjectRef,
+        resolved: ResolvedControl<'_>,
+    ) -> Result<Self> {
+        let doc = document.model();
         let (original, ids, positions, slot, parent_id, rotation) = match &resolved {
             ResolvedControl::Mesh(mesh, source) => {
                 let (original, positions, slot) = match source {
+                    MeshSource::Sample(_) => bail!("Key this shape first"),
                     MeshSource::Deform(original) => {
                         let EditOriginal::Deform { offsets, .. } = original else {
                             unreachable!()

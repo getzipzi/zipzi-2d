@@ -108,26 +108,45 @@ impl Document {
         })
     }
 
+    pub(crate) fn sampled_bone_values(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        object: &ObjectRef,
+    ) -> Result<PropertyValues> {
+        let (values, controls) = self.authoring_parameters(model)?;
+        let pose = zipzi_core::evaluation::sample_bone_base_with_controls(
+            model,
+            |id| values.get(id).copied(),
+            controls.as_deref(),
+        )?;
+        let index = model
+            .bone_order()
+            .iter()
+            .position(|id| id == &object.id)
+            .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+        let mut values = crate::property::bone::values(
+            model,
+            &object.id,
+            &PropertyScope::Interpolated,
+            Some(pose[index]),
+        )?;
+        Self::read_display_color(model, object, &mut values);
+        Ok(values)
+    }
+
     /// Committed values remain stable while an inspector candidate is displayed.
     pub fn property_values(&self, object: &ObjectRef) -> Result<PropertyValues> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.property_values");
         let model = self.session.document();
         let scope = self.property_scope_in(&model, object);
-        let mut values = if object.kind == ObjectKind::Bone && scope == PropertyScope::Interpolated
+        if object.kind == ObjectKind::Bone
+            && (scope == PropertyScope::Interpolated
+                || (self.character_axis_active() && scope == PropertyScope::Object))
         {
-            let pose = zipzi_core::evaluation::sample_bone_base(&*model, |id| {
-                self.session.preview_values().get(id).copied()
-            })?;
-            let index = model
-                .bone_order()
-                .iter()
-                .position(|id| id == &object.id)
-                .ok_or_else(|| anyhow!("Bone no longer exists"))?;
-            crate::property::bone::values(&model, &object.id, &scope, Some(pose[index]))?
-        } else {
-            PropertyAdapter::for_kind(object.kind).read(&model, object, &scope)?
-        };
+            return self.sampled_bone_values(&model, object);
+        }
+        let mut values = PropertyAdapter::for_kind(object.kind).read(&model, object, &scope)?;
         Self::read_display_color(&model, object, &mut values);
         if object.kind == ObjectKind::Glue
             && matches!(

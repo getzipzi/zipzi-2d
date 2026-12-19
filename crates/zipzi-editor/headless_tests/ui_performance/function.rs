@@ -587,6 +587,23 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
 }
 
 #[gpui_kit::test]
+fn function_editor_keys_sample_on_diamond_click(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .seek_timeline(v.editor.active_id().unwrap(), 43. / 30.)
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("function-key-blink", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
+}
+
+#[gpui_kit::test]
 fn function_editor_tree_controls_follow_preview_mode(cx: &mut TestAppContext) {
     use zipzi_editor_core::AnimationPreviewMode::{Editing, Result};
     let h = happy_at_48(cx);
@@ -1387,7 +1404,8 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
                     v.redraw(cx);
                 });
                 w.render_frame(cx);
-                w.click(format!("function-key-{id}"), cx);
+                w.click(format!("function-sample-{id}"), cx);
+                w.press("cmd-a", cx);
                 w.render_frame(cx);
             });
             cx.run_until_parked();
@@ -1821,9 +1839,21 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         );
         w.click("timeline-view", cx);
         w.render_frame(cx);
-        w.click(format!("function-curve-pace/{HAPPY}"), cx);
+        assert!(w.try_find("function-open-blink").is_none());
+        assert!(w.try_find(format!("function-curve-pace/{HAPPY}")).is_none());
+        assert!(
+            w.find("function-menu-blink").bounds().right()
+                <= w.find("function-sample-blink").bounds().left()
+        );
+        w.click("function-menu-blink", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(0usize, cx);
         w.render_frame(cx);
         w.click("function-interval-stepped", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
@@ -1841,6 +1871,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             v.redraw(cx);
         });
         w.render_frame(cx);
+        assert!(w.try_find("popup-menu").is_none());
         w.click("timeline-view-overview", cx);
         w.render_frame(cx);
         w.double_click("function-plot-blink", cx);
@@ -1853,7 +1884,8 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("function-key-blink", cx);
+        w.click("function-sample-blink", cx);
+        w.press("cmd-a", cx);
         w.render_frame(cx);
     });
     cx.run_until_parked();
@@ -2329,7 +2361,9 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
                 v.redraw(cx);
             });
             w.render_frame(cx);
-            w.click(format!("function-curve-pace/{HAPPY}"), cx);
+            w.click("function-menu-blink", cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(0usize, cx);
             w.render_frame(cx);
             w.click("function-interval-bezier", cx);
             w.render_frame(cx);
@@ -2784,7 +2818,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         w.render_frame(cx);
         assert!(w.find("function-add").visible());
         assert!(w.try_find("function-source-bar").is_none());
-        w.click("function-open-blink", cx);
+        w.double_click("function-label-blink", cx);
         w.render_frame(cx);
         let tabs = h.editor(cx).function_tabs();
         assert_eq!(tabs.len(), 2);

@@ -408,6 +408,10 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
         0.3
     );
     assert!(editor.write_grid_cell(id, &cell, None).is_err());
+    let history = editor.document().unwrap().history_lengths();
+    let viewport = editor.primary_viewport_binding().unwrap();
+    assert!(editor.key_viewport_selection(viewport).is_err());
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert!(editor.document().unwrap().sampling_targets().is_empty());
     editor.enter_setup(id)?;
     editor.resume_function(id)?;
@@ -3025,5 +3029,106 @@ fn parameter_nested_source_keys_follow_the_library_input() -> anyhow::Result<()>
     assert!(smile.function_sources.iter().any(|source| {
         source.definition == "NarrowEyes" && source.input == "x" && source.values == [0., 1.]
     }));
+    Ok(())
+}
+
+#[test]
+fn parameter_canvas_bone_rotation_preserves_the_other_axis_weighted_offset() -> anyhow::Result<()> {
+    use zipzi_core::{
+        function::{CHARACTER_INSTANCE, FunctionEdit, FunctionValue, PropertyAddress, Unit},
+        skeleton::BoneChannel,
+    };
+    let (doc, _dir) = open("blink")?;
+    let model = doc.skeletal_document();
+    let active = &model.parameter_order()[0];
+    let other = &model.parameter_order()[1];
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    editor.open_character_axis(id, other)?;
+    editor.add_parameter_property(
+        id,
+        view(&editor).source(),
+        &TimelineChannelId::Property(StateProperty::Bone {
+            bone: LID.into(),
+            channel: BoneChannel::Rotation,
+        }),
+    )?;
+    let row = view(&editor)
+        .properties
+        .iter()
+        .find(|r| r.property.target.id == LID)
+        .unwrap()
+        .clone();
+    let plan = editor.document().unwrap().plan_functions(vec![
+        FunctionEdit::ScalarKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: row.call,
+            axis: other.clone(),
+            unit: Unit::Degrees,
+            coordinate: view(&editor).cursor,
+            value: 20.,
+        },
+        FunctionEdit::SetProperty {
+            address: PropertyAddress::ApplicationWeight {
+                application: row.application,
+            },
+            source: Some(FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 0.5,
+            }),
+        },
+    ])?;
+    editor.execute_function(id, &plan)?;
+    editor.open_character_axis(id, active)?;
+    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+        ObjectKind::Bone,
+        LID,
+    )))?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 400.,
+        height: 400.,
+        scale_factor: 1.,
+    });
+    let binding = editor.primary_viewport_binding().unwrap();
+    let state = |e: &Editor| e.document().unwrap().skeletal_document();
+    let angle = |e: &Editor| {
+        zipzi_core::evaluation::sample_bone_base(&state(e), |_| None).unwrap()[0].rotation
+    };
+    let before = state(&editor);
+    assert_eq!(angle(&editor), 10.);
+    for key_first in [false, true] {
+        if key_first {
+            editor.key_viewport_selection(binding)?;
+            assert_eq!(angle(&editor), 10.);
+        }
+        let frame = editor.preview_for(binding)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        let overlay = editor.overlay_for_viewport(binding);
+        assert!(overlay.feedback.bone_handle_restrictions.rotate.is_none());
+        let p = overlay.bone_ring.unwrap().origin;
+        let down = ViewportPoint { x: p.x + 22., ..p };
+        let point = ViewportPoint { y: p.y - 22., ..p };
+        let token = editor
+            .begin_canvas_gesture(binding, down, false, false, false)?
+            .capture
+            .unwrap();
+        editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+        assert!((angle(&editor) - 100.).abs() < 0.001);
+        let after = state(&editor);
+        let grid = after.binding_for_scene(LID).unwrap();
+        assert_eq!(grid.axes[0].parameter_id, *active);
+        let zipzi_core::SceneTrack::Bone { keyforms, .. } = &grid.track else {
+            panic!()
+        };
+        assert!((keyforms[0].local.rotation - 90.).abs() < 0.001);
+        assert_eq!(
+            before.function_definition(&row.source),
+            after.function_definition(&row.source)
+        );
+        editor.execute(EditorCommand::Undo)?;
+        assert_eq!(angle(&editor), 10.);
+        assert_eq!(state(&editor).binding_for_scene(LID).is_some(), key_first);
+    }
     Ok(())
 }

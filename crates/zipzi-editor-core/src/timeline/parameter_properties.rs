@@ -251,6 +251,7 @@ fn property(
 pub(crate) struct ParameterSources<'a> {
     pub properties: Vec<ParameterPropertyRow>,
     pub local_applications: std::collections::HashSet<&'a str>,
+    pub other_bone_curves: std::collections::HashSet<String>,
 }
 
 pub(crate) fn parameter_sources<'a>(
@@ -299,7 +300,14 @@ pub(crate) fn parameter_sources<'a>(
         else {
             continue;
         };
-        if curve.signature.is_none() || axis.is_some_and(|axis| axis != input) {
+        if curve.signature.is_none() {
+            continue;
+        }
+        if axis.is_some_and(|axis| axis != input) {
+            // Keep off-axis offsets distinct from opaque or shared sources on this axis.
+            if app.bone_channel().is_some() {
+                sources.other_bone_curves.insert(app.id.clone());
+            }
             continue;
         }
         let Some(property) = property(
@@ -773,6 +781,10 @@ pub(super) struct ParameterRowSelection {
 impl ParameterTimeline {
     pub fn property_selected(&self, row: &ParameterPropertyRow) -> bool {
         self.selected_properties.contains(&row.id())
+    }
+
+    pub(crate) fn has_row_selection(&self) -> bool {
+        !self.selected_rows.is_empty() || !self.selected_properties.is_empty()
     }
 
     pub fn selected_ids(&self) -> Vec<ParameterRowId> {

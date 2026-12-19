@@ -16,7 +16,16 @@ fn time_readouts(
     let frames_label = fps.map_or_else(
         || "—".into(),
         |fps| {
-            let frame = |t: f32| axis::frame_label(t, fps);
+            let frame = |t: f32| {
+                let tenths = t * fps * 10.;
+                // Preserve exact frame seeks that lost precision on conversion to seconds.
+                let nearest = tenths.round() / 10.;
+                if nearest / fps == t {
+                    nearest.to_string()
+                } else {
+                    (tenths.trunc() / 10.).to_string()
+                }
+            };
             let current = frame(time);
             let unit = t!("timeline.frames_label");
             match duration.filter(|_| !compact || seconds) {
@@ -78,7 +87,7 @@ fn slot_width(
     let sample = format!(
         "{}.{} {suffix}",
         "8".repeat(digits),
-        if seconds { "888" } else { "8888" }
+        if seconds { "888" } else { "8" }
     );
     let mut font = window.text_style().font();
     font.family = ".AppleSystemUIFontMonospaced".into();
@@ -357,7 +366,11 @@ mod tests {
         let unit = t!("timeline.frames_label");
         assert_eq!(
             time_readouts(3.25 / 30., None, Some(30.), false, false).0,
-            format!("3.25 {unit}")
+            format!("3.2 {unit}")
+        );
+        assert_eq!(
+            time_readouts(49.496 / 30., Some(59.99 / 30.), Some(30.), true, false).1,
+            format!("49.4 / 59.9 {unit}")
         );
         let frames = format!("36 / 48 {unit}");
         let seconds = "1.500 / 2.000 s".to_owned();

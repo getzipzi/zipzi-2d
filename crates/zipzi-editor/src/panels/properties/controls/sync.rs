@@ -205,7 +205,7 @@ impl PropertiesPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.preview.is_some() || self.disabled || editor.is_busy() || editor.exiting() {
+        if self.preview.is_some() || editor.is_busy() || editor.exiting() {
             return false;
         }
         let next = self.resolved_target(editor);
@@ -216,13 +216,20 @@ impl PropertiesPanel {
         let Some(target) = self.target.as_ref() else {
             return false;
         };
-        if !target.editable(editor) {
+        // Interpolated and unbound bones have read-only inspector fields. A
+        // canvas preview still updates those fields without enabling input.
+        let canvas = editor.canvas_modeling_pose_preview()
+            && target.object.kind == zipzi_editor_core::ObjectKind::Bone
+            && editor.workspace_selection().last() == Some(&target.object);
+        if !canvas && (self.disabled || !target.editable(editor)) {
             return false;
         }
-        let details_unaffected = matches!(
-            target.scope,
-            zipzi_editor_core::PropertyScope::BoneKeyform { .. }
-        ) || self.collapsed.contains("$details");
+        let details_unaffected = canvas
+            || matches!(
+                target.scope,
+                zipzi_editor_core::PropertyScope::BoneKeyform { .. }
+            )
+            || self.collapsed.contains("$details");
         if !details_unaffected {
             return false;
         }

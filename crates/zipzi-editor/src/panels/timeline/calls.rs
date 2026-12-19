@@ -1037,16 +1037,16 @@ impl FunctionEditor {
         let keyed = curve.is_some_and(|(_, curve)| {
             function_curve::CurveSource::Local(curve).has_key(address.at)
         });
-        let input_id = id.clone();
+        let key_lane = lane.clone();
         let edit = compact::header_button(Button::new(SharedString::from(format!(
             "function-key-{id}"
         ))))
         .ghost()
         .icon(crate::ui::keyframe_mark::KeyframeMark::from(Some(keyed)).icon())
-        .accessibility_label(t!("timeline.change_sample").into_owned())
-        .tooltip(format!("{}   K", t!("timeline.change_sample")))
+        .accessibility_label(t!("parameter.add_keyform").into_owned())
+        .tooltip(t!("parameter.add_keyform"))
         .disabled(!enabled || lane.external)
-        .on_click(cx.listener(move |this, _, w, cx| this.focus_sample(&input_id, w, cx)));
+        .on_click(cx.listener(move |this, _, w, cx| this.key_sample(&key_lane, w, cx)));
         let timeline = cx.weak_entity();
         let name_id = id.clone();
         let route = address.clone();
@@ -1059,7 +1059,6 @@ impl FunctionEditor {
                 o.complete_edit(r, cx);
             });
         };
-        let double_click = open.clone();
         let caption = format!("{}  ·  {}", lane.name, t!("timeline.call_sample"));
         let name = div()
             .id(SharedString::from(format!("function-label-{id}")))
@@ -1084,7 +1083,13 @@ impl FunctionEditor {
                     .font_semibold()
                     .child(lane.name.clone()),
             )
-            .tooltip(move |w, cx| Tooltip::new(caption.clone()).build(w, cx))
+            .tooltip(move |w, cx| {
+                Tooltip::new(format!(
+                    "{caption} · {}",
+                    t!("timeline.edit_source_motion_hint")
+                ))
+                .build(w, cx)
+            })
             .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
                 let enter = event.click_count == 2;
                 let Ok(owner) = timeline.update(cx, |this, cx| {
@@ -1101,33 +1106,10 @@ impl FunctionEditor {
                     return;
                 };
                 if enter {
-                    double_click(&owner, w, cx);
+                    open(&owner, w, cx);
                 }
             });
-        let host = self.owner.clone();
-        let enter = action_button(
-            Button::new(SharedString::from(format!("function-open-{id}"))),
-            IconName::GitBranch,
-        )
-        .accessibility_label(format!(
-            "{} {}",
-            t!("timeline.edit_source_motion"),
-            lane.name
-        ))
-        .tooltip(t!("timeline.edit_source_motion_hint"))
-        .on_click(move |_, w, cx| open(&host, w, cx));
-        let tools = curve.and_then(|(source, curve)| {
-            function_curve::tools(
-                self.owner.clone(),
-                &address,
-                source,
-                curve,
-                lane.fps,
-                enabled && !lane.external,
-                cx,
-            )
-        });
-        let menu = self.wiring_menu(model, &lane, enabled, cx);
+        let menu = self.wiring_menu(model, &lane, curve, enabled, cx);
         let buttons = self.target(cx).and_then(|target| {
             self.clip_column(
                 format!("call-{id}"),
@@ -1153,7 +1135,7 @@ impl FunctionEditor {
                 name.min_w(compact::rem(34.))
                     .when(muted, |label| label.opacity(0.45)),
             )
-            .child(enter)
+            .child(menu)
             .when(
                 self.item_column_width() >= compact::scaled(300., cx),
                 |row| {
@@ -1167,9 +1149,7 @@ impl FunctionEditor {
                 },
             )
             .child(sample)
-            .child(edit)
-            .children(tools)
-            .child(menu);
+            .child(edit);
         let plot = || {
             if let Some((source, curve)) = curve {
                 self.curve_track(
@@ -1233,6 +1213,7 @@ impl FunctionEditor {
         &self,
         model: &DocumentState,
         lane: &Lane,
+        curve: Option<(&str, &zipzi_core::function::Curve)>,
         enabled: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -1300,6 +1281,18 @@ impl FunctionEditor {
                 call: lane.call.clone(),
             },
         ));
+        let settings = curve
+            .filter(|_| !lane.external)
+            .and_then(|(source, curve)| {
+                let (_, available, menu) = function_curve::settings(
+                    owner.clone(),
+                    &lane.address,
+                    source,
+                    curve,
+                    lane.fps,
+                )?;
+                available.then_some(menu)
+            });
         compact::header_button(Button::new(SharedString::from(format!(
             "function-menu-{}",
             lane.call
@@ -1309,10 +1302,20 @@ impl FunctionEditor {
         .tooltip(t!("timeline.open_call_menu"))
         .accessibility_label(t!("timeline.open_call_menu").into_owned())
         .disabled(!enabled)
-        .dropdown_menu(move |m, _, _| {
+        .dropdown_menu(move |m, w, cx| {
             let fixed = lane.clone();
             let host = owner.clone();
-            let mut m = compact::menu(m).item(
+            let mut m = compact::menu(m);
+            if let Some(menu) = &settings {
+                let menu = menu.clone();
+                m = m.submenu(
+                    t!("timeline.curve_settings").into_owned(),
+                    w,
+                    cx,
+                    move |m, _, _| menu(m),
+                );
+            }
+            m = m.item(
                 PopupMenuItem::element(|_, _| div().child(t!("timeline.call_fixed")))
                     .on_click(move |_, w, cx| fixed.set_constant(host.clone(), w, cx)),
             );

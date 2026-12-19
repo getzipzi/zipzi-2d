@@ -308,7 +308,7 @@ impl Document {
         })
     }
 
-    fn commit_parameter_edits(
+    pub(super) fn commit_parameter_edits(
         &mut self,
         label: &str,
         apply: impl FnOnce(&mut zipzi_sdk::Commands<'_>) -> Result<()>,
@@ -361,6 +361,9 @@ impl crate::Editor {
             !view.linked_preview && view.source() == source,
             "The parameter axis or selection changed"
         );
+        if let Some(binding) = self.first_parameter_pose_binding(&view) {
+            return self.key_viewport_selection(binding);
+        }
         let (plans, edits) = self.parameter_key_edits(&view)?;
         if plans.is_empty() && edits.is_empty() {
             return Ok(());

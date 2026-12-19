@@ -103,14 +103,27 @@ impl Editor {
             return;
         };
         let scope = document.property_scope(&bone.object);
+        let view = document.parameter_timeline();
         bone.transform_overlay(
             frame.transform,
             &frame.geometry.skeleton,
             document,
-            |_| self.check_modeling_handle_context(document, &scope, frame.version.binding),
+            self.modeling_handle_access(
+                document,
+                &bone.object,
+                &scope,
+                view.as_ref(),
+                frame.version.binding,
+            ),
             out,
         );
         let label = match scope {
+            _ if self.edit_target() == EditTarget::Character
+                && !matches!(scope, PropertyScope::BoneKeyform { .. }) =>
+            {
+                view.map(|v| format!("{} = {}", v.context.axis.name, v.cursor))
+                    .unwrap_or_default()
+            }
             PropertyScope::Object => {
                 if let Some(position) = bone.length_handle(
                     frame.transform,

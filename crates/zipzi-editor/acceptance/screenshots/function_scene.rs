@@ -153,7 +153,9 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             .unwrap()
             .clip_id
             .clone();
-        w.click(format!("function-curve-pace/{clip}"), cx);
+        w.click("function-menu-blink", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(0usize, cx);
         w.render_frame(cx);
         w.click("function-interval-bezier", cx);
         w.render_frame(cx);
@@ -174,7 +176,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
     })?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("function-key-blink", cx);
+        w.click("function-sample-blink", cx);
+        w.press("cmd-a", cx);
         w.render_frame(cx);
     })?;
     h.cx.run_until_parked();
@@ -183,7 +186,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.input("3.25", cx);
         w.press("enter", cx);
         w.render_frame(cx);
-        w.click("function-open-blink", cx);
+        w.double_click("function-label-blink", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.animation().unwrap().edit_time, 3.25 / 30.);

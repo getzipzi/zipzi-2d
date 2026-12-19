@@ -26,6 +26,7 @@ pub(super) struct AccessCache {
     scene: Weak<CanvasScene>,
     revision: u64,
     mode: crate::timeline::TargetMode,
+    axis: Option<crate::ParameterTimelineSource>,
     selection: Vec<ObjectRef>,
     components: Vec<ComponentRef>,
     parameter: Option<ObjectRef>,
@@ -49,6 +50,7 @@ impl ToolController {
             if cached.scene.as_ptr() == Arc::as_ptr(scene)
                 && cached.revision == document.properties_revision()
                 && cached.mode == document.tabs.mode
+                && cached.axis == document.parameter_timeline_source()
                 && cached.selection == selection
                 && cached.components == self.components
                 && cached.parameter == context.parameter_focus
@@ -72,6 +74,7 @@ impl ToolController {
             scene: Arc::downgrade(scene),
             revision: document.properties_revision(),
             mode: document.tabs.mode,
+            axis: document.parameter_timeline_source(),
             selection: selection.to_vec(),
             components: self.components.clone(),
             parameter: context.parameter_focus.clone(),
@@ -401,7 +404,7 @@ mod tests {
         show(&mut editor)?;
         assert!(
             editor.canvas_notice().is_none(),
-            "off-key restrictions are shown on edit only"
+            "interpolated shapes allow automatic keying"
         );
         let tools = &mut editor.active_session_mut().unwrap().modeling.tools;
         tools.hovered = Some(crate::HitTarget::Component(ComponentRef {
@@ -409,10 +412,10 @@ mod tests {
             id: 0,
         }));
         tools.hovered_binding = Some(frame.version.binding);
-        assert!(editor.canvas_hover_hint().unwrap().contains("Pose"));
+        assert!(editor.canvas_hover_hint().is_none());
         assert_eq!(overlays(&editor), before);
         let overlay = editor.overlay();
-        assert!(overlay.vertices.iter().all(|v| !v.editable));
+        assert!(overlay.vertices.iter().all(|v| v.editable));
         assert_eq!(
             editor.canvas_hover_hint(),
             overlay.feedback.point_unavailable
@@ -493,18 +496,11 @@ mod tests {
         })?;
         show(&mut editor)?;
         let off_key = editor.overlay();
-        assert!(off_key.vertices.iter().all(|v| !v.editable));
-        assert!(
-            off_key
-                .feedback
-                .unavailable
-                .as_deref()
-                .unwrap()
-                .contains("Pose")
-        );
-        let blocked_builds = builds(&editor);
+        assert!(off_key.vertices.iter().all(|v| v.editable));
+        assert!(off_key.feedback.unavailable.is_none());
+        let off_key_builds = builds(&editor);
         editor.overlay();
-        assert_eq!(builds(&editor), blocked_builds);
+        assert_eq!(builds(&editor), off_key_builds);
         editor.execute(EditorCommand::SetPreviewParameter {
             parameter_id: id(4),
             value: 1.,

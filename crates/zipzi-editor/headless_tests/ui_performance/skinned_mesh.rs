@@ -161,3 +161,159 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
         });
     }
 }
+
+#[gpui_kit::test]
+fn parameter_canvas_mesh_key_and_drag_at_interpolated_input(cx: &mut TestAppContext) {
+    check_parameter_mesh_drag(true, cx);
+}
+
+#[gpui_kit::test]
+fn parameter_canvas_first_mesh_drag_stays_visible_off_key(cx: &mut TestAppContext) {
+    check_parameter_mesh_drag(false, cx);
+}
+
+fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
+    use super::super::{
+        canvas::common::present_canvas,
+        document_fixture, setup_with_document,
+        slide_number_input::{press, release, slide},
+    };
+    let (doc, assets) = document_fixture::sample_document_with_bound_and_unbound_layers().unwrap();
+    let axis = doc.parameters()[0].id.clone();
+    let baseline = doc.skeletal_document();
+    let id = baseline
+        .mesh_order()
+        .iter()
+        .find(|id| baseline.binding_for_mesh(id).is_some() == bound)
+        .unwrap();
+    let object = ObjectRef::new(ObjectKind::Mesh, id);
+    let h = setup_with_document(cx, doc, assets);
+    h.view.update(cx, |v, cx| {
+        let doc = v.editor.active_id().unwrap();
+        v.editor.open_character_axis(doc, &axis).unwrap();
+        v.editor
+            .inspect_authoring_object(doc, object.clone())
+            .unwrap();
+        v.editor.locate_function_input(doc, 0.5).unwrap();
+        v.redraw(cx);
+    });
+    present_canvas(&h, cx);
+    let origin = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        let p = h.editor(cx).overlay().vertices[0].position;
+        w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y))
+    });
+    let grid = |v: &crate::EditorView| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .binding_for_mesh(id)
+            .cloned()
+    };
+    let target = |dx| origin + point(px(dx), px(0.));
+    for cancel in [true, false] {
+        h.in_window(cx, |w, cx| {
+            press(w, origin, cx);
+            assert_eq!(
+                grid(h.view.read(cx)).as_ref(),
+                baseline.binding_for_mesh(id)
+            );
+        });
+        for dx in [8., 16., 24.] {
+            let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+            let seen = notifications.clone();
+            let observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+            let work = h.in_window(cx, |w, cx| {
+                let capture = zipzi_core::benchmark::Capture::start();
+                slide(w, target(dx), false, cx);
+                capture.finish()
+            });
+            cx.run_until_parked();
+            drop(observe);
+            if dx > 8. {
+                assert_eq!(
+                    notifications.get(),
+                    0,
+                    "Continuous mesh move notified EditorView"
+                );
+                assert_eq!(work["core.freeze_candidate"].calls, 1, "{work:?}");
+            }
+            present_canvas(&h, cx);
+            h.view.read_with(cx, |v, _| {
+                assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
+                let binding = grid(v).unwrap();
+                assert_eq!(binding.axes[0].keys, vec![0., 0.5, 1.]);
+                let frame = &v.modeling_frame().unwrap().canvas;
+                let x = baseline.mesh(id).unwrap().base_positions[0].x + dx / frame.transform.scale;
+                assert!((binding.columns.positions(1).unwrap()[0].x - x).abs() < 0.001);
+                assert!((frame.geometry.mesh(id).unwrap().vertices[0].1.x - x).abs() < 0.001);
+                assert!(
+                    (v.editor.overlay().vertices[0].position.x
+                        - frame
+                            .transform
+                            .to_viewport(frame.geometry.mesh(id).unwrap().vertices[0].1)
+                            .x)
+                        .abs()
+                        < 0.001
+                );
+                assert_eq!(v.editor.document().unwrap().history_lengths().0, 0);
+            });
+        }
+        h.in_window(cx, |w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, target(24.), cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths().0, usize::from(!cancel));
+            if !cancel {
+                h.view.update(cx, |v, cx| {
+                    let doc = v.editor.active_id().unwrap();
+                    for value in [0., 0.499, 0.501, 1.] {
+                        v.editor.locate_function_input(doc, value).unwrap();
+                        let frame = v.editor.preview().unwrap().scene.viewport_frame;
+                        let mesh = frame.drawables.iter().find(|d| d.id == *id).unwrap();
+                        assert!(
+                            mesh.visible && mesh.enabled && mesh.opacity > 0.,
+                            "hidden at {value}"
+                        );
+                    }
+                    v.editor.locate_function_input(doc, 0.5).unwrap();
+                    v.editor.execute(EditorCommand::Undo).unwrap();
+                    v.redraw(cx);
+                });
+            }
+            assert_eq!(
+                grid(h.view.read(cx)).as_ref(),
+                baseline.binding_for_mesh(id)
+            );
+        });
+        present_canvas(&h, cx);
+    }
+    h.in_window(cx, |w, cx| {
+        press(w, origin, cx);
+        slide(w, target(8.), false, cx);
+        slide(w, origin, false, cx);
+        release(w, origin, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            grid(h.view.read(cx)).as_ref(),
+            baseline.binding_for_mesh(id)
+        );
+        assert_eq!(h.document(cx).history_lengths().0, 0);
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            grid(h.view.read(cx)).unwrap().axes[0].keys,
+            vec![0., 0.5, 1.]
+        );
+        w.press("k", cx);
+        assert_eq!(h.document(cx).history_lengths().0, 1);
+        assert_eq!(
+            h.document(cx).skeletal_document().mesh(id),
+            baseline.mesh(id)
+        );
+    });
+}

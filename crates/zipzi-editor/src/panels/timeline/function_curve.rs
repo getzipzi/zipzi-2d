@@ -66,6 +66,34 @@ pub(super) fn tools(
     enabled: bool,
     cx: &App,
 ) -> Option<AnyElement> {
+    let (icon, available, menu) = settings(owner, address, source, curve, y_scale)?;
+    let key = SharedString::from(format!("function-curve-{source}"));
+    Some(
+        compact::header_button(Button::new(key))
+            .ghost()
+            .child(curve_settings::interpolation_icon(
+                icon,
+                cx.theme().foreground,
+            ))
+            .accessibility_label(t!("timeline.curve_settings").into_owned())
+            .tooltip(t!("timeline.curve_settings"))
+            .disabled(!enabled || !available)
+            .dropdown_menu(move |m, _, _| menu(m))
+            .into_any_element(),
+    )
+}
+
+pub(super) fn settings(
+    owner: WeakEntity<EditorView>,
+    address: &Address,
+    source: &str,
+    curve: &Curve,
+    y_scale: f32,
+) -> Option<(
+    zipzi_contract::kernel_commands::MotionInterpolation,
+    bool,
+    impl Fn(PopupMenu) -> PopupMenu + Clone + use<>,
+)> {
     let domain = curve.signature?.domain;
     let x_scale = match domain {
         Domain::Seconds { fps, .. } => fps,
@@ -97,106 +125,94 @@ pub(super) fn tools(
         Some(MotionCurve::AutoSmooth {}) => Kind::AutoSmooth,
         None => Kind::Linear,
     };
-    let key = SharedString::from(format!("function-curve-{source}"));
-    Some(
-        compact::header_button(Button::new(key))
-            .ghost()
-            .child(curve_settings::interpolation_icon(
-                icon,
-                cx.theme().foreground,
-            ))
-            .accessibility_label(t!("timeline.curve_settings").into_owned())
-            .tooltip(t!("timeline.curve_settings"))
-            .disabled(!enabled || address.at < time)
-            .dropdown_menu(move |m, _, _| {
-                let mut m = compact::menu(m);
-                if let Some(segment) = &next {
-                    for (kind, name) in curve_authoring::INTERPOLATIONS {
-                        m = m.item(selection.item(
-                            name,
-                            curve_authoring::kind_label(kind),
-                            Field::Immediate,
-                            move |_| Ok(Edit::Interpolation(kind)),
-                        ));
-                    }
-                    if matches!(domain, Domain::Seconds { .. }) {
-                        let count = match segment.frame_step {
-                            MotionFrameStep::Off {} => 1,
-                            MotionFrameStep::EveryFrames { frames } => frames,
-                        };
+    let available = current || (address.at > time && next.is_some());
+    Some((icon, available, move |m| {
+        let mut m = compact::menu(m);
+        if let Some(segment) = &next {
+            for (kind, name) in curve_authoring::INTERPOLATIONS {
+                m = m.item(selection.item(
+                    name,
+                    curve_authoring::kind_label(kind),
+                    Field::Immediate,
+                    move |_| Ok(Edit::Interpolation(kind)),
+                ));
+            }
+            if matches!(domain, Domain::Seconds { .. }) {
+                let count = match segment.frame_step {
+                    MotionFrameStep::Off {} => 1,
+                    MotionFrameStep::EveryFrames { frames } => frames,
+                };
+                let text = format!(
+                    "{} · {}",
+                    t!("timeline.frame_step_short"),
+                    curve_authoring::step_label(segment.frame_step)
+                );
+                m = m.item(selection.item(
+                    "step",
+                    text,
+                    Field::Number(count as f32, 1., 1_000_000.),
+                    |text| Ok(Edit::FrameStep(text.parse()?)),
+                ));
+            }
+            if let MotionCurve::Bezier {
+                control1, control2, ..
+            } = segment.curve
+            {
+                for (index, point) in [control1, control2].into_iter().enumerate() {
+                    for (axis, value, scale) in
+                        [("X", point.time, x_scale), ("Y", point.value, y_scale)]
+                    {
+                        let id = format!("p{}-{axis}", index + 1);
                         let text = format!(
-                            "{} · {}",
-                            t!("timeline.frame_step_short"),
-                            curve_authoring::step_label(segment.frame_step)
+                            "P{} · {axis}   {}",
+                            index + 1,
+                            axis::number((value * scale).into())
                         );
                         m = m.item(selection.item(
-                            "step",
+                            &id,
                             text,
-                            Field::Number(count as f32, 1., 1_000_000.),
-                            |text| Ok(Edit::FrameStep(text.parse()?)),
-                        ));
-                    }
-                    if let MotionCurve::Bezier {
-                        control1, control2, ..
-                    } = segment.curve
-                    {
-                        for (index, point) in [control1, control2].into_iter().enumerate() {
-                            for (axis, value, scale) in
-                                [("X", point.time, x_scale), ("Y", point.value, y_scale)]
-                            {
-                                let id = format!("p{}-{axis}", index + 1);
-                                let text = format!(
-                                    "P{} · {axis}   {}",
-                                    index + 1,
-                                    axis::number((value * scale).into())
-                                );
-                                m = m.item(selection.item(
-                                    &id,
-                                    text,
-                                    Field::Number(value * scale, -f32::MAX, f32::MAX),
-                                    move |text| {
-                                        let mut point = point;
-                                        let v = text.parse::<f32>()? / scale;
-                                        if axis == "X" {
-                                            point.time = v;
-                                        } else {
-                                            point.value = v;
-                                        }
-                                        Ok(Edit::Handle {
-                                            second: index == 1,
-                                            point,
-                                        })
-                                    },
-                                ));
-                            }
-                        }
-                    }
-                }
-                if current {
-                    m = m.item(selection.item(
-                        "move",
-                        t!("timeline.call_move").into_owned(),
-                        Field::Number(time * x_scale, -f32::MAX, f32::MAX),
-                        move |text| {
-                            Ok(Edit::Move {
-                                coordinate: text.parse::<f32>()? / x_scale,
-                                value,
-                            })
-                        },
-                    ));
-                    if has_keys {
-                        m = m.item(selection.item(
-                            "delete",
-                            t!("timeline.delete_source_key").into_owned(),
-                            Field::Immediate,
-                            |_| Ok(Edit::Delete),
+                            Field::Number(value * scale, -f32::MAX, f32::MAX),
+                            move |text| {
+                                let mut point = point;
+                                let v = text.parse::<f32>()? / scale;
+                                if axis == "X" {
+                                    point.time = v;
+                                } else {
+                                    point.value = v;
+                                }
+                                Ok(Edit::Handle {
+                                    second: index == 1,
+                                    point,
+                                })
+                            },
                         ));
                     }
                 }
-                m
-            })
-            .into_any_element(),
-    )
+            }
+        }
+        if current {
+            m = m.item(selection.item(
+                "move",
+                t!("timeline.call_move").into_owned(),
+                Field::Number(time * x_scale, -f32::MAX, f32::MAX),
+                move |text| {
+                    Ok(Edit::Move {
+                        coordinate: text.parse::<f32>()? / x_scale,
+                        value,
+                    })
+                },
+            ));
+            if has_keys {
+                m = m.item(selection.item(
+                    "delete",
+                    t!("timeline.delete_source_key").into_owned(),
+                    Field::Immediate,
+                    |_| Ok(Edit::Delete),
+                ));
+            }
+        }
+        m
+    }))
 }
 
 /// A detached skeletal channel keeps its sampled interpolation and original

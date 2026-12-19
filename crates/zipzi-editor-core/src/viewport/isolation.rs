@@ -104,7 +104,7 @@ impl Editor {
         }
         output
     }
-    pub(super) fn viewport_contains(&self, binding: ViewportBinding, object: &ObjectRef) -> bool {
+    pub(crate) fn viewport_contains(&self, binding: ViewportBinding, object: &ObjectRef) -> bool {
         self.viewport_presentation(binding.viewport)
             .and_then(|p| p.isolation.scope.as_ref())
             .is_none_or(|s| s.contains(object))

@@ -1164,6 +1164,32 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     editor.execute(EditorCommand::Undo)?;
     near(angle(&editor), 30.);
 
+    // An intermediate pose is sampled in the same draft as the handle edit.
+    editor.locate_function_input(doc, 15.)?;
+    let frame = editor.preview_for(modeling)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let history = editor.document().unwrap().history_lengths();
+    let token = down(&mut editor, modeling, ring(origin, 25.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 42.))?;
+    near(angle(&editor), 42.);
+    assert_eq!(
+        editor.document().unwrap().history_lengths().0,
+        history.0 + 1
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert!(
+        !editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .has_keyform(0)
+    );
+    near(angle(&editor), 25.);
+    editor.locate_function_input(doc, 30.)?;
+
     editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 600.,

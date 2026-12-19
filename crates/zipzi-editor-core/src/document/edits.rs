@@ -28,10 +28,12 @@ impl Document {
         })
     }
 
-    /// The candidate changes the local pose of an existing, selected bone keyform.
+    /// Both gestures can update inspector inputs in place. Only existing
+    /// keyforms preserve the binding index across cancellation.
     pub fn previews_bone_keyform_values(&self) -> bool {
-        self.gesture()
-            .is_some_and(PendingEdit::edits_bone_keyform_values)
+        self.gesture().is_some_and(|pending| {
+            pending.edits_bone_keyform_values() || matches!(pending.kind, Gesture::ParameterBone(_))
+        })
     }
 
     pub(crate) fn begin_rotation_length_edit(&mut self, object: &crate::ObjectRef) -> Result<()> {
@@ -125,6 +127,7 @@ impl Document {
             Gesture::Properties(_)
             | Gesture::ExpressionEntry(_)
             | Gesture::ScalarCurve(..)
+            | Gesture::ParameterBone(_)
             | Gesture::GlueWeights => {
                 unreachable!()
             }
@@ -181,6 +184,14 @@ impl Document {
         &mut self,
         targets: &[crate::control_edit::ControlEdit],
     ) -> Result<()> {
+        self.begin_sampled_control_edit(targets, None)
+    }
+
+    pub(crate) fn begin_sampled_control_edit(
+        &mut self,
+        targets: &[crate::control_edit::ControlEdit],
+        sampled: Option<crate::runtime_host::HostedDraft>,
+    ) -> Result<()> {
         self.ensure_editable(&self.context.selections)?;
         self.ensure_editable(&targets.iter().map(|t| t.object.clone()).collect::<Vec<_>>())?;
         self.finish_edit()?;
@@ -192,10 +203,13 @@ impl Document {
                     .map(|t| t.kept_children.as_ref().unwrap_or(&t.original).clone())
                     .collect(),
             )),
-            edit: self
-                .session
-                .begin_draft("Edit canvas controls", None)?
-                .interactive()?,
+            edit: match sampled {
+                Some(draft) => draft,
+                None => self
+                    .session
+                    .begin_draft("Edit canvas controls", None)?
+                    .interactive()?,
+            },
             preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,

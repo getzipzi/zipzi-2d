@@ -7,6 +7,8 @@ pub(crate) mod function_curve;
 mod functions;
 pub use function_curve::FunctionCurveEdit;
 pub use functions::FunctionTarget;
+#[path = "authoring/canvas_keys.rs"]
+pub(crate) mod canvas_keys;
 #[path = "authoring/grid_cell.rs"]
 mod grid_cell;
 #[path = "authoring/sampling.rs"]

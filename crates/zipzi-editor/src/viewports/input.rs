@@ -3,6 +3,38 @@ use super::*;
 use zipzi_editor_core::ViewportInteractionKind;
 
 impl ViewportSurface {
+    pub(super) fn key_pose(
+        &mut self,
+        event: &gpui_kit::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key != "k"
+            || event.keystroke.modifiers != gpui_kit::Modifiers::default()
+            || !self.focus.is_focused(window)
+            || !self.interaction_allowed(window, cx)
+            || event.is_held
+        {
+            return;
+        }
+        let _ = self.owner.update(cx, |owner, cx| {
+            let Some(binding) = self.binding(&owner.editor) else {
+                return;
+            };
+            if !matches!(
+                owner.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Character | zipzi_editor_core::EditTarget::Motion
+            ) || owner.editor.viewport_interaction_active()
+                || owner.editor.gesture_active()
+            {
+                return;
+            }
+            cx.stop_propagation();
+            let result = owner.editor.key_viewport_selection(binding);
+            owner.complete_edit(result, cx);
+        });
+    }
+
     pub(super) fn input_target(
         editor: &Editor,
         viewport: zipzi_editor_core::ViewportId,

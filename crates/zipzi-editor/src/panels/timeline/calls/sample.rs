@@ -199,6 +199,24 @@ impl FunctionEditor {
         control
             .input
             .update(cx, |input, cx| input.set_value(original, w, cx));
+        self.commit_sample(lane.clone(), value, enter, w, cx);
+    }
+
+    pub(super) fn key_sample(&mut self, lane: &Lane, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable(w, cx) || self.interaction.is_some() || lane.external {
+            return;
+        }
+        self.commit_sample(lane.clone(), lane.value * lane.fps, true, w, cx);
+    }
+
+    fn commit_sample(
+        &mut self,
+        lane: Lane,
+        value: f32,
+        focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let result = self
             .owner
             .update(cx, |o, cx| -> anyhow::Result<()> {
@@ -214,7 +232,7 @@ impl FunctionEditor {
             })
             .and_then(|r| r);
         self.error = result.err().map(|err| err.to_string());
-        if enter {
+        if focus {
             w.focus(&self.focus, cx);
         }
         cx.notify();

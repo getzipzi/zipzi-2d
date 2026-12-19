@@ -3,7 +3,7 @@
 use crate::{Document, ObjectKind, ObjectRef};
 use anyhow::Result;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 use uuid::Uuid;
@@ -34,6 +34,7 @@ pub(crate) struct ParameterAxis {
 struct GridRows {
     shared: Arc<[super::SharedSampleRow]>,
     properties: Arc<[super::ParameterPropertyRow]>,
+    other_bone_curves: Arc<HashSet<String>>,
     revision: u64,
     rows: Arc<[GridRow]>,
     by_target: HashMap<ObjectRef, Vec<usize>>,
@@ -320,6 +321,7 @@ pub struct ParameterTimeline {
     pub cursor: f32,
     pub rows: Arc<[GridRow]>,
     pub properties: Arc<[super::ParameterPropertyRow]>,
+    pub(crate) other_bone_curves: Arc<HashSet<String>>,
     pub(super) selected_properties: Vec<super::ParameterRowId>,
     pub selected: Option<usize>,
     pub(crate) selected_rows: Vec<usize>,
@@ -903,6 +905,7 @@ impl Document {
             *cache = Some(GridRows {
                 shared: super::shared::rows(model, &index, &rows, &session.parameter).into(),
                 properties: sources.properties.into(),
+                other_bone_curves: Arc::new(sources.other_bone_curves),
                 revision: source.version.revision,
                 rows: rows.into(),
                 by_target,
@@ -936,6 +939,7 @@ impl Document {
             })
             .collect();
         let properties = cached.properties.clone();
+        let other_bone_curves = cached.other_bone_curves.clone();
         let shared = cached.shared.clone();
         let mut selected_properties = Vec::new();
         if let Some(selected) = self.tabs.parameter_rows.get(&session.parameter)
@@ -1032,6 +1036,7 @@ impl Document {
             selected,
             selected_rows,
             properties,
+            other_bone_curves,
             selected_properties,
             fixed_names,
             source,
