@@ -495,8 +495,14 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
             }
             view.update_in(cx, |view, window, cx| -> anyhow::Result<()> {
                 view.editor.finish_load(completion)?;
-                if config.animation {
-                    view.editor.enter_setup(view.editor.active_id().unwrap())?;
+                // Imports may open in Function mode. All fixtures start in Setup
+                // before selecting layers or switching to the requested motion.
+                view.editor.enter_setup(view.editor.active_id().unwrap())?;
+                if std::env::var("ZIPZI_BENCH_CHARACTER").as_deref() == Ok("1") {
+                    let doc = view.editor.active_id().unwrap();
+                    let axis = view.editor.document().unwrap().parameters().into_iter().next()
+                        .context("Character benchmark requires a parameter")?;
+                    view.editor.open_character_axis(doc, &axis.id)?;
                 }
                 if !(config.bone_drags || config.bone_param_drags) && let Some(layer) = view
                     .editor

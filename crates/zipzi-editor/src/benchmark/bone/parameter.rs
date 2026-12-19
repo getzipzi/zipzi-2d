@@ -136,6 +136,7 @@ fn prepare_parameter_bound(
         .execute(EditorCommand::FocusParameter(parameter_id.clone()))?;
     view.editor
         .execute(EditorCommand::SelectObject(object.clone()))?;
+    view.editor.open_character_axis(document, &parameter_id)?;
     let PropertyScope::BoneKeyform {
         binding: binding_id,
         samples,

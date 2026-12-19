@@ -6,6 +6,10 @@ pub(super) async fn run(
     cx: &mut AsyncWindowContext,
     config: &Config,
 ) -> anyhow::Result<()> {
+    #[cfg(feature = "test-support")]
+    if let Ok(kind) = std::env::var("ZIPZI_BENCH_FUNCTION") {
+        return properties::function::run(view, cx, config, &kind).await;
+    }
     let drag = std::env::var("ZIPZI_BENCH_ANIMATION_DRAG").ok();
     ensure!(
         !drag
@@ -146,25 +150,31 @@ async fn run_timeline_navigation(
             .editor
             .timeline_projection()
             .context("Timeline projection missing")?;
-        let chosen = projection
-            .channels
-            .iter()
-            .filter(|c| c.editable)
-            .find_map(|channel| {
-                let track = projection.tracks.get(channel.tracks.last()?)?;
-                let key = track
-                    .keys
+        let chosen = if kind == "timeline_key" {
+            Some(
+                projection
+                    .channels
                     .iter()
-                    .find(|k| k.time > 0.)
-                    .or_else(|| track.keys.first())?;
-                Some((
-                    channel.runtime_id.clone(),
-                    channel.id.clone(),
-                    track.id.clone(),
-                    key.clone(),
-                ))
-            })
-            .context("no editable Timeline key")?;
+                    .filter(|c| c.editable)
+                    .find_map(|channel| {
+                        let track = projection.tracks.get(channel.tracks.last()?)?;
+                        let key = track
+                            .keys
+                            .iter()
+                            .find(|k| k.time > 0.)
+                            .or_else(|| track.keys.first())?;
+                        Some((
+                            channel.runtime_id.clone(),
+                            channel.id.clone(),
+                            track.id.clone(),
+                            key.clone(),
+                        ))
+                    })
+                    .context("no editable Timeline key")?,
+            )
+        } else {
+            None
+        };
         v.editor.update_timeline_view(doc, |state| {
             state.scroll = 0.;
             state.mode = if kind == "timeline_key" {
@@ -172,7 +182,7 @@ async fn run_timeline_navigation(
             } else {
                 TimelineDisplayMode::Overview
             };
-            if kind == "timeline_key" {
+            if let Some(chosen) = &chosen {
                 state.search = chosen.0.clone();
                 state.channels = [
                     TimelineRowId::Track(chosen.2.clone()),
@@ -186,11 +196,11 @@ async fn run_timeline_navigation(
                 state.snap = false;
             }
         })?;
-        if kind == "timeline_key" {
+        if let Some(chosen) = &chosen {
             v.editor.seek_timeline(doc, chosen.3.time as f32)?;
         }
         v.redraw(cx);
-        Ok(chosen.3.reference)
+        Ok(chosen.map(|c| c.3.reference))
     })??;
     let executor = cx.background_executor().clone();
     executor.timer(Duration::from_millis(600)).await;
@@ -210,14 +220,14 @@ async fn run_timeline_navigation(
                 .unwrap()
                 .motion_definition(&projection.clip_id)
                 .context("missing motion definition")?;
-            if kind == "timeline_key" {
+            if let Some(key) = &key {
                 ensure!(
                     v.dock
                         .as_ref()
                         .unwrap()
                         .timeline
                         .read(cx)
-                        .key_position(&key)
+                        .key_position(key)
                         .is_some(),
                     "Timeline key is not visible"
                 );
@@ -228,14 +238,9 @@ async fn run_timeline_navigation(
                 original,
             ))
         })??;
-    let origin = if kind == "timeline_key" {
+    let origin = if let Some(key) = &key {
         view.update_in(cx, |v, _, cx| {
-            v.dock
-                .as_ref()
-                .unwrap()
-                .timeline
-                .read(cx)
-                .key_position(&key)
+            v.dock.as_ref().unwrap().timeline.read(cx).key_position(key)
         })?
         .unwrap()
     } else {

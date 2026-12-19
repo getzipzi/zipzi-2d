@@ -1033,3 +1033,37 @@ A publish timestamp on the new path is an asynchronous submission boundary;
 it no longer implies that model GPU execution has completed. Do not interpret
 publish-to-paint or platform-return metrics as screen latency. Image atlas events
 may still occur for unrelated UI icons and thumbnails.
+
+### Native Function key authoring
+
+On macOS, run from the repository root with an unlocked, active desktop. Use a
+fresh output directory and an isolated runtime for each process. The probe opens
+a disposable motion on the existing model and does not save it.
+
+```sh
+model=models/local/demon_slayer_2k/demon_slayer_2k.zipzi
+base=target/function-$(date +%Y%m%d-%H%M%S)
+for kind in property property_text property_drag row shortcut row_drag translate rotate scale mesh multi; do
+    env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+        ZIPZI_RUNTIME_DIR="$(mktemp -d /tmp/zfn.XXXXXX)" ZIPZI_RUNTIME_PROFILE=benchmark \
+        ZIPZI_BENCH_FUNCTION="$kind" ZIPZI_BENCH_WARMUP=2 \
+        tools/benchmarks/window-benchmark.sh "$model" "$base/$kind" 10 120 || exit 1
+done
+```
+
+The default bone is `c09_nezuko_Root`. The mesh is `02_body_base`. Override
+`ZIPZI_BENCH_TARGET` with a visible object name or unique object ID when testing another rig.
+Use `row` for the channel diamond and `shortcut` for K with that row focused.
+Both seed a rotation key at zero. Each trial seeks to a fresh 1/30 s coordinate.
+The probe checks the expected channel, playhead, absence of a remaining draft
+and one history entry per action. Each drag has 18 moves. The sample count
+specifies whole actions. The timer yields at least 1 ms between pointer moves.
+
+Read `metrics.json` and `actions.csv` from `function-trace-report.py`.
+Dispatch starts at click, text entry, K or pointer release and ends after
+synchronous event processing. Presentation uses the first composition of the
+matching published animation preview. A dispatch_window link indicates an
+untagged request enqueued during dispatch for that exact animation time.
+Move percentiles and delivered Hz exclude gaps between gestures. Always report
+the number of moves correlated with visible previews. Existing-key retiming
+uses the separate `ZIPZI_BENCH_ANIMATION_DRAG=timeline_key` workload.

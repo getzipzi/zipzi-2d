@@ -2,6 +2,7 @@
 //! for a canvas frame between continuous pointer samples.
 use super::*;
 mod physics;
+pub(in crate::benchmark) mod function;
 use gpui_kit::{Bounds, KeyDownEvent, KeyUpEvent, Keystroke, test::TestWindowExt};
 use zipzi_editor_core::{ObjectKind, ObjectRef, PropertyKey, PropertyValue, property::mesh};
 
