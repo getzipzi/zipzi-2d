@@ -620,6 +620,7 @@ impl MotionEditingPreview {
                 1.,
                 |_| 1.,
                 snapshot,
+                None,
                 self.trace.as_mut().map(|t| (t, 0)),
             )?;
             snapshot.active_motions.push(id.into());
@@ -994,6 +995,60 @@ mod tests {
         builder.replace_motion(clip.clone()).unwrap();
         let document = builder.freeze().unwrap().state;
         (document, clip)
+    }
+
+    #[test]
+    fn overlapping_motions_respect_channel_presence_and_source_mode() {
+        use zipzi_core::{
+            function::MixMode::*,
+            skeleton::{BoneChannel, Channel},
+            state::PropertyHost,
+        };
+        let (original, mut upper) = skeletal_fixture();
+        upper.id = id(30);
+        upper.name = "Upper".into();
+        upper.events.clear();
+        let skeletal = upper.skeletal.as_mut().unwrap();
+        skeletal.binding_name = upper.name.clone();
+        let tracks = &mut Arc::make_mut(&mut skeletal.channels).scalars;
+        tracks.truncate(1);
+        tracks[0].id = id(31);
+        tracks[0].initial_key_id = id(32);
+        let positions = [5, 30].map(|n| MotionPlaybackPosition {
+            motion_id: id(n),
+            local_time: 0.,
+            period: 1.,
+            loop_index: 0,
+            cycle_origin: 0.,
+        });
+        for (channel, raw, mode, w, expected) in [
+            (BoneChannel::X, 5., Override, 1., 3.),
+            (BoneChannel::Rotation, 0., Override, 1., 0.),
+            (BoneChannel::Rotation, 0., Override, 0.5, 1.5),
+            (BoneChannel::Rotation, 4., Additive, 0.5, 5.),
+            (BoneChannel::Rotation, 4., Additive, 1., 7.),
+        ] {
+            let mut clip = upper.clone();
+            let track =
+                &mut Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels).scalars[0];
+            track.channel = Channel::Bone(channel);
+            track.curve.initial.value = raw;
+            let mut b = original.builder();
+            b.create_motion(clip).unwrap();
+            b.set_function_mix(PropertyHost::Motion(&id(30)), Some(mode))
+                .unwrap();
+            let doc = b.freeze().unwrap().state;
+            let mut library = crate::skeletal::SkeletalLibrary::default();
+            let pose = library
+                .sample(&doc, &positions, &[1., w], &[BoneLocal::default(); 2], None)
+                .unwrap()
+                .unwrap();
+            assert_eq!(pose.locals[0].rotation, expected);
+            assert_eq!(pose.locals[1].rotation, 4.);
+            if channel == BoneChannel::X {
+                assert_eq!(pose.locals[0].x, 5.);
+            }
+        }
     }
 
     #[test]

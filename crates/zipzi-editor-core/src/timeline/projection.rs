@@ -499,6 +499,15 @@ impl TimelineProjection {
             };
 
             let parameter = model.parameter(id).expect("ordered parameter");
+            let mode = descriptor
+                .contribution
+                .mix_mode()
+                .expect("continuous control");
+            let (range, _, neutral) = mode.parameter_domain(
+                parameter.minimum,
+                parameter.maximum,
+                parameter.default_value,
+            );
             result.add_channel(
                 &mut tracks_by_channel,
                 TimelineChannelId::Property(StateProperty::Parameter {
@@ -510,8 +519,8 @@ impl TimelineProjection {
                     parameter.name.clone()
                 },
                 parameter.runtime_id.clone(),
-                Some((parameter.minimum, parameter.maximum)),
-                parameter.default_value,
+                (mode != zipzi_core::function::MixMode::Multiply).then_some(range),
+                neutral,
                 vec![],
             );
         }

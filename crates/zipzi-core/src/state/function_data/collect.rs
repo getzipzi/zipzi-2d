@@ -14,6 +14,7 @@ impl<'a> Root<'a> {
             graph,
             definition: Composite::default(),
             instance: Instance {
+                mix_modes: Default::default(),
                 function_id: function_id.into(),
                 drivers: BTreeMap::new(),
                 applications: Vec::new(),

@@ -591,6 +591,7 @@ impl DocumentBuilder {
             Arc::make_mut(&mut this.content.parameter_runtime_ids).remove(old.runtime_id());
             this.touched_parameters.insert(id.into());
             this.content.character_inputs.remove(id);
+            this.write_function_mix(PropertyHost::Parameter(id), None);
             Ok(())
         })
     }

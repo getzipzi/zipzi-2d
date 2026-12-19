@@ -21,6 +21,7 @@ pub struct FunctionTemplate {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::state) struct FunctionWiring {
     pub roots: BTreeMap<String, RootWiring>,
+    pub mix_modes: BTreeMap<String, BTreeMap<String, MixMode>>,
     pub catalog: FunctionCatalog,
 }
 
@@ -180,6 +181,22 @@ impl FunctionWiring {
             }
             let owner = owner.clone();
             let instance = graph.instances.get_mut(id).unwrap();
+            for axis in instance.mix_modes.keys() {
+                let valid = if id == &data.character_instance {
+                    matches!(instance.drivers.get(axis), Some(Driver::Control { .. }))
+                } else {
+                    axis == "time"
+                        && matches!(instance.drivers.get(axis), Some(Driver::Clock { .. }))
+                };
+                if !valid {
+                    return Err(Status::error("INVALID_MIX_SOURCE", axis));
+                }
+            }
+            if !instance.mix_modes.is_empty() {
+                result
+                    .mix_modes
+                    .insert(id.clone(), std::mem::take(&mut instance.mix_modes));
+            }
             let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(&owner) else {
                 unreachable!()
             };
@@ -232,6 +249,13 @@ impl FunctionWiring {
     }
 
     pub(super) fn merge(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        for (id, modes) in &self.mix_modes {
+            let instance = graph
+                .instances
+                .get_mut(id)
+                .ok_or_else(|| Status::error("MISSING_INSTANCE", id))?;
+            instance.mix_modes.clone_from(modes);
+        }
         for (id, wiring) in &self.roots {
             let instance = graph
                 .instances
@@ -922,6 +946,17 @@ impl DocumentState {
                 }
             }
         }
+        for id in self.motion_order() {
+            if motion.is_none_or(|m| m == id) {
+                if let Some(mode @ (MixMode::Additive | MixMode::Multiply)) =
+                    self.function_mix(PropertyHost::Motion(id))
+                {
+                    conflicts.push(format!(
+                        "{id} (Function mix {mode:?} cannot be represented by flat motion tracks)"
+                    ));
+                }
+            }
+        }
         let roots = &self.content.function_wiring.roots;
         let bound = motion.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Included);
         for (id, w) in roots.range::<str, _>((bound, bound)) {
@@ -1094,6 +1129,8 @@ impl DocumentBuilder {
         source: &str,
         copy: &str,
     ) -> Result<(), Status> {
+        let mode = self.function_mix(PropertyHost::Motion(source));
+        self.write_function_mix(PropertyHost::Motion(copy), mode);
         let Some(mut root) = self.content.function_wiring.roots.get(source).cloned() else {
             return Ok(());
         };
@@ -1150,6 +1187,7 @@ impl DocumentBuilder {
         Ok(())
     }
     pub(in crate::state) fn remove_caller(&mut self, instance: &str) {
+        self.write_function_mix(PropertyHost::Motion(instance), None);
         if self.content.function_wiring.roots.contains_key(instance) {
             Arc::make_mut(&mut self.content.function_wiring)
                 .roots

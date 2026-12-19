@@ -1,4 +1,5 @@
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use crate::geometry::validate_positions;
 use crate::types::{DeltaKeyforms, Status, Vec2};
@@ -42,7 +43,9 @@ pub(super) fn evaluate(
                 .into_iter()
                 .flatten()
                 {
-                    intensity = (intensity + change.intensity).clamp(0., 1.);
+                    intensity = MixMode::Additive
+                        .apply(intensity, change.intensity, 1.)
+                        .clamp(0., 1.);
                 }
                 let mut bs_list = prepared.deltas(doc, gid).peekable();
                 if bs_list.peek().is_some() {
@@ -50,7 +53,11 @@ pub(super) fn evaluate(
                         if let DeltaKeyforms::Glue(forms) = rows {
                             for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                                 if kf_idx < forms.len() {
-                                    intensity += forms[kf_idx].intensity * eff_w;
+                                    intensity = MixMode::Additive.apply(
+                                        intensity,
+                                        forms[kf_idx].intensity,
+                                        eff_w,
+                                    );
                                 }
                             }
                         }

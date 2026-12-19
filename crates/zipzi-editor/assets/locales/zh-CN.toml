@@ -416,6 +416,7 @@ maximize = "最大化面板"
 restore = "还原面板"
 
 [parameter]
+function_mix = "函数混合模式"
 collapse_group = "折叠 %{name}"
 expand_group = "展开 %{name}"
 new = "新增参数"

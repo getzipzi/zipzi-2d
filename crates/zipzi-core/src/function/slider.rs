@@ -89,6 +89,7 @@ fn binding(
     Ok((
         def,
         Instance {
+            mix_modes: Default::default(),
             function_id: slider_instance(&c.id),
             drivers: BTreeMap::from([("time".into(), Driver::Clock { looping })]),
             applications,

@@ -1075,3 +1075,44 @@ fn captured_clip(s: &AuthoringSession, workspace: &CurveWorkspace) -> zipzi_sdk:
         .unwrap();
     draft.read_snapshot().unwrap().snapshot
 }
+
+#[test]
+fn function_mix_allows_key_edits_and_diagnoses_lossy_flat_export() {
+    use zipzi_core::{function::MixMode::*, state::PropertyHost::*};
+    for (mode, value, neutral) in [
+        (Additive, -0.5, 0.),
+        (Multiply, 1.5, 1.),
+        (Override, 0.5, 0.),
+    ] {
+        let mut s = session();
+        s.edit("Mix", |e| e.set_function_mix(Motion(&id(3)), Some(mode)))
+            .unwrap();
+        s.edit("Move", |e| {
+            e.edit_motion_curve(
+                &id(3),
+                MotionCurveEdit::MoveKeys(vec![movement(0, 1, 0.3, value)]),
+            )
+        })
+        .unwrap();
+        let doc = s.snapshot().document();
+        assert_eq!(doc.function_mix(Motion(&id(3))), Some(mode));
+        let descriptor = doc
+            .properties(Motion(&id(3)))
+            .unwrap()
+            .into_iter()
+            .find(|d| matches!(d.key, zipzi_core::function::PropertyKey::Parameter { .. }))
+            .unwrap();
+        assert_eq!(descriptor.neutral, Some(neutral));
+        assert_eq!(descriptor.contribution.mix_mode(), Some(mode));
+        assert_eq!(
+            doc.motion(&id(3)).unwrap().tracks[0].segments[0].end.value,
+            value
+        );
+        let export = zipzi_project::export_motion3(doc, &id(3));
+        if mode == Override {
+            export.unwrap();
+        } else {
+            assert_eq!(export.unwrap_err().code, "FUNCTION_EXPORT_UNSUPPORTED");
+        }
+    }
+}

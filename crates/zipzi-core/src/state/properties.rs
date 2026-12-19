@@ -1,11 +1,13 @@
 //! Enumerate the properties once, then apply the chosen host's rules.
-use super::DocumentState;
+use super::{DocumentBuilder, DocumentState, RootDomain};
 use crate::document::MeshAppearanceChannel;
+use crate::function::MixMode;
 use crate::function::{constraint_input_unit, Contribution, PropertyKey, Unit, CHARACTER_INSTANCE};
 use crate::skeleton::{BoneChannel, SlotColorChannel};
 use crate::Status;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PropertyDescriptor {
@@ -28,6 +30,79 @@ pub struct PropertyDescriptor {
 pub enum PropertyHost<'a> {
     Parameter(&'a str),
     Motion(&'a str),
+}
+
+impl<'a> PropertyHost<'a> {
+    fn address(self) -> (&'a str, &'a str) {
+        match self {
+            Self::Parameter(id) => (CHARACTER_INSTANCE, id),
+            Self::Motion(id) => (id, "time"),
+        }
+    }
+}
+
+document_reads! {
+    /// Explicit output policy. Older instances keep the contribution
+    /// defined by each application until the author selects a mode.
+    pub fn function_mix(&self, host: PropertyHost<'_>) -> Option<MixMode> {
+        let (owner, axis) = host.address();
+        self.content.function_wiring.mix_modes.get(owner)?.get(axis).copied()
+    }
+
+    /// Initial policy for new scalar outputs and the Function inspector.
+    pub fn function_mix_or_default(&self, host: PropertyHost<'_>) -> MixMode {
+        self.function_mix(host).unwrap_or_else(|| match host {
+            PropertyHost::Parameter(id)
+                if self.parameter(id).is_some_and(|p| p.kind == crate::ParameterKind::BlendShape) =>
+            {
+                MixMode::Additive
+            }
+            _ => MixMode::Override,
+        })
+    }
+}
+
+impl DocumentBuilder {
+    pub fn set_function_mix(
+        &mut self,
+        host: PropertyHost<'_>,
+        mode: Option<MixMode>,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            let id = match host {
+                PropertyHost::Parameter(id) if this.parameter(id).is_none() => {
+                    return Err(Status::error("MISSING_PARAMETER", id))
+                }
+                PropertyHost::Motion(id) if this.motion(id).is_none() => {
+                    return Err(Status::error("MISSING_MOTION", id))
+                }
+                PropertyHost::Parameter(id) | PropertyHost::Motion(id) => id,
+            };
+            this.authoring_unlocked(id)?;
+            this.write_function_mix(host, mode);
+            Ok(())
+        })
+    }
+
+    pub(super) fn write_function_mix(&mut self, host: PropertyHost<'_>, mode: Option<MixMode>) {
+        if self.function_mix(host) == mode {
+            return;
+        }
+        let (owner, axis) = host.address();
+        let modes = &mut Arc::make_mut(&mut self.content.function_wiring).mix_modes;
+        if let Some(mode) = mode {
+            modes
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(axis.to_owned(), mode);
+        } else if let Some(axes) = modes.get_mut(owner) {
+            axes.remove(axis);
+            if axes.is_empty() {
+                modes.remove(owner);
+            }
+        }
+        self.roots_touched.insert(RootDomain::Functions);
+    }
 }
 
 impl DocumentState {
@@ -289,14 +364,16 @@ impl DocumentState {
                 v,
             );
         }
+        let mix = self.function_mix_or_default(host);
         for parameter in self.ordered_parameter_ids() {
-            let default = self.parameter(&parameter).unwrap().default_value;
-            let (mode, neutral) = if axis.is_some() {
-                (Offset, 0.)
-            } else {
-                (Absolute, default)
+            let p = self.parameter(&parameter).unwrap();
+            let (_, unit, neutral) = mix.parameter_domain(p.minimum, p.maximum, p.default_value);
+            let mode = match mix {
+                MixMode::Additive => Offset,
+                MixMode::Multiply => Factor,
+                MixMode::Override => Absolute,
             };
-            push(K::Parameter { parameter }, Unit::Control, mode, neutral);
+            push(K::Parameter { parameter }, unit, mode, neutral);
         }
         for mesh in self.mesh_order() {
             for channel in MeshAppearanceChannel::ALL {

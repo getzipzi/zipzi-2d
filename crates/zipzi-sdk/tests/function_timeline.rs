@@ -1775,3 +1775,42 @@ fn bone_track_trace_reports_the_pose_after_motion_fading() {
         assert!((row.value.unwrap() * row.weight.unwrap() - angle).abs() < 1e-5);
     }
 }
+
+#[test]
+fn function_mix_survives_link_edits_and_duplicate_and_is_removed_with_its_owner() {
+    use zipzi_core::{function::MixMode, state::PropertyHost::Motion};
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut s = setup(&io);
+    let copy = id(234);
+    let (_, change) = prepared(&s, |c| {
+        c.set_function_mix(Motion(HAPPY), Some(MixMode::Additive))
+    })
+    .unwrap();
+    s.publish(change).unwrap();
+    let (_, change) = prepared(&s, |c| c.edit_function(pace(HAPPY, 48, 5, false))).unwrap();
+    s.publish(change).unwrap();
+    let (_, change) = prepared(&s, |c| {
+        c.edit_motion(MotionEdit::DuplicateClip {
+            source: HAPPY.into(),
+            id: copy.clone(),
+            name: "Copy".into(),
+            registration_id: id(235),
+            destination: MotionContainer::Root,
+        })
+    })
+    .unwrap();
+    s.publish(change).unwrap();
+    let doc = s.snapshot().document();
+    assert_eq!(doc.function_mix(Motion(&copy)), Some(MixMode::Additive));
+    assert_eq!(doc.function_mix(Motion(IDLE)), None);
+    let (_, change) = prepared(&s, |c| {
+        c.edit_motion(MotionEdit::DeleteClip { id: copy.clone() })
+    })
+    .unwrap();
+    s.publish(change).unwrap();
+    let doc = s.snapshot().document();
+    assert_eq!(doc.function_mix(Motion(&copy)), None);
+    assert_eq!(doc.function_mix(Motion(HAPPY)), Some(MixMode::Additive));
+    doc.function_data().unwrap();
+}

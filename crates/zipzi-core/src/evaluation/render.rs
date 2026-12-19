@@ -1,4 +1,5 @@
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use crate::types::{DeltaKeyforms, Status};
 use zipzi_core::OffscreenLookup;
@@ -134,16 +135,22 @@ pub(super) fn evaluate(
                         for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                             if kf_idx < forms.len() {
                                 let df = &forms[kf_idx];
-                                opacity += df.opacity * eff_w;
+                                opacity = MixMode::Additive.apply(opacity, df.opacity, eff_w);
                                 if let Some(m) = df.multiply {
-                                    mul_color[0] += (m[0] - 1.0) * eff_w;
-                                    mul_color[1] += (m[1] - 1.0) * eff_w;
-                                    mul_color[2] += (m[2] - 1.0) * eff_w;
+                                    mul_color[0] =
+                                        MixMode::Additive.apply(mul_color[0], m[0] - 1.0, eff_w);
+                                    mul_color[1] =
+                                        MixMode::Additive.apply(mul_color[1], m[1] - 1.0, eff_w);
+                                    mul_color[2] =
+                                        MixMode::Additive.apply(mul_color[2], m[2] - 1.0, eff_w);
                                 }
                                 if let Some(scr) = df.screen {
-                                    scr_color[0] += scr[0] * eff_w;
-                                    scr_color[1] += scr[1] * eff_w;
-                                    scr_color[2] += scr[2] * eff_w;
+                                    scr_color[0] =
+                                        MixMode::Additive.apply(scr_color[0], scr[0], eff_w);
+                                    scr_color[1] =
+                                        MixMode::Additive.apply(scr_color[1], scr[1], eff_w);
+                                    scr_color[2] =
+                                        MixMode::Additive.apply(scr_color[2], scr[2], eff_w);
                                 }
                             }
                         }

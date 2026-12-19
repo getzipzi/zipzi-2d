@@ -474,7 +474,15 @@ fn evaluate_into(
                         .scene
                         .entry(key.object().unwrap().to_owned())
                         .or_default()
-                        .blend(key, value, 1.);
+                        .mix(
+                            key,
+                            value,
+                            1.,
+                            model
+                                .function_program()
+                                .and_then(|p| p.character_mix(&app.output_id))
+                                .unwrap_or(crate::function::MixMode::Override),
+                        );
                     if let (Some(t), Some((before, after))) = (&mut functions, change) {
                         t.shape_scalars.push(crate::skeleton::ShapeScalarWrite {
                             application: app.id.clone(),

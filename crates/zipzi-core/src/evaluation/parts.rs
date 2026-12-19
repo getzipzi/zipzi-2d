@@ -1,4 +1,5 @@
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
@@ -34,7 +35,7 @@ pub(super) fn evaluate(
         .into_iter()
         .flatten()
         {
-            order += change.order;
+            order = MixMode::Additive.apply(order, change.order, 1.);
         }
         let mut bs_list = prepared.deltas(doc, id).peekable();
         if bs_list.peek().is_some() {
@@ -43,7 +44,7 @@ pub(super) fn evaluate(
                 if let DeltaKeyforms::Part(forms) = rows {
                     for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                         if kf_idx < forms.len() {
-                            order += forms[kf_idx].draw_order * eff_w;
+                            order = MixMode::Additive.apply(order, forms[kf_idx].draw_order, eff_w);
                         }
                     }
                 }

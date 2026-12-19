@@ -612,6 +612,10 @@ pub struct MappedAppearance {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Instance {
+    /// Composition of outgoing samples by source input. Absent entries retain
+    /// the native application semantics, including joint interpolation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mix_modes: BTreeMap<String, MixMode>,
     pub function_id: String,
     pub drivers: BTreeMap<String, Driver>,
     /// In execution order, independently of any UI ordering.

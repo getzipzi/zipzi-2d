@@ -272,6 +272,7 @@ fn measure_shared_controls(lerp: bool) {
             }),
         });
         let mut actor = Instance {
+            mix_modes: Default::default(),
             function_id: CHARACTER_INSTANCE.into(),
             drivers: [("x".into(), Driver::KeyedValue)].into(),
             applications: vec![],

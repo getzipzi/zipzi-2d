@@ -3,6 +3,7 @@ use crate::deformers::{
     warp_points_in_place, PsmVec2,
 };
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use crate::geometry::validate_positions;
 use crate::types::{Appearance, DeltaKeyforms, Status, Transform, TransformKind, Vec2};
@@ -202,8 +203,8 @@ pub(super) fn evaluate(
                         return Status::error("INCOMPATIBLE_WARP_LAYOUT", id);
                     }
                     for (p, delta) in state.points.iter_mut().zip(&change.warp) {
-                        p.x += delta.x;
-                        p.y += delta.y;
+                        p.x = MixMode::Additive.apply(p.x, delta.x, 1.);
+                        p.y = MixMode::Additive.apply(p.y, delta.y, 1.);
                     }
                 }
                 for (channel, delta) in crate::document::MeshAppearanceChannel::ALL
@@ -212,16 +213,23 @@ pub(super) fn evaluate(
                 {
                     if delta != 0. {
                         let v = channel.get(transform_state.appearance);
-                        channel.set(&mut transform_state.appearance, (v + delta).clamp(0., 1.));
+                        channel.set(
+                            &mut transform_state.appearance,
+                            MixMode::Additive.apply(v, delta, 1.).clamp(0., 1.),
+                        );
                     }
                 }
                 if t.kind() == TransformKind::Rotation {
                     let p = &mut transform_state.pose;
-                    p.origin.x += change.origin[0];
-                    p.origin.y += change.origin[1];
-                    p.angle = (p.angle + change.angle).clamp(-3600., 3600.);
+                    p.origin.x = MixMode::Additive.apply(p.origin.x, change.origin[0], 1.);
+                    p.origin.y = MixMode::Additive.apply(p.origin.y, change.origin[1], 1.);
+                    p.angle = MixMode::Additive
+                        .apply(p.angle, change.angle, 1.)
+                        .clamp(-3600., 3600.);
                     let (min, max) = t.rotation_scale_bounds();
-                    p.scale = (p.scale * change.scale).clamp(min, max);
+                    p.scale = MixMode::Multiply
+                        .apply(p.scale, change.scale, 1.)
+                        .clamp(min, max);
                     if let Some(x) = change.reflect_x {
                         p.reflect_x = x;
                     }
@@ -241,11 +249,12 @@ pub(super) fn evaluate(
                                 if kf_idx < forms.len() {
                                     let f = &forms[kf_idx];
                                     for (p, dp) in state.points.iter_mut().zip(&f.points) {
-                                        p.x += dp.x * eff_w;
-                                        p.y += dp.y * eff_w;
+                                        p.x = MixMode::Additive.apply(p.x, dp.x, eff_w);
+                                        p.y = MixMode::Additive.apply(p.y, dp.y, eff_w);
                                     }
                                     if let Some(d_op) = f.opacity {
-                                        transform_state.appearance.opacity += d_op * eff_w;
+                                        transform_state.appearance.opacity = MixMode::Additive
+                                            .apply(transform_state.appearance.opacity, d_op, eff_w);
                                     }
                                     if let Some(d_mul) = f.multiply {
                                         for (channel, delta) in transform_state
@@ -254,14 +263,16 @@ pub(super) fn evaluate(
                                             .iter_mut()
                                             .zip(d_mul)
                                         {
-                                            *channel += delta * eff_w;
+                                            *channel =
+                                                MixMode::Additive.apply(*channel, delta, eff_w);
                                         }
                                     }
                                     if let Some(d_scr) = f.screen {
                                         for (channel, delta) in
                                             transform_state.appearance.screen.iter_mut().zip(d_scr)
                                         {
-                                            *channel += delta * eff_w;
+                                            *channel =
+                                                MixMode::Additive.apply(*channel, delta, eff_w);
                                         }
                                     }
                                 }
@@ -273,17 +284,34 @@ pub(super) fn evaluate(
                                 if kf_idx < forms.len() {
                                     let f = &forms[kf_idx];
                                     if let Some(d_orig) = f.origin {
-                                        transform_state.pose.origin.x += d_orig.x * eff_w;
-                                        transform_state.pose.origin.y += d_orig.y * eff_w;
+                                        transform_state.pose.origin.x = MixMode::Additive.apply(
+                                            transform_state.pose.origin.x,
+                                            d_orig.x,
+                                            eff_w,
+                                        );
+                                        transform_state.pose.origin.y = MixMode::Additive.apply(
+                                            transform_state.pose.origin.y,
+                                            d_orig.y,
+                                            eff_w,
+                                        );
                                     }
                                     if let Some(d_ang) = f.angle {
-                                        transform_state.pose.angle += d_ang * eff_w;
+                                        transform_state.pose.angle = MixMode::Additive.apply(
+                                            transform_state.pose.angle,
+                                            d_ang,
+                                            eff_w,
+                                        );
                                     }
                                     if let Some(d_scale) = f.scale {
-                                        transform_state.pose.scale += d_scale * eff_w;
+                                        transform_state.pose.scale = MixMode::Additive.apply(
+                                            transform_state.pose.scale,
+                                            d_scale,
+                                            eff_w,
+                                        );
                                     }
                                     if let Some(d_op) = f.opacity {
-                                        transform_state.appearance.opacity += d_op * eff_w;
+                                        transform_state.appearance.opacity = MixMode::Additive
+                                            .apply(transform_state.appearance.opacity, d_op, eff_w);
                                     }
                                     if let Some(d_mul) = f.multiply {
                                         for (channel, delta) in transform_state
@@ -292,14 +320,16 @@ pub(super) fn evaluate(
                                             .iter_mut()
                                             .zip(d_mul)
                                         {
-                                            *channel += delta * eff_w;
+                                            *channel =
+                                                MixMode::Additive.apply(*channel, delta, eff_w);
                                         }
                                     }
                                     if let Some(d_scr) = f.screen {
                                         for (channel, delta) in
                                             transform_state.appearance.screen.iter_mut().zip(d_scr)
                                         {
-                                            *channel += delta * eff_w;
+                                            *channel =
+                                                MixMode::Additive.apply(*channel, delta, eff_w);
                                         }
                                     }
                                 }

@@ -626,27 +626,30 @@ impl BoneChannel {
         }
     }
 
+    fn mix_mode(self) -> crate::function::MixMode {
+        crate::function::Contribution::bone(self)
+            .mix_mode()
+            .expect("bone channels are continuous")
+    }
+
     pub fn neutral(self) -> f32 {
-        if matches!(self, Self::ScaleX | Self::ScaleY) {
-            1.
-        } else {
-            0.
-        }
+        self.mix_mode().neutral()
     }
 
     pub fn compose(self, base: f32, contribution: f32) -> f32 {
-        if matches!(self, Self::ScaleX | Self::ScaleY) {
-            base * contribution
-        } else {
-            base + contribution
-        }
+        self.compose_weighted(base, contribution, 1.)
+    }
+
+    pub fn compose_weighted(self, base: f32, contribution: f32, weight: f32) -> f32 {
+        self.mix_mode().apply(base, contribution, weight)
     }
 
     pub fn contribution(self, base: f32, local: f32) -> Option<f32> {
-        let raw = if matches!(self, Self::ScaleX | Self::ScaleY) {
-            local / base
-        } else {
-            local - base
+        use crate::function::MixMode;
+        let raw = match self.mix_mode() {
+            MixMode::Multiply => local / base,
+            MixMode::Additive => local - base,
+            MixMode::Override => local,
         };
         raw.is_finite().then_some(raw)
     }

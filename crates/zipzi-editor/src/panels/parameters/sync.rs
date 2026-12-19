@@ -27,9 +27,27 @@ impl ParametersPanel {
                 return;
             }
             let doc = owner.editor.document();
+            let mut parameters = doc.map_or_else(Vec::new, |doc| doc.parameters());
+            if animation
+                && owner.editor.motion_head_editable()
+                && let Some(projection) = owner.editor.timeline_projection()
+            {
+                for parameter in &mut parameters {
+                    let id =
+                        zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                            parameter: parameter.id.clone(),
+                        });
+                    if let Some(channel) = projection.channel(&id) {
+                        // Ratios have no hard limit. Only the slider needs a finite span.
+                        (parameter.minimum, parameter.maximum) =
+                            channel.input_range().unwrap_or((-2., 2.));
+                        parameter.default_value = channel.default_value;
+                    }
+                }
+            }
             (
                 owner.editor.active_id(),
-                doc.map_or_else(Vec::new, |doc| doc.parameters()),
+                parameters,
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
                 doc.map(|_| owner.editor.workspace_selection().to_vec()),

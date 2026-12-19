@@ -126,6 +126,7 @@ impl Retained for Value {
 }
 macro_rules! no_extra {($($ty:ty),*$(,)?)=>{$(impl Retained for $ty{const HEAP_FREE:bool=true;fn retained(&self,_:&mut Footprint){}})*};}
 no_extra!(
+    crate::function::MixMode,
     usize,
     crate::skeleton::MeshVertexOffset,
     crate::skeleton::MeshInfluenceOffset,
@@ -1105,7 +1106,7 @@ where
 }
 
 fields! {
-    function_data::FunctionWiring => [roots,catalog];
+    function_data::FunctionWiring => [roots,catalog,mix_modes];
     function_data::RootWiring => [projected,calls,outputs,applications];
     function_data::FunctionTemplate => [name,output_names,applications];
     crate::function::Composite => [inputs, calls, outputs];

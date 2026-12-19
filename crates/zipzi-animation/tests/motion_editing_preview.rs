@@ -580,4 +580,47 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         0.8
     );
     assert!(zipzi_project::export_motion3(&state, &id(6)).is_err());
+
+    // Two activations overlap at full weight. Offsets add, scales compose,
+    // and reflection still waits for its first key.
+    use zipzi_core::{function::MixMode, state::PropertyHost};
+    let mut draft = state.builder();
+    let mut clip = state.motion(&id(6)).unwrap().clone();
+    clip.fade_in = Some(0.);
+    clip.fade_out = Some(0.5);
+    clip.push_curve_track(MotionTrack {
+        id: id(500),
+        target: MotionTrackTarget::Property {
+            key: K::MeshAppearance {
+                mesh: id(23),
+                channel: C::Opacity,
+            },
+        },
+        initial: MotionKey {
+            id: id(501),
+            time: 0.,
+            value: -0.125,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    });
+    draft.replace_authored_motion(clip).unwrap();
+    draft
+        .set_function_mix(PropertyHost::Motion(&id(6)), Some(MixMode::Additive))
+        .unwrap();
+    let state = draft.freeze().unwrap().state;
+    let mut playback = MotionPreview::new(&state);
+    playback.schedule_motion(&id(6), 0.).unwrap();
+    playback.schedule_motion(&id(6), 0.125).unwrap();
+    playback.advance(0.).unwrap();
+    let frame = playback.advance(0.125).unwrap();
+    assert_eq!(frame.motion_positions.len(), 2);
+    let local = &frame.scene_offsets[&id(21)];
+    assert_eq!(local.angle, 180.);
+    assert_eq!(local.scale, 4.);
+    assert_eq!(local.origin[0], 4.);
+    assert_eq!(local.reflect_x, None);
+    assert_eq!(frame.mesh_offsets[&id(23)][C::Opacity as usize], -0.25);
 }

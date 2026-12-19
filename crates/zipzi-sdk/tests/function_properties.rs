@@ -1889,3 +1889,41 @@ fn setup_and_motion_previews_reuse_only_the_unchanged_solver_inputs() {
     assert!(std::ptr::eq(before, renamed.prepared_rig().unwrap().unwrap()));
     assert_eq!(base.evaluation_layout_id(), renamed.evaluation_layout_id());
 }
+
+#[test]
+fn function_mix_uses_the_source_in_both_control_plans() {
+    use zipzi_core::state::PropertyHost;
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = joy(&io, dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let doc = session.snapshot().document();
+    let joy = &doc.parameter_by_runtime_id("Joy").unwrap().id;
+    let smile = &doc.parameter_by_runtime_id("Smile").unwrap().id;
+    for (mode, expected) in [
+        (MixMode::Override, 0.4),
+        (MixMode::Additive, 0.9),
+        (MixMode::Multiply, 0.2),
+    ] {
+        let mut b = doc.builder();
+        b.set_function_mix(PropertyHost::Parameter(smile), Some(mode))
+            .unwrap();
+        b.set_function_mix(PropertyHost::Parameter(CHEEK), Some(MixMode::Override))
+            .unwrap();
+        let state = b.freeze().unwrap().state;
+        let mut args = Arguments::from([(joy.clone(), 1.), (CHEEK.into(), 0.5)]);
+        let frame = state.apply_character_controls(&mut args).unwrap().unwrap();
+        let write = frame
+            .contributions
+            .iter()
+            .find(|row| row.application == "apply-Cheek")
+            .unwrap();
+        assert_eq!(MixMode::from(write.blend), mode);
+        assert!((args[CHEEK] - expected).abs() < 1e-6);
+        let mut preview = MotionPreview::new(&state);
+        preview.set_base_parameter(joy, 1.).unwrap();
+        preview.set_base_parameter(CHEEK, 0.5).unwrap();
+        assert!((preview.seek(0.5).unwrap().parameters[CHEEK] - expected).abs() < 1e-6);
+    }
+}

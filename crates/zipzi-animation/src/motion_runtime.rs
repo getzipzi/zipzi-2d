@@ -306,6 +306,9 @@ impl MotionRuntime {
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();
+        // Relative contributions are evaluated anew each frame. Feeding them
+        // back into the next baseline would accumulate offsets and factors.
+        let mut relative_bases = BTreeMap::new();
         let previously_playing = self.playing.len();
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
@@ -392,6 +395,7 @@ impl MotionRuntime {
                     in_weight * out_weight
                 },
                 snapshot,
+                Some(&mut relative_bases),
                 trace.as_deref_mut().map(|t| (t, playing.activation)),
             )?;
             let source = document
@@ -455,6 +459,9 @@ impl MotionRuntime {
                 })
         });
         copy_values(&mut self.motion_parameters, &snapshot.parameters);
+        for (id, base) in relative_bases {
+            set_value(&mut self.motion_parameters, &id, base);
+        }
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
             blink.apply(
                 document,

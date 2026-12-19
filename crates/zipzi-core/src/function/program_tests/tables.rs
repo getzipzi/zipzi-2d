@@ -141,6 +141,7 @@ fn selected_graph(shared: bool) -> FunctionGraph {
     g.instances.insert(
         "actor".into(),
         Instance {
+            mix_modes: Default::default(),
             function_id: "outer".into(),
             drivers: Default::default(),
             applications: ["nose", "cheek"]

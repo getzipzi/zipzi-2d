@@ -137,15 +137,8 @@ fn property(
         }
         StateProperty::Parameter { parameter: id } => {
             let p = model.parameter(id)?;
-            let (range, unit, neutral) = match blend {
-                Blend::Add => (
-                    (p.minimum - p.maximum, p.maximum - p.minimum),
-                    Unit::Control,
-                    0.,
-                ),
-                Blend::Multiply => ((-f32::MAX, f32::MAX), Unit::Ratio, 1.),
-                Blend::Overwrite => ((p.minimum, p.maximum), Unit::Control, p.default_value),
-            };
+            let (range, unit, neutral) = zipzi_core::function::MixMode::from(blend)
+                .parameter_domain(p.minimum, p.maximum, p.default_value);
             (
                 if p.name.is_empty() {
                     p.runtime_id.clone()
@@ -309,8 +302,15 @@ pub(crate) fn parameter_sources<'a>(
         if curve.signature.is_none() || axis.is_some_and(|axis| axis != input) {
             continue;
         }
-        let Some(property) = property(model, channel, Some(app.id.clone()), app.control_blend())
-        else {
+        let Some(property) = property(
+            model,
+            channel,
+            Some(app.id.clone()),
+            model
+                .function_mix(zipzi_core::state::PropertyHost::Parameter(input))
+                .map(Into::into)
+                .unwrap_or_else(|| app.control_blend()),
+        ) else {
             continue;
         };
         sources.properties.push(ParameterPropertyRow {
@@ -348,6 +348,11 @@ impl Document {
         )) else {
             return candidates;
         };
+        let blend = model
+            .function_mix_or_default(zipzi_core::state::PropertyHost::Parameter(
+                &view.context.axis.id,
+            ))
+            .into();
         for d in catalog {
             let channel = TimelineChannelId::from(d.key);
             if d.unavailable == Some("OBJECT_LOCKED") {
@@ -359,7 +364,7 @@ impl Document {
                         TimelineChannelId::Property(StateProperty::Selection { member }) => {
                             super::steps::step_label(&model, member)
                         }
-                        _ => property(&model, channel, None, Blend::Add).map(|p| p.name),
+                        _ => property(&model, channel, None, blend).map(|p| p.name),
                     };
                     if let Some(name) = label {
                         candidates.locked.push((name, target));
@@ -395,7 +400,7 @@ impl Document {
                 .iter()
                 .any(|r| r.property.channel == channel)
             {
-                if let Some(mut p) = property(&model, channel, None, Blend::Add) {
+                if let Some(mut p) = property(&model, channel, None, blend) {
                     p.overrides_rotation = d.requires_confirmation;
                     candidates.scalars.push(p);
                 }

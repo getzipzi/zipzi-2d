@@ -1018,6 +1018,7 @@ fn glue_grid_links_only_to_its_declared_scene_target() {
     graph.instances.insert(
         "actor".into(),
         Instance {
+            mix_modes: Default::default(),
             function_id: "character".into(),
             drivers: BTreeMap::from([(input.id.clone(), driver.clone())]),
             applications: vec![source.application.clone()],
@@ -1066,6 +1067,7 @@ fn shared_weight_calls_link_to_two_delta_sources_independent_of_declaration_orde
     let mut graph = FunctionGraph::default();
     let mut character = Composite::default();
     let mut actor = Instance {
+        mix_modes: Default::default(),
         function_id: "character".into(),
         drivers: BTreeMap::new(),
         applications: vec![],

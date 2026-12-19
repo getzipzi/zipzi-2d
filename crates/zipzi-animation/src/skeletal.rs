@@ -6,7 +6,8 @@ pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
     function::{
-        FunctionDef, PropertyKey, SampleValue, StepTarget, Target, Timeline, TimelineTarget,
+        FunctionDef, MixMode, PropertyKey, SampleValue, StepTarget, Target, Timeline,
+        TimelineTarget,
     },
     skeleton::{
         BoneLocal, Channel, RigPoseChannels, RigPoseInput, SkeletalChannels, Skeleton,
@@ -109,6 +110,8 @@ pub struct SkeletalClip {
     pub(crate) physics: bool,
 }
 pub struct SkeletalSample<'a> {
+    // Presence is independent of value: a key may explicitly restore setup.
+    written: Vec<(usize, BoneChannel, f32)>,
     pub locals: Vec<BoneLocal>,
     pub slots: Vec<SlotSelection<'a>>,
     pub channels: RigPoseChannels,
@@ -491,6 +494,7 @@ impl SkeletalClip {
         }
         let data = &self.channels;
         let mut locals = base.to_vec();
+        let mut written = Vec::new();
         let mut channels = RigPoseChannels::default();
         let mut observe = |record: &str, value, before, after| {
             if let Some((t, slot, weight)) = &mut observation {
@@ -512,6 +516,7 @@ impl SkeletalClip {
         let mut apply_scalar =
             |record: &str, channel: Channel, target: &String, index: usize, v: f32| match channel {
                 Channel::Bone(c) => {
+                    written.push((index, c, v));
                     let before = c.value(locals[index]);
                     let after = c.compose(c.value(base[index]), v);
                     c.set(&mut locals[index], after);
@@ -768,7 +773,12 @@ impl SkeletalClip {
         if let Some((trace, ..)) = observation {
             trace.finish_motion_discrete(discrete_start);
         }
+        // Keep the last write per channel, including an explicit neutral.
+        written.reverse();
+        written.sort_by_key(|&(i, c, _)| (i, c as u8));
+        written.dedup_by_key(|&mut (i, c, _)| (i, c as u8));
         Ok(SkeletalSample {
+            written,
             locals,
             slots,
             channels,
@@ -1004,66 +1014,76 @@ impl<'a> SkeletalPlayer<'a> {
     }
 }
 
-/// Blend complete sampled local poses before solving constraints and skinning.
+/// Blend only authored channels before solving constraints and skinning.
 /// Angles take the shorter arc, and discrete state changes at the midpoint.
 impl<'a> SkeletalSample<'a> {
     pub(crate) fn from_base(locals: Vec<BoneLocal>) -> Self {
         Self {
             locals,
+            written: vec![],
             slots: vec![],
             channels: Default::default(),
         }
     }
-    fn blend(&mut self, rig: Option<&Skeleton>, other: Self, w: f32) {
+    fn blend(&mut self, rig: Option<&Skeleton>, other: Self, w: f32, mode: MixMode) {
         if w == 0. {
             return;
         }
-        if w == 1. {
-            *self = other;
-            return;
-        }
-        let lerp = |a: f32, b: f32| a + (b - a) * w;
-        let angle = |a: f32, b: f32| a + ((b - a + 180.).rem_euclid(360.) - 180.) * w;
-        for (a, b) in self.locals.iter_mut().zip(other.locals) {
-            a.x = lerp(a.x, b.x);
-            a.y = lerp(a.y, b.y);
-            a.scale_x = lerp(a.scale_x, b.scale_x);
-            a.scale_y = lerp(a.scale_y, b.scale_y);
-            a.rotation = angle(a.rotation, b.rotation);
-            a.shear_x = angle(a.shear_x, b.shear_x);
-            a.shear_y = angle(a.shear_y, b.shear_y);
+        let lerp = |a: f32, b: f32| {
+            if w == 1. {
+                b
+            } else {
+                MixMode::Override.apply(a, b, w)
+            }
+        };
+        use zipzi_core::function::Contribution;
+        for (i, c, raw) in other.written {
+            let x = c.value(self.locals[i]);
+            let y = c.value(other.locals[i]);
+            let value = match c {
+                _ if mode.for_delta(Contribution::bone(c)) != MixMode::Override => {
+                    c.compose_weighted(x, raw, w)
+                }
+                BoneChannel::Rotation | BoneChannel::ShearX | BoneChannel::ShearY if w != 1. => {
+                    x + ((y - x + 180.).rem_euclid(360.) - 180.) * w
+                }
+                _ => lerp(x, y),
+            };
+            c.set(&mut self.locals[i], value);
         }
         let a = &mut self.channels;
         let b = other.channels;
         if w >= 0.5 {
-            self.slots = other.slots;
-            a.draw_order = b.draw_order;
-            a.mesh_draw_order = b.mesh_draw_order;
-            a.sequences = b.sequences;
-            a.skins = b.skins;
+            for selection in other.slots {
+                self.slots.retain(|old| old.slot_id != selection.slot_id);
+                self.slots.push(selection);
+            }
+            a.draw_order.extend(b.draw_order);
+            a.mesh_draw_order.extend(b.mesh_draw_order);
+            a.sequences.extend(b.sequences);
+            if !b.skins.is_empty() {
+                a.skins = b.skins;
+            }
         }
         for slot in rig.into_iter().flat_map(|rig| &rig.slots) {
-            let weights = b.color_weights.get(&slot.id);
-            if weights.is_some() || a.color_weights.contains_key(&slot.id) {
-                let old = a.color_weights.entry(slot.id.clone()).or_default();
-                for (i, x) in old.iter_mut().enumerate() {
-                    *x = lerp(*x, weights.map_or(0., |v| v[i]));
+            let Some(weights) = b.color_weights.get(&slot.id) else {
+                continue;
+            };
+            let old = a.color_weights.entry(slot.id.clone()).or_default();
+            for (i, &weight) in weights.iter().enumerate() {
+                if weight == 0. {
+                    continue;
                 }
-            }
-            let next = b.dark_colors.get(&slot.id);
-            if next.is_some() || a.dark_colors.contains_key(&slot.id) {
-                let setup = slot.dark_color.unwrap_or_default();
-                let old = a.dark_colors.entry(slot.id.clone()).or_insert(setup);
-                for (x, y) in old.iter_mut().zip(next.unwrap_or(&setup)) {
-                    *x = lerp(*x, *y);
-                }
-            }
-            let next = b.colors.get(&slot.id);
-            if next.is_some() || a.colors.contains_key(&slot.id) {
-                let old = a.colors.entry(slot.id.clone()).or_insert(slot.color);
-                let new = next.unwrap_or(&slot.color);
-                for j in 0..4 {
-                    old[j] = lerp(old[j], new[j]);
+                old[i] = lerp(old[i], weight);
+                if i < 4 {
+                    let color = a.colors.entry(slot.id.clone()).or_insert(slot.color);
+                    color[i] = lerp(color[i], b.colors[&slot.id][i]);
+                } else {
+                    let color = a
+                        .dark_colors
+                        .entry(slot.id.clone())
+                        .or_insert(slot.dark_color.unwrap_or_default());
+                    color[i - 4] = lerp(color[i - 4], b.dark_colors[&slot.id][i - 4]);
                 }
             }
         }
@@ -1071,29 +1091,23 @@ impl<'a> SkeletalSample<'a> {
             (&mut a.deforms, b.deforms),
             (&mut a.source_deforms, b.source_deforms),
         ] {
-            for (id, values) in left.iter_mut() {
-                if !right.contains_key(id) {
-                    for v in values {
-                        *v *= 1. - w;
-                    }
-                }
-            }
             for (id, values) in right {
                 let old = left.entry(id).or_insert_with(|| vec![0.; values.len()]);
                 for (x, y) in old.iter_mut().zip(values) {
-                    *x = lerp(*x, y);
+                    *x = mode.for_delta(Contribution::Offset).apply(*x, y, w);
                 }
             }
         }
         for c in rig.into_iter().flat_map(|rig| &rig.constraints) {
-            let next = b.constraints.get(&c.id);
-            if next.is_none() && !a.constraints.contains_key(&c.id) {
+            let Some(next) = b.constraints.get(&c.id) else {
                 continue;
-            }
+            };
             let old = a.constraints.entry(c.id.clone()).or_default();
             for (key, &base) in &c.setup {
+                let Some(&y) = next.get(key) else {
+                    continue;
+                };
                 let x = *old.get(key).unwrap_or(&base);
-                let y = *next.and_then(|m| m.get(key)).unwrap_or(&base);
                 use zipzi_core::skeleton::ConstraintChannel::*;
                 old.insert(
                     *key,
@@ -1109,7 +1123,7 @@ impl<'a> SkeletalSample<'a> {
                 );
             }
         }
-        a.physics.clear();
+        a.physics.extend(b.physics);
     }
 }
 
@@ -1203,7 +1217,9 @@ impl SkeletalLibrary {
                     }
                 }
             }
-            result.blend(rig, sample, w);
+            let mode =
+                document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(id));
+            result.blend(rig, sample, w, mode);
             if let Some(t) = trace.as_deref_mut() {
                 for c in &mut t.contributions[start..] {
                     let source = &t.sources[c.source];
@@ -1235,17 +1251,27 @@ impl SkeletalLibrary {
 mod discrete_blend {
     use super::*;
     #[test]
-    fn incoming_motion_replaces_the_whole_discrete_layer_at_half_weight() {
-        for (weight, expected) in [(0.49, Some(0)), (0.5, None), (1., None)] {
-            let mut lower = SkeletalSample::from_base(vec![]);
+    fn sparse_motion_preserves_unwritten_channels() {
+        for weight in [0.49, 0.5, 1.] {
+            let mut lower = SkeletalSample::from_base(vec![BoneLocal::default()]);
+            lower.locals[0].x = 7.;
+            lower.locals[0].y = 4.;
+            lower.channels.deforms.insert("mesh".into(), vec![3., 4.]);
             lower.channels.sequences.insert("eye".into(), 0);
             lower.slots.push(SlotSelection {
                 slot_id: "eyes",
                 placeholder_id: None,
             });
-            lower.blend(None, SkeletalSample::from_base(vec![]), weight);
-            assert_eq!(lower.channels.sequences.get("eye").copied(), expected);
-            assert_eq!(lower.slots.is_empty(), weight >= 0.5);
+            let mut upper = SkeletalSample::from_base(vec![BoneLocal::default()]);
+            upper.written.push((0, BoneChannel::Y, 0.));
+            upper.channels.sequences.insert("eye2".into(), 1);
+            lower.blend(None, upper, weight, MixMode::Override);
+            assert_eq!(lower.locals[0].x, 7.);
+            assert_eq!(lower.locals[0].y, 4. - 4. * weight);
+            assert_eq!(lower.channels.deforms["mesh"], [3., 4.]);
+            assert_eq!(lower.channels.sequences["eye"], 0);
+            assert_eq!(lower.channels.sequences.contains_key("eye2"), weight >= 0.5);
+            assert_eq!(lower.slots.len(), 1);
         }
     }
 }

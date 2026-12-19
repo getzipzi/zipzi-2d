@@ -1,4 +1,5 @@
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use crate::types::{Appearance, DeltaKeyforms, Status, Vec2};
 
@@ -315,7 +316,8 @@ pub(super) fn evaluate(
                         for channel in C::ALL {
                             let delta = values[channel as usize];
                             if delta != 0. {
-                                let value = channel.get(appearance) + delta;
+                                let value =
+                                    MixMode::Additive.apply(channel.get(appearance), delta, 1.);
                                 if !value.is_finite() {
                                     return Status::error("INVALID_MESH_OFFSET", id);
                                 }
@@ -371,26 +373,27 @@ pub(super) fn evaluate(
                                     }
                                 }
                                 for (p, dp) in d.positions.iter_mut().zip(&f.positions) {
-                                    p.x += dp.x * eff_w;
-                                    p.y += dp.y * eff_w;
+                                    p.x = MixMode::Additive.apply(p.x, dp.x, eff_w);
+                                    p.y = MixMode::Additive.apply(p.y, dp.y, eff_w);
                                 }
                                 if let Some(d_do) = f.draw_order.filter(|_| slot_order.is_none()) {
-                                    order += d_do * eff_w;
+                                    order = MixMode::Additive.apply(order, d_do, eff_w);
                                 }
                                 if let Some(d_op) = f.opacity {
-                                    appearance.opacity += d_op * eff_w;
+                                    appearance.opacity =
+                                        MixMode::Additive.apply(appearance.opacity, d_op, eff_w);
                                 }
                                 if let Some(d_mul) = f.multiply {
                                     for (channel, delta) in
                                         appearance.multiply.iter_mut().zip(d_mul)
                                     {
-                                        *channel += delta * eff_w;
+                                        *channel = MixMode::Additive.apply(*channel, delta, eff_w);
                                     }
                                 }
                                 if let Some(d_scr) = f.screen {
                                     for (channel, delta) in appearance.screen.iter_mut().zip(d_scr)
                                     {
-                                        *channel += delta * eff_w;
+                                        *channel = MixMode::Additive.apply(*channel, delta, eff_w);
                                     }
                                 }
                             }
@@ -426,8 +429,8 @@ pub(super) fn evaluate(
                         return Status::error("INVALID_MESH_DEFORM_SIZE", id);
                     }
                     for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
-                        point.x += offset[0];
-                        point.y += offset[1];
+                        point.x = MixMode::Additive.apply(point.x, offset[0], 1.);
+                        point.y = MixMode::Additive.apply(point.y, offset[1], 1.);
                     }
                 }
             }
@@ -490,8 +493,8 @@ pub(super) fn apply_deform(
                 .get(&o.vertex_id)
                 .ok_or_else(|| Status::error("MISSING_VERTEX", &mesh.id))?;
             let p = &mut positions[*slot];
-            p.x += o.offset.x * w;
-            p.y += o.offset.y * w;
+            p.x = MixMode::Additive.apply(p.x, o.offset.x, w);
+            p.y = MixMode::Additive.apply(p.y, o.offset.y, w);
             if !p.x.is_finite() || !p.y.is_finite() {
                 return Err(Status::error("INVALID_DEFORM_OFFSET", &mesh.id));
             }

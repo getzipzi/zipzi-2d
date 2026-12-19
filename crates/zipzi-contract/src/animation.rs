@@ -253,11 +253,12 @@ impl Default for SceneDelta {
     }
 }
 impl SceneDelta {
-    pub fn blend(
+    pub fn mix(
         &mut self,
         key: &crate::function::PropertyKey,
         value: f32,
         weight: f32,
+        mode: crate::function::MixMode,
     ) -> Option<(Option<f32>, Option<f32>)> {
         use crate::function::{PropertyKey as P, RotationChannel as R};
         let step = |v: &mut Option<bool>| {
@@ -282,7 +283,9 @@ impl SceneDelta {
             _ => return None,
         };
         let before = *dest;
-        *dest = before + (value - before) * weight;
+        *dest = mode
+            .for_delta(key.scene_scalar()?.contribution)
+            .apply(before, value, weight);
         Some((Some(before), Some(*dest)))
     }
 }

@@ -60,6 +60,9 @@ impl FunctionEditor {
                 let Domain::Control(_) = axis.domain else {
                     return menu;
                 };
+                let blend: Blend = model
+                    .function_mix_or_default(zipzi_core::state::PropertyHost::Parameter(&axis.id))
+                    .into();
                 for id in model.parameter_order().iter().filter(|id| **id != axis.id) {
                     let Some(p) = model.parameter(id) else {
                         continue;
@@ -68,13 +71,12 @@ impl FunctionEditor {
                     let panel = panel.clone();
                     menu = menu.submenu(p.name.clone(), window, cx, move |menu, _, _| {
                         let mut menu = compact::menu(menu);
-                        let range = p.maximum - p.minimum;
-                        for (blend, reverse, lo, hi) in [
-                            (Blend::Overwrite, false, p.minimum, p.maximum),
-                            (Blend::Overwrite, true, p.maximum, p.minimum),
-                            (Blend::Add, false, 0., range),
-                            (Blend::Multiply, false, 1., 0.),
-                        ] {
+                        let (start, end) = match blend {
+                            Blend::Overwrite => (p.minimum, p.maximum),
+                            Blend::Add => (0., p.maximum - p.minimum),
+                            Blend::Multiply => (1., 0.),
+                        };
+                        for (reverse, lo, hi) in [(false, start, end), (true, end, start)] {
                             let name = if reverse {
                                 t!("timeline.call_reverse").into_owned()
                             } else {
@@ -115,8 +117,9 @@ impl FunctionEditor {
                                         at.clone(),
                                         id.clone(),
                                         p.name.clone(),
-                                        p.minimum,
-                                        p.maximum,
+                                        blend,
+                                        start,
+                                        end,
                                         w,
                                         cx,
                                     )
@@ -276,11 +279,9 @@ impl FunctionEditor {
                     port.to_owned(),
                     owner.to_owned(),
                 );
-                let (min, max) = match item.blend {
-                    Blend::Overwrite => (p.minimum, p.maximum),
-                    Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
-                    Blend::Multiply => (-f32::MAX, f32::MAX),
-                };
+                let (min, max) = zipzi_core::function::MixMode::from(item.blend)
+                    .parameter_domain(p.minimum, p.maximum, p.default_value)
+                    .0;
                 row = row.child(super::driver_number::DriverNumber {
                     owner: host,
                     timeline: self.id,
@@ -327,64 +328,13 @@ impl FunctionEditor {
                 call: producer.id.clone(),
                 output: export.output_id.clone(),
                 parameter: p.id.clone(),
-                blend: item.blend,
+                // Weight edits preserve the curve's authored unit.
+                blend: app.control_blend(),
                 weight: FunctionValue::Constant {
                     unit: Unit::Weight,
                     value: w,
                 },
             };
-            if item.blend == Blend::Multiply {
-                result = result.child(div().child(mode(item.blend)));
-            } else {
-                let mut change = edit.clone();
-                if let FunctionEdit::ApplyControl { weight, .. } = &mut change
-                    && let Some(control) = app.weight()
-                {
-                    *weight = match control {
-                        Argument::Input(input) => FunctionValue::Input {
-                            input: input.clone(),
-                        },
-                        Argument::Output { call_id, output_id } => FunctionValue::Output {
-                            call: call_id.clone(),
-                            output: output_id.clone(),
-                        },
-                        Argument::Constant { unit, value } => FunctionValue::Constant {
-                            unit: *unit,
-                            value: *value,
-                        },
-                    };
-                }
-                let host = owner.clone();
-                let address = at.clone();
-                let blend = item.blend;
-                result = result.child(
-                    compact::header_button(Button::new(SharedString::from(format!(
-                        "driver-blend-{id}"
-                    ))))
-                    .ghost()
-                    .label(mode(blend))
-                    .dropdown_menu(move |menu, _, _| {
-                        let mut menu = compact::menu(menu);
-                        for choice in [Blend::Overwrite, Blend::Add] {
-                            let mut change = change.clone();
-                            if let FunctionEdit::ApplyControl { blend, .. } = &mut change {
-                                *blend = choice;
-                            }
-                            let (address, host) = (address.clone(), host.clone());
-                            menu = menu.item(
-                                PopupMenuItem::new(mode(choice))
-                                    .checked(choice == blend)
-                                    .on_click(move |_, w, cx| {
-                                        if choice != blend {
-                                            address.apply(&host, vec![change.clone()], w, cx);
-                                        }
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
-                );
-            }
             let direct = app
                 .weight()
                 .is_none_or(|weight| matches!(weight, Argument::Constant { .. }));
@@ -518,11 +468,9 @@ impl FunctionEditor {
                 && drawn.insert(&leaf.function_id)
             {
                 let local = path.len() == 1 && program.caller_count(&leaf.function_id) == 1;
-                let limits = match item.blend {
-                    Blend::Overwrite => (p.minimum, p.maximum),
-                    Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
-                    Blend::Multiply => (-f32::MAX, f32::MAX),
-                };
+                let limits = zipzi_core::function::MixMode::from(item.blend)
+                    .parameter_domain(p.minimum, p.maximum, p.default_value)
+                    .0;
                 let caption = model
                     .function_catalog()
                     .get(&producer.function_id)
@@ -637,6 +585,7 @@ impl FunctionEditor {
         at: Address,
         target: String,
         label: String,
+        blend: Blend,
         lo: f32,
         hi: f32,
         w: &mut Window,
@@ -663,7 +612,7 @@ impl FunctionEditor {
             at,
             target,
             label,
-            blend: Blend::Overwrite,
+            blend,
             inputs,
             _events: events,
             preview: Err(String::new()),
@@ -743,7 +692,6 @@ impl FunctionEditor {
             return None;
         }
         let form = self.link_form.as_ref()?;
-        let panel = cx.weak_entity();
         let mut row = div()
             .id("link-preview")
             .test_support()
@@ -763,28 +711,7 @@ impl FunctionEditor {
             .gap_2()
             .p_1()
             .child(format!("{} → {}", form.at.axis().name, form.label))
-            .child(
-                Button::new("link-mode")
-                    .xsmall()
-                    .label(mode(form.blend))
-                    .dropdown_menu(move |m, _, _| {
-                        let mut m = compact::menu(m);
-                        for blend in [Blend::Overwrite, Blend::Add, Blend::Multiply] {
-                            let panel = panel.clone();
-                            m = m.item(PopupMenuItem::new(mode(blend)).on_click(
-                                move |_, _, cx| {
-                                    let _ = panel.update(cx, |this, cx| {
-                                        if let Some(form) = &mut this.link_form {
-                                            form.blend = blend;
-                                            this.refresh_link(cx);
-                                        }
-                                    });
-                                },
-                            ));
-                        }
-                        m
-                    }),
-            );
+            .child(mode(form.blend));
         let Domain::Control(domain) = form.at.axis().domain else {
             return None;
         };

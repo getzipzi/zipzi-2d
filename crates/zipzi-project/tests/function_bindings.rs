@@ -489,6 +489,7 @@ fn part_function_and_appearance_link_in_either_order() {
         outputs: vec![grid.export(), appearance.export()],
     };
     let instance = Instance {
+        mix_modes: Default::default(),
         function_id: "character".into(),
         drivers: BTreeMap::from([(input.id.clone(), driver.clone())]),
         applications: vec![appearance.application.clone(), grid.application.clone()],
@@ -726,4 +727,47 @@ fn typed_timelines_preserve_empty_tracks_and_reject_incompatible_targets() {
         )),
     );
     assert_eq!(error(&doc), "INVALID_SKELETAL_CLIP");
+}
+
+#[test]
+fn function_mix_survives_rename_copy_and_native_reopen() {
+    use zipzi_core::state::PropertyHost::*;
+    let loaded = support::load_native_with_resources(BLINK).unwrap();
+    let old = &loaded.document;
+    let id = &old.parameter_order()[0];
+    let motion = &old.motion_order()[0];
+    assert_eq!(old.function_mix(Motion(motion)), None);
+    let mut p = old.parameter(id).unwrap().clone();
+    p.name = "Rename".into();
+    let edited = support::prepare(old, |b| {
+        b.set_function_mix(Parameter(id), Some(MixMode::Multiply))?;
+        b.replace_parameter(p.clone())?;
+        b.set_function_mix(Motion(motion), Some(MixMode::Additive))
+    });
+    let bytes = support::native_bytes_with_resources(&edited, &loaded.resources);
+    let reopened = support::load_native(&bytes).unwrap();
+    assert_eq!(
+        reopened.function_mix(Parameter(id)),
+        Some(MixMode::Multiply)
+    );
+    assert_eq!(
+        reopened.function_mix(Motion(motion)),
+        Some(MixMode::Additive)
+    );
+    for source in [id, motion] {
+        let clipboard = reopened
+            .capture_objects(std::slice::from_ref(source))
+            .unwrap();
+        let mut b = reopened.builder();
+        let pasted = b
+            .paste_objects(&clipboard, &Default::default(), &Default::default(), "Copy")
+            .unwrap();
+        let copy = &pasted.copied_ids[source];
+        let next = b.freeze().unwrap().state;
+        if source == id {
+            assert_eq!(next.function_mix(Parameter(copy)), Some(MixMode::Multiply));
+        } else {
+            assert_eq!(next.function_mix(Motion(copy)), Some(MixMode::Additive));
+        }
+    }
 }

@@ -417,6 +417,7 @@ maximize = "Maximize Panel"
 restore = "Restore Panel"
 
 [parameter]
+function_mix = "Function mix mode"
 collapse_group = "Collapse %{name}"
 expand_group = "Expand %{name}"
 new = "New Parameter"

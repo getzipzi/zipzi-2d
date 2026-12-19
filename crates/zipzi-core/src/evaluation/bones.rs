@@ -477,6 +477,7 @@ pub(super) fn apply_calls(
     apply_bone_outputs(
         doc,
         locals,
+        state.function_program(),
         state
             .function_program()
             .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", CHARACTER_INSTANCE))?
@@ -513,13 +514,14 @@ pub fn sample_template_bones(
         .applications
         .iter()
         .filter_map(|a| Some((a, samples.get(&a.output_id)?.scalar(), Some(1.))));
-    apply_bone_outputs(doc, &mut locals, outputs, None)?;
+    apply_bone_outputs(doc, &mut locals, None, outputs, None)?;
     Ok(locals)
 }
 
 fn apply_bone_outputs<'a>(
     doc: &impl EvaluationModel,
     locals: &mut [BoneLocal],
+    program: Option<&crate::function::FunctionProgram>,
     outputs: impl IntoIterator<Item = (&'a crate::function::Application, Option<f32>, Option<f32>)>,
     mut observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
@@ -543,16 +545,20 @@ fn apply_bone_outputs<'a>(
         let &i = slots
             .get(target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
-        let base = *bases.entry(i).or_insert(locals[i]);
+        use crate::function::{Contribution, MixMode};
+        let setup = *bases.entry(i).or_insert(locals[i]);
+        let mode = program
+            .and_then(|p| p.character_mix(&application.output_id))
+            .unwrap_or(MixMode::Override);
+        let base = if mode.for_delta(Contribution::bone(channel)) == MixMode::Override {
+            setup
+        } else {
+            locals[i]
+        };
         let after = if weight == 0. {
             channel.value(locals[i])
         } else {
-            let scaled = if weight == 1. {
-                value
-            } else {
-                channel.neutral() * (1. - weight) + value * weight
-            };
-            channel.compose(channel.value(base), scaled)
+            channel.compose_weighted(channel.value(base), value, weight)
         };
         if !after.is_finite() {
             return Err(Status::error("NON_FINITE", &application.id));

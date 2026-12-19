@@ -149,6 +149,11 @@ impl DocumentBuilder {
         source: &DocumentState,
         objects: &BTreeMap<String, String>,
     ) -> Result<(), Status> {
+        for (from, to) in objects {
+            if let Some(mode) = source.function_mix(PropertyHost::Parameter(from)) {
+                self.write_function_mix(PropertyHost::Parameter(to), Some(mode));
+            }
+        }
         // The ordinary projection has already allocated new binding, axis
         // and sample IDs. Keep aliases and unused ports on that new layout.
         let mut definitions = HashMap::new();

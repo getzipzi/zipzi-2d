@@ -156,6 +156,7 @@ impl ExpressionSource {
         let id = &self.binding.instance_id;
         let mut body = Composite::default();
         let mut instance = Instance {
+            mix_modes: Default::default(),
             function_id: id.clone(),
             drivers: Default::default(),
             applications: Vec::new(),

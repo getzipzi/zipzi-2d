@@ -811,6 +811,10 @@ pub(crate) fn object_payload(
                     } if parameter_id == &object.id => group_id.clone(),
                     _ => None,
                 });
+            payload["mix_mode"] =
+                serde_json::json!(model.function_mix_or_default(
+                    zipzi_core::state::PropertyHost::Parameter(&object.id)
+                ));
             payload["group_id"] = Value::String(group.unwrap_or_default());
             payload
         }
@@ -862,7 +866,7 @@ pub(crate) fn inspector_payload(
             let c = model
                 .motion(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
-            serde_json::json!({"name":c.name,"duration":c.duration,"fps":c.fps,"looping":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out})
+            serde_json::json!({"name":c.name,"duration":c.duration,"fps":c.fps,"looping":c.looping,"fade_in":c.fade_in,"fade_out":c.fade_out,"mix_mode":model.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&object.id))})
         }
         ObjectKind::Expression => {
             let e = model

@@ -113,6 +113,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
         ..Default::default()
     };
     let mut actor = Instance {
+        mix_modes: Default::default(),
         function_id: CHARACTER.into(),
         drivers: BTreeMap::from([(eye.id.clone(), driver.clone())]),
         applications: Vec::new(),
@@ -180,6 +181,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
         graph.instances.insert(
             id.clone(),
             Instance {
+                mix_modes: Default::default(),
                 function_id: name.into(),
                 drivers: BTreeMap::from([("time".into(), clip.driver.clone())]),
                 applications,

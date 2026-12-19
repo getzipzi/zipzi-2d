@@ -551,6 +551,7 @@ const CONTROL: Domain = Domain::Control(ControlDomain {
 
 fn control_instance(port: &str) -> Instance {
     Instance {
+        mix_modes: Default::default(),
         function_id: CHARACTER_INSTANCE.into(),
         drivers: BTreeMap::from([("x".into(), Driver::KeyedValue)]),
         applications: vec![Application {
@@ -890,6 +891,7 @@ fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
         g.instances.insert(
             root.into(),
             Instance {
+                mix_modes: Default::default(),
                 function_id: "Pair".into(),
                 drivers: BTreeMap::from([(
                     "x".into(),
@@ -949,3 +951,53 @@ fn ports_follow_nested_forwarding_and_count_distinct_consumers() {
     );
 }
 mod tables;
+
+#[test]
+fn function_mix_follows_value_links_but_never_picks_a_joint_axis() {
+    let mut g = FunctionGraph::default();
+    g.functions
+        .insert("map".into(), curve(CONTROL, Unit::Control, &[(0., 0.25)]));
+    g.functions.insert(
+        "sum".into(),
+        FunctionDef::ScalarOp(ScalarOp::Add {
+            unit: Unit::Control,
+        }),
+    );
+    g.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![
+                call("first", "map", "a".into()),
+                call("second", "map", output("first")),
+                Call {
+                    id: "joint".into(),
+                    function_id: "sum".into(),
+                    arguments: BTreeMap::from([
+                        ("a".into(), output("first")),
+                        ("b".into(), "b".into()),
+                    ]),
+                    weights: None,
+                },
+            ],
+            &[("single", "second", "y"), ("combined", "joint", "value")],
+        ),
+    );
+    let mut actor = control_instance("single");
+    for (axis, mode) in [("a", MixMode::Additive), ("b", MixMode::Multiply)] {
+        edit(&mut g, CHARACTER_INSTANCE).inputs.push(Input {
+            id: axis.into(),
+            name: axis.into(),
+            domain: CONTROL,
+        });
+        actor.drivers.insert(axis.into(), Driver::KeyedValue);
+        actor.mix_modes.insert(axis.into(), mode);
+    }
+    g.instances.insert(CHARACTER_INSTANCE.into(), actor);
+    let p = compile(g);
+    assert_eq!(p.character_mix("single"), Some(MixMode::Additive));
+    assert_eq!(p.character_call_mix("joint", "value"), None);
+    let mut args = x(0.5);
+    p.apply_controls(&mut args).unwrap();
+    assert_eq!(args["x"], 0.75);
+}

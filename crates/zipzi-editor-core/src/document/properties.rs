@@ -572,10 +572,23 @@ impl Document {
         }
         let payload = self.checked_payload(object, patch)?;
         if object.kind == ObjectKind::Parameter {
-            let draft = self.parameter_from_payload(object, payload.json()?)?;
-            return self
-                .prepare_parameter_update(&object.id, &draft)
-                .map(|draft| Some(PreparedProperties::Draft(draft)));
+            let mut values = payload.json()?;
+            let setting = values["mix_mode"].take();
+            let draft = self.parameter_from_payload(object, values)?;
+            let mut edit = self.prepare_parameter_update(&object.id, &draft)?;
+            if patch
+                .changes
+                .contains_key(&crate::property::parameter::MIX_MODE.key)
+            {
+                let mode = serde_json::from_value(setting)?;
+                edit.apply(|sdk| {
+                    Ok(sdk.set_function_mix(
+                        zipzi_core::state::PropertyHost::Parameter(&object.id),
+                        Some(mode),
+                    )?)
+                })?;
+            }
+            return Ok(Some(PreparedProperties::Draft(edit)));
         }
         if object.kind == ObjectKind::ParameterGroup
             && let PropertyPayload::Object(ref payload) = payload

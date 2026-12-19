@@ -202,6 +202,10 @@ impl ObjectClipboard {
                     .map(|(from, to)| (from.to_owned(), to.to_owned())),
             );
             builder.create_motion(clip)?;
+            builder.write_function_mix(
+                PropertyHost::Motion(&map[id]),
+                source.function_mix(PropertyHost::Motion(id)),
+            );
         }
         if !clips.is_empty() {
             insert_batch(&mut order, &clips, map, previous, false);

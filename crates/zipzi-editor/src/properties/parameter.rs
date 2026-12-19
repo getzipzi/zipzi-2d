@@ -34,10 +34,28 @@ fn parameter_fields(_: ObjectKind) -> FormDefinition {
             field(MAXIMUM, "properties.maximum", Number).bounds(range),
             field(DEFAULT_VALUE, "properties.default_value", Number).bounds(range),
             field(KIND, "parameter.kind", Select).choices(false, kinds),
+            field(MIX_MODE, "parameter.function_mix", Select).choices(false, |_| mix_choices()),
             field(GROUP_ID, "parameter.group", Select).choices(true, groups),
         ],
         ..Default::default()
     }
+}
+
+pub(super) fn mix_choices() -> Vec<Choice> {
+    vec![
+        Choice {
+            value: "override".into(),
+            label: t!("workspace.blend_overwrite").into(),
+        },
+        Choice {
+            value: "additive".into(),
+            label: t!("workspace.blend_add").into(),
+        },
+        Choice {
+            value: "multiply".into(),
+            label: t!("workspace.blend_multiply").into(),
+        },
+    ]
 }
 
 fn kinds(_: &Document) -> Vec<Choice> {

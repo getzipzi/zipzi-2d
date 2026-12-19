@@ -179,7 +179,11 @@ impl ParametersPanel {
         };
         let value = controls.input.read(cx).value().trim().parse::<f32>().ok();
         let valid = value.filter(|value| {
-            value.is_finite() && (row.parameter.minimum..=row.parameter.maximum).contains(value)
+            // The timeline validates authored values against the Function's input
+            // range, which can be wider than the parameter slider.
+            value.is_finite()
+                && (self.animation
+                    || (row.parameter.minimum..=row.parameter.maximum).contains(value))
         });
         let original = row.parameter.value;
         let input = controls.input.clone();

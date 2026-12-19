@@ -27,6 +27,7 @@ enum Operation {
     Call(usize, [u8; scalar::MAX_OPERANDS]),
     Apply {
         app: usize,
+        mode: MixMode,
         target: usize,
         domain: ControlDomain,
         source: usize,
@@ -106,7 +107,7 @@ impl Layout {
                             .insert(port.clone(), slot);
                     }
                 }
-                Step::Apply(i, domain) => {
+                Step::Apply(i, domain, mode) => {
                     let app = &actor.applications[*i];
                     let Some(input_id) = app.target.control_id() else {
                         unreachable!()
@@ -117,6 +118,7 @@ impl Layout {
                     let export = &c.outputs[p.schedules[root].outputs[&app.output_id]];
                     layout.order.push(Operation::Apply {
                         app: *i,
+                        mode: *mode,
                         target,
                         domain: *domain,
                         source: ports[&(export.call_id.as_str(), export.output_id.as_str())],
@@ -542,6 +544,7 @@ impl ControlWorkspace {
                 }
                 Operation::Apply {
                     app,
+                    mode,
                     target,
                     domain,
                     source,
@@ -553,6 +556,7 @@ impl ControlWorkspace {
                     };
                     self.parameters[target] = blend_control(
                         &p.instances()[CHARACTER_INSTANCE].applications[app],
+                        mode,
                         domain,
                         self.parameters[target],
                         results.slots[source].contribution,

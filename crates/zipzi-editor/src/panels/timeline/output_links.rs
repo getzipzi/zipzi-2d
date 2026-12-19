@@ -132,19 +132,25 @@ impl FunctionEditor {
                         name.clone(),
                         *unit,
                     );
+                    let configured = model
+                        .function_program()
+                        .and_then(|p| p.character_call_mix(&source, &output))
+                        .map(Blend::from);
                     menu = menu.submenu(name.clone(), w, cx, move |menu, _, _| {
                         let mut menu = compact::menu(menu);
-                        let blends: &[_] = if unit == Unit::Ratio {
-                            &[Blend::Multiply]
+                        // The unit controls connection compatibility. Composition
+                        // is selected on the source Function.
+                        let blend = if unit == Unit::Ratio {
+                            Blend::Multiply
                         } else {
-                            &[Blend::Overwrite, Blend::Add]
+                            Blend::Overwrite
                         };
                         for app in model.function_applications(CHARACTER_INSTANCE) {
                             let Some(input_id) = app.target.control_id() else {
                                 continue;
                             };
-                            let blend = app.control_blend();
-                            if !blends.contains(&blend) {
+                            let authored = app.control_blend();
+                            if (authored == Blend::Multiply) != (unit == Unit::Ratio) {
                                 continue;
                             }
                             let Some(old) = existing_label(&model, app) else {
@@ -165,13 +171,13 @@ impl FunctionEditor {
                                 source: source.clone(),
                                 output: output.clone(),
                                 parameter: input_id.clone(),
-                                blend,
+                                blend: authored,
                                 weight,
                                 label: format!(
                                     "{}  {} · {}   {old} → {name}",
                                     t!("timeline.replace_source"),
                                     target.name,
-                                    mode(blend)
+                                    mode(configured.unwrap_or(authored))
                                 ),
                             };
                             menu = choice(
@@ -189,27 +195,29 @@ impl FunctionEditor {
                             if p.kind != zipzi_core::ParameterKind::Normal {
                                 continue;
                             }
-                            for &blend in blends {
-                                let route = Route {
-                                    id: uuid::Uuid::new_v4().to_string(),
-                                    source: source.clone(),
-                                    output: output.clone(),
-                                    parameter: target.clone(),
-                                    blend,
-                                    weight: FunctionValue::Constant {
-                                        unit: Unit::Weight,
-                                        value: 1.,
-                                    },
-                                    label: format!("{name} → {} · {}", p.name, mode(blend)),
-                                };
-                                menu = choice(
-                                    menu,
-                                    route,
-                                    &at,
-                                    panel.clone(),
-                                    format!("assign-{output}-{target}-{blend:?}"),
-                                );
-                            }
+                            let route = Route {
+                                id: uuid::Uuid::new_v4().to_string(),
+                                source: source.clone(),
+                                output: output.clone(),
+                                parameter: target.clone(),
+                                blend,
+                                weight: FunctionValue::Constant {
+                                    unit: Unit::Weight,
+                                    value: 1.,
+                                },
+                                label: format!(
+                                    "{name} → {} · {}",
+                                    p.name,
+                                    mode(configured.unwrap_or(blend))
+                                ),
+                            };
+                            menu = choice(
+                                menu,
+                                route,
+                                &at,
+                                panel.clone(),
+                                format!("assign-{output}-{target}-{blend:?}"),
+                            );
                         }
                         menu
                     })

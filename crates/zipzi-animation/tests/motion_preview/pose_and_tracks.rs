@@ -442,3 +442,73 @@ fn turn_uses_the_control_input_even_when_only_rotation_reads_an_extra_node() {
             .any(|row| trace.sources[row.source].record == "turn-link" && row.value == Some(10.)));
     }
 }
+
+#[test]
+fn motion_mix_belongs_to_the_source_and_never_compounds_over_frames() {
+    use zipzi_core::function::MixMode::*;
+    use zipzi_core::state::PropertyHost;
+    let original = import_motion3(&document(), MOTION, "Mix", LOOP_MOTION3)
+        .unwrap()
+        .candidate;
+    for (clip_mode, local, expected) in [
+        (Additive, None, 0.75),
+        (Multiply, None, 0.125),
+        (Additive, Some(Override), 0.75),
+        (Override, Some(Multiply), 0.5),
+    ] {
+        let mut clip = original.motion(MOTION).unwrap().clone();
+        clip.fade_in = Some(0.);
+        let mut builder = original.builder();
+        builder.replace_motion(clip).unwrap();
+        builder
+            .set_function_mix(PropertyHost::Motion(MOTION), Some(clip_mode))
+            .unwrap();
+        builder
+            .set_function_mix(PropertyHost::Parameter(PARAM), local)
+            .unwrap();
+        let doc = builder.freeze().unwrap().state;
+        let mut preview = MotionPreview::new(&doc);
+        preview.set_base_parameter(PARAM, 0.25).unwrap();
+        preview.schedule_motion(MOTION, 0.).unwrap();
+        preview.advance(0.).unwrap();
+        preview.advance(0.25).unwrap();
+        let value = preview.advance(0.25).unwrap().parameters[PARAM];
+        assert!(
+            (value - expected).abs() < 1e-5,
+            "{clip_mode:?} {local:?}: {value}"
+        );
+    }
+}
+
+#[test]
+fn overlapping_motions_mix_the_same_parameter_in_activation_order() {
+    use zipzi_core::{function::MixMode::*, state::PropertyHost};
+    const SECOND: &str = "00000000-0000-4000-8000-000000000d04";
+    let mut first: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    first["Meta"]["FadeOutTime"] = 1.into();
+    let first = import_motion3(&document(), MOTION, "First", &first.to_string())
+        .unwrap()
+        .candidate;
+    let mut second: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    second["Curves"][0]["Segments"][1] = 0.5.into();
+    let doc = import_motion3(&first, SECOND, "Second", &second.to_string())
+        .unwrap()
+        .candidate;
+    for (mode, expected) in [(Override, 0.5), (Additive, 0.75), (Multiply, 0.125)] {
+        let mut builder = doc.builder();
+        builder
+            .set_function_mix(PropertyHost::Motion(SECOND), Some(mode))
+            .unwrap();
+        let state = builder.freeze().unwrap().state;
+        let mut preview = MotionPreview::new(&state);
+        preview.schedule_motion(MOTION, 0.).unwrap();
+        preview.schedule_motion(SECOND, 0.25).unwrap();
+        preview.advance(0.).unwrap();
+        let frame = preview.advance(0.25).unwrap();
+        assert_eq!(frame.motion_positions.len(), 2);
+        assert!(
+            (frame.parameters[PARAM] - expected).abs() < 1e-6,
+            "{mode:?}"
+        );
+    }
+}

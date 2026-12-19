@@ -1,6 +1,7 @@
 use crate::parameter_values::{repeat_value, set_value};
 use crate::MotionSnapshot;
 use std::borrow::Cow;
+use zipzi_contract::function::MixMode;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
     function::{PropertyKey as K, Target},
@@ -45,6 +46,7 @@ pub(crate) fn apply_motion_tracks(
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
+    mut relative_bases: Option<&mut std::collections::BTreeMap<String, f32>>,
     mut trace: Option<(&mut crate::FunctionTrace, usize)>,
 ) -> Result<bool, crate::AnimationError> {
     // Only the root host mixes effects. Model outputs from either source
@@ -61,6 +63,8 @@ pub(crate) fn apply_motion_tracks(
             .iter()
             .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
     };
+    let mode = document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&clip.id));
+    let offset = mode.for_delta(zipzi_core::function::Contribution::Offset);
     let mut warp = |record: &str, id: &str, keys: &[zipzi_core::skeleton::WarpKey], t: f32| {
         let Some(mut points) = zipzi_core::skeleton::WarpKey::sample(keys, t) else {
             return;
@@ -93,8 +97,8 @@ pub(crate) fn apply_motion_tracks(
             *current = points;
         } else {
             for (a, b) in current.iter_mut().zip(points) {
-                a.x += (b.x - a.x) * motion_weight;
-                a.y += (b.y - a.y) * motion_weight;
+                a.x = offset.apply(a.x, b.x, motion_weight);
+                a.y = offset.apply(a.y, b.y, motion_weight);
             }
         }
     };
@@ -185,12 +189,12 @@ pub(crate) fn apply_motion_tracks(
     }
     let [blink, lip_sync] = effects;
     let has_effects = blink.is_some() || lip_sync.is_some();
-    let parameter_value = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
-                           snapshot: &mut MotionSnapshot,
-                           record: &str,
-                           parameter_id: &str,
-                           mut value: f32,
-                           weight: f32| {
+    let mut parameter_value = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
+                               snapshot: &mut MotionSnapshot,
+                               record: &str,
+                               parameter_id: &str,
+                               mut value: f32,
+                               weight: f32| {
         let parameter = document
             .parameter(parameter_id)
             .expect("resolved parameter");
@@ -224,7 +228,16 @@ pub(crate) fn apply_motion_tracks(
             value = repeat_value(parameter, value);
         }
         let before = trace.as_ref().map(|_| snapshot.parameters[parameter_id]);
-        apply_value(snapshot, parameter, value, weight, driven);
+        if let Some(bases) = relative_bases.as_deref_mut() {
+            if mode != MixMode::Override {
+                bases
+                    .entry(parameter_id.to_owned())
+                    .or_insert(snapshot.parameters[parameter_id]);
+            } else if weight == 1. {
+                bases.remove(parameter_id);
+            }
+        }
+        apply_value(snapshot, parameter, value, weight, driven, mode);
         if let Some((t, activation)) = trace {
             t.write(
                 zipzi_core::function::SourceKind::Motion,
@@ -251,7 +264,7 @@ pub(crate) fn apply_motion_tracks(
             .scene_offsets
             .entry(key.object().unwrap().into())
             .or_default();
-        if let Some((before, after)) = delta.blend(key, value, weight) {
+        if let Some((before, after)) = delta.mix(key, value, weight, mode) {
             if let Some((observer, activation)) = trace {
                 observer.write(
                     zipzi_core::function::SourceKind::Motion,
@@ -278,7 +291,7 @@ pub(crate) fn apply_motion_tracks(
                        weight: f32| {
         let current = &mut snapshot.mesh_offsets.entry(mesh.to_owned()).or_default()[index];
         let before = *current;
-        *current = before + (value - before) * weight;
+        *current = offset.apply(before, value, weight);
         if let Some((observer, activation)) = trace {
             observer.write(
                 zipzi_core::function::SourceKind::Motion,
@@ -430,7 +443,14 @@ pub(crate) fn apply_motion_tracks(
                     if !keyed {
                         let parameter = document.parameter(id).expect("resolved effect member");
                         let before = trace.as_ref().map(|_| snapshot.parameters[id]);
-                        apply_value(snapshot, parameter, value, motion_weight, true);
+                        apply_value(
+                            snapshot,
+                            parameter,
+                            value,
+                            motion_weight,
+                            true,
+                            MixMode::Override,
+                        );
                         if let Some((observer, activation)) = &mut trace {
                             observer.write(
                                 zipzi_core::function::SourceKind::MotionEffect,
@@ -490,14 +510,15 @@ fn apply_value(
     value: f32,
     weight: f32,
     effect: bool,
+    mode: MixMode,
 ) {
     let current = snapshot.parameters[&parameter.id];
-    let value = if weight == 1. {
+    let value = if weight == 1. && mode == MixMode::Override {
         value
     } else if weight == 0. {
         current
     } else {
-        current + (value - current) * weight
+        mode.apply(current, value, weight)
     };
     let value = if effect && parameter.repeat {
         repeat_value(parameter, value)

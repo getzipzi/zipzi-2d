@@ -11,6 +11,7 @@ pub(crate) use playback::ScalarPlan;
 #[derive(Debug, Default, Clone)]
 pub(in crate::function) struct ControlPlan {
     steps: Arc<[Step]>,
+    modes: Arc<HashMap<String, MixMode>>,
     layout: Arc<std::sync::OnceLock<Option<playback::Layout>>>,
     bones: Arc<std::sync::OnceLock<Option<BonePlan>>>,
 }
@@ -35,7 +36,7 @@ impl BonePlan {
 #[derive(Debug)]
 enum Step {
     Call(usize, Vec<String>),
-    Apply(usize, ControlDomain),
+    Apply(usize, ControlDomain, MixMode),
 }
 
 /// The pre-physics samples of a specific occurrence survive for its later
@@ -128,6 +129,48 @@ impl ControlFrame {
     }
 }
 
+/// Resolve a single source through local value links. A joint sampler
+/// belongs to all its axes, so no one axis may change its composition.
+/// Weight links affect strength, never the identity of the producer.
+fn source_mix<'a>(
+    schedules: &HashMap<String, Schedule>,
+    instance: &Instance,
+    root: &'a Composite,
+    producer: &'a Call,
+    port: &'a str,
+) -> Option<MixMode> {
+    if instance.mix_modes.is_empty() {
+        return None;
+    }
+    let schedule = &schedules[&instance.function_id];
+    let mut axis = None;
+    let mut pending = vec![(producer, port)];
+    let mut visited = HashSet::new();
+    while let Some((call, port)) = pending.pop() {
+        if !visited.insert((&call.id, port)) {
+            continue;
+        }
+        for (formal, arg) in &call.arguments {
+            if !Schedule::reads(schedules, call, formal, port) {
+                continue;
+            }
+            match arg {
+                Argument::Input(id) => {
+                    if axis.is_some_and(|other| other != id) {
+                        return None;
+                    }
+                    axis = Some(id);
+                }
+                Argument::Output { call_id, output_id } => {
+                    pending.push((&root.calls[schedule.calls[call_id]], output_id));
+                }
+                Argument::Constant { .. } => {}
+            }
+        }
+    }
+    instance.mix_modes.get(axis?).copied()
+}
+
 impl ControlPlan {
     pub(in crate::function) fn compile(
         graph: &FunctionGraph,
@@ -175,17 +218,39 @@ impl ControlPlan {
             return Ok(Self::default());
         };
         let apps = &instance.applications;
-        if !apps
+        let has_controls = apps
             .iter()
-            .any(|a| a.target.control_id().is_some() || a.weight.is_some())
-        {
+            .any(|a| a.target.control_id().is_some() || a.weight.is_some());
+        if !has_controls && instance.mix_modes.is_empty() {
             return Ok(Self::default());
         }
         let root = &instance.function_id;
         let Some(FunctionDef::Composite(c)) = graph.functions.get(root) else {
+            // A standalone table or step can be compiled in isolation while
+            // authoring. It has no local calls or control schedule.
+            if !has_controls {
+                return Ok(Self::default());
+            }
             return Err(Status::error("MISSING_COMPOSITE", root));
         };
         let schedule = &schedules[root];
+        let mut modes = HashMap::new();
+        if !instance.mix_modes.is_empty() {
+            for app in apps {
+                let (producer, export) = schedule.export(c, &app.output_id)?;
+                if let Some(mode) = source_mix(schedules, instance, c, producer, &export.output_id)
+                {
+                    modes.insert(app.output_id.clone(), mode);
+                }
+            }
+        }
+        let plan = Self {
+            modes: Arc::new(modes),
+            ..Self::default()
+        };
+        if !has_controls {
+            return Ok(plan);
+        }
         let domains: HashMap<_, _> = c
             .inputs
             .iter()
@@ -371,7 +436,12 @@ impl ControlPlan {
                     _ => steps.push(Step::Call(*call, std::mem::take(requested))),
                 }
             } else if let Some(input_id) = apps[i].target.control_id() {
-                steps.push(Step::Apply(i, domains[input_id.as_str()]));
+                let mode = plan
+                    .modes
+                    .get(&apps[i].output_id)
+                    .copied()
+                    .unwrap_or_else(|| apps[i].control_blend().into());
+                steps.push(Step::Apply(i, domains[input_id.as_str()], mode));
             }
             for &reader in &readers[i] {
                 count[reader] -= 1;
@@ -406,12 +476,29 @@ impl ControlPlan {
         }
         Ok(Self {
             steps: steps.into(),
-            ..Default::default()
+            ..plan
         })
     }
 }
 
 impl FunctionProgram {
+    /// Policy compiled for one character output, shared by playback and inspection.
+    pub fn character_mix(&self, output: &str) -> Option<MixMode> {
+        self.controls.modes.get(output).copied()
+    }
+
+    /// Resolve a prospective connection before it has an application.
+    pub fn character_call_mix(&self, call: &str, port: &str) -> Option<MixMode> {
+        let actor = self.instances().get(CHARACTER_INSTANCE)?;
+        let FunctionDef::Composite(root) = self.definition(&actor.function_id)? else {
+            return None;
+        };
+        let producer = root
+            .calls
+            .get(*self.schedules[&actor.function_id].calls.get(call)?)?;
+        source_mix(&self.schedules, actor, root, producer, port)
+    }
+
     // A curve can be sampled at any coordinate, but a sparse application
     // contributes only from its first key. Do not change sampling for other uses.
     fn contribution_sample(&self, sample: &FunctionSample) -> FunctionSample {
@@ -501,7 +588,7 @@ impl FunctionProgram {
                     )?;
                     frame.samples.entry(*i).or_default().extend(results);
                 }
-                Step::Apply(i, domain) => {
+                Step::Apply(i, domain, mode) => {
                     let app = &instance.applications[*i];
                     let Some(input_id) = app.target.control_id() else {
                         unreachable!()
@@ -509,7 +596,7 @@ impl FunctionProgram {
                     let export = &c.outputs[schedule.outputs[&app.output_id]];
                     let source =
                         self.contribution_sample(sample(&export.call_id, &export.output_id));
-                    let blend = app.control_blend();
+                    let blend = (*mode).into();
                     let (weight, weight_source) = match app.weight() {
                         None => (Some(1.), None),
                         Some(Argument::Constant { value, .. }) => (Some(*value), None),
@@ -520,7 +607,8 @@ impl FunctionProgram {
                         _ => unreachable!(),
                     };
                     let before = local[input_id];
-                    let after = blend_control(app, *domain, before, source.scalar(), weight)?;
+                    let after =
+                        blend_control(app, *mode, *domain, before, source.scalar(), weight)?;
                     *local.get_mut(input_id).unwrap() = after;
                     frame.contributions.push(ControlContribution {
                         application: app.id.clone(),
@@ -670,6 +758,7 @@ fn control_input(p: &Input, values: &Arguments) -> Result<f32, Status> {
 
 fn blend_control(
     app: &Application,
+    mode: MixMode,
     domain: ControlDomain,
     before: f32,
     source: Option<f32>,
@@ -684,12 +773,7 @@ fn blend_control(
     if w == 0. {
         return Ok(before);
     }
-    let next = match app.control_blend() {
-        ExpressionBlend::Overwrite if w == 1. => x,
-        ExpressionBlend::Overwrite => before + (x - before) * w,
-        ExpressionBlend::Add => before + x * w,
-        ExpressionBlend::Multiply => before * (1. + (x - 1.) * w),
-    };
+    let next = mode.apply(before, x, w);
     if !next.is_finite() {
         return Err(Status::error("NON_FINITE", &app.id));
     }

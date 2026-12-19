@@ -9,3 +9,39 @@ Deterministic CPU evaluation of motions, expressions, poses and physics.
 ```sh
 cargo test --locked -p zipzi-animation
 ```
+
+## Function mixing
+
+Set the mix mode on the Function that produces a sample. The character
+instance stores one setting per parameter axis. Each motion instance stores
+its own setting on its time axis. Two motions can therefore drive the same
+parameter with different modes. The target parameter's setting governs its
+own outputs later in the frame.
+
+The inspectors offer three modes. For a parameter value x, a sample s and
+weight w, the continuous scalar rules are
+
+| Mode | Result | Neutral input |
+| --- | --- | --- |
+| Override | x + (s − x) × w | Target default for a new key |
+| Additive | x + s × w | 0 |
+| Multiply | x × (1 − w + s × w) | 1 |
+
+New ordinary parameter and motion outputs default to Override. Blend Shape
+axes default to Additive. Existing applications without an explicit setting
+retain their authored composition. Changing the mode leaves key values and
+sampling types intact. A multi-axis shape table still interpolates once over
+all its axes. A weight input only changes the strength of a contribution.
+
+Playback applies active motions in order. Relative samples do not accumulate
+between frames. A keyed return to setup counts as a write. An unwritten bone
+channel, color component, constraint, attachment or deform keeps its earlier
+contribution. Fades and stop times still control which motions are active.
+
+Geometry retains its native units. Additive layers sum translations, angles
+and vertex offsets, and compose scale factors by multiplication. Multiply
+uses ratios for scale and keeps the usual crossfade on signed offsets.
+Discrete selections retain their switching threshold.
+
+Native projects preserve Function settings. A flat motion export that would
+lose an Additive or Multiply setting returns `FUNCTION_EXPORT_UNSUPPORTED`.

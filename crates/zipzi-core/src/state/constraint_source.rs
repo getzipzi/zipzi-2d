@@ -142,6 +142,7 @@ impl DocumentState {
                 };
                 let mut root = Composite::default();
                 let mut instance = Instance {
+                    mix_modes: Default::default(),
                     function_id: id.clone(),
                     drivers: Default::default(),
                     applications: vec![],
@@ -229,6 +230,7 @@ impl DocumentState {
                 }],
             };
             let instance = Instance {
+                mix_modes: Default::default(),
                 function_id: id.clone(),
                 drivers: Default::default(),
                 applications: vec![c.application.clone()],

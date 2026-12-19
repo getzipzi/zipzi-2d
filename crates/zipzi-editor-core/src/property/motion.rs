@@ -46,7 +46,13 @@ pub const FPS: PropertySpec =
             Panels(&[AnimationMotions, FunctionEditor]),
         );
 
-pub const FIELDS: &[PropertySpec] = &[NAME, DURATION, FPS, LOOPING, FADE_IN, FADE_OUT];
+pub const MIX_MODE: PropertySpec = PropertySpec::new(
+    ObjectKind::Motion,
+    "mix_mode",
+    "mix_mode",
+    PropertyType::Text,
+);
+pub const FIELDS: &[PropertySpec] = &[NAME, DURATION, FPS, LOOPING, FADE_IN, FADE_OUT, MIX_MODE];
 
 /// Events and Spine's exported timelines need to fit inside the playback period.
 pub fn minimum_duration(clip: &MotionClip) -> f32 {
@@ -78,6 +84,7 @@ pub(crate) fn apply(
         .motion(id)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
+    let mode = serde_json::from_value(payload["mix_mode"].take())?;
     clip.name = serde_json::from_value(payload["name"].take())?;
     let duration = serde_json::from_value(payload["duration"].take())?;
     let shorter = duration < clip.duration;
@@ -95,5 +102,13 @@ pub(crate) fn apply(
     if shorter {
         clip.preserve_source_key_range();
     }
-    Ok(edit.replace_motion(clip)?)
+    let source = zipzi_core::state::PropertyHost::Motion(id);
+    let previous = model.function_mix_or_default(source);
+    if model.motion(id) != Some(&clip) {
+        edit.replace_motion(clip)?;
+    }
+    if previous != mode {
+        edit.set_function_mix(source, Some(mode))?;
+    }
+    Ok(())
 }

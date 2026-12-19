@@ -148,6 +148,7 @@ impl DocumentState {
                 }],
             };
             let instance = Instance {
+                mix_modes: Default::default(),
                 function_id: id.clone(),
                 drivers: Default::default(),
                 applications: self.motion_effect("EyeBlink").unwrap().applications.clone(),
@@ -177,6 +178,7 @@ impl DocumentState {
             let mapping = format!("{id}/mix");
             let mut body = Composite::default();
             let mut instance = Instance {
+                mix_modes: Default::default(),
                 function_id: id.clone(),
                 drivers: Default::default(),
                 applications: effect.applications.clone(),

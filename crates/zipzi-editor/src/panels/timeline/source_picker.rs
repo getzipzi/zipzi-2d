@@ -356,7 +356,12 @@ pub(crate) fn parameter(
     for app in model.function_applications(CHARACTER_INSTANCE) {
         if app.target.control_id().is_some_and(|p| p == id) {
             let blend = app.control_blend();
-            let name = format!("{} · {}", control_links::mode(blend), app.id);
+            let effective = model
+                .function_program()
+                .and_then(|p| p.character_mix(&app.output_id))
+                .map(Blend::from)
+                .unwrap_or(blend);
+            let name = format!("{} · {}", control_links::mode(effective), app.id);
             options.push((
                 name.clone(),
                 PropertyAddress::State {
@@ -375,9 +380,12 @@ pub(crate) fn parameter(
             ));
         }
     }
-    for blend in [Blend::Overwrite, Blend::Add, Blend::Multiply] {
+    for (unit, blend) in [
+        (Unit::Control, Blend::Overwrite),
+        (Unit::Ratio, Blend::Multiply),
+    ] {
         options.push((
-            format!("+ {}", control_links::mode(blend)),
+            format!("+ {}", scalar::unit_name(unit)),
             PropertyAddress::State {
                 key: zipzi_core::function::PropertyKey::Parameter {
                     parameter: id.into(),

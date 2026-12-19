@@ -416,6 +416,7 @@ add_below = "下にパネルを追加"
 already_open = "すでに開いています"
 
 [parameter]
+function_mix = "関数の合成モード"
 new = "新規パラメータ"
 create = "作成"
 default_name = "新規パラメータ"

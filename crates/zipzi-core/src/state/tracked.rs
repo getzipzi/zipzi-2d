@@ -40,6 +40,9 @@ impl DocumentBuilder {
             Arc::make_mut(index).remove(parameter.runtime_id());
             false
         });
+        for id in &removed {
+            self.write_function_mix(PropertyHost::Parameter(id), None);
+        }
         self.touched_parameters.extend(removed);
     }
 
@@ -78,6 +81,9 @@ impl DocumentBuilder {
     }
     pub(super) fn retain_motions(&mut self, mut keep: impl FnMut(&str, &MotionClip) -> bool) {
         let removed = self.content.motions.retain(|id, value| keep(id, value));
+        for id in &removed {
+            self.write_function_mix(PropertyHost::Motion(id), None);
+        }
         self.track_removals(RecordDomain::Motion, removed);
     }
 }

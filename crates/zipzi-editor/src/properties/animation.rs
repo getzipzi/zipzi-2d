@@ -23,6 +23,7 @@ fn fields(kind: ObjectKind) -> FormDefinition {
             (motion::DURATION, "timeline.duration", Number),
             (motion::FPS, "timeline.fps", Number),
             (motion::LOOPING, "properties.looping", Toggle),
+            (motion::MIX_MODE, "parameter.function_mix", Select),
             (motion::FADE_IN, "properties.fade_in", OptionalNumber),
             (motion::FADE_OUT, "properties.fade_out", OptionalNumber),
         ],
@@ -326,6 +327,9 @@ fn choices(document: &Document, _: &ObjectRef, key: PropertyKey) -> Option<Vec<C
         value: value.into(),
         label,
     };
+    if key == zipzi_editor_core::property::motion::MIX_MODE.key {
+        return Some(super::parameter::mix_choices());
+    }
     match key.name() {
         name if name == schema::TARGET.key.name() => {
             let mut choices = vec![choice("", t!("workspace.none").into())];

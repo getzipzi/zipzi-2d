@@ -238,6 +238,7 @@ fn append_mapping(
         }],
     };
     let instance = Instance {
+        mix_modes: Default::default(),
         function_id: id.clone(),
         drivers: [(port, driver)].into(),
         applications,

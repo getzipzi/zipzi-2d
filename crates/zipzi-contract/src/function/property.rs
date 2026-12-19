@@ -343,7 +343,120 @@ impl PropertyKey {
             unit,
             contribution,
             label,
-            neutral: if contribution == Factor { 1. } else { 0. },
+            neutral: contribution.mix_mode().map_or(0., MixMode::neutral),
         })
+    }
+}
+
+/// Composition of a Function's continuous outputs after sampling.
+/// Joint interpolation and discrete selection retain their own semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MixMode {
+    Override,
+    Additive,
+    Multiply,
+}
+
+impl Contribution {
+    pub fn mix_mode(self) -> Option<MixMode> {
+        match self {
+            Self::Absolute => Some(MixMode::Override),
+            Self::Offset => Some(MixMode::Additive),
+            Self::Factor => Some(MixMode::Multiply),
+            Self::Selection => None,
+        }
+    }
+}
+
+impl From<crate::document::ExpressionBlend> for MixMode {
+    fn from(mode: crate::document::ExpressionBlend) -> Self {
+        use crate::document::ExpressionBlend::*;
+        match mode {
+            Add => Self::Additive,
+            Multiply => Self::Multiply,
+            Overwrite => Self::Override,
+        }
+    }
+}
+impl From<MixMode> for crate::document::ExpressionBlend {
+    fn from(mode: MixMode) -> Self {
+        match mode {
+            MixMode::Additive => Self::Add,
+            MixMode::Multiply => Self::Multiply,
+            MixMode::Override => Self::Overwrite,
+        }
+    }
+}
+
+impl MixMode {
+    /// A relative layer composes typed deltas. Distances and angles are
+    /// offsets, scales are ratios. A ratio cannot scale a position delta.
+    pub fn for_delta(self, contribution: Contribution) -> Self {
+        match (self, contribution) {
+            (Self::Additive, Contribution::Offset) => Self::Additive,
+            (Self::Additive | Self::Multiply, Contribution::Factor) => Self::Multiply,
+            _ => Self::Override,
+        }
+    }
+
+    /// The authored value is an absolute position, a signed distance, or a ratio.
+    pub fn parameter_domain(self, min: f32, max: f32, default: f32) -> ((f32, f32), Unit, f32) {
+        match self {
+            Self::Override => ((min, max), Unit::Control, default),
+            Self::Additive => ((min - max, max - min), Unit::Control, 0.),
+            Self::Multiply => ((-f32::MAX, f32::MAX), Unit::Ratio, 1.),
+        }
+    }
+
+    /// Initial value for an empty contribution buffer.
+    pub(crate) fn neutral(self) -> f32 {
+        match self {
+            Self::Multiply => 1.,
+            Self::Override | Self::Additive => 0.,
+        }
+    }
+
+    /// Weight may extrapolate. Bounds belong to the target property.
+    #[inline]
+    pub fn apply(self, base: f32, sample: f32, weight: f32) -> f32 {
+        match self {
+            Self::Override if weight == 1. => sample,
+            Self::Override => base + (sample - base) * weight,
+            Self::Additive => base + sample * weight,
+            Self::Multiply if weight == 1. => base * sample,
+            Self::Multiply => base * ((1. - weight) + sample * weight),
+        }
+    }
+}
+
+#[cfg(test)]
+mod mix_tests {
+    use super::*;
+    #[test]
+    fn crossfade_samples_before_composing_with_parameter_pose() {
+        let scale = BoneChannel::ScaleX;
+        let pose = scale.compose_weighted(2., 1.5, 0.5);
+        let factor = MixMode::Override.apply(1., 2., 0.5);
+        assert_eq!(scale.compose(pose, factor), 3.75);
+        let angle = BoneChannel::Rotation;
+        let pose = angle.compose_weighted(10., 20., 0.5);
+        let delta = MixMode::Override.apply(10., 20., 0.5);
+        assert_eq!(angle.compose(pose, delta), 35.);
+    }
+
+    #[test]
+    fn continuous_modes_and_discrete_selection() {
+        for (kind, sample, full) in [
+            (Contribution::Absolute, 12., 12.),
+            (Contribution::Offset, 4., 12.),
+            (Contribution::Factor, 1.5, 12.),
+        ] {
+            let mode = kind.mix_mode().unwrap();
+            assert_eq!(mode.apply(8., sample, 0.), 8.);
+            assert_eq!(mode.apply(8., sample, 0.5), 10.);
+            assert_eq!(mode.apply(8., sample, 1.), full);
+        }
+        assert_eq!(Contribution::Selection.mix_mode(), None);
     }
 }
