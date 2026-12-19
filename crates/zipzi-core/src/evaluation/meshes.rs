@@ -3,9 +3,10 @@ use crate::function::MixMode;
 
 use crate::types::{Appearance, DeltaKeyforms, Status, Vec2};
 
+use super::appearance::{self, blend_appearance, inherit_appearance};
 use super::evaluator::EvalContext;
 use super::prepared::PreparedEvaluation;
-use super::selection::{blend_appearance, blend_positions, default_selection, inherit_appearance};
+use super::selection::{blend_positions, default_selection};
 use crate::draw_order::sampled_order;
 
 pub(super) fn evaluate(
@@ -313,43 +314,19 @@ pub(super) fn evaluate(
                 }
             }
             let character_offsets = offsets.get(id.as_str());
-            let values = character_offsets.map(|a| a.map(Option::unwrap_or_default));
-            let inputs = [values.as_ref(), motion.and_then(|m| m.get(id))];
-            if inputs.iter().any(Option::is_some) {
-                use crate::document::MeshAppearanceChannel as C;
-                let mut stages = [appearance; 3];
-                for (i, input) in inputs.into_iter().enumerate() {
-                    if let Some(values) = input {
-                        for channel in C::ALL {
-                            let delta = values[channel as usize];
-                            if delta != 0. {
-                                let value =
-                                    MixMode::Additive.apply(channel.get(appearance), delta, 1.);
-                                if !value.is_finite() {
-                                    return Status::error("INVALID_MESH_OFFSET", id);
-                                }
-                                channel.set(
-                                    &mut appearance,
-                                    if channel == C::Opacity {
-                                        value.max(0.)
-                                    } else {
-                                        value.clamp(0., 1.)
-                                    },
-                                );
-                            }
-                        }
-                    }
-                    stages[i + 1] = appearance;
-                }
-                state.frame.local_appearance.insert(
-                    id.clone(),
-                    zipzi_contract::evaluation::LocalMeshAppearance {
-                        ordinary: stages[0],
-                        character: stages[1],
-                        motion: stages[2],
-                        offsets: character_offsets.copied().unwrap_or_default(),
-                    },
-                );
+            let motion_offsets = motion.and_then(|m| m.get(id));
+            if character_offsets.is_some() || motion_offsets.is_some() {
+                let stages = match appearance::mesh_offsets(
+                    id,
+                    appearance,
+                    character_offsets,
+                    motion_offsets,
+                ) {
+                    Ok(stages) => stages,
+                    Err(status) => return status,
+                };
+                appearance = stages.motion;
+                state.frame.local_appearance.insert(id.clone(), stages);
             }
             let mut bs_list = layout.deltas(doc, id).peekable();
             if bs_list.peek().is_some() {
@@ -367,53 +344,37 @@ pub(super) fn evaluate(
                         }
                         let selection = state.blend_selections[slot].as_slice();
                         for &(kf_idx, eff_w) in selection {
-                            if kf_idx < forms.len() {
-                                let f = &forms[kf_idx];
-                                if let Some(t) = trace.as_deref_mut() {
-                                    if let Err(e) = t.form(
-                                        "blend_shape",
-                                        binding_id,
-                                        std::slice::from_ref(&f.sample_id),
-                                        eff_w,
-                                    ) {
-                                        return e;
-                                    }
-                                }
-                                for (p, dp) in d.positions.iter_mut().zip(&f.positions) {
-                                    p.x = MixMode::Additive.apply(p.x, dp.x, eff_w);
-                                    p.y = MixMode::Additive.apply(p.y, dp.y, eff_w);
-                                }
-                                if let Some(d_do) = f.draw_order.filter(|_| slot_order.is_none()) {
-                                    order = MixMode::Additive.apply(order, d_do, eff_w);
-                                }
-                                if let Some(d_op) = f.opacity {
-                                    appearance.opacity =
-                                        MixMode::Additive.apply(appearance.opacity, d_op, eff_w);
-                                }
-                                if let Some(d_mul) = f.multiply {
-                                    for (channel, delta) in
-                                        appearance.multiply.iter_mut().zip(d_mul)
-                                    {
-                                        *channel = MixMode::Additive.apply(*channel, delta, eff_w);
-                                    }
-                                }
-                                if let Some(d_scr) = f.screen {
-                                    for (channel, delta) in appearance.screen.iter_mut().zip(d_scr)
-                                    {
-                                        *channel = MixMode::Additive.apply(*channel, delta, eff_w);
-                                    }
+                            let Some(f) = forms.get(kf_idx) else { continue };
+                            if let Some(t) = trace.as_deref_mut() {
+                                if let Err(e) = t.form(
+                                    "blend_shape",
+                                    binding_id,
+                                    std::slice::from_ref(&f.sample_id),
+                                    eff_w,
+                                ) {
+                                    return e;
                                 }
                             }
+                            for (p, dp) in d.positions.iter_mut().zip(&f.positions) {
+                                p.x = MixMode::Additive.apply(p.x, dp.x, eff_w);
+                                p.y = MixMode::Additive.apply(p.y, dp.y, eff_w);
+                            }
+                            if let Some(d_do) = f.draw_order.filter(|_| slot_order.is_none()) {
+                                order = MixMode::Additive.apply(order, d_do, eff_w);
+                            }
+                            appearance::add_delta(
+                                &mut appearance,
+                                f.opacity,
+                                f.multiply,
+                                f.screen,
+                                eff_w,
+                            );
                         }
                     }
                 }
 
                 order = sampled_order(order.clamp(0.0, 1000.0)) as f32;
-                appearance.opacity = appearance.opacity.clamp(0.0, 1.0);
-                for c in 0..3 {
-                    appearance.multiply[c] = appearance.multiply[c].clamp(0.0, 1.0);
-                    appearance.screen[c] = appearance.screen[c].clamp(0.0, 1.0);
-                }
+                appearance::clamp_blend(&mut appearance);
             }
 
             if let Some(t) = trace.as_deref_mut() {

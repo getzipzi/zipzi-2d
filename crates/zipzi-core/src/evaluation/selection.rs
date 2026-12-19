@@ -5,9 +5,7 @@ use crate::evaluation::EvaluationModel;
 
 use crate::geometry::validate_positions;
 use crate::keyforms::find_key_segment;
-use crate::types::{
-    Appearance, BlendShapeBinding, BlendShapeConstraint, RotationPose, Status, Vec2,
-};
+use crate::types::{BlendShapeBinding, BlendShapeConstraint, RotationPose, Status, Vec2};
 
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeRotationPose {
@@ -159,35 +157,6 @@ pub(super) fn expand_grid(
             }
         }
         stride *= length;
-    }
-}
-
-pub(super) fn blend_appearance<F>(s: &Selection, mut get: F) -> Appearance
-where
-    F: FnMut(usize) -> Appearance,
-{
-    let mut a = Appearance {
-        opacity: 0.0,
-        multiply: [0.0, 0.0, 0.0],
-        screen: [0.0, 0.0, 0.0],
-    };
-    for k in 0..s.indices.len() {
-        let f = get(s.indices[k]);
-        let w = s.weights[k];
-        a.opacity += f.opacity * w;
-        for c in 0..3 {
-            a.multiply[c] += f.multiply[c] * w;
-            a.screen[c] += f.screen[c] * w;
-        }
-    }
-    a
-}
-
-pub(super) fn inherit_appearance(child: &mut Appearance, parent: &Appearance) {
-    child.opacity *= parent.opacity;
-    for c in 0..3 {
-        child.multiply[c] *= parent.multiply[c];
-        child.screen[c] = child.screen[c] + parent.screen[c] - child.screen[c] * parent.screen[c];
     }
 }
 
