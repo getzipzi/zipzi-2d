@@ -28,17 +28,12 @@ impl HostedExport {
         self,
         format: crate::TransferFormat,
         path: &Path,
-        options: crate::TransferPublishOptions,
     ) -> Result<zipzi_runtime::ExportReceipt> {
         let Self { host, capture } = self;
         let client = host.client_id();
-        let work = host.write().start_captured_export(
-            client,
-            capture,
-            path,
-            format,
-            options.allow_loss,
-        )?;
+        let work = host
+            .write()
+            .start_captured_export(client, capture, path, format)?;
         let job = work.job_id();
         let completion = work.run_with_stack("zipzi-export", 8 * 1024 * 1024);
         let mut runtime = host.write();
@@ -108,13 +103,5 @@ impl Document {
         let host = self.runtime_host();
         let capture = host.read().capture_export(host.client_id(), source)?;
         Ok(HostedExport { host, capture })
-    }
-    pub fn import_cubism(path: &Path) -> Result<(Self, Vec<String>)> {
-        let (mut document, notices) = Self::load_document(
-            path,
-            Some(zipzi_contract::kernel_wire::ImportFormat::Cubism),
-        )?;
-        document.import_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        Ok((document, notices))
     }
 }

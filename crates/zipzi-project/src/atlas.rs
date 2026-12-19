@@ -5,22 +5,6 @@ use zipzi_core::{
     state::{AssetContent, AssetRecord, DocumentBuilder, DocumentState},
     Mesh, Status, Vec2,
 };
-pub(crate) fn unpack_atlas_images(
-    state: &DocumentState,
-    resources: &ResourceView,
-    store: &ResourceStore,
-    known_atlases: &HashSet<String>,
-) -> Result<(DocumentState, ResourceView), Status> {
-    let mut pages = known_atlases.clone();
-    pages.extend(
-        mesh_texture_users(state)
-            .into_iter()
-            .filter(|(_, ids)| ids.len() > 1)
-            .map(|(asset, _)| asset),
-    );
-    unpack_selected_images(state, resources, store, |_, _, asset| pages.contains(asset))
-}
-
 pub(crate) fn unpack_selected_images(
     state: &DocumentState,
     resources: &ResourceView,
@@ -434,7 +418,7 @@ mod tests {
         let document = document.freeze().unwrap().state;
         let resources = ResourceView::default().with_images([image.clone()]);
         let (next, view) =
-            unpack_atlas_images(&document, &resources, &store, &HashSet::new()).unwrap();
+            unpack_selected_images(&document, &resources, &store, |_, _, _| false).unwrap();
         assert_eq!(document.content_id(), next.content_id());
         assert_eq!(
             view.read_asset(&asset).unwrap().rgba.as_slice(),
@@ -449,7 +433,7 @@ mod tests {
         builder.create_mesh(copy).unwrap();
         let document = builder.freeze().unwrap().state;
         let (next, view) =
-            unpack_atlas_images(&document, &resources, &store, &HashSet::new()).unwrap();
+            unpack_selected_images(&document, &resources, &store, |_, _, _| true).unwrap();
         assert_eq!(next.asset_order().len(), 2);
         assert_eq!(view.len(), 1);
     }

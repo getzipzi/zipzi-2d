@@ -14,7 +14,6 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FORMATS = ("cubism-runtime", "cubism-authoring", "spine")
 SPINE_VERSION = re.compile(rb"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9._-]+)?")
 
 
@@ -170,8 +169,6 @@ def catalog(args):
 
 def run_cycle(args, format_name, source, destination):
     command = [args.driver, format_name, source, destination]
-    if args.allow_loss and format_name == "cubism-authoring":
-        command.append("--allow-loss")
     try:
         result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
                                 timeout=args.timeout)
@@ -321,7 +318,7 @@ def exercise(args, case):
     if any(digest(Path(case[key])) != case[f"{key}_sha256"] for key in ("source", "payload")):
         result["input_error"] = "INPUT_CHANGED"
         return result
-    format_name = "spine" if case["kind"] == "spine" else args.cubism_format
+    format_name = "spine" if case["kind"] == "spine" else "cubism-runtime"
 
     def cycles(directory):
         current = source
@@ -358,8 +355,6 @@ def run(args):
         missing = requested - {case["id"] for case in cases}
         if missing:
             raise ValueError(f"Case IDs absent from the selected corpus: {', '.join(sorted(missing))}")
-    if args.allow_loss and args.cubism_format != "cubism-authoring":
-        raise ValueError("--allow-loss applies to Cubism authoring exports")
     if args.limit_per_kind:
         by_kind = defaultdict(list)
         for case in cases:
@@ -369,7 +364,7 @@ def run(args):
         raise ValueError("Expected a nonempty corpus with unique case IDs")
     args.driver = args.driver.resolve(strict=True)
     if args.cubism_core:
-        if args.cubism_format != "cubism-runtime" or args.kind == "spine":
+        if args.kind == "spine":
             raise ValueError("The Core probe applies to runtime Cubism packages")
         args.cubism_core = args.cubism_core.resolve(strict=True)
     args.output = args.output.resolve()
@@ -378,7 +373,7 @@ def run(args):
         "manifest_sha256": digest(args.manifest), "driver_sha256": digest(args.driver),
         "runner_sha256": digest(Path(__file__)),
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "rounds": args.rounds, "cubism_format": args.cubism_format, "allow_loss": args.allow_loss,
+        "rounds": args.rounds, "cubism_format": "cubism-runtime",
         "timeout": args.timeout, "jobs": args.jobs, "selected": dict(Counter(c["kind"] for c in cases)),
         "cubism_core_sha256": digest(args.cubism_core) if args.cubism_core else None,
     })
@@ -437,8 +432,6 @@ def main():
     batch.add_argument("--output", type=Path, required=True)
     batch.add_argument("--driver", type=Path, default=ROOT / "target/debug/examples/transfer_corpus_case")
     batch.add_argument("--kind", choices=("both", "cubism", "spine"), default="both")
-    batch.add_argument("--cubism-format", choices=FORMATS[:2], default=FORMATS[0])
-    batch.add_argument("--allow-loss", action="store_true")
     batch.add_argument("--rounds", type=positive, default=3)
     batch.add_argument("--jobs", type=positive, default=2)
     batch.add_argument("--timeout", type=positive, default=180, help="seconds per import and export")

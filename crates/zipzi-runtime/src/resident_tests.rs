@@ -2039,7 +2039,6 @@ fn motion_baking_is_preflighted_before_export_jobs_and_path_reservations() {
             QuerySource::Published(expected),
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Runtime,
-            false
         )),
         "MOTION_EXPORT_LIMIT"
     );
@@ -2078,7 +2077,6 @@ fn spine_job_limits_are_checked_before_encoding_or_claiming_the_path() {
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Spine,
-            false,
         )
         .unwrap_err();
     assert_eq!(err.code, "RESOURCE_LIMIT");
@@ -2089,7 +2087,6 @@ fn spine_job_limits_are_checked_before_encoding_or_claiming_the_path() {
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Spine,
-            false,
         )
         .unwrap_err();
     assert_eq!(err.code, "SPINE_NOT_REPRESENTABLE");
@@ -2153,7 +2150,6 @@ fn exported_files_report_success_after_late_cancellation_without_changing_save_m
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Runtime,
-            false,
         )
         .unwrap();
     let work = rt.take_work(job).unwrap();

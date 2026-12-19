@@ -8682,13 +8682,6 @@
           "rust_name": "Runtime"
         },
         {
-          "doc": "Live2D Cubism authoring files (`.cmo3` / `.can3`).",
-          "fields": [],
-          "form": "unit",
-          "name": "cubism",
-          "rust_name": "Cubism"
-        },
-        {
           "doc": "Spine 4.3 output directory with `skeleton.json`, atlas and texture images.",
           "fields": [],
           "form": "unit",
@@ -12892,13 +12885,6 @@
           "form": "unit",
           "name": "psd",
           "rust_name": "Psd"
-        },
-        {
-          "doc": "Live2D Cubism `.cmo3` / `.can3` authoring project.",
-          "fields": [],
-          "form": "unit",
-          "name": "cubism",
-          "rust_name": "Cubism"
         },
         {
           "doc": "PSD artwork with editable bitmap-mask meshes and original layer pixels.",
@@ -20297,16 +20283,6 @@
               "shape": {
                 "kind": "ref",
                 "name": "ExportFormat"
-              },
-              "skip": false
-            },
-            {
-              "default": false,
-              "doc": "",
-              "name": "allow_loss",
-              "rust_name": "allow_loss",
-              "shape": {
-                "kind": "bool"
               },
               "skip": false
             }

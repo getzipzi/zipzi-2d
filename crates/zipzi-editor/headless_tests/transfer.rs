@@ -49,7 +49,7 @@ fn cancel_export_settings_keeps_the_project_unchanged(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn invalid_ppu_blocks_export_and_manual_mode_exposes_canvas(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    open(&harness, CommandId::ExportCubism, cx);
+    open(&harness, CommandId::ExportRuntime, cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("export-manual", cx);
@@ -129,29 +129,6 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
             64.32345
         );
     });
-}
-#[gpui_kit::test]
-fn cubism_export_exposes_allow_loss_checkbox(cx: &mut TestAppContext) {
-    let harness = setup(cx);
-    open(&harness, CommandId::ExportCubism, cx);
-    harness.in_window(cx, |window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("export-allow-loss").visible());
-        assert_eq!(window.find("export-allow-loss").checked(), Some(false));
-        window.click("export-allow-loss", cx);
-        window.render_frame(cx);
-        assert_eq!(window.find("export-allow-loss").checked(), Some(true));
-        window.click("export-cancel", cx);
-    });
-    settle(cx);
-
-    open(&harness, CommandId::ExportRuntime, cx);
-    harness.in_window(cx, |window, cx| {
-        window.render_frame(cx);
-        assert!(window.try_find("export-allow-loss").is_none());
-        window.click("export-cancel", cx);
-    });
-    settle(cx);
 }
 fn open_settings_menu(harness: &Harness, cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));

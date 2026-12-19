@@ -267,10 +267,9 @@ impl Editor {
             .version();
         let (path, importing) = match &request {
             LoadRequest::Open(path) => (path.clone(), false),
-            LoadRequest::Model3(path)
-            | LoadRequest::Spine(path)
-            | LoadRequest::Psd(path)
-            | LoadRequest::Cubism(path) => (path.clone(), true),
+            LoadRequest::Model3(path) | LoadRequest::Spine(path) | LoadRequest::Psd(path) => {
+                (path.clone(), true)
+            }
         };
         let admitted = match request {
             LoadRequest::Open(path) => {
@@ -298,13 +297,6 @@ impl Editor {
                 version,
                 &path,
                 zipzi_contract::kernel_wire::ImportFormat::Psd,
-                Default::default(),
-            ),
-            LoadRequest::Cubism(path) => host.write().start_import(
-                host.client_id(),
-                version,
-                &path,
-                zipzi_contract::kernel_wire::ImportFormat::Cubism,
                 Default::default(),
             ),
         };

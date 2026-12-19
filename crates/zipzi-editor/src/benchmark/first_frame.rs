@@ -109,8 +109,6 @@ pub(super) fn start(
         LoadRequest::Model3(config.model.clone())
     } else if config.model.extension().is_some_and(|s| s == "psd") {
         LoadRequest::Psd(config.model.clone())
-    } else if config.model.extension().is_some_and(|s| s == "cmo3") {
-        LoadRequest::Cubism(config.model.clone())
     } else {
         LoadRequest::Open(config.model.clone())
     };

@@ -68,10 +68,9 @@ impl Runtime {
         capture: ExportCapture,
         path: &Path,
         format: zipzi_project::TransferFormat,
-        allow_loss: bool,
     ) -> Result<Work> {
         self.admit_immediate_worker()?;
-        let job = self.request_captured_export(client, capture, path, format, allow_loss)?;
+        let job = self.request_captured_export(client, capture, path, format)?;
         Ok(self
             .take_work(job)
             .expect("new export is queued and concurrency was admitted"))

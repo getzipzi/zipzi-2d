@@ -91,7 +91,6 @@ pub(crate) enum Task {
         snapshot: Box<zipzi_project::TransferSnapshot>,
         path: PathBuf,
         format: zipzi_project::TransferFormat,
-        allow_loss: bool,
     },
     Render {
         snapshot: SourcedSnapshot,
@@ -374,13 +373,8 @@ impl Work {
                     snapshot,
                     path,
                     format,
-                    allow_loss,
                 } => {
-                    let receipt = snapshot.publish_with_options(
-                        format,
-                        &path,
-                        &zipzi_project::TransferPublishOptions { allow_loss },
-                    )?;
+                    let receipt = snapshot.publish(format, &path)?;
                     Ok(Output::Export(ExportReceipt {
                         source: identity.source.expect("session-backed export"),
                         path,

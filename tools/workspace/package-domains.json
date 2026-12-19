@@ -2,7 +2,6 @@
   "sdk": [
     "cubism-matrix-zipzi",
     "zipzi-animation",
-    "zipzi-cmo3",
     "zipzi-core",
     "zipzi-contract",
     "zipzi-live2d",

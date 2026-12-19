@@ -186,15 +186,6 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     let mut deletion = upgraded.builder();
     deletion.remove_part(PART).unwrap();
     assert_eq!(deletion.freeze().unwrap_err().code, "MISSING_PART");
-    let export = |document: &DocumentState| {
-        let expression_only = prepare(document, |builder| {
-            builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id: MOTION.into() })
-        });
-        zipzi_cmo3::encode_can3(&expression_only, &Default::default())
-            .unwrap()
-            .bytes
-    };
-    assert_eq!(export(&state), export(&upgraded));
 
     let extensions = std::collections::BTreeMap::from([
         ("Vendor".to_owned(), serde_json::json!({"label": "保留"})),
@@ -564,7 +555,7 @@ fn motion3_groups_targets_without_reordering_curves_within_a_target() {
 }
 
 #[test]
-fn event_only_motion_reports_native_payload_before_asset_resolution() {
+fn motion3_rejects_native_payload_on_event_only_motion() {
     use zipzi_core::skeleton::SkeletalEventPayload;
     let state = import_motion3(
         &document(),
@@ -592,22 +583,6 @@ fn event_only_motion_reports_native_payload_before_asset_resolution() {
     let err = export_motion3(&state, MOTION).unwrap_err();
     assert_eq!(err.code, "EVENT_PAYLOAD_NOT_REPRESENTABLE");
     assert!(err.path.contains(&event));
-    let mut options = zipzi_cmo3::CubismOptions::default();
-    options.model.loss_policy = zipzi_cmo3::LossPolicy::Allow;
-    let err = zipzi_cmo3::encode_cubism(
-        &state,
-        &|_: &zipzi_core::state::AssetRecord| panic!("read asset"),
-        &options,
-    )
-    .unwrap_err();
-    let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
-        panic!("{err}")
-    };
-    assert!(report.has_blocker());
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.message.contains(&event)));
 }
 
 #[test]

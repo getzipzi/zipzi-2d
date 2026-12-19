@@ -329,125 +329,6 @@ fn bare_moc3_and_legacy_model3_imports_unpack_the_same_pages() {
 }
 
 #[test]
-fn cmo3_import_unpacks_atlas_and_preserves_animated_geometry() {
-    let tmp = TestDirectory::new();
-    let (doc, png, atlas) = fixture(&tmp);
-    let artifact = zipzi_cmo3::encode_cmo3(
-        &doc,
-        &|_: &AssetRecord| Ok(png.clone()),
-        &Default::default(),
-    )
-    .unwrap();
-    let raw = zipzi_cmo3::import_model(&artifact.bytes).unwrap();
-    let path = tmp.0.join("model.cmo3");
-    fs::write(&path, artifact.bytes).unwrap();
-    let imported = ProjectImporter::default()
-        .import_cubism_authoring(&path)
-        .unwrap();
-    assert_appearance(&raw.document, &atlas, &imported);
-    for value in [-1., -0.3, 0., 0.6, 1.] {
-        let mut expected = zipzi_core::DrawableFrame::default();
-        let mut actual = zipzi_core::DrawableFrame::default();
-        let preview = HashMap::from([(id(920), value)]);
-        assert!(zipzi_core::evaluation::evaluate_frame(&doc, &preview, &mut expected).is_ok());
-        assert!(
-            zipzi_core::evaluation::evaluate_frame(&imported.document, &preview, &mut actual)
-                .is_ok()
-        );
-        for (a, b) in expected.drawables.iter().zip(&actual.drawables) {
-            assert_eq!(a.positions, b.positions);
-            assert_eq!(a.opacity, b.opacity);
-        }
-    }
-    save_reopen(&tmp, &imported);
-}
-
-#[test]
-fn ten_cubism_package_roundtrips_preserve_atlas_samples_and_animated_geometry() {
-    let tmp = TestDirectory::new();
-    let (doc, png, atlas) = fixture(&tmp);
-    let motion = id(940);
-    let wire = r#"{"Version":3,"Meta":{"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":false,"CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":4,"UserDataCount":1,"TotalUserDataSize":3},"Curves":[{"Target":"Parameter","Id":"ParamX","Segments":[0,-1,1,0.2,1,0.8,-0.5,1,1]}],"UserData":[{"Time":0.5,"Value":"tap"}]}"#;
-    let doc = zipzi_project::import_motion3(&doc, &motion, "Bend", wire)
-        .unwrap()
-        .candidate;
-    let original = zipzi_cmo3::encode_cubism(
-        &doc,
-        &|_: &AssetRecord| Ok(png.clone()),
-        &Default::default(),
-    )
-    .unwrap();
-    let raw = zipzi_cmo3::import_model(&original.cmo3.bytes).unwrap();
-    let mut directory = tmp.0.join("first");
-    zipzi_project::publish_cubism(&original, &directory).unwrap();
-    let mut entry = directory.join(&original.animation_file_name);
-    let importer = ProjectImporter::default();
-
-    let frames = |document: &DocumentState| {
-        let mut preview = zipzi_animation::MotionEditingPreview::new(document);
-        (0..=60)
-            .map(|tick| {
-                preview.sample(Some(&motion), tick as f32 / 60.).unwrap();
-                preview.evaluate_drawables().unwrap()
-            })
-            .collect::<Vec<_>>()
-    };
-    let reference = frames(&doc);
-    let mut first_textures = None;
-    for generation in 1..=10 {
-        let project = importer.import_cubism_authoring(&entry).unwrap();
-        assert_appearance(&raw.document, &atlas, &project);
-        let textures: Vec<_> = raw
-            .document
-            .mesh_order()
-            .iter()
-            .map(|id| {
-                let mesh = project.document.mesh(id).unwrap();
-                let image = project
-                    .resources
-                    .read_texture(project.document.asset(&mesh.texture_asset_id).unwrap())
-                    .unwrap();
-                (image.width, image.height, image.rgba)
-            })
-            .collect();
-        assert_eq!(
-            first_textures.get_or_insert_with(|| textures.clone()),
-            &textures,
-            "generation {generation}"
-        );
-        let clip = project.document.motion(&motion).unwrap();
-        assert_eq!((clip.duration, clip.fps, clip.looping), (1., 30., false));
-        assert_eq!(clip.events.len(), 1);
-        assert_eq!(
-            (clip.events[0].time, clip.events[0].value.as_str()),
-            (0.5, "tap")
-        );
-        for (expected, actual) in reference.iter().zip(frames(&project.document)) {
-            assert_eq!(actual.drawables.len(), expected.drawables.len());
-            for (a, b) in expected.drawables.iter().zip(&actual.drawables) {
-                assert_eq!(a.runtime_id, b.runtime_id);
-                assert_eq!(a.positions.len(), b.positions.len());
-                for (p, q) in a.positions.iter().zip(&b.positions) {
-                    assert!(
-                        (p.x - q.x).abs().max((p.y - q.y).abs()) < 1e-4,
-                        "generation {generation}: {p:?} vs {q:?}"
-                    );
-                }
-            }
-        }
-        if generation < 10 {
-            let name = format!("round-{}", generation + 1);
-            directory = tmp.0.join(&name);
-            TransferSnapshot::new(project.document, project.resources, project.protected_paths)
-                .unwrap()
-                .publish(TransferFormat::Cubism, &directory)
-                .unwrap();
-            entry = directory.join(format!("{name}.can3"));
-        }
-    }
-}
-
-#[test]
 fn atlas_resource_budget_failure_reports_unresolved_resources_without_changing_source() {
     let tmp = TestDirectory::new();
     let (doc, _, _) = fixture(&tmp);
@@ -467,32 +348,14 @@ fn atlas_resource_budget_failure_reports_unresolved_resources_without_changing_s
 }
 
 #[test]
-fn single_mesh_atlas_is_unpacked_for_runtime_and_cmo3_import() {
+fn single_mesh_atlas_is_unpacked_for_runtime_import() {
     let tmp = TestDirectory::new();
-    let (mut doc, png, atlas) = fixture(&tmp);
+    let (mut doc, _, atlas) = fixture(&tmp);
     doc = prepare(&doc, |b| b.remove_mesh(&id(911)));
     let path = runtime_package(&tmp, &doc);
     let raw = zipzi_moc3::import_from_model3_file(&path).unwrap();
     let (result, session, _) = ProjectImporter::default().import_model3(&path);
     assert!(result.status.is_ok());
     let session = session.unwrap();
-    assert_appearance(&raw.document, &atlas, &session);
-    let artifact = zipzi_cmo3::encode_cmo3(
-        &doc,
-        &|_: &AssetRecord| Ok(png.clone()),
-        &Default::default(),
-    )
-    .unwrap();
-    let raw = zipzi_cmo3::import_model(&artifact.bytes).unwrap();
-    assert_eq!(
-        raw.atlas_assets.len(),
-        1,
-        "The CMO3 atlas input must be distinguished from original artwork"
-    );
-    let path = tmp.0.join("single.cmo3");
-    fs::write(&path, artifact.bytes).unwrap();
-    let session = ProjectImporter::default()
-        .import_cubism_authoring(&path)
-        .unwrap();
     assert_appearance(&raw.document, &atlas, &session);
 }

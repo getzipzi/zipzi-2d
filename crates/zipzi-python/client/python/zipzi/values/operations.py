@@ -105,7 +105,6 @@ class ExportFormat(StrEnum):
     """Destination package format accepted by `Session.export`.
     """
     RUNTIME = 'runtime'
-    CUBISM = 'cubism'
     SPINE = 'spine'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -161,7 +160,6 @@ class ImportFormat(StrEnum):
     """
     MODEL3 = 'model3'
     PSD = 'psd'
-    CUBISM = 'cubism'
     PSD_EDITABLE_MASKS = 'psd_editable_masks'
     SPINE = 'spine'
     SPINE_MERGE_SINGLE_MESH_SLOTS = 'spine_merge_single_mesh_slots'
@@ -238,7 +236,6 @@ class OperationExport(Operation):
     source: common.QuerySource
     path: str
     format: ExportFormat
-    allow_loss: bool = field(default_factory=lambda: _default(OperationExport, 'allow_loss'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationCreateBlob(Operation):

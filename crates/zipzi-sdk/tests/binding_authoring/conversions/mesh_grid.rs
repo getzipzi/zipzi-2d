@@ -330,7 +330,7 @@ fn insert_move_delete_and_slice_are_explicit_and_atomic() {
 }
 
 #[test]
-fn zero_axis_external_export_requires_explicit_acceptance_of_omission() {
+fn zero_axis_binding_is_omitted_without_mutating_the_document() {
     let mut s = fixture();
     apply(
         &mut s,
@@ -339,35 +339,8 @@ fn zero_axis_external_export_requires_explicit_acceptance_of_omission() {
             target: zipzi_sdk::BindingGridTarget::Mesh(MESH_ID.into()),
         }),
     );
-    let error = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options::default(),
-    )
-    .unwrap_err();
-    let zipzi_project::Cmo3Error::Unsupported(report) = error else {
-        panic!("{error:?}");
-    };
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == BINDING_ID && d.code == "ZERO_AXIS_BINDING"));
-    let artifact = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options {
-            loss_policy: zipzi_project::LossPolicy::Allow,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(!artifact.bytes.is_empty());
-    assert!(artifact
-        .report
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "ZERO_AXIS_BINDING"));
-    // The native authoring object remains present after either export path.
+    let projection = s.snapshot().document().available_binding_export().unwrap();
+    assert!(projection.binding(BINDING_ID).is_none());
     assert!(s
         .snapshot()
         .document()

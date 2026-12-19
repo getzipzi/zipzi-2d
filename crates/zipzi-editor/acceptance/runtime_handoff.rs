@@ -366,7 +366,7 @@ with zipzi.connect() as runtime:
     assert read_pixels(s,asset)==bytes((240,40,50,255))
     after=record(s,v.ObjectKind.MOTION,motion)
     assert after==before and history(s)==(0,0)
-    with s.export(folder/'package',v.ExportFormat.RUNTIME,allow_loss=True) as job:
+    with s.export(folder/'package',v.ExportFormat.RUNTIME) as job:
         assert job.wait()['receipt']['published']
     package=folder/'package'
     model=json.loads((package/'model.model3.json').read_text())

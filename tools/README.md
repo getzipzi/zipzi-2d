@@ -23,7 +23,7 @@ below. Paths in this guide are relative to `tools/` unless a command starts with
 | `packaging/` | Workspace source archives and source/wheel/app verification |
 | `benchmarks/` | Native Editor benchmarks, offscreen measurement and trace reports |
 | `validation/` | SDK acceptance, image comparisons, model/runtime probes and Purism checks |
-| `validation/probes/`, `validation/cmo3/` | C++ probe builds and Cubism Java inspection helper |
+| `validation/probes/` | C++ probe builds |
 | `fixtures/` | Shared model/animation fixture generators; generated inputs live in root `fixtures/` |
 | `runtime/` | Runtime inventories, ownership guards, CPU/native paired benchmarks |
 | `tests/` | Regression tests for all tooling groups |
@@ -231,7 +231,6 @@ SDK `full` retain the complete fixed-seed matrix. Tests are not globally ignored
 | `validation/validate_official_core.py`, `validation/probes/` | Official/Purism Core numerical comparison for MOC3 exports |
 | `validation/compare_sdk_image.py`, `validation/compare_wgpu_blends.py` | Image differences and pinned WGPU blend-reference checks |
 | `fixtures/create_*`, `fixtures/make_project_stress_fixture.py` | Reproducible shared fixture generation |
-| `validation/check_cmo3.py`, `validation/cmo3/` | Cubism document inspection |
 | `validation/run_*_probe.py`, `validation/run_*_integration.py` | Explicit format/runtime/visual acceptance experiments |
 | `validation/run_purism_fuzz.sh`, `validation/check_purism_bundle.sh` | Purism fuzzing and single-header smoke checks |
 | `packaging/package_source.py`, `packaging/verify_artifacts.py` | Source packaging, notice and built-artifact checks |

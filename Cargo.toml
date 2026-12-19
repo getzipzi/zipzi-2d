@@ -12,7 +12,6 @@ members = [
     "crates/zipzi-render-wgpu",
     "crates/zipzi-render-metal",
     "crates/zipzi-moc3",
-    "crates/zipzi-cmo3",
     "crates/zipzi-moc3-psd",
     "crates/zipzi-psd",
     "crates/zipzi-spine",
@@ -115,9 +114,6 @@ opt-level = 0
 opt-level = 0
 
 [profile.dev.package.zipzi-moc3]
-opt-level = 0
-
-[profile.dev.package.zipzi-cmo3]
 opt-level = 0
 
 [profile.dev.package.zipzi-psd]

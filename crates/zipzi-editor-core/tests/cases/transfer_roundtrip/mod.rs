@@ -33,12 +33,6 @@ fn load_with_diagnostics(path: &Path, format: &str) -> Result<(AuthoringSession,
             );
             return Ok((session, vec![]));
         }
-        "C" => {
-            let importer = zipzi_project::ProjectImporter {
-                resources: Default::default(),
-            };
-            (importer.import_cubism_authoring(path)?, vec![])
-        }
         "R" => {
             let path = zipzi_project::resolve_model3_entry(path)?;
             let importer = zipzi_project::ProjectImporter {
@@ -79,7 +73,7 @@ fn transfer(
             let saved = crate::support::save_fixture(current, destination).context("save")?;
             load_with_diagnostics(&saved.path, "K").context("reimport")
         }
-        "C" | "R" => {
+        "R" => {
             let snapshot = crate::support::transfer_fixture(
                 current.snapshot(),
                 current
@@ -90,24 +84,10 @@ fn transfer(
             )
             .context("capture")?;
             snapshot
-                .publish(
-                    if format == "C" {
-                        TransferFormat::Cubism
-                    } else {
-                        TransferFormat::Runtime
-                    },
-                    destination,
-                )
+                .publish(TransferFormat::Runtime, destination)
                 .map_err(|s| anyhow!("{}: {}", s.code, s.message))
                 .context("publish")?;
-            if format == "C" {
-                let name = destination.file_name().unwrap().to_str().unwrap();
-                load_with_diagnostics(&destination.join(format!("{name}.can3")), "C")
-                    .context("reimport")
-            } else {
-                load_with_diagnostics(&destination.join("model.model3.json"), "R")
-                    .context("reimport")
-            }
+            load_with_diagnostics(&destination.join("model.model3.json"), "R").context("reimport")
         }
         _ => unreachable!(),
     }
@@ -251,7 +231,6 @@ fn diagnostic_counts(error: &str) -> BTreeMap<&str, usize> {
     for line in error.lines() {
         if let Some(code) = line.split(':').map(str::trim).find(|s| {
             s.contains('_')
-                && *s != "CUBISM_TRANSFER"
                 && s.chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
         }) {
@@ -263,7 +242,7 @@ fn diagnostic_counts(error: &str) -> BTreeMap<&str, usize> {
 
 fn markdown_report(report: &Value) -> String {
     let mut text = format!(
-        "# Mao 格式转换测试结果\n\n每条路径循环 {} 轮。K=Zipzi，C=CMO3/CAN3，R=model3/MOC3。\n\n`stable` 表示该步在文档/行为容差及 0.1px 顶点阈值内一致；实际顶点误差仍单独列出。`changed` 需要检查具体字段，不能直接等同于视觉损失。\n\n| 起点 | 路径 | 已完成步骤 | 首次变化/中断 | 对原始基线最大顶点偏移 |\n| --- | --- | --- | --- | --- |\n",
+        "# Mao 格式转换测试结果\n\n每条路径循环 {} 轮。K=Zipzi，R=model3/MOC3。\n\n`stable` 表示该步在文档/行为容差及 0.1px 顶点阈值内一致；实际顶点误差仍单独列出。`changed` 需要检查具体字段，不能直接等同于视觉损失。\n\n| 起点 | 路径 | 已完成步骤 | 首次变化/中断 | 对原始基线最大顶点偏移 |\n| --- | --- | --- | --- | --- |\n",
         report["rounds"]
     );
     for route in report["routes"].as_array().unwrap() {
@@ -338,10 +317,9 @@ fn markdown_report(report: &Value) -> String {
 #[ignore = "Licensed Mao multi-format audit; run explicitly with --ignored --nocapture"]
 fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/local/mao")
+        .join("../../models/local/mao/runtime")
         .canonicalize()?;
     let original_files = fixture_hashes(&source)?;
-    let engineering = super::transfer::portable_mao_fixture()?;
     let rounds: usize = std::env::var("ZIPZI_ROUNDTRIP_ROUNDS")
         .unwrap_or_else(|_| "5".into())
         .parse()?;
@@ -371,20 +349,11 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
     fs::create_dir_all(&work)?;
     let mut report = json!({"rounds":rounds,"source":source,"source_sha256":original_files,"tolerances":{"document_absolute":1e-6,"behavior_absolute":1e-5,"vertex_px":0.1},"normalization":["generated UUIDs","asset source locations","PNG encoding; decoded RGBA compared","unordered binding/constraint lists aligned by target and driver"],"inputs":[],"routes":[],"aliases":[]});
     let mut persistence_errors = Vec::new();
-    for (seed, entry, initial_format, alias) in [
-        (
-            "engineering",
-            engineering.path().join("mao_pro_t06.cmo3"),
-            "C",
-            engineering.path().join("mao_pro_t06.can3"),
-        ),
-        (
-            "runtime",
-            source.join("runtime/mao_pro.model3.json"),
-            "R",
-            source.join("runtime/mao_pro.moc3"),
-        ),
-    ] {
+    {
+        let seed = "runtime";
+        let entry = source.join("mao_pro.model3.json");
+        let initial_format = "R";
+        let alias = source.join("mao_pro.moc3");
         eprintln!("Mao audit: loading {seed}");
         let (baseline_session, diagnostics) = load_with_diagnostics(&entry, initial_format)?;
         report["inputs"]
@@ -412,10 +381,8 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
         drop(alias_capture);
         for (route_name, cycle) in [
             ("zipzi", vec!["K"]),
-            ("cubism", vec!["C"]),
             ("runtime", vec!["R"]),
-            ("mixed-c-r-k", vec!["C", "R", "K"]),
-            ("mixed-r-c-k", vec!["R", "C", "K"]),
+            ("mixed-r-k", vec!["R", "K"]),
         ] {
             let mut current = load(&entry, initial_format)?;
             let mut previous = Some(capture(&current, &cases)?);
@@ -548,12 +515,13 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
 
 #[test]
 fn diagnostic_summary_retains_codes_containing_digits() {
-    let error = "publish: CUBISM_TRANSFER: MODEL3_METADATA: detail\nCAN3_FRAME_QUANTIZATION: a\nCAN3_FRAME_QUANTIZATION: b\nDISPLAY_METADATA: c";
+    let error =
+        "publish: MODEL3_METADATA: detail\nMOTION3_CURVE: a\nMOTION3_CURVE: b\nDISPLAY_METADATA: c";
     assert_eq!(
         diagnostic_counts(error),
         BTreeMap::from([
             ("MODEL3_METADATA", 1),
-            ("CAN3_FRAME_QUANTIZATION", 2),
+            ("MOTION3_CURVE", 2),
             ("DISPLAY_METADATA", 1),
         ])
     );

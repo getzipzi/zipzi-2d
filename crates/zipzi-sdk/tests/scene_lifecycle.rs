@@ -465,12 +465,6 @@ fn imported_unresolved_scene_targets_are_distinct_from_unconfigured_and_strict_e
     });
     assert_eq!(plan.unwrap_err().code.as_str(), "MISSING_ASSET");
     assert_eq!(s.version(), version);
-    assert!(zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &Default::default()
-    )
-    .is_err());
     let reopened = crate::support::roundtrip(s.snapshot());
     let reopened = reopened.document();
     assert_eq!(

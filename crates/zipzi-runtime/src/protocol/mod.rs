@@ -497,8 +497,7 @@ impl Protocol {
                 source,
                 path,
                 format,
-                allow_loss,
-            } => json!(rt.request_export(client, source, &path, format, allow_loss)?),
+            } => json!(rt.request_export(client, source, &path, format)?),
             CreateBlob { length } => json!(rt.create_blob(client, length)?),
             SealBlob { blob } => json!(rt.seal_blob(client, blob)?),
             ReleaseBlob { blob } => {

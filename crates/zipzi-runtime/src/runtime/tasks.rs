@@ -795,15 +795,13 @@ impl Runtime {
         source: QuerySource,
         path: &Path,
         format: ExportFormat,
-        allow_loss: bool,
     ) -> Result<JobId> {
         let capture = self.capture_export(client, source)?;
         let format = match format {
             ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
-            ExportFormat::Cubism => zipzi_project::TransferFormat::Cubism,
             ExportFormat::Spine => zipzi_project::TransferFormat::Spine,
         };
-        self.request_captured_export(client, capture, path, format, allow_loss)
+        self.request_captured_export(client, capture, path, format)
     }
 
     pub fn request_captured_export(
@@ -812,7 +810,6 @@ impl Runtime {
         capture: ExportCapture,
         path: &Path,
         format: zipzi_project::TransferFormat,
-        allow_loss: bool,
     ) -> Result<JobId> {
         if capture.instance != self.instance || capture.client != client {
             return Err(error(
@@ -832,7 +829,7 @@ impl Runtime {
         })?;
         let additional = match format {
             zipzi_project::TransferFormat::Spine => snapshot.spine_job_workspace()?,
-            format => snapshot.check_export(format, allow_loss)?,
+            format => snapshot.check_export(format)?,
         };
         leases.0.ensure_at_least(
             EXPORT_WORKSPACE
@@ -846,7 +843,6 @@ impl Runtime {
                 snapshot,
                 path: path.clone(),
                 format,
-                allow_loss,
             },
             leases,
             Some(path),

@@ -10669,7 +10669,6 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "zopfli",
 ]
 
 [[package]]
@@ -10693,24 +10692,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "zipzi-cmo3"
-version = "0.9.0-alpha.1"
-dependencies = [
- "crc32fast",
- "flate2",
- "png 0.17.16",
- "roxmltree 0.20.0",
- "serde",
- "serde_json",
- "thiserror 2.0.20",
- "uuid",
- "zip 9.0.3",
- "zipzi-animation",
- "zipzi-core",
- "zipzi-live2d",
 ]
 
 [[package]]
@@ -10791,7 +10772,6 @@ dependencies = [
  "uuid",
  "zip 9.0.3",
  "zipzi-animation",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-project",
@@ -10903,7 +10883,6 @@ dependencies = [
  "zip 9.0.3",
  "zipzi-animation",
  "zipzi-api-derive",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-live2d",
@@ -11053,7 +11032,6 @@ dependencies = [
  "zip 9.0.3",
  "zipzi-animation",
  "zipzi-api-derive",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-project",

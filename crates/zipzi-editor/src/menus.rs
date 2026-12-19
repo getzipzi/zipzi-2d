@@ -481,7 +481,6 @@ impl EditorView {
                     item(CommandId::ImportModel3),
                     item(CommandId::ImportPsd),
                     item(CommandId::ImportSpine),
-                    item(CommandId::ImportCubism),
                 ])),
                 MenuItem::separator(),
                 item(CommandId::Save),
@@ -490,7 +489,6 @@ impl EditorView {
                 MenuItem::submenu(Menu::new(t!("menu.export")).items([
                     item(CommandId::ExportAnimation),
                     item(CommandId::ExportRuntime),
-                    item(CommandId::ExportCubism),
                     item(CommandId::PreflightSpine),
                     item(CommandId::ExportSpine),
                     item(CommandId::ExportPsd),

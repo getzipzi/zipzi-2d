@@ -590,7 +590,7 @@ class Session:
     def import_project(
         self, path: Path, format: v.ImportFormat, *, expected: v.Version | None = None
     ) -> Job[WireMap]:
-        """Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
+        """Import PSD, Model3 or Spine from an absolute host path as an owned Job.
 
         Replaces content and resets history. The result includes resource diagnostics."""
         if not path.is_absolute():
@@ -735,13 +735,11 @@ class Session:
         path: Path,
         format: v.ExportFormat,
         *,
-        allow_loss: bool = False,
         source: v.QuerySource | None = None,
     ) -> Job[WireMap]:
         """Export captured content to an absolute host path as an owned Job.
 
-        Check the receipt for publication, durability and format-loss notices.
-        allow_loss explicitly permits lossy conversions."""
+        Check the receipt for publication, durability and format-loss notices."""
         if not path.is_absolute():
             raise ValueError("Export path must be absolute on the host")
         return self.runtime._call(
@@ -749,7 +747,6 @@ class Session:
                 source=source or self.source,
                 path=str(path),
                 format=format,
-                allow_loss=allow_loss,
             ),
             lambda id: Job(self.runtime, id, _freeze),
         )

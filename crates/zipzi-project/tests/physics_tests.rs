@@ -135,24 +135,6 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
         assert!(export_physics3(&all_disabled).unwrap().is_none());
         assert!(export_available_physics3(&all_disabled).unwrap().is_none());
     }
-
-    let disabled = disable(&doc, &second.id);
-    let cubism = zipzi_cmo3::encode_cmo3(
-        &disabled,
-        &|_: &zipzi_core::state::AssetRecord| unreachable!("document has no image assets"),
-        &Default::default(),
-    )
-    .unwrap();
-    let imported = zipzi_cmo3::import_model(&cubism.bytes).unwrap();
-    let groups = &imported
-        .document
-        .physics()
-        .as_deref()
-        .unwrap()
-        .data
-        .settings;
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].external_id, first.external_id);
 }
 
 #[test]

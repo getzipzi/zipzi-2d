@@ -295,8 +295,8 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
 }
 
 #[test]
-fn cubism_export_discloses_curve_copies_and_keeps_the_native_links() {
-    use zipzi_project::{TransferFormat, TransferPublishOptions, TransferSnapshot};
+fn runtime_export_discloses_curve_copies_and_keeps_the_native_links() {
+    use zipzi_project::{TransferFormat, TransferSnapshot};
     let base = load_native_with_resources(BLINK).unwrap();
     let idle = &base.document.motion_order()[0];
     let (state, happy) = duplicate_blink(&base.document);
@@ -306,16 +306,12 @@ fn cubism_export_discloses_curve_copies_and_keeps_the_native_links() {
     let dir = tempfile::tempdir().unwrap();
     let snapshot = TransferSnapshot::new(linked, base.resources, vec![]).unwrap();
     let receipt = snapshot
-        .publish_with_options(
-            TransferFormat::Cubism,
-            &dir.path().join("export"),
-            &TransferPublishOptions { allow_loss: true },
-        )
+        .publish(TransferFormat::Runtime, &dir.path().join("export"))
         .unwrap();
     assert!(receipt
         .notices
         .iter()
-        .any(|note| note.contains("Shared curves")));
+        .any(|note| note.contains("motion3 stores shared curves")));
     assert_eq!(
         snapshot.document().motion_curve_users(other).unwrap(),
         [source, other]

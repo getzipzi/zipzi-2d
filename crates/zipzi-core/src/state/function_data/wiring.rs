@@ -820,8 +820,8 @@ impl DocumentState {
         Ok(())
     }
 
-    /// Native archives preserve calls. Track-only formats cannot silently
-    /// serialize just the parent's direct tracks, even with "allow loss".
+    /// Native archives preserve calls. Track-only exports must reject calls
+    /// they cannot represent instead of silently dropping the nested tracks.
     pub fn check_flat_export(&self, motion: Option<&str>) -> Result<(), Status> {
         if motion.is_none() {
             self.check_physics_export()?;

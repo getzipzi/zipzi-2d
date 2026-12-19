@@ -230,17 +230,17 @@ fn psd_capture_can_edit_save_and_export_after_source_and_session_are_gone() {
     );
     assert!(!blocked.exists());
     let model_sampling = crate::support::psd_with_model_sampling(&captured);
-    for format in [TransferFormat::Runtime, TransferFormat::Cubism] {
-        let transfer = TransferSnapshot::new(
-            model_sampling.document().clone(),
-            model_sampling.resources().clone(),
-            vec![],
-        )
+    let transfer = TransferSnapshot::new(
+        model_sampling.document().clone(),
+        model_sampling.resources().clone(),
+        vec![],
+    )
+    .unwrap();
+    let destination = root.path().join("runtime");
+    transfer
+        .publish(TransferFormat::Runtime, &destination)
         .unwrap();
-        let destination = root.path().join(format!("{format:?}"));
-        transfer.publish(format, &destination).unwrap();
-        assert!(fs::read_dir(destination).unwrap().next().is_some());
-    }
+    assert!(fs::read_dir(destination).unwrap().next().is_some());
 }
 #[test]
 fn failed_import_or_native_load_preserves_an_existing_session_and_its_redo() {

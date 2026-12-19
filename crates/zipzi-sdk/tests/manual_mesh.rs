@@ -1799,35 +1799,23 @@ fn transfer_edited_shapes_roundtrip_through_external_export() {
     })
     .unwrap();
     let before = s.read_snapshot();
-    let artifact = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &Default::default(),
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("runtime");
+    zipzi_project::TransferSnapshot::new(
+        s.snapshot().document().clone(),
+        s.snapshot().resources().clone(),
+        vec![],
     )
+    .unwrap()
+    .publish(zipzi_project::TransferFormat::Runtime, &output)
     .unwrap();
-    assert_eq!(&artifact.bytes[..4], b"CAFF");
-    assert!(!artifact.report.has_loss());
     assert_eq!(s.snapshot().content_id(), before.snapshot.content_id());
-    let root = std::env::temp_dir().join(format!("zipzi-manual-export-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("model.cmo3");
-    std::fs::write(&path, artifact.bytes).unwrap();
-    let mut imported = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(&id(90), (ModelSetup::default()).into()).unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
-    let loaded = zipzi_project::ProjectImporter::default()
-        .import_cubism_authoring(&path)
-        .unwrap();
-    imported
-        .replace(
-            imported.version(),
-            zipzi_sdk::Snapshot::new(loaded.document, loaded.resources).unwrap(),
-        )
-        .unwrap();
+    let (result, loaded, _) =
+        zipzi_project::ProjectImporter::default().import_model3(&output.join("model.model3.json"));
+    assert!(result.status.is_ok(), "{}", result.status);
+    let loaded = loaded.unwrap();
+    let imported =
+        AuthoringSession::new(zipzi_sdk::Snapshot::new(loaded.document, loaded.resources).unwrap());
     assert_eq!(imported.snapshot().document().mesh_order().len(), 2);
     for parameter in [0., 0.5, 1.] {
         let values: zipzi_core::PreviewValues = [(id(5), parameter), (id(10), 0.3), (id(20), 0.7)]
@@ -1864,7 +1852,6 @@ fn transfer_edited_shapes_roundtrip_through_external_export() {
             }
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

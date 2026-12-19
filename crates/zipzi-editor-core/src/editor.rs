@@ -345,7 +345,6 @@ pub enum LoadRequest {
     Model3(PathBuf),
     Spine(PathBuf),
     Psd(PathBuf),
-    Cubism(PathBuf),
 }
 
 impl LoadRequest {
@@ -410,7 +409,6 @@ impl LoadRequest {
             Self::Model3(path) => Document::import_model3(&path),
             Self::Spine(path) => Document::import_spine(&path),
             Self::Psd(source) => Document::import_psd(&source),
-            Self::Cubism(source) => Document::import_cubism(&source),
         }
     }
 }

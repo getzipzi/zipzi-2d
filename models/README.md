@@ -8,7 +8,7 @@ Keep each model's directory structure intact, including the textures, motions, a
 
 | Model | Entry point | Used for |
 | --- | --- | --- |
-| Nijiiro Mao (`mao_pro`) | `models/local/mao/runtime/mao_pro.model3.json` | Editor import, rendering, and animation tests; SDK and rendering examples; and Cubism comparison benchmarks. The accompanying `models/local/mao/mao_pro_t06.cmo3` and `mao_pro_t06.can3` are used in Cubism authoring tests. |
+| Nijiiro Mao (`mao_pro`) | `models/local/mao/runtime/mao_pro.model3.json` | Editor import, rendering, and animation tests; SDK and rendering examples; and Cubism comparison benchmarks. |
 | Shirousagi | `models/local/Shirousagi/Shirousagi.model3.json` | Editor import, rendering, and multi-model scenarios. The accompanying `Shirousagi.psd` can be used for PSD import. |
 | DeepSeek (大肥鱼) | `models/local/DeepSeek/大肥鱼.model3.json` | Full-model round-trip tests and project I/O and performance measurements. |
 

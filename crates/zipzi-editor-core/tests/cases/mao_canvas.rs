@@ -2,47 +2,19 @@ use zipzi_editor_core::{
     CanvasInput, Document, EditorCommand, ObjectKind, ObjectRef, ViewportMetrics, ViewportPoint,
 };
 
-fn mao_document() -> anyhow::Result<Option<(Document, tempfile::TempDir)>> {
+fn mao_document() -> anyhow::Result<Option<Document>> {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/local/mao/mao_pro_t06.cmo3");
+        .join("../../models/local/mao/runtime/mao_pro.model3.json");
     if !source.exists() {
-        eprintln!("SKIP: local Mao Cubism project unavailable");
+        eprintln!("SKIP: local Mao runtime package unavailable");
         return Ok(None);
     }
-    // Exercise initial authoring independently of the host's separate archive
-    // workspace limits and the adjacent animation project's absolute links.
-    let imported = zipzi_cmo3::import_model(&std::fs::read(&source)?)?;
-    let store = zipzi_sdk::ResourceStore::default();
-    let mut builder = imported.document.builder();
-    let mut images = Vec::new();
-    for id in imported.document.asset_order() {
-        let mut asset = imported.document.asset(id).unwrap().clone();
-        let zipzi_core::state::AssetContent::Unresolved { source } = &asset.content else {
-            continue;
-        };
-        let image = store.adopt_image(zipzi_project::prepare_png_content(
-            imported.images[source.as_str()].clone().into(),
-            store.budget(),
-        )?)?;
-        asset.content = zipzi_core::state::AssetContent::Image {
-            resource: image.key(),
-            width: image.width(),
-            height: image.height(),
-        };
-        builder.replace_asset(asset)?;
-        images.push(image);
-    }
-    let fixture = tempfile::tempdir()?;
-    let path = fixture.path().join("mao.zipzi");
-    let resources = zipzi_sdk::ResourceView::default().with_images(images);
-    let io = zipzi_sdk::ProjectIo::new(fixture.path(), store);
-    io.save(&builder.freeze()?.state, &resources, &path, None, || true)?;
-    Ok(Some((Document::open(&path)?, fixture)))
+    Ok(Some(Document::import_model3(&source)?.0))
 }
 
 #[test]
 fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Result<()> {
-    let Some((mut doc, _fixture)) = mao_document()? else {
+    let Some(mut doc) = mao_document()? else {
         return Ok(());
     };
     let initial = doc.snapshot()?;
@@ -86,7 +58,9 @@ fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Resul
     doc.select_object(object.clone())?;
     assert!(doc.context().parameter_focus.is_none());
     assert!(doc.context().active_binding.is_none());
-    let mut editor = super::support::editor_from_document(doc);
+
+    let mut editor = super::support::function_editor_from_document(doc);
+    editor.execute(EditorCommand::OpenParameterTimeline(parameter.clone()))?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1200.,
         height: 900.,
@@ -193,7 +167,7 @@ fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Resul
 #[test]
 fn mao_glue_import_roundoff_can_be_painted_canceled_and_undone() -> anyhow::Result<()> {
     use zipzi_editor_core::{BrushSelectionSettings, CommandId, ToolId};
-    let Some((mut doc, _fixture)) = mao_document()? else {
+    let Some(mut doc) = mao_document()? else {
         return Ok(());
     };
     let original = {

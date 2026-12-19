@@ -408,16 +408,14 @@ impl Editor {
                     })
             }
 
-            Settings | New | Open | ImportModel3 | ImportSpine | ImportPsd | ImportCubism => {
-                !self.exiting()
-            }
+            Settings | New | Open | ImportModel3 | ImportSpine | ImportPsd => !self.exiting(),
             Quit => true,
             Previous | Next => self.document_count() > 1,
             ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
             ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs | SaveUpgradeCopy => target && !self.is_busy(),
-            ExportRuntime | ExportCubism | PreflightSpine | ExportSpine | ExportPsd => {
+            ExportRuntime | PreflightSpine | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
             ExportAnimation => {
@@ -884,12 +882,10 @@ impl Editor {
             | Settings
             | ImportSpine
             | ImportPsd
-            | ImportCubism
             | ExportRuntime
             | ExportAnimation
             | PreflightSpine
             | ExportSpine
-            | ExportCubism
             | ExportPsd
             | Save
             | SaveAs

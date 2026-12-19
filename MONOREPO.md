@@ -16,7 +16,6 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-project` | Project persistence, resources and package publication |
 | `zipzi-project-preview` | Bounded embedded-image reader and C ABI for native Shell previews |
 | `zipzi-moc3` | MOC3 import/export and safety validation |
-| `zipzi-cmo3` | Cubism editor document import/export |
 | `zipzi-psd` | PSD import |
 | `zipzi-spine` | Spine JSON, binary skeleton and atlas import |
 | `zipzi-moc3-psd` | MOC3-to-PSD export |
@@ -72,8 +71,7 @@ remaining regression migrations and the gates actually run.
 `zipzi-observe` captures immutable session snapshots and validates image
 resources through `zipzi-project`. Render backends share scene planning and CPU
 geometry through `zipzi-render`. Observation uses native Metal on macOS, native D3D11
-on Windows, and wgpu elsewhere. See [format conversion boundaries](crates/zipzi-cmo3/README.md) and
-
+on Windows, and wgpu elsewhere.
 
 ## Supporting directories
 

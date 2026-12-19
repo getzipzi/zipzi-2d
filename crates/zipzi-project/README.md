@@ -8,7 +8,7 @@ The editable project is a single `.zipzi` ZIP file. On this branch, Save and Sav
 
 ## Import artwork
 
-Model3/MOC3, CMO3/CAN3 and Spine imports extract packed pages into owned per-Mesh images and rebase UVs. Vertex identities, topology and keyforms remain intact. Spine sequence frames use their own UVs. Low-level format decoders preserve source pages and UVs. [Artwork extraction and export behavior](FORMAT.md#import-artwork)
+Model3/MOC3 and Spine imports extract packed pages into owned per-Mesh images and rebase UVs. Vertex identities, topology and keyforms remain intact. Spine sequence frames use their own UVs. Low-level format decoders preserve source pages and UVs. [Artwork extraction and export behavior](FORMAT.md#import-artwork)
 
 ## Test
 

@@ -495,9 +495,6 @@ mod hierarchy_order;
 #[path = "effects_authoring.rs"]
 mod effects_authoring;
 
-#[path = "cmo3_export.rs"]
-mod cmo3_export;
-
 #[path = "organization_authoring.rs"]
 mod organization_authoring;
 

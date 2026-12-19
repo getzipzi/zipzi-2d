@@ -22,8 +22,6 @@ pub enum ImportFormat {
     Model3,
     /// Layered Adobe Photoshop `.psd` artwork with clipped layer textures.
     Psd,
-    /// Live2D Cubism `.cmo3` / `.can3` authoring project.
-    Cubism,
     /// PSD artwork with editable bitmap-mask meshes and original layer pixels.
     PsdEditableMasks,
     /// Spine JSON or binary skeleton, preserving imported slots.
@@ -415,8 +413,6 @@ pub enum Operation {
         source: QuerySource,
         path: std::path::PathBuf,
         format: crate::kernel_tasks::ExportFormat,
-        #[serde(default)]
-        allow_loss: bool,
     },
     CreateBlob {
         length: usize,

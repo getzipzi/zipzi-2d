@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use zipzi_core::{Canvas, ExportSettings};
 pub use zipzi_project::spine::UnmarkedAtlasAlpha;
-pub use zipzi_project::{TransferFormat, TransferPublishOptions, TransferSnapshot};
+pub use zipzi_project::{TransferFormat, TransferSnapshot};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ImportSettings {

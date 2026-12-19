@@ -57,7 +57,6 @@ pub(crate) fn prepare(
             vec![],
             vec![],
         ),
-        ImportFormat::Cubism => (importer.import_cubism_authoring(&path)?, vec![], vec![]),
     };
     let mut protected_paths = imported.protected_paths;
     protected_paths.push(path);

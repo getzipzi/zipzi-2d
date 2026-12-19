@@ -605,15 +605,14 @@ reopen it in its existing Session, or close that owner before opening another.
 Detaching retains the resident Session and its project ownership.
 
 `session.open(path)` loads a native project. `session.import_project(path, format)`
-imports PSD, Model3, Cubism or Spine into the session. Both operations return
+imports PSD, Model3 or Spine into the session. Both operations return
 Jobs and reset history on replacement. Save or explicitly resolve unsaved work
 first. Choose `ImportFormat.SPINE` to keep imported slots, or
 `ImportFormat.SPINE_MERGE_SINGLE_MESH_SLOTS` to merge eligible single-mesh slots.
-Use `ExportFormat.RUNTIME` for a Cubism runtime package, `ExportFormat.CUBISM`
-for Cubism authoring files, and `ExportFormat.SPINE` for a Spine output directory.
+Use `ExportFormat.RUNTIME` for a Cubism runtime package and
+`ExportFormat.SPINE` for a Spine output directory.
 Open the published `skeleton.json` using **Import Data** in Spine.
-Read the job receipt for durability and conversion notices. Use `allow_loss=True`
-only when the intended conversion may discard unsupported data.
+Read the job receipt for durability and conversion notices.
 
 PSD layers explicitly clamp texture sampling to their edges. MOC3 has no
 per-mesh addressing field, so a direct runtime export of these layers reports
@@ -736,9 +735,7 @@ bakes Auto Smooth/Frame Step into motion3 Bezier/Step segments without editing
 the source. The export receipt's `notices` and `export-report.json`'s
 `motion_baking` contain the conversion summary. Oversized expansion is rejected
 before publication. Reimported motion3 retains numeric playback, while exact
-editing roundtrips use native files. CAN3 preserves shared Frame Step schedules
-as native N and converts independent intervals to editable Step keys. Fractional
-origins use scene-FPS sampling, reported in the conversion diagnostics.
+editing roundtrips use native files.
 
 A host with `gpu_observation` supports `session.observe(input, view)`. Its Blob is
 a sequence of packets: four-byte big-endian JSON-header length, that header,

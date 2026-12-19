@@ -117,8 +117,6 @@ pub struct SampleRequest {
 pub enum ExportFormat {
     /// Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures).
     Runtime,
-    /// Live2D Cubism authoring files (`.cmo3` / `.can3`).
-    Cubism,
     /// Spine 4.3 output directory with `skeleton.json`, atlas and texture images.
     Spine,
 }

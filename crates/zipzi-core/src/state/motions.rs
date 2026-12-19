@@ -366,7 +366,7 @@ impl DocumentBuilder {
                 return None;
             }
         }
-        // CAN3 expression source scenes are also validated as motions on load.
+        // Expression source scenes are also validated as motions on load.
         if old.name != clip.name
             && self
                 .base

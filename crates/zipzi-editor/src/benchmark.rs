@@ -463,8 +463,6 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
         LoadRequest::Spine(config.model.clone())
     } else if config.model.to_string_lossy().ends_with(".model3.json") {
         LoadRequest::Model3(config.model.clone())
-    } else if config.model.extension().is_some_and(|s| s == "cmo3") {
-        LoadRequest::Cubism(config.model.clone())
     } else {
         LoadRequest::Open(config.model.clone())
     };

@@ -773,7 +773,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
 }
 
 #[test]
-fn cubism_exports_reject_bone_local_geometry_without_slots() {
+fn moc3_rejects_bone_local_geometry_without_slots() {
     use zipzi_core::{
         skeleton::SkeletalRecords, state::OwnedDocument, Transform, TransformData, Vec2,
         WarpTransform,
@@ -835,28 +835,11 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
         let err = zipzi_moc3::encode_moc3(&doc).unwrap_err();
         assert_eq!(err.code, "SKELETAL_MODEL_NOT_REPRESENTABLE");
         assert!(err.message.contains(&object));
-        let opts = zipzi_cmo3::Cmo3Options {
-            loss_policy: zipzi_cmo3::LossPolicy::Allow,
-            ..Default::default()
-        };
-        let err = zipzi_cmo3::encode_cmo3(
-            &doc,
-            &|_: &zipzi_core::state::AssetRecord| unreachable!(),
-            &opts,
-        )
-        .unwrap_err();
-        let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
-            panic!("{err}")
-        };
-        assert!(report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "BONE_PARENT_NOT_REPRESENTABLE" && d.object_id == object));
     }
 }
 
 #[test]
-fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
+fn runtime_exports_reject_rigs_and_allow_independent_motion3_tracks() {
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
     let document = &actor.document;
@@ -887,27 +870,6 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
     assert_eq!(error.code, "SKELETAL_MOTION_NOT_REPRESENTABLE");
     assert_eq!(fs::read(dest.join("sentinel")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
-    let losses = zipzi_cmo3::inspect_export(document).unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_MODEL_NOT_REPRESENTABLE"));
-    let (slot, member) = document.rig().unwrap().slot_members().next().unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE"
-            && d.object_id == member.target_id()
-            && d.message.contains(member.mesh_id().unwrap())
-            && d.message.contains(&slot.id)));
-    let losses = zipzi_cmo3::inspect_can3(document).unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_MOTION_NOT_REPRESENTABLE"
-            && &d.object_id == source
-            && d.message.contains(&track.id)
-            && d.message.contains(&track.target)));
 
     let mut ordinary: Value = serde_json::from_str(include_str!(
         "../../../fixtures/animation_cpu/typed.motion3.json"
@@ -1334,9 +1296,7 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
     assert_eq!(fs::read(&foreign_report).unwrap(), b"{}");
     fs::remove_file(foreign_report).unwrap();
-    snapshot()
-        .check_export(TransferFormat::Spine, false)
-        .unwrap();
+    snapshot().check_export(TransferFormat::Spine).unwrap();
     export().unwrap();
     let read = |file: &str| fs::read(output.join(file)).unwrap();
     let original = read("skeleton.json");

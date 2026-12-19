@@ -3,22 +3,13 @@ use std::{env, path::Path, process::ExitCode};
 
 use serde_json::json;
 use zipzi_core::Status;
-use zipzi_project::{
-    ImportedProject, ProjectImporter, TransferFormat, TransferPublishOptions, TransferSnapshot,
-};
+use zipzi_project::{ImportedProject, ProjectImporter, TransferFormat, TransferSnapshot};
 
 fn import(format: TransferFormat, source: &Path) -> Result<ImportedProject, Status> {
     let importer = ProjectImporter::default();
     if format == TransferFormat::Spine {
         return importer.import_spine(source);
     }
-    if source
-        .extension()
-        .is_some_and(|ext| ext == "cmo3" || ext == "can3")
-    {
-        return importer.import_cubism_authoring(source);
-    }
-
     let (result, project, report) = importer.import_model3(source);
     println!(
         "{}",
@@ -47,7 +38,6 @@ fn run(
     format: TransferFormat,
     source: &Path,
     destination: &Path,
-    allow_loss: bool,
 ) -> Result<(), (&'static str, Status)> {
     let project = import(format, source).map_err(|status| ("import", status))?;
     println!(
@@ -63,20 +53,11 @@ fn run(
         TransferSnapshot::new(project.document, project.resources, project.protected_paths)
             .map_err(|status| ("snapshot", status))?;
     let publication = snapshot
-        .publish_with_options(format, destination, &TransferPublishOptions { allow_loss })
+        .publish(format, destination)
         .map_err(|status| ("publish", status))?;
     let entry = match format {
         TransferFormat::Runtime => destination.join("model.model3.json"),
         TransferFormat::Spine => destination.join("skeleton.json"),
-        TransferFormat::Cubism => {
-            let stem = destination.file_name().unwrap().to_string_lossy();
-            let animation = destination.join(format!("{stem}.can3"));
-            if animation.is_file() {
-                animation
-            } else {
-                destination.join(format!("{stem}.cmo3"))
-            }
-        }
         TransferFormat::Psd => unreachable!(),
     };
     if !entry.is_file() {
@@ -99,24 +80,14 @@ fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let format = match args.first().and_then(|arg| arg.to_str()) {
         Some("cubism-runtime") => Some(TransferFormat::Runtime),
-        Some("cubism-authoring") => Some(TransferFormat::Cubism),
         Some("spine") => Some(TransferFormat::Spine),
         _ => None,
     };
-    let policy_valid = args.len() == 3
-        || (args.len() == 4 && args[3] == "--allow-loss" && format == Some(TransferFormat::Cubism));
-    let Some(format) = format.filter(|_| policy_valid) else {
-        eprintln!(
-            "usage: transfer_corpus_case <cubism-runtime|cubism-authoring|spine> SOURCE DESTINATION [--allow-loss]"
-        );
+    let Some(format) = format.filter(|_| args.len() == 3) else {
+        eprintln!("usage: transfer_corpus_case <cubism-runtime|spine> SOURCE DESTINATION");
         return ExitCode::FAILURE;
     };
-    match run(
-        format,
-        Path::new(&args[1]),
-        Path::new(&args[2]),
-        args.len() == 4,
-    ) {
+    match run(format, Path::new(&args[1]), Path::new(&args[2])) {
         Ok(()) => ExitCode::SUCCESS,
         Err((stage, status)) => {
             println!(

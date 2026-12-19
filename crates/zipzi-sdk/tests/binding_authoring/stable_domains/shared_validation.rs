@@ -33,33 +33,6 @@ fn pending_blend_constraint_entries_pair_weights_by_id_and_export_explicitly() {
     roundtrip(&s);
     let projection = s.snapshot().document().available_binding_export().unwrap();
     assert!(projection.blend_binding(&b).is_none());
-    let strict = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options::default(),
-    )
-    .unwrap_err();
-    let zipzi_project::Cmo3Error::Unsupported(report) = strict else {
-        panic!("expected a pending binding diagnostic, got {strict:?}");
-    };
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
-    let out = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options {
-            loss_policy: zipzi_project::LossPolicy::Allow,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(out
-        .report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
     assert!(s.snapshot().document().blend_binding(&b).is_some());
     apply(
         &mut s,
@@ -269,8 +242,8 @@ fn noop_shared_edits_preserve_redo_and_native_invalid_ids_are_rejected() {
         s.snapshot().resources(),
     );
     let mut wire = crate::support::archive::project_json(&bytes);
-    wire["document"]["function_graph"]["functions"][format!("mesh/{BINDING_ID}")]
-        ["axes"][0]["id"] = serde_json::json!("");
+    wire["document"]["function_graph"]["functions"][format!("mesh/{BINDING_ID}")]["axes"][0]
+        ["id"] = serde_json::json!("");
     assert!(
         crate::support::archive::load_native(&crate::support::archive::replace_project_json(
             &bytes, &wire

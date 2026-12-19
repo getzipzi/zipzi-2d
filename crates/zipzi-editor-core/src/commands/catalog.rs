@@ -209,8 +209,6 @@ specs![
     (ImportSpine, "menu.import_spine", Window, false, []),
     #[serde(rename = "file.import-psd")]
     (ImportPsd, "menu.import_psd", Window, false, []),
-    #[serde(rename = "file.import-cubism")]
-    (ImportCubism, "menu.import_cubism", Window, false, []),
     #[serde(rename = "file.export-runtime")]
     (ExportRuntime, "menu.export_runtime", Document, false, []),
     #[serde(rename = "file.export-animation")]
@@ -219,8 +217,6 @@ specs![
     (PreflightSpine, "menu.preflight_spine", Document, false, []),
     #[serde(rename = "file.export-spine")]
     (ExportSpine, "menu.export_spine", Document, false, []),
-    #[serde(rename = "file.export-cubism")]
-    (ExportCubism, "menu.export_cubism", Document, false, []),
     #[serde(rename = "file.export-psd")]
     (ExportPsd, "menu.export_psd", Document, false, []),
     #[serde(rename = "file.save")]

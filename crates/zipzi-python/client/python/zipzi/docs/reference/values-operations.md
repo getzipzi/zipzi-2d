@@ -313,7 +313,6 @@ Destination package format accepted by `Session.export`.
 | Member | Value | Description |
 | --- | --- | --- |
 | `RUNTIME` | `'runtime'` | Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures). |
-| `CUBISM` | `'cubism'` | Live2D Cubism authoring files (`.cmo3` / `.can3`). |
 | `SPINE` | `'spine'` | Spine 4.3 output directory with `skeleton.json`, atlas and texture images. |
 
 <a id="zipzi-values-exportpreflightissue"></a>
@@ -401,7 +400,6 @@ Source file format accepted by `Session.import_project`.
 | --- | --- | --- |
 | `MODEL3` | `'model3'` | Live2D Cubism runtime `.model3.json` package. |
 | `PSD` | `'psd'` | Layered Adobe Photoshop `.psd` artwork with clipped layer textures. |
-| `CUBISM` | `'cubism'` | Live2D Cubism `.cmo3` / `.can3` authoring project. |
 | `PSD_EDITABLE_MASKS` | `'psd_editable_masks'` | PSD artwork with editable bitmap-mask meshes and original layer pixels. |
 | `SPINE` | `'spine'` | Spine JSON or binary skeleton, preserving imported slots. |
 | `SPINE_MERGE_SINGLE_MESH_SLOTS` | `'spine_merge_single_mesh_slots'` | Spine data with losslessly mergeable single-mesh slots folded into bone children. |
@@ -546,7 +544,6 @@ Export variant of Operation.
 | `source` | `common.QuerySource` | Required |  |
 | `path` | `str` | Required |  |
 | `format` | `ExportFormat` | Required |  |
-| `allow_loss` | `bool` | `false` |  |
 
 Related: [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 

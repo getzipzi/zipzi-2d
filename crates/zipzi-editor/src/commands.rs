@@ -238,9 +238,7 @@ impl EditorView {
                 CommandId::ImportModel3 => self.import(ImportKind::Model3, window, cx),
                 CommandId::ImportSpine => self.import(ImportKind::Spine, window, cx),
                 CommandId::ImportPsd => self.import(ImportKind::Psd, window, cx),
-                CommandId::ImportCubism => self.import(ImportKind::Cubism, window, cx),
                 CommandId::ExportRuntime
-                | CommandId::ExportCubism
                 | CommandId::PreflightSpine
                 | CommandId::ExportSpine
                 | CommandId::ExportPsd => self.open_export(command, window, cx),

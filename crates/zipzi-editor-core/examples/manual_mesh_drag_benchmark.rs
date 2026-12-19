@@ -22,8 +22,6 @@ fn main() -> Result<()> {
     ensure!(samples >= 2, "need >=2 samples");
     let load = if path.to_string_lossy().ends_with(".model3.json") {
         LoadRequest::Model3(path.clone())
-    } else if path.extension().is_some_and(|s| s == "cmo3") {
-        LoadRequest::Cubism(path.clone())
     } else {
         LoadRequest::Open(path.clone())
     };

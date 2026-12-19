@@ -162,8 +162,8 @@ impl Model<'_> {
             {
                 continue;
             }
-            // Ordinary motion3 retains its half-frame rounding tolerance;
-            // editable Cubism sources explicitly preserve their wider key range.
+            // Apply motion3's half-frame tolerance to the end of the retained
+            // source key range, which can extend past the playback duration.
             let maximum_end = maximum_motion_curve_end_time(maximum_time, clip.fps);
             let status = validate_curve_segments(
                 &track.initial,

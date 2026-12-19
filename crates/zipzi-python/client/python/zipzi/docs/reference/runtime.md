@@ -499,7 +499,7 @@ def import_project(self, path: Path, format: v.ImportFormat, *, expected: v.Vers
     ...
 ```
 
-Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
+Import PSD, Model3 or Spine from an absolute host path as an owned Job.
 
 Replaces content and resets history. The result includes resource diagnostics.
 
@@ -612,14 +612,13 @@ Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-o
 ### zipzi.Session.export
 
 ```python
-def export(self, path: Path, format: v.ExportFormat, *, allow_loss: bool=False, source: v.QuerySource | None=None) -> Job[WireMap]:
+def export(self, path: Path, format: v.ExportFormat, *, source: v.QuerySource | None=None) -> Job[WireMap]:
     ...
 ```
 
 Export captured content to an absolute host path as an owned Job.
 
 Check the receipt for publication, durability and format-loss notices.
-allow_loss explicitly permits lossy conversions.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
