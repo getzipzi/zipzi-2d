@@ -1860,3 +1860,32 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
     let (again, _) = AuthoringSession::open(&io, &path, || true).unwrap();
     check(again.snapshot().document(), 12.);
 }
+
+#[test]
+fn setup_and_motion_previews_reuse_only_the_unchanged_solver_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = joy(&io(dir.path()), dir.path());
+    let (_, change) = prepared(&session, look::create).unwrap();
+    session.publish(change).unwrap();
+    let base = session.snapshot().document();
+    let before = base.prepared_rig().unwrap().unwrap();
+    let mut b = base.builder();
+    let mut bone = b.bone(&look::id(1)).unwrap().clone();
+    bone.setup.x += 7.;
+    b.replace_bone(bone, None).unwrap();
+    let moved = b.preview().unwrap();
+    let posed = moved.prepared_rig().unwrap().unwrap();
+    assert_ne!(before.setup_worlds(), posed.setup_worlds());
+    assert!(std::ptr::eq(
+        base.function_program().unwrap(),
+        moved.function_program().unwrap()
+    ));
+
+    let mut b = base.builder();
+    let mut motion = base.motion(&base.motion_order()[0]).unwrap().clone();
+    motion.name.push_str("-preview");
+    b.replace_motion(motion).unwrap();
+    let renamed = b.preview().unwrap();
+    assert!(std::ptr::eq(before, renamed.prepared_rig().unwrap().unwrap()));
+    assert_eq!(base.evaluation_layout_id(), renamed.evaluation_layout_id());
+}

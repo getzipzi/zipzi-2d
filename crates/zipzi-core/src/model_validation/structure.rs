@@ -1,7 +1,15 @@
 use super::*;
 impl Model<'_> {
-    pub(crate) fn validate_mesh_snapshot(&self, mesh: &Mesh) -> Status {
-        let status = self.validate_mesh_record(mesh, false);
+    /// The caller compared the complete UV topology against an admitted mesh.
+    pub(crate) fn validate_mesh_frame(&self, mesh: &Mesh) -> Status {
+        let status = self.validate_mesh_record(mesh, true);
+        if !status.is_ok() {
+            return status;
+        }
+        if mesh.vertex_ids.len() != mesh.base_positions.len() {
+            return Status::error("INVALID_LENGTH", "Vertex IDs must match positions.");
+        }
+        let status = crate::geometry::validate_positions(&mesh.base_positions);
         if !status.is_ok() {
             return status;
         }

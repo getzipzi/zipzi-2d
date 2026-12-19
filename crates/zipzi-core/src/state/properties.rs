@@ -149,6 +149,17 @@ impl DocumentState {
             }
         }
         let model = self.content.model();
+        // All channels on an object share the same inherited authoring lock.
+        // Limit memoization to this enumeration of one immutable snapshot.
+        let mut locks = HashMap::<String, bool>::new();
+        let mut locked = |id: &str| {
+            if let Some(value) = locks.get(id) {
+                return *value;
+            }
+            let value = model.authoring_unlocked(id).is_err();
+            locks.insert(id.to_owned(), value);
+            value
+        };
         let mut properties = Vec::new();
         let mut push = |key: PropertyKey,
                         unit: Option<Unit>,
@@ -178,10 +189,8 @@ impl DocumentState {
             } else if resolved
                 .as_ref()
                 .and_then(|k| k.object())
-                .is_some_and(|id| model.authoring_unlocked(id).is_err())
-                || key
-                    .object()
-                    .is_some_and(|id| model.authoring_unlocked(id).is_err())
+                .is_some_and(&mut locked)
+                || key.object().is_some_and(&mut locked)
                 || (axis.is_none() && self.editor_state().get(owner).locked)
             {
                 Some("OBJECT_LOCKED")

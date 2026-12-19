@@ -394,6 +394,72 @@ impl DocumentState {
         )
     }
 
+    // A private motion has no extra applications and cannot be consumed
+    // by another composite, a catalog call, or a solver. Changing only its
+    // private timeline values cannot affect expression or locked graph outputs.
+    // The scoped motion validator already checked IDs, bindings and vertex data.
+    pub(in crate::state) fn update_private_timelines(&mut self, prior: &Content, id: &str) -> bool {
+        let Some(program) = &prior.program else {
+            return false;
+        };
+        let Some((a, b)) = prior
+            .motions
+            .get(id)
+            .and_then(|m| m.source())
+            .zip(self.motion_source(id))
+        else {
+            return false;
+        };
+        if self.content.has_linked_curves
+            || self.content.function_wiring.roots.contains_key(id)
+            || self.function_catalog().contains_key(&a.function_id)
+            || program.caller_count(&a.function_id) != 0
+            || a.function_id != b.function_id
+            || a.time != b.time
+            || a.driver != b.driver
+            || a.meta_extensions != b.meta_extensions
+            || a.event_stream != b.event_stream
+            || a.curves != b.curves
+        {
+            return false;
+        }
+        let Some((before, after)) = a.skeletal.as_ref().zip(b.skeletal.as_ref()) else {
+            return false;
+        };
+        if before.binding_name != after.binding_name
+            || before.timelines.iter().len() != after.timelines.iter().len()
+        {
+            return false;
+        }
+        let mut changes = BTreeMap::new();
+        for (old, new) in before.timelines.iter().zip(after.timelines.iter()) {
+            if old.call != new.call || old.application != new.application {
+                return false;
+            }
+            if Arc::ptr_eq(&old.definition, &new.definition) || old.definition == new.definition {
+                continue;
+            }
+            let leaf = &new.call.function_id;
+            if program.caller_count(leaf) != 1 || self.content.function_library.contains_key(leaf) {
+                return false;
+            }
+            changes.insert(
+                leaf.clone(),
+                FunctionDef::Timeline((*new.definition).clone()),
+            );
+        }
+        let next = if changes.is_empty() {
+            program.clone()
+        } else {
+            let Some(next) = program.with_numeric_edits(changes) else {
+                return false;
+            };
+            Arc::new(next)
+        };
+        Arc::make_mut(&mut self.content).program = Some(next);
+        true
+    }
+
     /// The ordinary motion validator already checked keys and their ranges.
     /// A changed channel, timing domain, shared curve or graph edge requires
     /// the full scene check. Unrelated motions and shape grids stay untouched.
@@ -449,6 +515,11 @@ impl DocumentState {
                     if !Arc::ptr_eq(&old.definition, &new.definition)
                         && old.definition != new.definition
                     {
+                        // Mesh offsets are checked against one target in the
+                        // private path only. Shared targets need scene validation.
+                        if matches!(&*new.definition, Timeline::MeshDeform(_)) {
+                            return None;
+                        }
                         changes.insert(
                             new.call.function_id.clone(),
                             FunctionDef::Timeline((*new.definition).clone()),
@@ -929,6 +1000,39 @@ impl DocumentState {
                 .applications
                 .values()
                 .all(|app| a.same_output(b, owner, &app.output_id, app.weight()))
+    }
+
+    // Only for a validated single motion replacement. A solver retains its
+    // entire program. Check all descendants, including unused ports, before
+    // keeping that program. Sliders additionally depend on motion duration.
+    pub(in crate::state) fn same_solver_definitions(&self, base: &Self) -> bool {
+        let (Some(a), Some(b)) = (self.function_program(), base.function_program()) else {
+            return false;
+        };
+        let mut pending = Vec::new();
+        for c in self.content.skeletal_constraints.ordered() {
+            match c.kind {
+                crate::skeleton::ConstraintKind::Slider { .. } => return false,
+                crate::skeleton::ConstraintKind::Function { .. } => pending.push(c.target.as_str()),
+                _ => {}
+            }
+        }
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(def) = a.definition(id) else {
+                return false;
+            };
+            if Some(def) != b.definition(id) {
+                return false;
+            }
+            if let FunctionDef::Composite(body) = def {
+                pending.extend(body.calls.iter().map(|call| call.function_id.as_str()));
+            }
+        }
+        true
     }
 
     pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {

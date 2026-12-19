@@ -1674,3 +1674,172 @@ fn grid_conversion_normalizes_numeric_input_and_rejects_inconsistent_coordinates
     assert_eq!(edited.mesh(&id(6)).unwrap().appearance.opacity, 0.25);
     assert!(edited.binding(&id(7)).unwrap().columns.is_empty());
 }
+
+#[test]
+fn mesh_frame_rechecks_positions_and_falls_back_for_changed_uvs() {
+    let base = fixture(false);
+    for i in 0..4 {
+        let mut m = base.mesh(&id(6)).unwrap().clone();
+        match i {
+            0 => m.base_positions[1].x = f32::NAN,
+            1 => m.base_positions.clear(),
+            2 => m.uvs[0].x = f32::INFINITY,
+            _ => m.triangles[0][1] = 9,
+        }
+        let mut b = base.builder();
+        b.replace_mesh(m).unwrap();
+        let expected = freeze_full(b.clone()).unwrap_err();
+        assert_eq!(b.preview().unwrap_err().code, expected.code);
+        assert_eq!(b.freeze().unwrap_err().code, expected.code);
+    }
+}
+
+fn deformation_clip() -> MotionClip {
+    let clip: MotionClip = serde_json::from_value(serde_json::json!({
+        "id": id(100), "name":"Motion", "duration":1., "fps":30., "looping":false,
+        "restricted_beziers":false, "track_order":[], "tracks":[], "events":[],
+        "extensions":{}, "meta_extensions":{}
+    }))
+    .unwrap();
+    clip
+}
+
+fn with_offset(clip: &MotionClip, vertex: u32, key_id: String, x: f32) -> MotionClip {
+    use crate::skeleton::{
+        DeformKey, MeshVertexOffset, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+    };
+    let mut edited = clip.clone();
+    let key = DeformKey {
+        id: key_id,
+        time: 0.3,
+        offset: 0,
+        values: Default::default(),
+        interpolation: None,
+        vertex_offsets: Some(
+            vec![MeshVertexOffset {
+                vertex_id: vertex,
+                offset: Vec2::new(x, 1.),
+            }]
+            .into(),
+        ),
+        influence_offsets: None,
+    };
+    edited.skeletal = Some(SkeletalMotion {
+        binding_name: "test".into(),
+        channels: Arc::new(SkeletalChannels {
+            deforms: [(
+                id(6),
+                SkeletalKeyTrack {
+                    id: id(101),
+                    keys: vec![key].into(),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        }),
+    });
+    edited
+}
+
+#[test]
+fn scoped_mesh_keys_match_full_validation_and_reject_bad_references() {
+    let mut builder = fixture(false).builder();
+    let clip = deformation_clip();
+    builder.create_motion(clip.clone()).unwrap();
+    let base = builder.freeze().unwrap().state;
+    for (vertex, key_id, valid) in [(0, id(102), true), (99, id(102), false), (0, id(6), false)] {
+        let edited = with_offset(&clip, vertex, key_id, 2.);
+        let mut b = base.builder();
+        b.replace_motion(edited).unwrap();
+        let full = freeze_full(b.clone());
+        if valid {
+            let candidate = b.preview().unwrap();
+            assert_eq!(candidate.motion(&id(100)), full.unwrap().motion(&id(100)));
+            assert_eq!(
+                candidate.evaluation_layout_id(),
+                base.evaluation_layout_id()
+            );
+        } else {
+            assert_eq!(b.preview().unwrap_err().code, full.unwrap_err().code);
+        }
+    }
+}
+
+#[test]
+fn gesture_reuses_private_deform_schedule_only_for_compatible_previews() {
+    use crate::function::{Composite, FunctionDef};
+    let clip = deformation_clip();
+    let mut b = fixture(false).builder();
+    b.create_motion(clip.clone()).unwrap();
+    b.edit_functions(|graph, _| {
+        graph
+            .functions
+            .insert("other".into(), FunctionDef::Composite(Composite::default()));
+        Ok(())
+    })
+    .unwrap();
+    let base = b.freeze().unwrap().state;
+    let sample = |doc: &DocumentState, vertex, value| {
+        let mut b = doc.builder();
+        b.replace_motion(with_offset(&clip, vertex, id(102), value))
+            .unwrap();
+        b
+    };
+    let (first, hint) = sample(&base, 0, 2.).preview_with_writes(None).unwrap();
+    let next = sample(&base, 0, 9.);
+    let (second, writes) = next.preview_with_writes(Some(&hint)).unwrap();
+    let expected = next.freeze().unwrap();
+    let first_program = first.function_program().unwrap();
+    let second_program = second.function_program().unwrap();
+    assert!(std::ptr::eq(
+        first_program.instances(),
+        second_program.instances()
+    ));
+    assert_ne!(first_program.graph(), second_program.graph());
+    assert_eq!(
+        second_program.graph(),
+        expected.state.function_program().unwrap().graph()
+    );
+    assert_eq!(
+        second_program.graph(),
+        &second.function_data().unwrap().function_graph
+    );
+    assert_eq!(writes.into_writes(), expected.writes);
+    assert!(sample(&base, 99, 3.)
+        .preview_with_writes(Some(&hint))
+        .is_err());
+
+    let (third, _) = sample(&second, 0, 4.).preview_with_writes(None).unwrap();
+    assert!(std::ptr::eq(
+        second_program.instances(),
+        third.function_program().unwrap().instances()
+    ));
+    assert_eq!(
+        third.function_program().unwrap().graph(),
+        &third.function_data().unwrap().function_graph
+    );
+
+    let mut other = base.builder();
+    other
+        .edit_functions(|graph, _| {
+            graph.functions.insert(
+                "unrelated".into(),
+                FunctionDef::Composite(Composite::default()),
+            );
+            Ok(())
+        })
+        .unwrap();
+    let other = other.freeze().unwrap().state;
+    let (foreign, _) = sample(&other, 0, 5.)
+        .preview_with_writes(Some(&hint))
+        .unwrap();
+    assert!(foreign
+        .function_program()
+        .unwrap()
+        .definition("unrelated")
+        .is_some());
+    assert_eq!(
+        foreign.function_program().unwrap().graph(),
+        &foreign.function_data().unwrap().function_graph
+    );
+}

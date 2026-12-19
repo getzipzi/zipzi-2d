@@ -755,3 +755,41 @@ fn one_candidate_sequence_has_one_snapshot_through_preview_and_publication() {
     assert_eq!(receipt.content, displayed.content_id());
     assert_eq!(session.snapshot().content_id(), displayed.content_id());
 }
+
+#[test]
+fn installed_preview_accounts_for_net_cost_and_invalidates_on_later_batch() {
+    let mut session = AuthoringSession::new(snapshot());
+    for follow_up in [false, true] {
+        let mut draft = session.begin_draft();
+        let (preview, ()) = draft
+            .prepare_baseline_preview(draft.source(), |c| {
+                c.rename(NameTarget::Mesh(&id(4)), "drag".into())
+            })
+            .unwrap();
+        draft.install_preview(preview).unwrap();
+        if follow_up {
+            draft
+                .batch(draft.source(), |c| {
+                    c.rename(NameTarget::Mesh(&id(4)), "mesh".into())?;
+                    c.rename(NameTarget::Parameter(&id(2)), "changed".into())
+                })
+                .unwrap();
+        }
+        let reference = draft.document().unwrap().clone().freeze().unwrap();
+        let change = draft.prepare("edit").unwrap();
+        assert_eq!(change.writes(), &reference.writes);
+        assert!(change.writes().estimated_bytes() > 0);
+        let published = session.publish(change).unwrap();
+        assert_eq!(*published.writes, reference.writes);
+        let expected = if follow_up { "mesh" } else { "drag" };
+        assert_eq!(
+            session.snapshot().document().mesh(&id(4)).unwrap().name,
+            expected
+        );
+        session.undo(session.version()).unwrap();
+        assert_eq!(
+            session.snapshot().document().mesh(&id(4)).unwrap().name,
+            "mesh"
+        );
+    }
+}

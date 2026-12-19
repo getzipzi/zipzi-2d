@@ -90,6 +90,7 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
         w.render_frame(cx);
         let checkbox = "property-toggle-bend_positive";
         let button = "motion-key-bend_positive";
+        super::super::properties::reveal(w, checkbox, cx);
         let original = w.find(checkbox).bounds();
         assert!(w.try_find(button).is_none());
 
@@ -102,6 +103,7 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
             view.redraw(cx);
         });
         w.render_frame(cx);
+        super::super::properties::reveal(w, checkbox, cx);
         let bounds = w.find(checkbox).bounds();
         assert_eq!(bounds.left(), original.left());
         assert_eq!(bounds.size, original.size);

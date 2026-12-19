@@ -385,9 +385,36 @@ pub struct FrozenDocument {
     pub writes: WriteSet,
 }
 
-enum FreezeMode {
+/// Net writes for an immutable preview. Retain both endpoints so commit can
+/// account for shared storage without validating or compiling the graph again.
+#[derive(Debug)]
+pub struct PreviewWrites {
+    base: Arc<Content>,
+    candidate: Arc<Content>,
+    writes: WriteSet,
+}
+
+impl PreviewWrites {
+    pub fn into_writes(mut self) -> WriteSet {
+        self.writes.estimated_bytes = cost::estimate(&self.base, &self.candidate, &self.writes);
+        self.writes
+    }
+}
+
+impl WriteSet {
+    fn only_motion_replacement(&self) -> bool {
+        !self.setup
+            && !self.assets_order
+            && !self.parameters_order
+            && self.roots.is_empty()
+            && self.orders.is_empty()
+            && matches!(self.records(), [w] if w.domain == RecordDomain::Motion && w.change == RecordChange::Replaced)
+    }
+}
+
+enum FreezeMode<'a> {
     Load,
-    Preview,
+    Preview(Option<&'a PreviewWrites>),
     Edit,
 }
 
@@ -574,7 +601,7 @@ impl DocumentBuilder {
         self.freeze_inner(FreezeMode::Edit)
     }
 
-    fn freeze_inner(mut self, mode: FreezeMode) -> Result<FrozenDocument, Status> {
+    fn freeze_inner(mut self, mode: FreezeMode<'_>) -> Result<FrozenDocument, Status> {
         #[cfg(feature = "bench-instrumentation")]
         crate::benchmark::count("core.freeze_candidate", 1);
         self.validate_candidate()?;
@@ -607,13 +634,36 @@ impl DocumentBuilder {
         {
             self.content.parameter_runtime_ids = self.base.content.parameter_runtime_ids.clone();
         }
-        if !matches!(mode, FreezeMode::Preview) {
+        if !matches!(mode, FreezeMode::Preview(_)) {
             writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
         }
+        // A validated setup edit changes local transforms, not solver definitions,
+        // ports or bone membership. Frame-only mesh edits likewise preserve the
+        // graph and its target layouts. Mixed batches still take the full path.
+        let unchanged_functions = !writes.records.is_empty()
+            && writes.roots.is_empty()
+            && writes.orders.is_empty()
+            && !writes.setup
+            && !writes.assets_order
+            && !writes.parameters_order
+            && writes.records.iter().all(|w| {
+                w.change == RecordChange::Replaced
+                    && matches!(
+                        (&self.validation, w.domain),
+                        (
+                            CandidateValidation::Validated(EvaluationReuse::RigSetup(_)),
+                            RecordDomain::Bone
+                        ) | (
+                            CandidateValidation::Validated(EvaluationReuse::Base),
+                            RecordDomain::Mesh
+                        )
+                    )
+            });
         // Sliders and function steps hold immutable programs. Even a scoped timeline edit
         // can change a target directly or through another composite.
-        let ordered_program_changed =
-            self.content
+        let ordered_program_changed = !unchanged_functions
+            && self
+                .content
                 .skeletal_constraints
                 .shared_map()
                 .values()
@@ -645,6 +695,10 @@ impl DocumentBuilder {
                                                 .contains_key(&c.target)))
                             }))
                 });
+        let scoped_motion = matches!(
+            self.validation,
+            CandidateValidation::Validated(EvaluationReuse::Base)
+        ) && writes.only_motion_replacement();
         if ordered_program_changed {
             self.validation = CandidateValidation::Validated(EvaluationReuse::Rebuild);
         }
@@ -715,7 +769,30 @@ impl DocumentBuilder {
                 content: Arc::new(self.content),
             }
         };
-        if writes.root_changed(RootDomain::Functions) || !writes.records().is_empty() {
+        if unchanged_functions {
+            return Ok(FrozenDocument { state, writes });
+        }
+        // The first sample can introduce a track. Subsequent samples may use
+        // that admitted graph, but all edits and net writes still use the
+        // original gesture baseline. Never take a hint from another document.
+        let private_edit = scoped_motion && {
+            let hint = match mode {
+                FreezeMode::Preview(Some(p))
+                    if Arc::ptr_eq(&p.base, &self.base.content)
+                        && p.writes.only_motion_replacement()
+                        && p.writes.records() == writes.records() =>
+                {
+                    Some(&p.candidate)
+                }
+                _ => None,
+            };
+            let id = &writes.records()[0].id;
+            state.update_private_timelines(&self.base.content, id)
+                || hint.is_some_and(|content| state.update_private_timelines(content, id))
+        };
+        if !private_edit
+            && (writes.root_changed(RootDomain::Functions) || !writes.records().is_empty())
+        {
             state.check_deleted_callees(&self.base, &writes)?;
             if state.update_numeric_motion(&self.base, &writes).is_none() {
                 state.prepare_functions()?;
@@ -739,10 +816,18 @@ impl DocumentBuilder {
                 state.check_function_writes(&self.base)?;
             }
         }
-        state.check_stage_names()?;
-        state.check_expression_calls(&self.base, matches!(mode, FreezeMode::Load))?;
+        if !private_edit {
+            state.check_stage_names()?;
+            state.check_expression_calls(&self.base, matches!(mode, FreezeMode::Load))?;
+        }
         if ordered_program_changed {
-            state.prepared_rig().map_err(Clone::clone)?;
+            if scoped_motion && state.same_solver_definitions(&self.base) {
+                state.read_cache = self.base.read_cache.clone();
+                state.evaluation_layout_id = self.base.evaluation_layout_id;
+                state.canvas_topology_id = self.base.canvas_topology_id;
+            } else {
+                state.prepared_rig().map_err(Clone::clone)?;
+            }
         }
         Ok(FrozenDocument { state, writes })
     }
@@ -890,10 +975,25 @@ impl DocumentBuilder {
         })
     }
 
+    /// Keep the net writes paired with the preview until it is replaced or published.
+    pub fn preview_with_writes(
+        &self,
+        previous: Option<&PreviewWrites>,
+    ) -> Result<(DocumentState, PreviewWrites), Status> {
+        let FrozenDocument { state, writes } =
+            self.clone().freeze_inner(FreezeMode::Preview(previous))?;
+        let pending = PreviewWrites {
+            base: self.base.content.clone(),
+            candidate: state.content.clone(),
+            writes,
+        };
+        Ok((state, pending))
+    }
+
     /// Validate a read-only candidate without consuming the working builder.
     /// Shared roots remain immutable; only touched normalization records detach.
     pub fn preview(&self) -> Result<DocumentState, Status> {
-        Ok(self.clone().freeze_inner(FreezeMode::Preview)?.state)
+        Ok(self.clone().freeze_inner(FreezeMode::Preview(None))?.state)
     }
 }
 

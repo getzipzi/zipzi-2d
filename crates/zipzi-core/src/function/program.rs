@@ -70,7 +70,7 @@ pub struct FunctionProgram {
     resolved: std::sync::OnceLock<FunctionGraph>,
     schedules: Arc<HashMap<String, Schedule>>,
     callers: Arc<HashMap<String, usize>>,
-    curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>>,
+    curves: Arc<HashMap<String, HashMap<u32, Arc<CompiledCurve>>>>,
     tables: Arc<HashMap<String, TableAxes>>,
     units: Arc<HashMap<String, Unit>>,
 }
@@ -217,7 +217,7 @@ impl FunctionProgram {
             callers: Arc::new(callers),
             numeric: Default::default(),
             resolved: Default::default(),
-            curves,
+            curves: Arc::new(curves),
             units: Arc::new(units),
         })
     }
@@ -360,7 +360,7 @@ impl FunctionProgram {
                         && old.input_id == c.input_id
                         && old.output_id == c.output_id =>
                 {
-                    for (&fps, cache) in curves.get_mut(&id)? {
+                    for (&fps, cache) in Arc::make_mut(&mut curves).get_mut(&id)? {
                         *cache = Arc::new(CompiledCurve::compile(
                             c.initial.point(),
                             &c.segments,
@@ -372,6 +372,10 @@ impl FunctionProgram {
                     FunctionDef::Timeline(Timeline::Scalar { .. }),
                     FunctionDef::Timeline(Timeline::Scalar { .. }),
                 ) => {}
+                (
+                    FunctionDef::Timeline(Timeline::MeshDeform(_)),
+                    FunctionDef::Timeline(t @ Timeline::MeshDeform(_)),
+                ) if self.caller_count(&id) == 1 => super::validate_timeline(t).ok()?,
                 _ => return None,
             }
             numeric.insert(id, Arc::new(body));

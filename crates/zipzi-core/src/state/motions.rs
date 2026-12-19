@@ -345,10 +345,61 @@ impl DocumentBuilder {
         }
         let old = self.base.motion(&clip.id)?;
         let (mut old_ids, mut new_ids) = (Vec::new(), Vec::new());
-        if let Err(status) = self.check_bone_curves(old, clip, &mut old_ids, &mut new_ids)? {
+        // Deform keys are part of the clip ID namespace. Validate their full
+        // timeline against the unchanged rig and mesh layouts, then apply the
+        // ordinary identity checks to all tracks (not just scalar channels).
+        let deforms_changed = clip.skeletal.as_ref().is_some_and(|new| {
+            old.skeletal
+                .as_ref()
+                .map_or(!new.channels.deforms.is_empty(), |prior| {
+                    !Arc::ptr_eq(&prior.channels, &new.channels)
+                        && prior.channels.deforms != new.channels.deforms
+                })
+        });
+        if deforms_changed {
+            let new = clip.skeletal.as_ref()?;
+            let empty = crate::skeleton::SkeletalChannels::default();
+            let before = if let Some(prior) = &old.skeletal {
+                if prior.binding_name != new.binding_name {
+                    return None;
+                }
+                prior.channels.as_ref()
+            } else {
+                if self
+                    .base
+                    .skeletal_motion_by_name(&new.binding_name)
+                    .is_some()
+                {
+                    return None;
+                }
+                &empty
+            };
+            let after = &new.channels;
+            if before.scalars != after.scalars
+                || before.attachments != after.attachments
+                || before.draw_order != after.draw_order
+                || before.sequences != after.sequences
+                || before.physics_resets != after.physics_resets
+                || before.warps != after.warps
+                || before.source_deforms != after.source_deforms
+            {
+                return None;
+            }
+            if let Err(status) = crate::skeleton::animation::validate_timelines(
+                std::iter::once(Ok(new.channels.as_ref())),
+                self.rig(),
+                |id| self.mesh(id),
+                |id| self.transform(id),
+            ) {
+                return Some(status);
+            }
+        } else if let Err(status) = self.check_bone_curves(old, clip, &mut old_ids, &mut new_ids)? {
             return Some(status);
         }
-        if std::ptr::eq(&*old.tracks, &*clip.tracks) && std::ptr::eq(&*old.events, &*clip.events) {
+        if !deforms_changed
+            && std::ptr::eq(&*old.tracks, &*clip.tracks)
+            && std::ptr::eq(&*old.events, &*clip.events)
+        {
             if old_ids != new_ids
                 && !self.valid_motion_id_changes(old_ids.into_iter(), new_ids.into_iter())
             {
