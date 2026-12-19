@@ -1,4 +1,19 @@
 use super::*;
+
+// Sequence frames require a replacement image. Only the base texture may be cleared.
+pub(crate) fn sequence_texture_ids(mesh: &Mesh) -> impl Iterator<Item = &str> {
+    mesh.sequence
+        .iter()
+        .flat_map(|sequence| sequence.frames.iter().map(|frame| frame.asset.as_str()))
+}
+
+pub(crate) fn texture_ids(mesh: &Mesh) -> impl Iterator<Item = &str> {
+    mesh.texture_asset_id
+        .resolved_id()
+        .into_iter()
+        .chain(sequence_texture_ids(mesh))
+}
+
 impl<'a> Model<'a> {
     pub(crate) fn bone_part(&self, id: &str) -> Option<&'a str> {
         self.content

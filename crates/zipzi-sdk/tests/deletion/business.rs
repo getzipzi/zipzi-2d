@@ -111,6 +111,76 @@ fn texture_requires_explicit_resolution_and_attachment_cleanup_keeps_users() {
     assert!(s.snapshot().document().asset(&id(2)).is_some());
 }
 #[test]
+fn repeated_sequence_images_share_one_relation_and_cannot_be_cleared() {
+    use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
+    let mut s = fixture();
+    s.edit("sequence", |e| {
+        crate::support::insert_image(
+            e,
+            crate::support::image_fixture(
+                &id(70),
+                "replacement",
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/asymmetric-2x2.png"),
+            )?,
+        )?;
+        e.edit_mesh_sequence(
+            &id(10),
+            MeshSequenceEdit {
+                frames: vec![
+                    MeshSequenceFrame::Image {
+                        asset: id(2),
+                        uvs: None,
+                        positions: None
+                    };
+                    2
+                ],
+                setup: Some(0),
+                redirects: vec![],
+            },
+        )
+    })
+    .unwrap();
+    let doc = s.snapshot().document();
+    assert_eq!(
+        doc.references_to(&id(2))
+            .iter()
+            .filter(|mesh| **mesh == id(10))
+            .count(),
+        1
+    );
+    let mut request = roots(vec![DeletionTarget::Texture(id(2))]);
+    request.texture_replacements.insert(id(2), None);
+    let (report, _) = analyze(&s, &request).unwrap();
+    assert_eq!(
+        report
+            .rewritten
+            .iter()
+            .filter(|r| r.owner.id == id(10) && r.field == DeletionField::Texture)
+            .count(),
+        1
+    );
+    let decision = report
+        .decisions
+        .iter()
+        .find(|d| d.object.id == id(2))
+        .unwrap();
+    assert_eq!(
+        decision.reason,
+        DeletionDecisionReason::TextureReplacementRequired
+    );
+    assert!(!decision.choices.contains(&DeletionChoice::ClearTexture));
+    request.texture_replacements.insert(id(2), Some(id(70)));
+    apply(&mut s, &request);
+    let doc = s.snapshot().document();
+    assert_eq!(doc.mesh(&id(10)).unwrap().texture_asset_id, id(70));
+    let frames = &doc.mesh_sequence(&id(10)).unwrap().frames;
+    assert_eq!(frames.len(), 2);
+    assert!(frames.iter().all(|frame| frame.asset == id(70)));
+    assert!(doc.references_to(&id(2)).is_empty());
+}
+
+#[test]
 fn deleting_motion_removes_registrations_but_keeps_other_business_assets() {
     let mut s = scene::tree();
     scene::animation(&mut s);

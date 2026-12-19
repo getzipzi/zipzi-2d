@@ -1,6 +1,7 @@
 //! Cross-domain patches are composed against the frozen typed removal set.
 //! None of these known references are converted to unresolved imported values.
 use super::*;
+use crate::model_validation::meshes::{sequence_texture_ids, texture_ids};
 
 impl Model<'_> {
     pub(crate) fn resolve_motion_registration_deletion(
@@ -99,8 +100,7 @@ impl Model<'_> {
             let replacement = request.texture_replacements.get(&texture.id);
             let required = relations.iter().any(|r| {
                 self.get_mesh(&r.owner.id)
-                    .and_then(|m| m.sequence.as_ref())
-                    .is_some_and(|s| s.frames.iter().any(|f| f.asset == texture.id))
+                    .is_some_and(|mesh| sequence_texture_ids(mesh).any(|id| id == texture.id))
             });
             let valid = replacement.is_some_and(|v| {
                 (!required || v.is_some())
@@ -410,16 +410,7 @@ impl Model<'_> {
             .meshes
             .shared_map()
             .values()
-            .filter(|mesh| {
-                mesh.texture_asset_id
-                    .resolved_id()
-                    .is_some_and(|id| deleted(DeletionKind::Texture, id))
-                    || mesh.sequence.as_ref().is_some_and(|s| {
-                        s.frames
-                            .iter()
-                            .any(|f| deleted(DeletionKind::Texture, &f.asset))
-                    })
-            })
+            .filter(|mesh| texture_ids(mesh).any(|id| deleted(DeletionKind::Texture, id)))
             .map(|mesh| mesh.id.clone())
             .collect();
         for id in texture_users {

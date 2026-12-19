@@ -1,6 +1,7 @@
 //! Business ownership and typed uses share the same frozen scene relation index.
 use super::*;
-use std::collections::HashSet;
+use crate::model_validation::meshes::texture_ids;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Default)]
 struct CurveScope<'a> {
@@ -77,17 +78,8 @@ impl IndexBuilder {
         for id in d.mesh_order() {
             self.checkpoint(control)?;
             let mesh = d.get_mesh(id).unwrap();
-            let assets: std::collections::BTreeSet<_> = mesh
-                .texture_asset_id
-                .resolved_id()
-                .into_iter()
-                .chain(
-                    mesh.sequence
-                        .iter()
-                        .flat_map(|s| s.frames.iter().map(|f| f.asset.as_str())),
-                )
-                .collect();
-            for asset in assets {
+            // A texture can supply the base and multiple frames of the same mesh.
+            for asset in texture_ids(mesh).collect::<BTreeSet<_>>() {
                 self.edge(
                     object(DeletionKind::Mesh, id),
                     DeletionField::Texture,
