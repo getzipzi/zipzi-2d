@@ -1,5 +1,6 @@
 # 计划索引
 
+- **[在父 Motion 中局部修正子函数输出的参数](motion-parameter-corrections.md)**（已验证求值，待评审）。保留共享子动作，在父级时间轴上为一次调用增加局部修正。[工程实测](motion-parameter-corrections.md#工程实测) · [实现顺序与验收](motion-parameter-corrections.md#实现顺序与验收)
 - **[Parameter 名称、关键点与相关参数过滤](parameter-key-markers.md)**（关联查询与图例已实施）。三处共用同一份选区关联结果。各类键统一用菱形，当前值沿用原来的圆形滑块。[约束示例](parameter-key-markers.md#名称关键点和过滤器用同一条规则) · [属性覆盖表](parameter-key-markers.md#属性覆盖表)
 - **编辑器跨文档对象复制与粘贴**（待评审，暂不实施）。讨论同一编辑器内的复制范围、依赖匹配和内存管理。当前保留单文档实现。[跨文档复制方案](editor-cross-document-clipboard.md)
 - **骨骼 AutoSmooth**（已停止推进）。保留自动切线、编辑规则和格式兼容性的原设计。[设计记录](bone-auto-smooth.md)
