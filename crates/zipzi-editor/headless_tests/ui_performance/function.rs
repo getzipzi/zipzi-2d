@@ -116,6 +116,12 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
         w.click("edit-function", cx);
         w.render_frame(cx);
         assert_eq!(w.find("edit-function").selected(), Some(true));
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("edit-setup").selected(), Some(true));
+        w.click(format!("function-tab-parameter/{X}"), cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("edit-function").selected(), Some(true));
         if animation_layout {
             let e = &h.view.read(cx).editor;
             assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);

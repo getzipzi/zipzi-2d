@@ -20,8 +20,32 @@ impl FunctionEditor {
     ) -> E {
         let pointer_target = self.target(cx);
         let release_target = pointer_target.clone();
+        // Setup has navigation controls but no editable timeline target.
+        let setup_context = |panel: &Self, cx: &App| {
+            let owner = panel.owner.upgrade()?;
+            let view = owner.read(cx);
+            let editor = &view.editor;
+            if view.modal || editor.edit_target() != zipzi_editor_core::EditTarget::Setup {
+                return None;
+            }
+            Some((
+                editor.timeline_binding(panel.id)?,
+                editor.workspace_revision(),
+                editor.editing_context_token()?,
+            ))
+        };
+        let setup = pointer_target
+            .is_none()
+            .then(|| setup_context(self, cx))
+            .flatten();
         frame
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if pointer_target.is_none() {
+                    if setup.is_none() || setup_context(this, cx) != setup {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if this.target(cx) != pointer_target {
                     cx.stop_propagation();
                     return;
@@ -40,7 +64,7 @@ impl FunctionEditor {
                             && a.clip == b.clip
                             && a.mode == b.mode
                     });
-                if !same {
+                if !same && (setup.is_none() || setup_context(this, cx) != setup) {
                     cx.stop_propagation();
                 }
             }))
