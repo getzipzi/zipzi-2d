@@ -312,13 +312,20 @@ fn motion(e: &Editor, model: &DocumentState, p: &TimelineProjection, time: f32) 
             paths.push(vec![start.clone(), node]);
         }
     }
-    if paths.is_empty() {
-        for ch in p.channels.iter().filter(|ch| ch.id.object().is_some()) {
-            paths.push(vec![
-                start.clone(),
-                Node::new(format!("{:?}", ch.id), &ch.name, "").inspect(ch.id.object().unwrap()),
-            ]);
+    // The unfiltered rows contain one channel row per keyed target. The
+    // channel catalog also includes every property available for authoring.
+    for row in p.rows.iter() {
+        let TimelineRowId::Channel(id) = &row.id else {
+            continue;
+        };
+        let Some(ch) = p.channel(id) else {
+            continue;
+        };
+        let mut end = Node::new(format!("{id:?}"), &ch.name, "");
+        if let Some(object) = id.object() {
+            end = end.inspect(object);
         }
+        paths.push(vec![start.clone(), end]);
     }
     paths
 }
@@ -648,5 +655,56 @@ impl FunctionEditor {
             root = root.child(line);
         }
         root.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Editor, K, TimelineProjection, motion};
+
+    #[test]
+    fn motion_connections_include_keyed_channels_alongside_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("joy.zipzi");
+        std::fs::write(
+            &path,
+            include_bytes!("../../../../../fixtures/function/controls/joy-v53.zipzi"),
+        )
+        .unwrap();
+        let mut editor = Editor::new().unwrap();
+        let task = editor
+            .prepare_load(zipzi_editor_core::LoadRequest::Open(path))
+            .unwrap()
+            .unwrap();
+        editor.finish_load(task.run()).unwrap();
+        let empty = editor
+            .create_timeline_motion(editor.active_id().unwrap())
+            .unwrap();
+        let doc = editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let paths = |clip| {
+            let projection = TimelineProjection::new(doc, clip).unwrap();
+            motion(&editor, &model, &projection, 0.)
+        };
+        assert!(paths(&empty).is_empty());
+        let blink = paths("54000000-0000-4000-8000-000000000003");
+        assert_eq!(blink.len(), 2);
+        assert!(blink.iter().all(|path| path.len() == 2));
+        let idle = paths("440fc326-bb8d-4cb9-a885-becc3f56bca9");
+        assert_eq!(idle.len(), 2);
+        assert!(idle.iter().all(|path| path[1].key == "blink"));
+        let happy = paths("30000000-0000-4000-8000-000000000099");
+        assert_eq!(happy.len(), 3);
+        assert_eq!(
+            happy.iter().filter(|path| path[1].key == "blink").count(),
+            2
+        );
+        assert!(happy.iter().any(|path| {
+            path.len() == 2
+                && path[1]
+                    .object
+                    .as_ref()
+                    .is_some_and(|o| o.kind == K::Parameter)
+        }));
     }
 }
