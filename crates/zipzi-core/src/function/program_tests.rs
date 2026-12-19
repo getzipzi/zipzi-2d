@@ -923,6 +923,13 @@ fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
         ]
     );
     assert!(locations("Performance").is_empty());
+    for id in p.graph().functions.keys() {
+        assert_eq!(p.location_count(id), p.locations(id).count(), "{id}");
+        assert_eq!(p.caller_count(id), p.call_sites(id).count(), "{id}");
+    }
+    assert_eq!(p.caller_count("Blink"), 3);
+    assert_eq!(p.location_count("Blink"), 4);
+    assert_eq!(p.location_count("missing"), 0);
 }
 
 mod value_inputs;

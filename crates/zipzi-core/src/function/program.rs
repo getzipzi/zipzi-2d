@@ -69,7 +69,7 @@ pub struct FunctionProgram {
     numeric: BTreeMap<String, Arc<FunctionDef>>,
     resolved: std::sync::OnceLock<FunctionGraph>,
     schedules: Arc<HashMap<String, Schedule>>,
-    callers: Arc<HashMap<String, usize>>,
+    uses: Arc<HashMap<String, FunctionUses>>,
     curves: Arc<HashMap<String, HashMap<u32, Arc<CompiledCurve>>>>,
     tables: Arc<HashMap<String, TableAxes>>,
     units: Arc<HashMap<String, Unit>>,
@@ -157,19 +157,19 @@ impl FunctionProgram {
     ) -> Result<Self, Status> {
         let LinkedGraph {
             schedules,
+            uses,
             units,
             controls,
             ..
         } = routes(&graph, ranges)?;
+        let uses = uses.into_iter().map(|(id, u)| (id.to_owned(), u)).collect();
         let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
-        let mut callers = HashMap::new();
         for def in graph.functions.values() {
             let FunctionDef::Composite(c) = def else {
                 continue;
             };
             for call in &c.calls {
-                *callers.entry(call.function_id.clone()).or_default() += 1;
                 if let FunctionDef::Curve(curve) = &graph.functions[&call.function_id] {
                     let (fps, _) = timing(c, call, curve);
                     curves
@@ -214,7 +214,7 @@ impl FunctionProgram {
             graph,
             controls: Arc::new(controls),
             schedules: Arc::new(schedules),
-            callers: Arc::new(callers),
+            uses: Arc::new(uses),
             numeric: Default::default(),
             resolved: Default::default(),
             curves: Arc::new(curves),
@@ -266,7 +266,13 @@ impl FunctionProgram {
     }
 
     pub fn caller_count(&self, id: &str) -> usize {
-        self.callers.get(id).copied().unwrap_or_default()
+        self.uses.get(id).map_or(0, |u| u.callers)
+    }
+
+    /// Count instance paths including roots, saturating at usize::MAX.
+    /// Direct calls in uninstantiated definitions only affect caller_count.
+    pub fn location_count(&self, id: &str) -> usize {
+        self.uses.get(id).map_or(0, |u| u.locations)
     }
 
     /// An ordered pose call cannot start an animation or another solver, even
@@ -387,7 +393,7 @@ impl FunctionProgram {
             numeric,
             resolved: Default::default(),
             schedules: self.schedules.clone(),
-            callers: self.callers.clone(),
+            uses: self.uses.clone(),
             curves,
             tables: self.tables.clone(),
             units: self.units.clone(),

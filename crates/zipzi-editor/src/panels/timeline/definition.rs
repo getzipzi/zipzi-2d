@@ -148,6 +148,7 @@ impl FunctionEditor {
                 return;
             }
         };
+        let location_count = program.location_count(&view.definition);
         for edge in &body.calls {
             let Some(def) = program.definition(&edge.function_id) else {
                 continue;
@@ -266,7 +267,7 @@ impl FunctionEditor {
                     at.axis().name,
                     at.at,
                     t!("timeline.call_uses"),
-                    program.locations(&view.definition).count()
+                    location_count
                 );
                 row = row.child(
                     value_button(
