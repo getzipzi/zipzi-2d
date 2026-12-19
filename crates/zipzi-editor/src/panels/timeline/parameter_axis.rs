@@ -1,5 +1,6 @@
 //! Modeling uses the same Timeline dock and the parameter panel's preview owner.
 //! Only the horizontal domain and key writer differ from a motion timeline.
+mod grid_actions;
 use super::*;
 use crate::panels::parameters::track::source_key_marker;
 use crate::ui::keyframe_mark::KeyframeMark;
@@ -327,7 +328,16 @@ impl FunctionEditor {
         };
         for group in view.groups.iter() {
             if self.parameter_group(channels, group, &model, &at, view, cx) {
-                self.parameter_grids(channels, document, view, &group.grids, &locked, &shared, cx);
+                self.parameter_grids(
+                    channels,
+                    &model,
+                    &at,
+                    view,
+                    &group.grids,
+                    &locked,
+                    &shared,
+                    cx,
+                );
             }
         }
         self.shared_rows(channels, document, view, cx);
@@ -337,13 +347,15 @@ impl FunctionEditor {
     fn parameter_grids(
         &self,
         channels: &mut Channels,
-        document: DocumentId,
+        model: &zipzi_core::state::DocumentState,
+        at: &calls::Address,
         view: &Arc<ParameterTimeline>,
         indices: &[usize],
         locked: impl Fn(usize) -> bool,
         shared: impl Fn(usize) -> bool,
         cx: &mut Context<Self>,
     ) {
+        let document = at.document;
         let range = self.view.time_range;
         let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
         let cursor = view.cursor;
@@ -396,188 +408,11 @@ impl FunctionEditor {
                                 .update(cx, |this, cx| this.insert_cell(Some((source, n)), w, cx));
                         }
                     });
-                let choice = (|| {
-                    use super::calls::{Address, Field, confirm};
-                    use zipzi_core::function::{
-                        FunctionEdit as E, StepTarget as T, StepValue as V,
-                    };
-                    if row.kind != zipzi_editor_core::ParameterGridKind::Steps {
-                        return None;
-                    }
-                    let host = self.owner.upgrade()?;
-                    let editor = &host.read(cx).editor;
-                    let model = editor.document()?.skeletal_document();
-                    let (edit, active) = row.step_edit(&model, cursor)?;
-                    let E::SetStep {
-                        property, value, ..
-                    } = &edit
-                    else {
-                        return None;
-                    };
-                    let address = Address {
-                        parameter_source: Some(source),
-                        target: editor.inspection_context_token()?,
-                        document,
-                        view: view.context.clone().into(),
-                        at: cursor,
-                        revision: model.content_id(),
-                    };
-                    let owner = self.owner.clone();
-                    let label = row.label.clone();
-                    let button =
-                        Button::new(SharedString::from(format!("step-value-{}", row.binding)))
-                            .xsmall()
-                            .ghost()
-                            .disabled(view.linked_preview || row_locked);
-                    let display = |v: String| if active { v } else { "—".into() };
-                    let button = match (property, value) {
-                        (T::Attachment { slot }, V::Attachment { placeholder_id }) => {
-                            let slot = model.slot(slot)?;
-                            let name = slot
-                                .placeholders
-                                .iter()
-                                .find(|p| Some(&p.id) == placeholder_id.as_ref())
-                                .map(|p| p.name.clone())
-                                .unwrap_or_else(|| "∅".into());
-                            let choices = std::iter::once((None, "∅".to_string()))
-                                .chain(
-                                    slot.placeholders
-                                        .iter()
-                                        .map(|p| (Some(p.id.clone()), p.name.clone())),
-                                )
-                                .collect::<Vec<_>>();
-                            button
-                                .label(display(name))
-                                .max_w(compact::rem(96.))
-                                .overflow_hidden()
-                                .dropdown_menu(move |menu, _, _| {
-                                    let mut menu = compact::menu(menu).scrollable(true);
-                                    for (id, name) in &choices {
-                                        let (owner, address, name) =
-                                            (owner.clone(), address.clone(), name.clone());
-                                        let mut next = edit.clone();
-                                        if let E::SetStep { value, .. } = &mut next {
-                                            *value = V::Attachment {
-                                                placeholder_id: id.clone(),
-                                            };
-                                        }
-                                        let key = SharedString::from(format!(
-                                            "step-attachment-{}",
-                                            id.as_deref().unwrap_or("hide")
-                                        ));
-                                        menu = menu.item(
-                                            PopupMenuItem::element(move |_, _| {
-                                                div()
-                                                    .id(key.clone())
-                                                    .test_support()
-                                                    .child(name.clone())
-                                            })
-                                            .on_click(move |_, w, cx| {
-                                                let next = next.clone();
-                                                confirm(
-                                                    owner.clone(),
-                                                    address.clone(),
-                                                    String::new(),
-                                                    String::new(),
-                                                    Field::Immediate,
-                                                    move |_| Ok(next.clone()),
-                                                    w,
-                                                    cx,
-                                                );
-                                            }),
-                                        );
-                                    }
-                                    menu
-                                })
-                                .into_any_element()
-                        }
-                        (_, V::Order { .. } | V::Sequence { .. }) => {
-                            let (text, is_frame) = match value {
-                                V::Order { value } => (value.to_string(), false),
-                                V::Sequence { frame } => (frame.to_string(), true),
-                                _ => unreachable!(),
-                            };
-                            button
-                                .label(display(if is_frame {
-                                    format!("#{text}")
-                                } else {
-                                    text.clone()
-                                }))
-                                .on_click(move |_, w, cx| {
-                                    let edit = edit.clone();
-                                    confirm(
-                                        owner.clone(),
-                                        address.clone(),
-                                        label.clone(),
-                                        String::new(),
-                                        Field::Name(text.clone()),
-                                        move |s| {
-                                            let mut edit = edit.clone();
-                                            if let E::SetStep { value, .. } = &mut edit {
-                                                *value = if is_frame {
-                                                    V::Sequence {
-                                                        frame: s.trim().parse()?,
-                                                    }
-                                                } else {
-                                                    V::Order {
-                                                        value: s.trim().parse()?,
-                                                    }
-                                                };
-                                            }
-                                            Ok(edit)
-                                        },
-                                        w,
-                                        cx,
-                                    );
-                                })
-                                .into_any_element()
-                        }
-                        _ => return None,
-                    };
-                    Some(button)
-                })();
-                let scalar = (|| {
-                    use super::calls::{Address, Field, confirm};
-                    let host = self.owner.upgrade()?;
-                    let editor = &host.read(cx).editor;
-                    let model = editor.document()?.skeletal_document();
-                    let scalar = view.stored_scalar(&model, n)?;
-                    let value = scalar.value;
-                    let address = Address {
-                        parameter_source: Some(source),
-                        target: editor.inspection_context_token()?,
-                        document,
-                        view: view.context.clone().into(),
-                        at: view.cursor,
-                        revision: model.content_id(),
-                    };
-                    let owner = self.owner.clone();
-                    let label = row.label.clone();
-                    Some(
-                        Button::new(SharedString::from(format!("joint-cell-{}", row.binding)))
-                            .ghost()
-                            .xsmall()
-                            .label(if scalar.is_absolute() {
-                                format!("{value:.3}")
-                            } else {
-                                format!("{value:+.3}")
-                            })
-                            .disabled(row_locked || row.extracted || view.linked_preview)
-                            .on_click(move |_, w, cx| {
-                                let scalar = scalar.clone();
-                                confirm(
-                                    owner.clone(),
-                                    address.clone(),
-                                    label.clone(),
-                                    t!("timeline.joint_sampling").into_owned(),
-                                    Field::Number(value, -f32::MAX, f32::MAX),
-                                    move |s| Ok(scalar.edit(s.parse()?)),
-                                    w,
-                                    cx,
-                                )
-                            }),
-                    )
-                })();
+                let disabled = row_locked || view.linked_preview;
+                let choice = self.step_button(row, model, at, disabled);
+                let scalar = view
+                    .stored_scalar(model, n)
+                    .map(|scalar| self.scalar_button(row, scalar, at, disabled || row.extracted));
                 let rejoin = matches!(row.kind, zipzi_editor_core::ParameterGridKind::Column(_))
                     .then(|| {
                         let compatible = row.can_rejoin;
@@ -592,33 +427,19 @@ impl FunctionEditor {
                             } else {
                                 t!("timeline.incompatible_layout")
                             })
-                            .disabled(
-                                !compatible || row_locked || row.extracted || view.linked_preview,
-                            )
+                            .disabled(!compatible || disabled || row.extracted)
                             .on_click(move |_, w, cx| {
                                 let _ = owner.update(cx, |o, cx| {
-                                    if o.editor.active_id() != Some(document)
-                                        || !o.prepare_property_inputs(document, w, cx)
-                                    {
-                                        return;
-                                    }
-                                    let Some(doc) = o.editor.document() else {
+                                    let edit = zipzi_core::function::FunctionEdit::RejoinColumn {
+                                        application: application.clone(),
+                                    };
+                                    let Some(plan) =
+                                        o.plan_grid_edit(document, source, edit, w, cx)
+                                    else {
                                         return;
                                     };
-                                    if doc
-                                        .parameter_timeline()
-                                        .is_none_or(|v| v.source() != source)
-                                    {
-                                        return;
-                                    }
-                                    let plan = doc.plan_function(
-                                        zipzi_core::function::FunctionEdit::RejoinColumn {
-                                            application: application.clone(),
-                                        },
-                                    );
-                                    let result = plan
-                                        .and_then(|p| o.editor.execute_function(document, &p))
-                                        .map(|_| ());
+                                    let result =
+                                        o.editor.execute_function(document, &plan).map(|_| ());
                                     o.complete_edit(result, cx);
                                 });
                             })
@@ -633,25 +454,10 @@ impl FunctionEditor {
                         .xsmall()
                         .icon(IconName::X)
                         .tooltip(t!("timeline.disconnect_application"))
-                        .disabled(row_locked || view.linked_preview)
+                        .disabled(disabled)
                         .on_click(move |_, w, cx| {
                             let Ok(Some(plan)) = owner.update(cx, |o, cx| {
-                                if o.editor.active_id() != Some(document)
-                                    || !o.prepare_property_inputs(document, w, cx)
-                                {
-                                    return None;
-                                }
-                                let doc = o.editor.document()?;
-                                if doc.parameter_timeline()?.source() != source {
-                                    return None;
-                                }
-                                match doc.plan_function(edit.clone()) {
-                                    Ok(plan) => Some(plan),
-                                    Err(e) => {
-                                        o.complete_edit(Err(e), cx);
-                                        None
-                                    }
-                                }
+                                o.plan_grid_edit(document, source, edit.clone(), w, cx)
                             }) else {
                                 return;
                             };
