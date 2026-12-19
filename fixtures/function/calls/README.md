@@ -36,7 +36,7 @@ Lid 变为 24°，三个闭眼位置不变。
 `function_bindings` 16 项、`function_native` 51 项、`native_compatibility` 27 项、
 EditorCore 的 `function_timeline` 38 项、Editor 的 `ui_performance::function` 58 项通过。
 
-两项严格断言在切换前已失败。以下记录当时的观测值，根因与修复见[播放基线复核](../../../docs/plans/function-property-system.md#实施记录)。
+两项严格断言在切换前已失败。以下记录当时的观测值，根因与修复见[播放基线复核](../../../docs/archive/plans/function-property-system.md#实施记录)。
 
 - `recorded_function_trajectories_and_two_reopens` 的 `hair sample 2` 是第 3 个样本，ParamX 实测 0.01666666753590107，原期望 0.01666666567325592。
 - `spring_call_state_is_per_session_and_resets_once_before_integration` 在第 32 步读到重置后的求解步数 `state.steps` 为 2，原期望 1。重置键实际在第 31 步触发一次。

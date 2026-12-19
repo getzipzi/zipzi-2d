@@ -1,6 +1,6 @@
 # Parameter 与 Motion 的属性行和独立打键
 
-阶段 0–5 已实施 · 设计基线的现状按 `codex/function` 的 `8a02ccf2c` 及工作区中的面板改动核对。本文的示意图、实施顺序和验收条件描述目标行为。已交付的入口见 [Editor workflows](../../crates/zipzi-editor/WORKFLOWS.md)。
+阶段 0–5 已实施 · 设计基线的现状按 `codex/function` 的 `8a02ccf2c` 及工作区中的面板改动核对。本文的示意图、实施顺序和验收条件描述目标行为。已交付的入口见 [Editor workflows](../../../crates/zipzi-editor/WORKFLOWS.md)。
 
 **Parameter 和 Motion 都按「对象 → 属性」组织。作者选择属性，沿当前横轴独立打键。** Motion 的横轴是动作时间，Parameter 的横轴是选中的参数值。Function 已经能存储和求值独立曲线。两页共享属性选择器。参数页把独立属性、整组采样和共享表呈现在同一条输入轴上，每一类沿用自己的写入规则。
 
@@ -20,30 +20,30 @@
 下文的属性对照以设计基线为准。已交付的变化按阶段记录在这里。
 
 - **阶段 0**（`5fd21776d`）完成能力、场景、测试与样例改名。保留工程 v53，未引入中间格式。原生往返、历史导入、Local 和 Connected 均已覆盖。原有发梢轨迹严格对比在 Apple Silicon 的第 3 个样本有浮点差异，已用改名前的代码与样例复现，未重录或放宽断言。
-- **阶段 1**（`1692e416d`）在同一条参数轴上显示可直接寻址的参数联动、骨骼旋转、约束输入曲线及 Mesh 形态表。两页共用搜索添加区域。已有映射保留独立的来源与编辑路径。用 [Editor Core 混选测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs) 和 [真实 UI 场景](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 验证行选区、过滤、标签切换、重复 K 和一次撤销。曲线插入复用[区间拆分](../../crates/zipzi-core/src/curve/editing.rs)，自动平滑会改变原曲线时拒绝写入。二维盘按绑定匹配，移除水平轴采样前显示每行的格数变化。
+- **阶段 1**（`1692e416d`）在同一条参数轴上显示可直接寻址的参数联动、骨骼旋转、约束输入曲线及 Mesh 形态表。两页共用搜索添加区域。已有映射保留独立的来源与编辑路径。用 [Editor Core 混选测试](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs) 和 [真实 UI 场景](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 验证行选区、过滤、标签切换、重复 K 和一次撤销。曲线插入复用[区间拆分](../../../crates/zipzi-core/src/curve/editing.rs)，自动平滑会改变原曲线时拒绝写入。二维盘按绑定匹配，移除水平轴采样前显示每行的格数变化。
 
-- **阶段 2**（`ca1449933`）[普通形态行](../../crates/zipzi-editor-core/src/timeline/function_view.rs)覆盖 Mesh、Warp、Rotation Deformer、Bone 和 Part。通过[采样预览](../../crates/zipzi-editor/src/panels/timeline/sampling.rs)逐对象勾选，检查新建绑定、加轴、补点或降维的格数，确认时发布同一份[草稿](../../crates/zipzi-editor-core/src/authoring/sampling.rs)。保留当前切片要求每个目标都已有该样本，重采样则按各表范围截取当前值。最后一个采样只能走降维。绑定管理保留空绑定、未配置轴、改值和删除整个绑定，已配置轴及其样本可直接跳到参数页。
+- **阶段 2**（`ca1449933`）[普通形态行](../../../crates/zipzi-editor-core/src/timeline/function_view.rs)覆盖 Mesh、Warp、Rotation Deformer、Bone 和 Part。通过[采样预览](../../../crates/zipzi-editor/src/panels/timeline/sampling.rs)逐对象勾选，检查新建绑定、加轴、补点或降维的格数，确认时发布同一份[草稿](../../../crates/zipzi-editor-core/src/authoring/sampling.rs)。保留当前切片要求每个目标都已有该样本，重采样则按各表范围截取当前值。最后一个采样只能走降维。绑定管理保留空绑定、未配置轴、改值和删除整个绑定，已配置轴及其样本可直接跳到参数页。
 
-- **阶段 3**（`69db497e6`）按骨骼、通道和应用 ID 独立解析七个局部分量。X/Y 使用距离，旋转及剪切使用角度，缩放使用倍率。满权重时倍率直接乘基础值，部分权重从 1 混合，基础缩放为零时保持零。新增六个分量禁止重复创建直接来源，旋转仍支持有序覆盖。属性连接、采样、权重、断开和追踪使用同一通道。标量表按输出单位检查值域。Runtime 与 Python 统一为 `function_bone_channels` 和 `drive_bone`。v53 的权重字段为 `bone_weight`，已同步 Turn 和 LookAt 样例及校验和。[七通道编辑测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖普通姿势表并存与重开，[SDK 测试](../../crates/zipzi-sdk/tests/function_properties.rs)验证共享来源、零缩放、权重和实测轨迹。
+- **阶段 3**（`69db497e6`）按骨骼、通道和应用 ID 独立解析七个局部分量。X/Y 使用距离，旋转及剪切使用角度，缩放使用倍率。满权重时倍率直接乘基础值，部分权重从 1 混合，基础缩放为零时保持零。新增六个分量禁止重复创建直接来源，旋转仍支持有序覆盖。属性连接、采样、权重、断开和追踪使用同一通道。标量表按输出单位检查值域。Runtime 与 Python 统一为 `function_bone_channels` 和 `drive_bone`。v53 的权重字段为 `bone_weight`，已同步 Turn 和 LookAt 样例及校验和。[七通道编辑测试](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖普通姿势表并存与重开，[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)验证共享来源、零缩放、权重和实测轨迹。
 
-- **阶段 4**（`a534818f5`）为 Mesh 增加本地外观差值和独立形变。Parameter、Motion 共用七个外观分量。普通形态后依次合成角色、动作差值，再应用 BlendShape 和继承外观。[Face 验收](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖独立外观、联合采样、按顶点 ID 存储的形变、编辑预览和正式播放。独立形变的[网格转换](../../crates/zipzi-core/src/function/deform.rs)沿用普通表的切片方案。[视口拖动](../../crates/zipzi-editor-core/src/control_edit.rs)写入所选的 Deform 格点，断开后保留普通表。Python 提供 `drive_mesh_appearance`、`deform` 和 Motion 的 `mesh_appearance`，能力名为 `mesh_property_keys`。
+- **阶段 4**（`a534818f5`）为 Mesh 增加本地外观差值和独立形变。Parameter、Motion 共用七个外观分量。普通形态后依次合成角色、动作差值，再应用 BlendShape 和继承外观。[Face 验收](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)覆盖独立外观、联合采样、按顶点 ID 存储的形变、编辑预览和正式播放。独立形变的[网格转换](../../../crates/zipzi-core/src/function/deform.rs)沿用普通表的切片方案。[视口拖动](../../../crates/zipzi-editor-core/src/control_edit.rs)写入所选的 Deform 格点，断开后保留普通表。Python 提供 `drive_mesh_appearance`、`deform` 和 Motion 的 `mesh_appearance`，能力名为 `mesh_property_keys`。
 
-- **阶段 5a**（`5cd540b20`）两页共用 [约束可用通道](../../crates/zipzi-contract/src/skeleton/constraints.rs)，根据 IK 链长、变换映射、路径单位和 Slider 时钟筛选。IK 开关用 0/1 阶跃键，骨架物理输入在实际子步追踪。Slot 明色 RGBA 与可用的暗色 RGB 可按分量添加，保留 Motion 颜色选择器的成组提交。播放时按分量应用动作权重，再执行有序 Slider。[SDK 验收](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)覆盖同一 Slot 多通道、首键前后、回拖和重开。Python 提供 `drive_slot_color` 与 `slot_color`。
+- **阶段 5a**（`5cd540b20`）两页共用 [约束可用通道](../../../crates/zipzi-contract/src/skeleton/constraints.rs)，根据 IK 链长、变换映射、路径单位和 Slider 时钟筛选。IK 开关用 0/1 阶跃键，骨架物理输入在实际子步追踪。Slot 明色 RGBA 与可用的暗色 RGB 可按分量添加，保留 Motion 颜色选择器的成组提交。播放时按分量应用动作权重，再执行有序 Slider。[SDK 验收](../../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)覆盖同一 Slot 多通道、首键前后、回拖和重开。Python 提供 `drive_slot_color` 与 `slot_color`。
 
-- **阶段 5b**（`22dabdfae`）在参数坐标上直接选择附件、序列帧、Slot 或独立 Mesh 的整数绘制优先级。首键前未激活，∅ 是明确隐藏，序列索引从零开始。按 K 保留当前选项，删除末键需要确认断开。参数键和映射输出共用目标冲突检查。Motion 的排序仍是一条共享记录，改写同一时间的一个成员保留键 ID 和其他成员，新时间的排序继承上一条记录。参数和时间来源分别记录坐标、秒数及其实际命中的键。见[跨入口验收](../../crates/zipzi-sdk/tests/frame_animation.rs)和[编辑测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。Python 能力为 `parameter_steps`。事件、循环和物理重置继续使用动作时钟。
+- **阶段 5b**（`22dabdfae`）在参数坐标上直接选择附件、序列帧、Slot 或独立 Mesh 的整数绘制优先级。首键前未激活，∅ 是明确隐藏，序列索引从零开始。按 K 保留当前选项，删除末键需要确认断开。参数键和映射输出共用目标冲突检查。Motion 的排序仍是一条共享记录，改写同一时间的一个成员保留键 ID 和其他成员，新时间的排序继承上一条记录。参数和时间来源分别记录坐标、秒数及其实际命中的键。见[跨入口验收](../../../crates/zipzi-sdk/tests/frame_animation.rs)和[编辑测试](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。Python 能力为 `parameter_steps`。事件、循环和物理重置继续使用动作时钟。
 
-- **阶段 5c** 在参数页接入 [Glue 强度、Offscreen 映射、BlendShape 共享表与约束权重](../../crates/zipzi-editor-core/src/timeline/shared.rs)。Glue 强度可单独打键，保留顶点对和权重。相同外观槽之间插入 Part 采样仍引用原槽，两端均为中性时维持中性。点击槽号重新映射，点击不透明度修改所有引用该槽的格点，先创建独立槽可只改当前格点。共享表和权重使用[自己的预览与确认](../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)，普通 K 不改这两类表。变更基准点时若约束使原结果无法保留，整次操作拒绝写入。[共享编辑测试](../../crates/zipzi-editor-core/src/property/glue.rs)和[外观槽测试](../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)覆盖取消、过期、撤销及保存重开。
+- **阶段 5c** 在参数页接入 [Glue 强度、Offscreen 映射、BlendShape 共享表与约束权重](../../../crates/zipzi-editor-core/src/timeline/shared.rs)。Glue 强度可单独打键，保留顶点对和权重。相同外观槽之间插入 Part 采样仍引用原槽，两端均为中性时维持中性。点击槽号重新映射，点击不透明度修改所有引用该槽的格点，先创建独立槽可只改当前格点。共享表和权重使用[自己的预览与确认](../../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)，普通 K 不改这两类表。变更基准点时若约束使原结果无法保留，整次操作拒绝写入。[共享编辑测试](../../../crates/zipzi-editor-core/src/property/glue.rs)和[外观槽测试](../../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)覆盖取消、过期、撤销及保存重开。
 
 ### 补键与断开的边界
 
 - 离散键、Deform 和联合外观表按精确坐标识别键，普通形态仍按参数精度吸附。一次调用的输出被多个属性、权重或调用参数使用时，参数页标出共享源，禁止就地改表。断开最后一个使用者时清理不再被引用的本地调用，保留可复用的定义。
-- 在 Deform 的已有采样范围外按 K，新切片写零偏移，旧端点和新键之间按表的规则插值。给已有 Deform 添加一维时，在新轴的两端和游标处复制原表，重合的采样只保留一份。见 [Face 回归测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。
-- 在另一条参数轴上添加已有的骨骼旋转时，先提示覆盖范围并允许输入相对基础姿势的角度。确认后创建新来源，取消不写入。见[旋转覆盖交互测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)。
+- 在 Deform 的已有采样范围外按 K，新切片写零偏移，旧端点和新键之间按表的规则插值。给已有 Deform 添加一维时，在新轴的两端和游标处复制原表，重合的采样只保留一份。见 [Face 回归测试](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)。
+- 在另一条参数轴上添加已有的骨骼旋转时，先提示覆盖范围并允许输入相对基础姿势的角度。确认后创建新来源，取消不写入。见[旋转覆盖交互测试](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)。
 
 ### 保留的边界
 
-- [动作轨道](../../crates/zipzi-animation/src/motion_tracks.rs)负责模型透明度、EyeBlink 和 LipSync。全局透明度留在播放快照，效果组按既有顺序作用于成员。参数页可驱动真实成员参数。无播放器时的全局输出和效果组重复作用规则尚未定义，暂不提供同名组轨。
-- [Pose](../../crates/zipzi-animation/src/pose.rs)先解析 Part 对应的真实参数。存在时可直接为它打键。虚拟通道需要播放宿主处理淡化和缺少 Pose 的情况，参数页保留普通 Part 绘制顺序与 Offscreen 映射。
+- [动作轨道](../../../crates/zipzi-animation/src/motion_tracks.rs)负责模型透明度、EyeBlink 和 LipSync。全局透明度留在播放快照，效果组按既有顺序作用于成员。参数页可驱动真实成员参数。无播放器时的全局输出和效果组重复作用规则尚未定义，暂不提供同名组轨。
+- [Pose](../../../crates/zipzi-animation/src/pose.rs)先解析 Part 对应的真实参数。存在时可直接为它打键。虚拟通道需要播放宿主处理淡化和缺少 Pose 的情况，参数页保留普通 Part 绘制顺序与 Offscreen 映射。
 - Source Deform 保留导入的附件身份及运动轨道。无可逆映射时不能把 Mesh 的局部位移回写成源附件变形。事件和 Physics Reset 仅随时间推进触发。
 
 ## 操作示例
@@ -92,7 +92,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | 骨骼 Physics · Inertia、Strength、Damping、Mass、Gravity | 可添加对应轨 | 无对应的直接约束输入 | 扩展输入校验和子步采样。Mass 必须为正，Damping 不得为负。与角色物理组的配置分开 |
 | 有序骨架 Function | 本身不生成一组通用约束轨 | 在指定求解位置读取局部姿势和可见参数，属于专用调用 | 查看实际读写和顺序，进入调用源。不能把求解中的姿势当作求解前的普通骨骼键 |
 
-核对入口包括 [Motion 标量候选](../../crates/zipzi-editor-core/src/timeline/projection/skeletal.rs)、[七个骨骼通道及合成](../../crates/zipzi-contract/src/skeleton/animation.rs)、[各约束实际开放的通道](../../crates/zipzi-contract/src/skeleton/constraints.rs)、[Character 可连接的约束输入](../../crates/zipzi-core/src/function.rs)和[骨骼应用求值](../../crates/zipzi-core/src/evaluation/bones.rs)。约束应按「约束种类 + 通道 + 当前配置」查询。例如同为 Mix，IK 已有入口，Path 的 MixRotate 仍需接入。
+核对入口包括 [Motion 标量候选](../../../crates/zipzi-editor-core/src/timeline/projection/skeletal.rs)、[七个骨骼通道及合成](../../../crates/zipzi-contract/src/skeleton/animation.rs)、[各约束实际开放的通道](../../../crates/zipzi-contract/src/skeleton/constraints.rs)、[Character 可连接的约束输入](../../../crates/zipzi-core/src/function.rs)和[骨骼应用求值](../../../crates/zipzi-core/src/evaluation/bones.rs)。约束应按「约束种类 + 通道 + 当前配置」查询。例如同为 Mix，IK 已有入口，Path 的 MixRotate 仍需接入。
 
 ### 外观、形变与排序
 
@@ -113,7 +113,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | Offscreen · 外观 | 无直接轨 | 普通外观由 Part 格点映射到外观槽，可共享或为中性。另有独立增量目标 | 显示所属 Part、槽和共享范围。映射编辑与独立外观应用分开 |
 | BlendShape · 增量及约束权重 | 可打驱动参数的时间键 | 已有共享采样表、基准点、约束及各目标的增量，检查器能显示关系 | 用专用行显示表与使用者。增删遵循共享表规则，不能由普通形态命令代写 |
 
-四种常被混淆的透明度分别作用于全局结果、部件的 Pose 输入、Slot 颜色和 Mesh 本地外观。在一只眼睛上改透明度，不应给眼睛所在的整个 Slot 或 Part 建键。可对照 [Motion 写入](../../crates/zipzi-animation/src/motion_tracks.rs)、[Mesh 形态与 Offscreen 映射](../../crates/zipzi-contract/src/model/offscreens_scene_bindings.rs)、[场景形态](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[增量类型](../../crates/zipzi-contract/src/model/blendshapes.rs)、[Glue 求值](../../crates/zipzi-core/src/evaluation/glue_controls.rs)和[排序键及变形键](../../crates/zipzi-contract/src/skeleton/animation.rs)。
+四种常被混淆的透明度分别作用于全局结果、部件的 Pose 输入、Slot 颜色和 Mesh 本地外观。在一只眼睛上改透明度，不应给眼睛所在的整个 Slot 或 Part 建键。可对照 [Motion 写入](../../../crates/zipzi-animation/src/motion_tracks.rs)、[Mesh 形态与 Offscreen 映射](../../../crates/zipzi-contract/src/model/offscreens_scene_bindings.rs)、[场景形态](../../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[增量类型](../../../crates/zipzi-contract/src/model/blendshapes.rs)、[Glue 求值](../../../crates/zipzi-core/src/evaluation/glue_controls.rs)和[排序键及变形键](../../../crates/zipzi-contract/src/skeleton/animation.rs)。
 
 ### 离散属性、调用和时间行为
 
@@ -127,7 +127,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | FPS、帧吸附、Frame Step、循环播放 | 动作时间和区间设置 | 参数有范围、精度、循环取值和固定维度 | 参数使用本域坐标。时间映射的纵轴可显示秒或源帧，横轴不套用 FPS |
 | 未解析目标、未知模型通道、受保护的导入轨 | 可保留记录并显示诊断，部分操作受限 | 不自动产生可写属性 | 保留来源和原因，禁止通过新入口绕过导入保护 |
 
-可对照 [Motion 轨道投影](../../crates/zipzi-editor-core/src/timeline/projection.rs)、[专用写入命令](../../crates/zipzi-editor-core/src/timeline/editing.rs)、[参数映射的候选及反解](../../crates/zipzi-editor-core/src/timeline/remap.rs)和[帧动画的输出合并规则](function-frame-animation.md)。自动眨眼配置、表达式、角色物理组和有序求解仍按各自的宿主编辑。能够影响某属性只意味着可以查到这条路径。
+可对照 [Motion 轨道投影](../../../crates/zipzi-editor-core/src/timeline/projection.rs)、[专用写入命令](../../../crates/zipzi-editor-core/src/timeline/editing.rs)、[参数映射的候选及反解](../../../crates/zipzi-editor-core/src/timeline/remap.rs)和[帧动画的输出合并规则](function-frame-animation.md)。自动眨眼配置、表达式、角色物理组和有序求解仍按各自的宿主编辑。能够影响某属性只意味着可以查到这条路径。
 
 ## 底层能力与缺口
 
@@ -141,7 +141,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | 能表示或求值，缺少直接创作路径 | Bone X、Y、缩放、剪切，动作映射得到的骨骼属性 | 补属性地址、建键和解除命令、单位校验及来源追踪，验证原有输出能否直接复用 |
 | 缺独立目标，或缺对应的键数据 | Mesh 本地透明度、独立参数形变、直接按参数选择附件 | 扩展契约、文档校验、求值和保存重开，随后接入 SDK 和 UI。每种值单独验收 |
 
-[Function 定义](../../crates/zipzi-contract/src/function.rs)已将轴、调用、输出和应用分开。[编辑命令](../../crates/zipzi-contract/src/function/edit.rs)的 `ScalarKey` 可沿参数轴创建或更新一条标量曲线，`ArgumentKey` 改调用实参，`RotationKey` 在单输入定义里编辑独立旋转，`SetProperty` 将兼容来源接到属性。给 Character 新建本地曲线之后，还需要显式应用输出，才能改变画面。
+[Function 定义](../../../crates/zipzi-contract/src/function.rs)已将轴、调用、输出和应用分开。[编辑命令](../../../crates/zipzi-contract/src/function/edit.rs)的 `ScalarKey` 可沿参数轴创建或更新一条标量曲线，`ArgumentKey` 改调用实参，`RotationKey` 在单输入定义里编辑独立旋转，`SetProperty` 将兼容来源接到属性。给 Character 新建本地曲线之后，还需要显式应用输出，才能改变画面。
 
 例如同在 Angle X 页，下面三行的键分属不同位置。
 
@@ -151,15 +151,15 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | Blink · 采样时间 | Angle X → 本地秒数曲线 → Blink 的 time 输入 | 本次调用的一个映射键。Blink 的源轨保持不变 |
 | Eye · 普通形态 | Angle X 和固定的 Angle Y → MeshGrid → Eye | 整个格点。缺轴样本时先扩展对应切片 |
 
-[双骨骼测试](../../crates/zipzi-sdk/tests/function_timeline.rs#L303)在同一参数驱动的函数里给两根骨骼分别设 −30、0、30 和 −30、10 两套旋转键。把后一条曲线的 10 移到 20，保存重开，前一条定义保持不变。它验证了独立曲线和持久化能力，尚未覆盖同一骨骼的不同分量。后者是本方案的第一项新增验收。
+[双骨骼测试](../../../crates/zipzi-sdk/tests/function_timeline.rs#L303)在同一参数驱动的函数里给两根骨骼分别设 −30、0、30 和 −30、10 两套旋转键。把后一条曲线的 10 移到 20，保存重开，前一条定义保持不变。它验证了独立曲线和持久化能力，尚未覆盖同一骨骼的不同分量。后者是本方案的第一项新增验收。
 
 ### 1. 统一可选属性和已有行
 
-[Motion 的添加面板](../../crates/zipzi-editor/src/panels/timeline/add.rs)只列 `editable`、无已有轨且 `has_scalar_value()` 的候选。[行投影](../../crates/zipzi-editor-core/src/timeline/projection.rs)则从有键的通道构建树。因此「能看见」「能从零添加」「能在当前行按 K」在 Motion 里也有区别。现有 Slot、序列和形变工具应继续使用各自的写入命令。
+[Motion 的添加面板](../../../crates/zipzi-editor/src/panels/timeline/add.rs)只列 `editable`、无已有轨且 `has_scalar_value()` 的候选。[行投影](../../../crates/zipzi-editor-core/src/timeline/projection.rs)则从有键的通道构建树。因此「能看见」「能从零添加」「能在当前行按 K」在 Motion 里也有区别。现有 Slot、序列和形变工具应继续使用各自的写入命令。
 
-[ParameterTimeline](../../crates/zipzi-editor-core/src/timeline/function_view.rs)的 `GridRow` 当前只收集直接读该参数的 Mesh Grid。[参数联动](../../crates/zipzi-editor/src/panels/timeline/control_links.rs)、[约束输入](../../crates/zipzi-editor/src/panels/timeline/constraint_inputs.rs)、[调用与旋转](../../crates/zipzi-editor/src/panels/timeline/control_functions.rs)和[动作映射](../../crates/zipzi-editor/src/panels/timeline/mapped.rs)又分别组织曲线或检查器控件。只把 `row.mesh` 改为任意对象，仍然无法区分同一骨骼的 X 和 Rotation。
+[ParameterTimeline](../../../crates/zipzi-editor-core/src/timeline/function_view.rs)的 `GridRow` 当前只收集直接读该参数的 Mesh Grid。[参数联动](../../../crates/zipzi-editor/src/panels/timeline/control_links.rs)、[约束输入](../../../crates/zipzi-editor/src/panels/timeline/constraint_inputs.rs)、[调用与旋转](../../../crates/zipzi-editor/src/panels/timeline/control_functions.rs)和[动作映射](../../../crates/zipzi-editor/src/panels/timeline/mapped.rs)又分别组织曲线或检查器控件。只把 `row.mesh` 改为任意对象，仍然无法区分同一骨骼的 X 和 Rotation。
 
-建议在 [Core 的属性解析](../../crates/zipzi-core/src/function/program/properties.rs)和[连接检查](../../crates/zipzi-core/src/function/program/connections.rs)上扩展查询。Editor Core 从同一份文档快照取得两份结果。「可添加属性」包含未绑定的合法目标，「已有行」逐项解析已经写到该目标的来源。候选、行菜单、Properties、快捷键与提交使用同一套规则。
+建议在 [Core 的属性解析](../../../crates/zipzi-core/src/function/program/properties.rs)和[连接检查](../../../crates/zipzi-core/src/function/program/connections.rs)上扩展查询。Editor Core 从同一份文档快照取得两份结果。「可添加属性」包含未绑定的合法目标，「已有行」逐项解析已经写到该目标的来源。候选、行菜单、Properties、快捷键与提交使用同一套规则。
 
 | 查询结果 | 必须包含的信息 | 用途 |
 | --- | --- | --- |
@@ -173,14 +173,14 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 ### 2. 补齐曲线编辑与多维标量表
 
-- **局部曲线。** [现有 K](../../crates/zipzi-editor-core/src/authoring/function_curve.rs)能对唯一调用、直接沿当前轴取值的局部曲线插入采样值，也能移动、删除和编辑曲线。主视图目前把[曲线选择和网格选择分开派发](../../crates/zipzi-editor/src/panels/timeline/view.rs)。改成先收集明确选中的行，再按来源生成一批命令。共享或间接映射不能靠新建同名曲线绕过。
-- **插值保真。** [Function 的插键实现](../../crates/zipzi-core/src/state/function_data/edit.rs#L1168)给新段使用 Linear。[Motion 的普通曲线插键](../../crates/zipzi-sdk/src/motion_curve.rs#L539)按原区间拆分。前者即使在游标处写入精确采样值，也可能改变两侧的 Bezier 或阶跃结果。抽出按原曲线类型拆段的逻辑，保留已有键 ID、手柄和方向。自动平滑需验证相邻区间，不能保证等价时提示影响。带采样内点的骨骼段继续使用专用规则。非秒轴禁止 Frame Step。
-- **标量表。** [ScalarGrid 校验与求值](../../crates/zipzi-core/src/evaluation/function_grid.rs)当前只接受 Control、Ratio、Weight 输出，最多 65,536 格。现有角度、距离、秒单位的单轴曲线可以直接用。要让它们由 X、Y 联合采样，需扩展表的输出校验或显式接单位转换，保持端口和运行时范围一致。现有表的插点限内部区间，增减输入端口、扩展边界、曲线转表都需显式规划，不能给曲线自动加第二根轴。
+- **局部曲线。** [现有 K](../../../crates/zipzi-editor-core/src/authoring/function_curve.rs)能对唯一调用、直接沿当前轴取值的局部曲线插入采样值，也能移动、删除和编辑曲线。主视图目前把[曲线选择和网格选择分开派发](../../../crates/zipzi-editor/src/panels/timeline/view.rs)。改成先收集明确选中的行，再按来源生成一批命令。共享或间接映射不能靠新建同名曲线绕过。
+- **插值保真。** [Function 的插键实现](../../../crates/zipzi-core/src/state/function_data/edit.rs#L1168)给新段使用 Linear。[Motion 的普通曲线插键](../../../crates/zipzi-sdk/src/motion_curve.rs#L539)按原区间拆分。前者即使在游标处写入精确采样值，也可能改变两侧的 Bezier 或阶跃结果。抽出按原曲线类型拆段的逻辑，保留已有键 ID、手柄和方向。自动平滑需验证相邻区间，不能保证等价时提示影响。带采样内点的骨骼段继续使用专用规则。非秒轴禁止 Frame Step。
+- **标量表。** [ScalarGrid 校验与求值](../../../crates/zipzi-core/src/evaluation/function_grid.rs)当前只接受 Control、Ratio、Weight 输出，最多 65,536 格。现有角度、距离、秒单位的单轴曲线可以直接用。要让它们由 X、Y 联合采样，需扩展表的输出校验或显式接单位转换，保持端口和运行时范围一致。现有表的插点限内部区间，增减输入端口、扩展边界、曲线转表都需显式规划，不能给曲线自动加第二根轴。
 - **寻址和重采样。** 沿用 [Function Grid](function-grid.md) 中的 `GridLayout`、`GridPoint` 和 `GridEditPlan`。普通表沿用形态精度和吸附，纯标量表按精确样本判断，越界可能未激活。编辑表时先检查完整组合和容量。单独的 X 与 Y 曲线永远不会自动合成一张二维表。
 
 ### 3. 从旋转扩展到七个骨骼分量和约束
 
-[属性地址](../../crates/zipzi-contract/src/function/edit.rs#L57)目前覆盖调用实参、骨骼旋转、应用权重、约束输入和目标参数。[目标单位](../../crates/zipzi-core/src/function/schedule.rs)与骨骼求值已识别七个分量。建议按骨骼 ID、`BoneChannel` 和应用 ID 解析属性，更新创建、改接、解除、锁、复制、引用清理及查询的所有调用处。工程中已存在的旋转应用与权重保持原有含义。
+[属性地址](../../../crates/zipzi-contract/src/function/edit.rs#L57)目前覆盖调用实参、骨骼旋转、应用权重、约束输入和目标参数。[目标单位](../../../crates/zipzi-core/src/function/schedule.rs)与骨骼求值已识别七个分量。建议按骨骼 ID、`BoneChannel` 和应用 ID 解析属性，更新创建、改接、解除、锁、复制、引用清理及查询的所有调用处。工程中已存在的旋转应用与权重保持原有含义。
 
 以 Head 为例，普通姿势在当前位置给出 X = 12、Rotation = 10°。希望写到局部 X = 17、Rotation = 16°，在没有其他贡献且旋转满权重时，两条曲线分别存 +5 和 +6°。之后只给 X 补键，Rotation 的键集合不变。ScaleX 的基础值 2、目标值 3，存 1.5。旋转应用原有的权重和覆盖顺序不能直接套给缩放。新增分量首版只开放单个直接来源，已有多来源逐项显示，新增冲突要显式改接。
 
@@ -188,7 +188,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 ### 4. 让同一 Mesh 的透明度和形变真正独立
 
-[现有 MeshGrid](../../crates/zipzi-core/src/state/mesh_functions.rs)只有一个形态输出。[网格写入](../../crates/zipzi-editor-core/src/authoring/grid_cell.rs)先补齐缺失的整片，再修改目标格的透明度。[运行时](../../crates/zipzi-core/src/evaluation/meshes.rs)也用同一组格点和权重采样顶点、外观及排序。单改已有格的透明度已经可行，独立新增透明度键仍缺少单独的应用目标。
+[现有 MeshGrid](../../../crates/zipzi-core/src/state/mesh_functions.rs)只有一个形态输出。[网格写入](../../../crates/zipzi-editor-core/src/authoring/grid_cell.rs)先补齐缺失的整片，再修改目标格的透明度。[运行时](../../../crates/zipzi-core/src/evaluation/meshes.rs)也用同一组格点和权重采样顶点、外观及排序。单改已有格的透明度已经可行，独立新增透明度键仍缺少单独的应用目标。
 
 建议保留现有 MeshGrid，为新创建的独立属性增加以下路径。下列合成方式是本提案的设计选择，需要通过样例验收。
 
@@ -197,16 +197,16 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 3. **再接几何。** Parameter 的新 Deform 行只保存几何偏移，单轴和多轴沿用网格寻址及转换规则，按稳定顶点 ID 对应，首次以零偏移建立中性采样。没有有效贡献时不改变可见性。已有普通形态保留绝对顶点。Motion 继续用原有的顶点和蒙皮影响偏移。必须分别覆盖重建网格、蒙皮、父空间、Glue、源附件及撤销。不能借几何 K 顺带创建外观和绘制顺序样本。
 4. **处理多来源。** 同一宿主内再次添加同一属性，默认定位现有行。需要第二维时显式选择联合采样，列出转换前后的格数与插值影响。需要独立叠加时先明确来源、顺序和中性值。首版不静默叠加同一属性的多个写入者。原形态可以继续单独编辑，断开独立属性只去掉该贡献。
 
-例如在 [Face 工程](../../fixtures/function/calls/face-v53.zipzi)的 (15, 15) 处，普通形态结果为 0.75。通过**普通形态**写入 0.25，现有[回归用例](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs#L54)验证了 9 格扩成 16 格。通过**独立 Opacity** 写入本地结果 0.25，只产生 −0.50 的透明度贡献，普通表仍为 9 格，形变没有新键。只沿 X 建曲线时，同一个 X 的其他 Y 切片也受该差值影响，创建时应显示「作用于所有 Y」。若只想控制特定组合，显式选择 X、Y 联合采样。
+例如在 [Face 工程](../../../fixtures/function/calls/face-v53.zipzi)的 (15, 15) 处，普通形态结果为 0.75。通过**普通形态**写入 0.25，现有[回归用例](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs#L54)验证了 9 格扩成 16 格。通过**独立 Opacity** 写入本地结果 0.25，只产生 −0.50 的透明度贡献，普通表仍为 9 格，形变没有新键。只沿 X 建曲线时，同一个 X 的其他 Y 切片也受该差值影响，创建时应显示「作用于所有 Y」。若只想控制特定组合，显式选择 X、Y 联合采样。
 
 ### 5. 补齐存储、求值与对外接口
 
 | 环节 | 必须补齐的能力 |
 | --- | --- |
-| Contract 和 Core | 对照 [Function 类型](../../crates/zipzi-contract/src/function.rs)、[通道类型](../../crates/zipzi-contract/src/function/timeline.rs)和[接线规则](../../crates/zipzi-core/src/state/function_data/wiring.rs)，补齐目标身份、宿主白名单、值类型、单位、冲突与断开策略。已有 Timeline 使用本地秒数。直接参数离散键需按参数坐标采样，不能依赖隐藏动作或虚构 FPS |
+| Contract 和 Core | 对照 [Function 类型](../../../crates/zipzi-contract/src/function.rs)、[通道类型](../../../crates/zipzi-contract/src/function/timeline.rs)和[接线规则](../../../crates/zipzi-core/src/state/function_data/wiring.rs)，补齐目标身份、宿主白名单、值类型、单位、冲突与断开策略。已有 Timeline 使用本地秒数。直接参数离散键需按参数坐标采样，不能依赖隐藏动作或虚构 FPS |
 | 编辑命令和 SDK | 将查询与写入使用的属性解析统一。空白目标可在同一 Draft 建来源、接应用、写首键。解除一条应用不删其他使用者，删除末键先处理来源依赖。同步更新命令契约、Runtime 查询、Python 生成和调用处 |
-| 求值和预览 | 对照[角色联动](../../crates/zipzi-core/src/function/controls.rs)、[紧凑播放](../../crates/zipzi-core/src/function/playback.rs)、[动作编辑预览](../../crates/zipzi-animation/src/motion_editing_preview.rs)和[正式播放](../../crates/zipzi-animation/src/motion_preview.rs)。无 Motion 试摆也要读到 Character 属性。已有调用的多个输出只计算所需部分，同一步不重复求值或推进时钟 |
-| 来源与影响 | 扩展[来源索引](../../crates/zipzi-core/src/function/program/sources.rs)和[动画追踪](../../crates/zipzi-animation/src/function_trace.rs)。查询到属性分量，记录路径、源键或样本 ID、合成前后值、权重和未生效原因。锁、复制、删除、跨文档粘贴和引用计数都要识别新增目标 |
+| 求值和预览 | 对照[角色联动](../../../crates/zipzi-core/src/function/controls.rs)、[紧凑播放](../../../crates/zipzi-core/src/function/playback.rs)、[动作编辑预览](../../../crates/zipzi-animation/src/motion_editing_preview.rs)和[正式播放](../../../crates/zipzi-animation/src/motion_preview.rs)。无 Motion 试摆也要读到 Character 属性。已有调用的多个输出只计算所需部分，同一步不重复求值或推进时钟 |
+| 来源与影响 | 扩展[来源索引](../../../crates/zipzi-core/src/function/program/sources.rs)和[动画追踪](../../../crates/zipzi-animation/src/function_trace.rs)。查询到属性分量，记录路径、源键或样本 ID、合成前后值、权重和未生效原因。锁、复制、删除、跨文档粘贴和引用计数都要识别新增目标 |
 | 持久化与导出 | 纯行投影和复用现有应用不改格式。新增目标或几何载荷直接更新[唯一的 v53 布局](#命名与工程版本)，同步处理原生编码、解码、校验、函数图拆分与重组。保存重开后比对键身份、共享关系和求值。Spine、Cubism 导出逐目标预检，不能无损表达时指出具体属性与原因，禁止静默丢轨 |
 
 ## 编辑规则
@@ -226,7 +226,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 **不能由当前画面反推所有来源。** 参数联动的加法新贡献从 0 起，乘法从 1 起。覆盖会改变其他坐标的结果，先预览范围。已有曲线补键采用原曲线的采样值。普通形态补格使用未修改的原表重采样。运动中的淡化、父级变换、权重、物理和约束结果均不自动写回源。
 
-[动作映射](../../crates/zipzi-editor-core/src/timeline/remap.rs)只对覆盖参数域的单段、非循环、无 Frame Step、斜率非零且端点在动作范围内的线性映射生成可反解的骨骼曲线投影。正向和反向都需要保留阶跃方向与手柄。[已有的源键写入计划](../../crates/zipzi-editor-core/src/authoring/functions.rs#L130)改的是源 Motion。UI 需把「修改映射」和「修改源轨」分成两个明确的操作。非线性或往返映射仍可编辑映射本身、查看当前落点并进入源。
+[动作映射](../../../crates/zipzi-editor-core/src/timeline/remap.rs)只对覆盖参数域的单段、非循环、无 Frame Step、斜率非零且端点在动作范围内的线性映射生成可反解的骨骼曲线投影。正向和反向都需要保留阶跃方向与手柄。[已有的源键写入计划](../../../crates/zipzi-editor-core/src/authoring/functions.rs#L130)改的是源 Motion。UI 需把「修改映射」和「修改源轨」分成两个明确的操作。非线性或往返映射仍可编辑映射本身、查看当前落点并进入源。
 
 ### 多选、焦点与事务
 
@@ -234,7 +234,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 2. 先取得文档版本、标签、调用路径、精确坐标和固定维度、行选区版本、对象选区版本及锁。将每行解析到实际写入地址。两个视图命中同一个源键或格点时只写一次，请求冲突则整批拒绝。选中只读行、过期来源、超限网格或有歧义的共享目标时列出原因，不提交其他行。
 3. 同一文档的一次 K 可以包含独立曲线和整组形态。先生成所有修改和容量预估，再用同一份 Draft 完成建键、接线、补格与校验。不可逐行调用各自提交历史的命令。一次 Undo 完整恢复，取消、无变化和过期回调均无历史。
 4. 只有获得焦点的工作台响应 K。输入框、连接视图、拖动过程、播放中、联动预览、Result 或只读父级禁止借 K 改写源。Properties 若在改已有格点内容，必须显示所属行和坐标。参数面板不转发 K 给后台标签。
-5. 固定菱形列和可用的 Solo/Mute 列，树层级只缩进名称。Motion 的[隔离预览](../../crates/zipzi-animation/src/clip_selection.rs)当前支持参数轨、骨骼标量、Attachment、Sequence 和受支持的调用。Parameter 要隔离某条贡献，须先能保留它的依赖、还原其他贡献的基准值，并处理共享调用。缺少这些能力时不显示可用的 S/M 按钮。
+5. 固定菱形列和可用的 Solo/Mute 列，树层级只缩进名称。Motion 的[隔离预览](../../../crates/zipzi-animation/src/clip_selection.rs)当前支持参数轨、骨骼标量、Attachment、Sequence 和受支持的调用。Parameter 要隔离某条贡献，须先能保留它的依赖、还原其他贡献的基准值，并处理共享调用。缺少这些能力时不显示可用的 S/M 按钮。
 
 ### 多维表删除的实际范围
 
@@ -268,12 +268,12 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 - **滑条看这根轴。** 分开显示普通形态采样、独立属性键和 BlendShape 基准点。悬浮给出类别、所属对象、命中属性数和覆盖范围。只选择对象时按对象汇总，选择具体行后显示该行的键。间接关系只用于筛选和查源。活动绑定不能覆盖其他对象的统计。
 - **二维盘看同一来源。** 两轴必须来自同一绑定或同一张多维表。A 只有 X、B 只有 Y，或同一 Mesh 的透明度只读 X、形变只读 Y，都不能生成已存储的交点。仍可联动试摆。
 - **属性行看写入地址。** 独立键只查本行的源坐标，格点查完整组合。循环上端 1 求值回绕至 0 时按作者选择的样本 ID 定位，显示「编辑 1 · 求值 0」。滑条的截断文本不能参与判断。
-- **联动不能烘焙。** [Joy 样例](../../fixtures/function/controls/joy-v53.zipzi)中，输入 1.0、生效 0.6 时同时显示二者。选择「编辑此处」带入 0.6，后续可独立移动。若编辑的是上游曲线，则仍以那条曲线的输入为横坐标。返回 Setup 不改原始输入。
-- **选择要跟随工作区。** 修正[现有汇总](../../crates/zipzi-editor-core/src/document/projection.rs)、[二维标记](../../crates/zipzi-editor/src/panels/parameters/track.rs)和[间接对象定位](../../crates/zipzi-editor/src/panels/parameters/interactions.rs)。Motion 中通过当前工作区选区定位祖先，避免调用只能在建模上下文执行的命令。
+- **联动不能烘焙。** [Joy 样例](../../../fixtures/function/controls/joy-v53.zipzi)中，输入 1.0、生效 0.6 时同时显示二者。选择「编辑此处」带入 0.6，后续可独立移动。若编辑的是上游曲线，则仍以那条曲线的输入为横坐标。返回 Setup 不改原始输入。
+- **选择要跟随工作区。** 修正[现有汇总](../../../crates/zipzi-editor-core/src/document/projection.rs)、[二维标记](../../../crates/zipzi-editor/src/panels/parameters/track.rs)和[间接对象定位](../../../crates/zipzi-editor/src/panels/parameters/interactions.rs)。Motion 中通过当前工作区选区定位祖先，避免调用只能在建模上下文执行的命令。
 
 ### 旧工具栏何时退出
 
-[参数面板](../../crates/zipzi-editor/src/panels/parameters.rs)已移除五个模型打键按钮。未绑定对象和批量预设由参数页承接。[编辑器命令](../../crates/zipzi-editor-core/src/authoring/ordinary_binding.rs)与 [SDK 的普通形态操作](../../crates/zipzi-sdk/src/authoring/commands/parameter_keyforms.rs)支持 Normal 参数下的 Mesh、Warp、Rotation Deformer、Bone 和 Part。以下是阶段 2 的对应入口。
+[参数面板](../../../crates/zipzi-editor/src/panels/parameters.rs)已移除五个模型打键按钮。未绑定对象和批量预设由参数页承接。[编辑器命令](../../../crates/zipzi-editor-core/src/authoring/ordinary_binding.rs)与 [SDK 的普通形态操作](../../../crates/zipzi-sdk/src/authoring/commands/parameter_keyforms.rs)支持 Normal 参数下的 Mesh、Warp、Rotation Deformer、Bone 和 Part。以下是阶段 2 的对应入口。
 
 | 现有能力 | 参数页入口及迁移条件 |
 | --- | --- |
@@ -293,22 +293,22 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 | 范围 | 实施结果 |
 | --- | --- |
-| Runtime 和 Python | [Runtime 握手](../../crates/zipzi-runtime/src/protocol/mod.rs)、[Python 创作接口](../../crates/zipzi-python/client/python/zipzi/animation/_edit.py)与[能力清单](../../crates/zipzi-python/CAPABILITIES.md)统一使用 `function_inspection`、`function_values`、`function_properties`、`function_bone_channels`、`function_expressions`、`function_solver`。缺失能力时客户端在提交前报错 |
-| 测试 | [Editor Core](../../crates/zipzi-editor-core/tests/integration.rs)、[SDK](../../crates/zipzi-sdk/tests/project_io.rs)和 Project 按 `function_bindings`、`function_timeline`、`function_playback`、`function_properties` 等场景组织。[Python 用例](../../crates/zipzi-python/tests/animation_cases.py)分别验证 Local 和 Connected |
-| 编辑器验收 | [截图入口](../../crates/zipzi-editor/acceptance/screenshots.rs)只接受各场景的独立名称 `function-workbench`、`function-playback`、`function-playback-modeling` |
-| 样例 | [fixtures/function](../../fixtures/function/) 下的 `legacy`、`calls`、`controls`、`playback`、`scalar`、`properties` 分别保存历史导入、调用、联动、播放、标量表与属性驱动样例。同名的 Joy 和 Slider 工程仍按场景分别保存。25 份工程、输入与轨迹文件逐字节核对一致 |
+| Runtime 和 Python | [Runtime 握手](../../../crates/zipzi-runtime/src/protocol/mod.rs)、[Python 创作接口](../../../crates/zipzi-python/client/python/zipzi/animation/_edit.py)与[能力清单](../../../crates/zipzi-python/CAPABILITIES.md)统一使用 `function_inspection`、`function_values`、`function_properties`、`function_bone_channels`、`function_expressions`、`function_solver`。缺失能力时客户端在提交前报错 |
+| 测试 | [Editor Core](../../../crates/zipzi-editor-core/tests/integration.rs)、[SDK](../../../crates/zipzi-sdk/tests/project_io.rs)和 Project 按 `function_bindings`、`function_timeline`、`function_playback`、`function_properties` 等场景组织。[Python 用例](../../../crates/zipzi-python/tests/animation_cases.py)分别验证 Local 和 Connected |
+| 编辑器验收 | [截图入口](../../../crates/zipzi-editor/acceptance/screenshots.rs)只接受各场景的独立名称 `function-workbench`、`function-playback`、`function-playback-modeling` |
+| 样例 | [fixtures/function](../../../fixtures/function) 下的 `legacy`、`calls`、`controls`、`playback`、`scalar`、`properties` 分别保存历史导入、调用、联动、播放、标量表与属性驱动样例。同名的 Joy 和 Slider 工程仍按场景分别保存。25 份工程、输入与轨迹文件逐字节核对一致 |
 
 ### 兼容边界
 
-- **分支内部。** [当前工程版本](../../crates/zipzi-project/src/codec/mod.rs)固定为 53。整条分支只保留当下的读写布局。结构变化时一起更新定义、写入器、读取器、调用方和当前样例。旧提交保存的中间态 v53 工程无需继续可读，不加子版本、旧字段别名、双读取路径或分支内迁移器，也不为计划迭代递增工程版本。
-- **历史文件。** 继续按[已有导入边界](../../crates/zipzi-project/FORMAT.md#native-project-container)打开支持的 v22–39、v41–48 工程，保留 v25–37 旧骨架附件例外。v40 和 v49–52 不在支持范围内。历史 v48 输入样例保持原始字节，另存为当前 v53 后重开。当前样例文件名中的 `-v53.zipzi` 表示真实工程版本，可以保留。
+- **分支内部。** [当前工程版本](../../../crates/zipzi-project/src/codec/mod.rs)固定为 53。整条分支只保留当下的读写布局。结构变化时一起更新定义、写入器、读取器、调用方和当前样例。旧提交保存的中间态 v53 工程无需继续可读，不加子版本、旧字段别名、双读取路径或分支内迁移器，也不为计划迭代递增工程版本。
+- **历史文件。** 继续按[已有导入边界](../../../crates/zipzi-project/FORMAT.md#native-project-container)打开支持的 v22–39、v41–48 工程，保留 v25–37 旧骨架附件例外。v40 和 v49–52 不在支持范围内。历史 v48 输入样例保持原始字节，另存为当前 v53 后重开。当前样例文件名中的 `-v53.zipzi` 表示真实工程版本，可以保留。
 - **其他版本。** ZIP 容器版本、`zipzi-runtime-v4` 协议、其他独立能力的版本和外部格式版本各有自己的含义。本次仅清理从 Function 计划带入的编号，不能全仓删除所有版本后缀。
 
 ### 清理验收
 
 1. 对代码内容和文件路径分别检索，覆盖 `Function vX`、`FunctionVX`、`function_vX`、`function-vX.Y` 和 `function_*_vX`。检查命中项的含义。实现、测试、样例路径及可执行说明中不应再出现计划编号。指向历史计划本身的链接可保留。
 2. 检查 Local、Connected 返回的能力清单和 Python 的实际建图操作。六个新名字各出现一次，旧名字不再发布。缺少必要能力时客户端仍给出准确诊断。运行改名后的测试组及三个截图场景，确认每组实际覆盖原有用例。
-3. 只改名称时验证移动前后的样例内容一致。若同批调整 v53 结构，则按新布局更新当前样例并比较预期结果。运行[原生工程往返测试](../../crates/zipzi-project/tests/function_native.rs)，覆盖受支持的历史输入和当前布局。验收不要求读取本分支早期提交产生的中间态 v53 工程。
+3. 只改名称时验证移动前后的样例内容一致。若同批调整 v53 结构，则按新布局更新当前样例并比较预期结果。运行[原生工程往返测试](../../../crates/zipzi-project/tests/function_native.rs)，覆盖受支持的历史输入和当前布局。验收不要求读取本分支早期提交产生的中间态 v53 工程。
 
 ## 实施顺序
 
@@ -316,7 +316,7 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 | --- | --- | --- |
 | 0　清理计划代号（已完成） | 按[命名与工程版本](#命名与工程版本)同步更新代码、能力名、测试和样例引用 | 旧代号退出代码和可执行入口。客户端和 Runtime 使用同一套能力名，当前工程只按 v53 的单一布局读写 |
 | 1　统一属性行（已完成） | 共用候选查询、来源地址、行选区、搜索和添加区域。先接已有的参数联动、旋转、五种约束输入、映射和 Mesh 普通形态。优先修正多维删除、坐标与图例 | 在同一个参数页能看见独立曲线和普通形态。K 只补明确选中的行，混选一次撤销。Motion 原有写入、调用和隔离不回退 |
-| 2　完成普通形态迁移（已完成） | 将 [普通形态行](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)扩展到其他普通绑定，完成首次绑定、批量预设、降维和影响预览 | 通过[旧工具栏的五项等价检查](#旧工具栏何时退出)后切换入口 |
+| 2　完成普通形态迁移（已完成） | 将 [普通形态行](../../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)扩展到其他普通绑定，完成首次绑定、批量预设、降维和影响预览 | 通过[旧工具栏的五项等价检查](#旧工具栏何时退出)后切换入口 |
 | 3　验证同对象独立键（已完成） | 用一根骨骼的 Rotation 和 X 打通首键、移动、删除、断开、追踪、保存和重开。再覆盖 Y、缩放和剪切 | 七个通道各自持有键。分别检查有无 BoneGrid、基础缩放为零、共享源、叠加 Motion 和约束后的结果 |
 | 4　补外观和几何目标（已完成） | 以 Mesh Opacity 为首个两页都缺少的标量目标，先验收独立打键，再增加颜色及几何专用参数表 | 同一 Mesh 的 Opacity、Deform 和普通形态可以拥有三套不同的采样。断开任一独立属性后其他来源不变 |
 | 5　逐类补齐（已完成） | 依次扩展约束和 Slot 颜色、直接离散键、排序及特殊形态。Model 效果组和虚拟 Pose 先确定读取位置再开放 | 每类通过目标校验、源追踪、跨入口结果一致、导出预检和重开测试。事件和 Physics Reset 保持时间语义 |
@@ -346,12 +346,12 @@ Parameter / Angle X      [＋ 添加] [关键点  曲线  连接]   X = 15   Y =
 
 | 证据 | 已验证范围 |
 | --- | --- |
-| [参数轴与调用编辑用例](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)和[骨骼编辑用例](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) | 完整坐标写入、映射反解、未绑定对象的选择范围、循环上端、骨骼基础姿势与时间轨、约束及重置 |
-| [Motion 轨道用例](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)和[Mesh 变形用例](../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs) | 部分轨道重定时、序列帧创作与顶点写入 |
-| [SDK 的独立曲线和约束用例](../../crates/zipzi-sdk/tests/function_timeline.rs)及[属性和标量表用例](../../crates/zipzi-sdk/tests/function_properties.rs) | 两根骨骼的独立曲线、参数应用增删、权重、反馈环、约束覆盖、表格寻址和撤销 |
-| [Function Editor UI 用例](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) | Motion 搜索添加、参数页菱形与 K、联动、调用映射、锁、预览和取消。原生布局与 GPU 画面另按 [UI 性能参考](../references/ui-performance.md)验收 |
+| [参数轴与调用编辑用例](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)和[骨骼编辑用例](../../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs) | 完整坐标写入、映射反解、未绑定对象的选择范围、循环上端、骨骼基础姿势与时间轨、约束及重置 |
+| [Motion 轨道用例](../../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)和[Mesh 变形用例](../../../crates/zipzi-editor-core/tests/cases/timeline/mesh_deform.rs) | 部分轨道重定时、序列帧创作与顶点写入 |
+| [SDK 的独立曲线和约束用例](../../../crates/zipzi-sdk/tests/function_timeline.rs)及[属性和标量表用例](../../../crates/zipzi-sdk/tests/function_properties.rs) | 两根骨骼的独立曲线、参数应用增删、权重、反馈环、约束覆盖、表格寻址和撤销 |
+| [Function Editor UI 用例](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) | Motion 搜索添加、参数页菱形与 K、联动、调用映射、锁、预览和取消。原生布局与 GPU 画面另按 [UI 性能参考](../../references/ui-performance.md)验收 |
 
-实施时可从仓库根目录按改动选用以下聚焦命令。新增的属性行用例应从真实 UI 控件进入。若改动工程结构，另执行 [工程编解码与版本覆盖](../../crates/zipzi-project/README.md)中的相关测试。
+实施时可从仓库根目录按改动选用以下聚焦命令。新增的属性行用例应从真实 UI 控件进入。若改动工程结构，另执行 [工程编解码与版本覆盖](../../../crates/zipzi-project/README.md)中的相关测试。
 
 ```sh
 env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration -- both_slices_share_one_cell_and_one_publication control_axis_writes_only_invertible_source_keys parameter_row_shortcut_and_sampling_respect_mixed_selection_scope offscreen_mapping_keeps_shared
@@ -370,7 +370,7 @@ cargo test --locked -p zipzi-sdk --test authoring -- negative_angle_axis_has_ind
 
 例如，Wind Lag 接到 `wind_left_flame` 调用的 `Lib_WindSway.lag`。函数在 −1、0、1 处取 −5°、0°、5.2°，乘以 1.12 和该调用的 flex 后，经 `hair_2` 写入 `c01_yoriichi_top_HairBack_2.Rotation`。Wind Strength 经 `weight` 调节应用权重。同一调用的 `hair_1` 只读取 wind 和 flex，不能因为它与 `hair_2` 同属一次调用，就把它也算到 lag 上。
 
-**现状。** [参数属性行](../../crates/zipzi-editor-core/src/timeline/parameter_properties.rs)收集直接连接当前参数的 Curve。[滑杆标记](../../crates/zipzi-editor-core/src/document/projection.rs)复用这些属性行，部分其他来源只处理单层调用。用户难以区分没有本地键、经函数驱动和未使用三种情况。
+**现状。** [参数属性行](../../../crates/zipzi-editor-core/src/timeline/parameter_properties.rs)收集直接连接当前参数的 Curve。[滑杆标记](../../../crates/zipzi-editor-core/src/document/projection.rs)复用这些属性行，部分其他来源只处理单层调用。用户难以区分没有本地键、经函数驱动和未使用三种情况。
 
 **验收建议**
 

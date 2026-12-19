@@ -53,15 +53,15 @@ Slot 负责选择候选，Sequence 负责在同一 Mesh 上换图。Function 计
 
 ## 现有行为
 
-以下是基线事实，后续各节描述拟议行为。可用仓库的 [Spine 定时轨道样例](../../fixtures/spine_compat/dating/timed-tracks.json) 构造两帧序列。隔离 Sequence 轨，保留 0 秒的第 0 帧和 0.5 秒开始的循环键，后者从 1 起步，间隔 0.125 秒。补一个 1 秒的结束键，另建只切换占位符的动作。
+以下是基线事实，后续各节描述拟议行为。可用仓库的 [Spine 定时轨道样例](../../../fixtures/spine_compat/dating/timed-tracks.json) 构造两帧序列。隔离 Sequence 轨，保留 0 秒的第 0 帧和 0.5 秒开始的循环键，后者从 1 起步，间隔 0.125 秒。补一个 1 秒的结束键，另建只切换占位符的动作。
 
 | 已验证的行为 | 对设计的影响 |
 | --- | --- |
-| 父 Motion 在 0 秒调用子 Motion 的 0.5 秒，得到第 1 帧。Character 直接应用这两类输出均报 `UNSUPPORTED_CHARACTER_OUTPUT` | [Motion 采样](../../crates/zipzi-animation/src/skeletal.rs) 已能消费嵌套时间线。需扩展 [Character 校验](../../crates/zipzi-core/src/state/function_data/wiring.rs) 和实际读取处 |
-| 手动 Slider 的时间由参数映射到秒数。输入 0.25、0.5、0.625 得到 0、1、0，保存重开一致。Slider 拒绝 Attachment | 保留 [Slider](../../crates/zipzi-core/src/skeleton/constraints/slider.rs) 的约束顺序和通道范围。新接线无需创建约束 |
-| 相同循环键在 0.625 秒作用于两帧、三帧资源，分别得到 0、2 | 保留 [Timeline 采样结果](../../crates/zipzi-core/src/function/program.rs) 中的定义身份及秒数，由目标提供帧数给 [sequence_frame](../../crates/zipzi-core/src/curve.rs) |
-| SDK 整段替换动作可将 0.5 秒的结果从 1 改为 0，Undo 回到 1。编辑器已有[重定时和撤销测试](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs) | 补充帧表、键载荷编辑和 [Solo / Mute](../../crates/zipzi-animation/src/clip_selection.rs)，继续使用现有轨道和键 ID |
-| 普通动作可将 Sequence 写到无序列的静态成员，绑定 Slider 时却报 `UNSUPPORTED_SLIDER_TARGET` | [现有轨道校验](../../crates/zipzi-core/src/skeleton/animation.rs)只验证成员存在。新增或重定向时应检查真实资源及链接源 |
+| 父 Motion 在 0 秒调用子 Motion 的 0.5 秒，得到第 1 帧。Character 直接应用这两类输出均报 `UNSUPPORTED_CHARACTER_OUTPUT` | [Motion 采样](../../../crates/zipzi-animation/src/skeletal.rs) 已能消费嵌套时间线。需扩展 [Character 校验](../../../crates/zipzi-core/src/state/function_data/wiring.rs) 和实际读取处 |
+| 手动 Slider 的时间由参数映射到秒数。输入 0.25、0.5、0.625 得到 0、1、0，保存重开一致。Slider 拒绝 Attachment | 保留 [Slider](../../../crates/zipzi-core/src/skeleton/constraints/slider.rs) 的约束顺序和通道范围。新接线无需创建约束 |
+| 相同循环键在 0.625 秒作用于两帧、三帧资源，分别得到 0、2 | 保留 [Timeline 采样结果](../../../crates/zipzi-core/src/function/program.rs) 中的定义身份及秒数，由目标提供帧数给 [sequence_frame](../../../crates/zipzi-core/src/curve.rs) |
+| SDK 整段替换动作可将 0.5 秒的结果从 1 改为 0，Undo 回到 1。编辑器已有[重定时和撤销测试](../../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs) | 补充帧表、键载荷编辑和 [Solo / Mute](../../../crates/zipzi-animation/src/clip_selection.rs)，继续使用现有轨道和键 ID |
+| 普通动作可将 Sequence 写到无序列的静态成员，绑定 Slider 时却报 `UNSUPPORTED_SLIDER_TARGET` | [现有轨道校验](../../../crates/zipzi-core/src/skeleton/animation.rs)只验证成员存在。新增或重定向时应检查真实资源及链接源 |
 
 ## P0 序列帧创作
 
@@ -69,7 +69,7 @@ Slot 负责选择候选，Sequence 负责在同一 Mesh 上换图。Function 计
 
 1. 选中 Mesh 成员，打开“序列帧”。选择已有图片资产或批量导入，按文件名中的数字自然排序。确认前显示顺序、缩略图、尺寸和 Setup 帧，允许手动排序。一次确认发布图片和帧表，失败或取消不留下孤立资产。
 2. 首版对新导入的独立整图沿用当前 Mesh 的 UV，预览每一帧的裁切结果。允许显式提供逐帧 UV。遇到图集区域、尺寸或裁切差异时提示用户检查映射，不假定顶点坐标应随图片缩放。保留导入工程已有的逐帧位置和单独 UV。
-3. 在 Motion 时间线上选择“添加序列帧键”。可设起始索引、播放模式、帧间隔，输入播放帧率时换算成秒。逐帧点选默认生成 Hold。循环、单次、往返及反向沿用 [SequenceMode](../../crates/zipzi-contract/src/skeleton/animation.rs)。
+3. 在 Motion 时间线上选择“添加序列帧键”。可设起始索引、播放模式、帧间隔，输入播放帧率时换算成秒。逐帧点选默认生成 Hold。循环、单次、往返及反向沿用 [SequenceMode](../../../crates/zipzi-contract/src/skeleton/animation.rs)。
 4. 轨道行显示真实关键帧，播放产生的中间帧只作预览。检查器分开展示“键的起始索引”和“当前显示帧”。移动键只改键时间，保持模式、间隔和索引。整段变速是否同步缩放间隔须由独立操作明确表达。
 
 ### 数据与编辑约定
@@ -77,8 +77,8 @@ Slot 负责选择候选，Sequence 负责在同一 Mesh 上换图。Function 计
 | 记录 | 唯一编辑位置 | 规则 |
 | --- | --- | --- |
 | 图片 | Asset 和项目资源存储 | 一张图可被多帧引用。移除帧只解除引用。引用分析覆盖 Setup 以外的所有图片 |
-| 帧表 | P0 的 [SlotMember::Mesh](../../crates/zipzi-contract/src/skeleton.rs) | 沿用 `AttachmentSequence { setup, frames }`。非空、Setup 有效、图片可解析，UV 和可选位置逐项有限且与 Mesh 顶点顺序一致 |
-| 播放键 | Motion 所有的 [SequenceKey](../../crates/zipzi-contract/src/skeleton/animation.rs) | 轨道和键沿用稳定 ID。新建 Hold 使用有效帧索引，播放模式使用合法起始偏移和正的有限间隔。存量零间隔继续按已有采样器处理 |
+| 帧表 | P0 的 [SlotMember::Mesh](../../../crates/zipzi-contract/src/skeleton.rs) | 沿用 `AttachmentSequence { setup, frames }`。非空、Setup 有效、图片可解析，UV 和可选位置逐项有限且与 Mesh 顶点顺序一致 |
+| 播放键 | Motion 所有的 [SequenceKey](../../../crates/zipzi-contract/src/skeleton/animation.rs) | 轨道和键沿用稳定 ID。新建 Hold 使用有效帧索引，播放模式使用合法起始偏移和正的有限间隔。存量零间隔继续按已有采样器处理 |
 | 占位符键 | Motion 的 Attachment 轨 | 沿用 `WriteSlotAttachment`。键引用所属 Slot 的占位符或明确清空，不能写入皮肤解析后的 Mesh ID |
 
 **重排和删除先显示影响，再整体提交。** 现有图片帧没有独立 ID。一次编辑用快照版本、目标 Mesh 和旧位置区分帧，同一图片出现多次也能精确定位。拖动过程中始终从手势开始时的帧表生成候选。
@@ -86,13 +86,13 @@ Slot 负责选择候选，Sequence 负责在同一 Mesh 上换图。Function 计
 - 重排时 Setup 和有效 Hold 键跟随原图所在的帧，按旧位置到新位置的映射重写引用。循环、反向和往返键的 `index` 表示播放偏移，保留数值，预览重排后的播放结果。不能把反向偏移当作正向图片下标。
 - 删除被引用的帧时列出受影响动作和键。有剩余帧时，必须为被删除的 Setup 指定替代帧。相关 Hold 键可以改指其他帧或删除。移除整个序列时同时处理引用它的轨道、调用和应用，恢复 Mesh 的基础图片和 UV。锁定、共享定义冲突或过期候选使整批修改失败。
 - 同一份键数据可能经多个应用使用。只修改拥有该键的定义一次。若不同目标需要互相矛盾的重映射，列出冲突并要求先分离共享定义。撤销一次恢复图片引用、帧顺序、键和选择。
-- 贴图扩边需要更新使用该页的全部帧。增删和重排顶点继续通过[拓扑编辑](../../crates/zipzi-core/src/model_validation/mesh_topology.rs)同步所有帧。刚性成员的逐帧位置遵守原附件空间，蒙皮 Mesh 继续使用骨骼局部绑定点，不能把两套位置叠加。
+- 贴图扩边需要更新使用该页的全部帧。增删和重排顶点继续通过[拓扑编辑](../../../crates/zipzi-core/src/model_validation/mesh_topology.rs)同步所有帧。刚性成员的逐帧位置遵守原附件空间，蒙皮 Mesh 继续使用骨骼局部绑定点，不能把两套位置叠加。
 
 例如将眨眼帧表从“闭、半闭、睁”重排为“睁、闭、半闭”。Setup 从 2 改到 0，三个 Hold 键从 0、1、2 改到 1、2、0，拖动 EyeOpen 看到的状态不变。另一段从偏移 0 开始的 Loop 则会从睁眼开始播放。用这个例子验证预览、确认和撤销。
 
 ### 命令和预览
 
-在 [Mesh 创作契约](../../crates/zipzi-contract/src/authoring/meshes.rs)中提供按 Mesh ID 寻址的帧表编辑，在 [MotionCurveEdit](../../crates/zipzi-contract/src/kernel_commands.rs) 中增加写入和更新序列键的操作。复用现有删除、移动、复制、锁检查与 SDK Draft。P0 检查目标属于 Slot，P2 放开对独立 Mesh 的限制。Editor 和 Python 均提交同一批类型化操作，避免各自改写整段 Motion。
+在 [Mesh 创作契约](../../../crates/zipzi-contract/src/authoring/meshes.rs)中提供按 Mesh ID 寻址的帧表编辑，在 [MotionCurveEdit](../../../crates/zipzi-contract/src/kernel_commands.rs) 中增加写入和更新序列键的操作。复用现有删除、移动、复制、锁检查与 SDK Draft。P0 检查目标属于 Slot，P2 放开对独立 Mesh 的限制。Editor 和 Python 均提交同一批类型化操作，避免各自改写整段 Motion。
 
 Core 提供统一的目标解析，包括所属成员、有效时间线源、帧表和可写能力。新建、重定向、整段替换中的新增绑定、函数预设及 Slider 绑定共用检查。区分存在合法链接的源、无序列的静态成员和非绘制 Control。对支持读取的存量无效目标，保留原记录及已有显示行为，给出可定位的诊断，允许修复或删除。无关编辑不能因此破坏旧工程。
 
@@ -106,7 +106,7 @@ Core 提供统一的目标解析，包括所属成员、有效时间线源、帧
 
 预览参数范围到动作秒数的映射，支持反向和已有的曲线、ScalarGrid。确认时在同一 Draft 中创建调用、设置时间实参并应用所选预设。多个目标共享同一次调用，只采样所需输出。取消恢复原画面，确认后一次 Undo 恢复整套接线。
 
-在属性上断开只移除该 Application，保留其余读者、调用和动作。若调用已无读者，提供单独的删除操作。编辑原动作前列出共享调用，改动某次调用的时间映射只影响该处。时间映射不能唯一反解时，可查看当前落点并跳到源键，沿用[参数轴投影](../../crates/zipzi-editor-core/src/timeline/remap.rs)的编辑限制。
+在属性上断开只移除该 Application，保留其余读者、调用和动作。若调用已无读者，提供单独的删除操作。编辑原动作前列出共享调用，改动某次调用的时间映射只影响该处。时间映射不能唯一反解时，可查看当前落点并跳到源键，沿用[参数轴投影](../../../crates/zipzi-editor-core/src/timeline/remap.rs)的编辑限制。
 
 ### 图中的实际记录
 
@@ -124,9 +124,9 @@ Blink
   time → Timeline::Attachment → slot
 ```
 
-- 复用 [AddCall、时间实参和 ApplyPreset](../../crates/zipzi-core/src/state/function_data/edit.rs)。通过源实例和预设 ID 选目标，按输出 ID 建立导出。沿用 [Target::Timeline](../../crates/zipzi-contract/src/function.rs) 和[两种时间线目标](../../crates/zipzi-contract/src/function/timeline.rs)。普通 Motion 的键仍由源轨持有，Character 保存调用、实参、导出和应用。
+- 复用 [AddCall、时间实参和 ApplyPreset](../../../crates/zipzi-core/src/state/function_data/edit.rs)。通过源实例和预设 ID 选目标，按输出 ID 建立导出。沿用 [Target::Timeline](../../../crates/zipzi-contract/src/function.rs) 和[两种时间线目标](../../../crates/zipzi-contract/src/function/timeline.rs)。普通 Motion 的键仍由源轨持有，Character 保存调用、实参、导出和应用。
 - 允许 Character 消费来源匹配的 Sequence、Attachment 时间线。检查最终叶子、目标类型、目标归属和有效引用。Control 到 Seconds 必须显式转换。在接线候选、提交、载入和重开时执行同一组检查。
-- 通过 [FunctionProgram](../../crates/zipzi-core/src/function/program.rs) 取得本次调用的叶子定义和局部秒数。Attachment 取不晚于该时刻的最后一个键。Sequence 由绑定目标提供帧数，调用同一份 `sequence_frame`。不将帧索引加入标量单位，不允许插值、加算、乘算或旋转权重。
+- 通过 [FunctionProgram](../../../crates/zipzi-core/src/function/program.rs) 取得本次调用的叶子定义和局部秒数。Attachment 取不晚于该时刻的最后一个键。Sequence 由绑定目标提供帧数，调用同一份 `sequence_frame`。不将帧索引加入标量单位，不允许插值、加算、乘算或旋转权重。
 - 混合动作只应用作者选中的输出。调用不启动 Motion 队列，不推进时钟，不派发事件，不触发物理重置，也不隐式写入其他骨骼和参数。Expression 可继续影响 EyeOpen。首版不扩展 Expression 和有序骨架 Function 的输出种类。
 
 只保留一条数值计算链。以 EyeOpen 为例，连线求出 0.5 秒，序列键负责把该时刻解释为半闭。若预先得到一个固定整数，跨两帧和三帧目标时就丢失了各自的循环语义。
@@ -153,25 +153,25 @@ Blink
 
 对 Character 重复写入，提交时返回 `BINDING_CONFLICT` 并定位两个应用。属性面板允许在同一批操作中明确替换。不同层之间的覆盖合法。
 
-**先按原规则混合 Motion，再把最终存在的写入覆盖到 Character 上。** 一个 Motion 内先读直接轨，再按应用顺序处理嵌套调用，后一个有效写入生效。[动作混合](../../crates/zipzi-animation/src/skeletal.rs)在权重达到 0.5 时整组替换离散通道。后一个动作缺失的地址不会从前一动作逐项补回。最终 Motion 表中缺失的地址才露出 Character 或 Setup。此规则应以多动作淡入淡出测试固定。
+**先按原规则混合 Motion，再把最终存在的写入覆盖到 Character 上。** 一个 Motion 内先读直接轨，再按应用顺序处理嵌套调用，后一个有效写入生效。[动作混合](../../../crates/zipzi-animation/src/skeletal.rs)在权重达到 0.5 时整组替换离散通道。后一个动作缺失的地址不会从前一动作逐项补回。最终 Motion 表中缺失的地址才露出 Character 或 Setup。此规则应以多动作淡入淡出测试固定。
 
 例如底层 Character 选择半闭，动作 A 以权重 1 写闭眼，随后混入只有骨骼轨的动作 B。B 权重为 0.49 时仍显示闭眼，达到 0.5 时显示半闭。若另有匹配的 Slider 写睁眼，Mix 为 0 时保持原结果，0.01 时已能切到睁眼。保留两种宿主的既有语义。
 
 ### 在哪里读和写
 
-1. **确定输入。** 播放沿用 Motion 参数、表情、呼吸、角色联动、物理的现有次序。角色应用复用 [ControlFrame](../../crates/zipzi-core/src/function/controls.rs) 和 `sample_calls_with_controls`。同一次调用若在联动阶段已采样，保留所需端口供后续读取。仅在姿势阶段使用的调用读取该阶段参数。检查普通和紧凑播放路径，打开追踪后不得改变结果。
+1. **确定输入。** 播放沿用 Motion 参数、表情、呼吸、角色联动、物理的现有次序。角色应用复用 [ControlFrame](../../../crates/zipzi-core/src/function/controls.rs) 和 `sample_calls_with_controls`。同一次调用若在联动阶段已采样，保留所需端口供后续读取。仅在姿势阶段使用的调用读取该阶段参数。检查普通和紧凑播放路径，打开追踪后不得改变结果。
 2. **生成候选。** Core 按需批量采样 Character 的离散应用，分别产生占位符和帧的稀疏写入。动画层沿用现有 Motion 直接轨、嵌套调用和队列混合。将最终 Motion 写入合到本步姿势输入。没有播放动作、没有骨骼轨或只拖参数时也要执行 Character 应用。
-3. **解析成员。** 在 [Rig 的成员选择](../../crates/zipzi-core/src/skeleton/rig.rs) 前合并 Attachment，随后按现有皮肤层顺序、默认皮肤和骨骼激活规则解析成员。路径约束可能使用 Slot 中的 Control，必须让骨架求解和画面消费同一选择。不得在渲染末尾补切贴图来模拟 Attachment。
-4. **执行约束。** 将合并后的 Sequence 候选作为外观输入。Slider 继续读取已有姿势和约束通道，只有选中成员匹配才写序列。保留 [Slider.Time 的轨道覆盖规则](../../crates/zipzi-core/src/skeleton/constraints.rs)。未选中的序列候选不能切换成员、激活隐藏网格或向下一帧泄漏。
+3. **解析成员。** 在 [Rig 的成员选择](../../../crates/zipzi-core/src/skeleton/rig.rs) 前合并 Attachment，随后按现有皮肤层顺序、默认皮肤和骨骼激活规则解析成员。路径约束可能使用 Slot 中的 Control，必须让骨架求解和画面消费同一选择。不得在渲染末尾补切贴图来模拟 Attachment。
+4. **执行约束。** 将合并后的 Sequence 候选作为外观输入。Slider 继续读取已有姿势和约束通道，只有选中成员匹配才写序列。保留 [Slider.Time 的轨道覆盖规则](../../../crates/zipzi-core/src/skeleton/constraints.rs)。未选中的序列候选不能切换成员、激活隐藏网格或向下一帧泄漏。
 5. **形成画面。** 对最终成员读取有效源的帧，没有写入时使用成员自己的 Setup。链接成员继续按源帧数求索引，再把超出该成员帧表的索引限制到它的最后一帧。图片、UV 和可选刚性位置来自同一帧，沿用既有导入变形、原生 Mesh 键、蒙皮和 Glue 的合成顺序。Setup 取值也应能在检查器中看到。
 
-合并逻辑由 Core 提供，动画层传入宿主已经选出的写入。覆盖 [FrameEvaluator](../../crates/zipzi-core/src/evaluation/evaluator.rs)、[动作编辑预览](../../crates/zipzi-animation/src/motion_editing_preview.rs)、[播放和物理子步](../../crates/zipzi-animation/src/motion_preview.rs) 以及路径、骨架检查入口。每个求值位置只合并一次，不能让预览提前合并后在 Core 再执行一遍。纯参数采样、编辑采样和队列播放各自保留原有时钟与淡化规则。
+合并逻辑由 Core 提供，动画层传入宿主已经选出的写入。覆盖 [FrameEvaluator](../../../crates/zipzi-core/src/evaluation/evaluator.rs)、[动作编辑预览](../../../crates/zipzi-animation/src/motion_editing_preview.rs)、[播放和物理子步](../../../crates/zipzi-animation/src/motion_preview.rs) 以及路径、骨架检查入口。每个求值位置只合并一次，不能让预览提前合并后在 Core 再执行一遍。纯参数采样、编辑采样和队列播放各自保留原有时钟与淡化规则。
 
 ### 来源与诊断
 
-[静态来源索引](../../crates/zipzi-core/src/function/program/sources.rs)应覆盖两种新增的 Character 应用。属性地址区分 Slot 选择和序列源，记录实例、调用路径、导出、应用和源轨。链接成员可反查源轨，并能列出共享该来源的其他成员。
+[静态来源索引](../../../crates/zipzi-core/src/function/program/sources.rs)应覆盖两种新增的 Character 应用。属性地址区分 Slot 选择和序列源，记录实例、调用路径、导出、应用和源轨。链接成员可反查源轨，并能列出共享该来源的其他成员。
 
-[FunctionTrace](../../crates/zipzi-animation/src/function_trace.rs) 在实际选择和覆盖的位置记录决定。增加有类型的离散记录，保留占位符 ID、清空状态、帧索引和原因，避免把 ID 写入浮点贡献值。沿用激活序号、步骤和物理子步身份。一个可检查的结果如下。
+[FunctionTrace](../../../crates/zipzi-animation/src/function_trace.rs) 在实际选择和覆盖的位置记录决定。增加有类型的离散记录，保留占位符 ID、清空状态、帧索引和原因，避免把 ID 写入浮点贡献值。沿用激活序号、步骤和物理子步身份。一个可检查的结果如下。
 
 ```text
 Eyes / Normal → EyeMesh      默认皮肤
@@ -182,7 +182,7 @@ Eyes / Normal → EyeMesh      默认皮肤
   最终                        帧 0，闭眼
 ```
 
-区分未激活、首键前、被过滤、被上层覆盖、成员未选中、占位符未映射、Mix 为零和目标失效。检查器读已呈现帧，查询不推进时钟。[Runtime 采样](../../crates/zipzi-runtime/src/runtime/tasks.rs) 返回实际解析的占位符、成员和最终帧，不能再仅用 Motion 覆盖表和 Setup 推算占位符。Python 在同一采样结果中可读取最终帧、图片资产及是否使用 Setup。即使没开 Trace，也能得到正确的最终显示结果。
+区分未激活、首键前、被过滤、被上层覆盖、成员未选中、占位符未映射、Mix 为零和目标失效。检查器读已呈现帧，查询不推进时钟。[Runtime 采样](../../../crates/zipzi-runtime/src/runtime/tasks.rs) 返回实际解析的占位符、成员和最终帧，不能再仅用 Motion 覆盖表和 Setup 推算占位符。Python 在同一采样结果中可读取最终帧、图片资产及是否使用 Setup。即使没开 Trace，也能得到正确的最终显示结果。
 
 ## P2 普通 Mesh
 
@@ -190,7 +190,7 @@ Eyes / Normal → EyeMesh      默认皮肤
 
 ### 一份帧表，一个所有者
 
-建议在内存中由 [Mesh](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs) 统一拥有可选帧表。Slot 成员继续持有 Mesh 引用、区域信息和链接源。P0 先将所有帧表查询及编辑集中到以 Mesh ID 为参数的接口，P2 一次切换其实现和调用方，删除原来的成员存储和内部旧接口。
+建议在内存中由 [Mesh](../../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs) 统一拥有可选帧表。Slot 成员继续持有 Mesh 引用、区域信息和链接源。P0 先将所有帧表查询及编辑集中到以 Mesh ID 为参数的接口，P2 一次切换其实现和调用方，删除原来的成员存储和内部旧接口。
 
 | 数据 | 改动后的职责 |
 | --- | --- |
@@ -203,11 +203,11 @@ Eyes / Normal → EyeMesh      默认皮肤
 
 ### 无骨架也能求值
 
-- [动画校验](../../crates/zipzi-core/src/skeleton/animation.rs)按目标能力判断。只有独立 Mesh 序列的动作允许没有 Rig。Attachment、骨骼和约束通道继续要求相应对象存在，不放宽其他通道。
-- [动作绑定](../../crates/zipzi-animation/src/skeletal.rs)按源 Mesh 建立帧数表，直接轨和嵌套调用都使用它。保留一份 [Motion 时间线投影](../../crates/zipzi-core/src/state/motion_timelines.rs)，不增加第二种序列轨。P2 不给 Slider 增加独立 Mesh 写入能力，继续在绑定时检查其可消费目标。
-- 将准备好的帧图片、纹理槽、UV 和几何数据放入无 Rig 也可访问的 Mesh 求值布局。从[网格求值](../../crates/zipzi-core/src/evaluation/meshes.rs)读取最终帧，移除 Slot 路径里的重复贴图替换。保留 Slot 的可见性、颜色、排序、遮罩和 Glue 行为。仅有帧索引变化时复用布局、拓扑和纹理资源。
+- [动画校验](../../../crates/zipzi-core/src/skeleton/animation.rs)按目标能力判断。只有独立 Mesh 序列的动作允许没有 Rig。Attachment、骨骼和约束通道继续要求相应对象存在，不放宽其他通道。
+- [动作绑定](../../../crates/zipzi-animation/src/skeletal.rs)按源 Mesh 建立帧数表，直接轨和嵌套调用都使用它。保留一份 [Motion 时间线投影](../../../crates/zipzi-core/src/state/motion_timelines.rs)，不增加第二种序列轨。P2 不给 Slider 增加独立 Mesh 写入能力，继续在绑定时检查其可消费目标。
+- 将准备好的帧图片、纹理槽、UV 和几何数据放入无 Rig 也可访问的 Mesh 求值布局。从[网格求值](../../../crates/zipzi-core/src/evaluation/meshes.rs)读取最终帧，移除 Slot 路径里的重复贴图替换。保留 Slot 的可见性、颜色、排序、遮罩和 Glue 行为。仅有帧索引变化时复用布局、拓扑和纹理资源。
 - 同步更新编辑器的无 Rig 轨道投影、参数预览、变形编辑基准、截图和动画导出。无活动动作时按 Character 或 Setup 显示，不能因骨骼列表为空跳过序列。
-- 加入或移出 Slot 时保留 Mesh、帧表、轨道与键的身份。仅因自有序列而禁止移出的[旧检查](../../crates/zipzi-core/src/state/mesh_placement.rs)应收窄。涉及链接源、Skin 映射、Slider、导入变形或空间不兼容时先列出影响。不能保持语义的操作明确拒绝，禁止隐式烘焙或丢弃帧。
+- 加入或移出 Slot 时保留 Mesh、帧表、轨道与键的身份。仅因自有序列而禁止移出的[旧检查](../../../crates/zipzi-core/src/state/mesh_placement.rs)应收窄。涉及链接源、Skin 映射、Slider、导入变形或空间不兼容时先列出影响。不能保持语义的操作明确拒绝，禁止隐式烘焙或丢弃帧。
 
 ## P3 何时需要通用离散输出
 
@@ -232,11 +232,11 @@ P0、P1 使用既有序列和 Function 图结构，P1 扩展可合法应用的�
 | 已属于 Slot 的 Mesh | 文件沿用成员上的 `sequence` 字段。读取时按 Mesh ID 归入唯一帧表，写入时由编解码器投影回所属成员 |
 | 独立 Mesh | v53 在 Mesh 记录上使用可选的 `sequence`。所属 Slot 存在时此字段必须缺省。同一帧表不得出现两份 |
 | 既有时间线及链接 | 文件保留原目标字段、轨道 ID、键 ID 和链接源。内部寻址改动集中在边界转换，不新增并行的旧 API 或中间版本读取器 |
-| 历史工程 | 按[现行版本表](../../crates/zipzi-project/FORMAT.md)覆盖 v22–39、v41–48 和 v53。含旧式骨骼附件记录的 v25–37 仍拒绝，v40 和 v49–52 不扩为支持版本 |
+| 历史工程 | 按[现行版本表](../../../crates/zipzi-project/FORMAT.md)覆盖 v22–39、v41–48 和 v53。含旧式骨骼附件记录的 v25–37 仍拒绝，v40 和 v49–52 不扩为支持版本 |
 
-使用 [ProjectIo](../../crates/zipzi-project/README.md) 打开支持的工程，分别验证不编辑直接保存、编辑后另存、重开，再保存并再次重开。比较帧表、资源内容、键与目标身份、Function 接线、皮肤和采样结果。无序列工程不写空帧表。首次打开历史工程不得改动源文件。P2 同步更新格式文档和固定样例。
+使用 [ProjectIo](../../../crates/zipzi-project/README.md) 打开支持的工程，分别验证不编辑直接保存、编辑后另存、重开，再保存并再次重开。比较帧表、资源内容、键与目标身份、Function 接线、皮肤和采样结果。无序列工程不写空帧表。首次打开历史工程不得改动源文件。P2 同步更新格式文档和固定样例。
 
-Spine JSON 与二进制导入分别校验图集裁切、Setup、链接成员和变形。当前 [Spine 导出检查](../../crates/zipzi-spine/src/export/inspect.rs) 会报告不支持的附件序列。加入独立 Mesh 后也要扫描无 Slot 的序列。其他外部格式沿用各自能力，在导出前定位无法表达的序列或动态应用，不能静默只导出 Setup。视频、逐帧图片等渲染输出按每帧实际结果验收。
+Spine JSON 与二进制导入分别校验图集裁切、Setup、链接成员和变形。当前 [Spine 导出检查](../../../crates/zipzi-spine/src/export/inspect.rs) 会报告不支持的附件序列。加入独立 Mesh 后也要扫描无 Slot 的序列。其他外部格式沿用各自能力，在导出前定位无法表达的序列或动态应用，不能静默只导出 Setup。视频、逐帧图片等渲染输出按每帧实际结果验收。
 
 ### 实施与验收清单
 
@@ -252,7 +252,7 @@ Spine JSON 与二进制导入分别校验图集裁切、Setup、链接成员和�
 
 三种采样入口分别测试。纯参数采样看 Character 与 Setup，编辑采样使用动作局部时间，播放采样使用实际激活位置、淡化和物理。比较前先对齐输入、局部时间、皮肤和有效权重。离散身份精确比较，数值与像素沿用各自已有容差。Local 和 Connected 运行同一份用例，生成契约与客户端文档一起更新。
 
-连续输入复用已有编辑预览。在真实 UI 入口测试按下、连续两次移动、释放和取消。每次移动都检查候选、画布、当前帧标记和受影响的控件。无关投影不重建，不通知整个编辑器。文档编辑释放后只产生一次 Undo，预览和静音不产生历史。缩略图按可见范围加载，缓存按资产内容和帧映射失效，遵循 [UI 性能参考](../references/ui-performance.md)。
+连续输入复用已有编辑预览。在真实 UI 入口测试按下、连续两次移动、释放和取消。每次移动都检查候选、画布、当前帧标记和受影响的控件。无关投影不重建，不通知整个编辑器。文档编辑释放后只产生一次 Undo，预览和静音不产生历史。缩略图按可见范围加载，缓存按资产内容和帧映射失效，遵循 [UI 性能参考](../../references/ui-performance.md)。
 
 ### 现有测试入口
 
@@ -272,7 +272,7 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 
 ## 实施记录
 
-**0.1**　[两帧与静态皮肤样例](../../fixtures/spine_compat/dating/sequence.json)和 [SDK 回归](../../crates/zipzi-sdk/tests/frame_animation.rs)固定了不同长度的循环结果、嵌套秒数、Slider 的零与非零 Mix、清空与换肤、UV 和保存重开的表现。`cargo test --locked -p zipzi-core --lib sequence_tests` 和 `cargo test --locked -p zipzi-sdk --test authoring frame_animation::` 已通过。
+**0.1**　[两帧与静态皮肤样例](../../../fixtures/spine_compat/dating/sequence.json)和 [SDK 回归](../../../crates/zipzi-sdk/tests/frame_animation.rs)固定了不同长度的循环结果、嵌套秒数、Slider 的零与非零 Mix、清空与换肤、UV 和保存重开的表现。`cargo test --locked -p zipzi-core --lib sequence_tests` 和 `cargo test --locked -p zipzi-sdk --test authoring frame_animation::` 已通过。
 
 **0.2**　新增 `EditMeshSequence`、`WriteSequenceKey`、删除键和生成的 Python 类型。重排按旧位置重写 Setup 与 Hold，播放偏移保持原值。移除仍被使用的整表需在同一批操作中先解除相关引用，存在冲突的共享定义拒绝修改。新增目标校验与历史无效轨诊断分离。SDK 的四个 `frame_animation::` 测试、Contract、Python 生成测试和 `./tools/test-sdk.sh python` 已通过，含 Local、Connected、取消、锁定、撤销、重做和重开。交互预览留在 0.3。
 
@@ -284,10 +284,10 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test int
 
 **1.2b**　参数轴和属性面板可选择动作与离散输出，显示输入范围、局部秒数范围、当前轴值的候选结果和已有调用。替换需要明确确认，可单独断开属性。Editor Core 的 `function_timeline::` 21 项和 UI 的 `sequence_mapping_preview_cancel_apply_and_undo` 通过，覆盖取消后立即重开、单次提交和撤销。预览显示候选值，尚未在画布上临时覆盖角色。
 
-**2.1**　Mesh 在内存中统一持有序列，Project 仅在编解码时把有 Slot 的表放回成员。独立 Mesh 可创建帧表、写键、接线、求值和保存。上层编辑器、资源替换、拓扑转移、复制、图集和 Spine 检查已切换到相同所有者。[SDK 回归](../../crates/zipzi-sdk/tests/frame_animation.rs)覆盖无 Rig 双重保存、帧位置、不同 UV、图片删除保护、8 帧 12 FPS、加入与移出 Slot 后的轨道身份和重复跳转。[原生兼容性](../../crates/zipzi-project/tests/native_compatibility.rs) 27 项通过，含历史帧表和重复存储拒绝。另通过 Core 骨架 29 项（默认忽略 1 项）、SDK 28 项、Slider 3 项、Contract、生成检查与 Python Local / Connected。GPU 验收在 2.2 记录。
+**2.1**　Mesh 在内存中统一持有序列，Project 仅在编解码时把有 Slot 的表放回成员。独立 Mesh 可创建帧表、写键、接线、求值和保存。上层编辑器、资源替换、拓扑转移、复制、图集和 Spine 检查已切换到相同所有者。[SDK 回归](../../../crates/zipzi-sdk/tests/frame_animation.rs)覆盖无 Rig 双重保存、帧位置、不同 UV、图片删除保护、8 帧 12 FPS、加入与移出 Slot 后的轨道身份和重复跳转。[原生兼容性](../../../crates/zipzi-project/tests/native_compatibility.rs) 27 项通过，含历史帧表和重复存储拒绝。另通过 Core 骨架 29 项（默认忽略 1 项）、SDK 28 项、Slider 3 项、Contract、生成检查与 Python Local / Connected。GPU 验收在 2.2 记录。
 
 **2.2**　截图和导出按完整帧表规划纹理。60 Hz 回放网格上的两个时间点先按整数步相减，再换算为秒，避免恰好命中保持键时迟一帧。非网格时间保留原精度。变形编辑会读取角色接线、嵌套调用或 Slider 选中的帧位置。Cubism 模型导出和 Spine 导出对无法表达的帧表报告 Mesh ID。
 
-[GPU 对照](../../crates/zipzi-observe/tests/capture.rs)在 Metal 和 wgpu 上通过，覆盖重复采样、逆向跳转、蓝色切换、透明帧与遮罩。动画库 73 项、Metal 截图 12 项、纹理规划 11 项、编辑器时间线 8 项和界面 3 项通过。Python 的 Local 和 Connected 均通过独立 Mesh 动作采样、PNG 序列和 H.264 导出用例。另验证了只复制 Mesh 与同时复制图片时的资源引用、本地 Spine 参考工程及图集裁切。界面自动化使用已有图片，未自动操作系统文件选择器。未做 Windows 原生验收。
+[GPU 对照](../../../crates/zipzi-observe/tests/capture.rs)在 Metal 和 wgpu 上通过，覆盖重复采样、逆向跳转、蓝色切换、透明帧与遮罩。动画库 73 项、Metal 截图 12 项、纹理规划 11 项、编辑器时间线 8 项和界面 3 项通过。Python 的 Local 和 Connected 均通过独立 Mesh 动作采样、PNG 序列和 H.264 导出用例。另验证了只复制 Mesh 与同时复制图片时的资源引用、本地 Spine 参考工程及图集裁切。界面自动化使用已有图片，未自动操作系统文件选择器。未做 Windows 原生验收。
 
 本轮止于 P2。帧表对话框用裁切缩略图预览，映射对话框显示候选值，应用后画布更新。P3 保留为评审条件。

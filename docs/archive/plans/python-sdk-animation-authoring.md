@@ -94,7 +94,7 @@ with session.draft("回应与眨眼", expected=model.version) as d:
 
 读取对象的 `id` 只在所属范围内解释。直接轨键的完整身份为 `(motion_id, track_id, key_id)`，调用为 `(instance_id, path)`，应用为 `(instance_id, application_id)`。路径按元组保存，不拼接字符串。角色和动作各自的 `applications` 集合按实例作用域查找。未写入的新引用只提供身份和构造时已知的字段。
 
-分页始终使用相同 source、过滤条件和宿主的 `next_offset`。仅当宿主明确报告[响应字节超限](../../crates/zipzi-runtime/src/query.rs)时，当前页的 limit 减半，最小为 1，在原 offset 重试。单条仍超限，报告查询、位置和可用的摘要入口。不能区分限额原因时透传 `RESOURCE_LIMIT`。遇到 `STALE_SOURCE` 终止整次读取，从新 Model 首页重查，禁止拼接新旧页。
+分页始终使用相同 source、过滤条件和宿主的 `next_offset`。仅当宿主明确报告[响应字节超限](../../../crates/zipzi-runtime/src/query.rs)时，当前页的 limit 减半，最小为 1，在原 offset 重试。单条仍超限，报告查询、位置和可用的摘要入口。不能区分限额原因时透传 `RESOURCE_LIMIT`。遇到 `STALE_SOURCE` 终止整次读取，从新 Model 首页重查，禁止拼接新旧页。
 
 ### 写入与失败
 
@@ -102,7 +102,7 @@ with session.draft("回应与眨眼", expected=model.version) as d:
 2. `edit.apply(draft)` 是 Edit 的唯一写入口。发布版 Edit 要求同一 Session、`draft.source.base == model.version` 且 `sequence == 0`。候选版 Edit 要求 `draft.source` 与捕获值完全相同。Draft 必须是 `ready`。检查失败不发写请求。
 3. 先校验依赖、单位、重复目标和能力，再按依赖顺序将参数、函数、动作和曲线命令交给**一次** `draft.apply(*commands)`，返回相同的命令结果元组。单批超限由作者显式拆分，禁止自动部分写入。成功后 Edit 封闭，重复提交或继续编排抛 `ValueError`。新值从新的 `draft.model` 读。一个改变内容的 Draft 发布只产生一步 Undo。
 4. 未封装的命令直接交给同一 Draft 的 `apply`。先执行原生命令时，从执行后的 `draft.model.edit()` 开始编排。最后一次写入之后再预览。所有写入都进入同一候选，v1 无需另设预览编译器或原生命令注册接口。
-5. 本地类型错误用 `TypeError`，非法数值、单位、作用域或冲突用 `ValueError`，说明操作、目标和修正方法。过期、缺少能力、宿主拒绝沿用 `zipzi.SdkFailure` 及其 code 和 details。确认入场拒绝后查 `draft.state`，普通已执行失败结束 Draft。结果未知时保留资源并用 `zipzi.recover_call(error)` 恢复原请求，禁止重发。复合读取也要从丢失响应的步骤恢复。遵循[现有生命周期](../../crates/zipzi-python/client/python/zipzi/docs/lifecycle.md)。
+5. 本地类型错误用 `TypeError`，非法数值、单位、作用域或冲突用 `ValueError`，说明操作、目标和修正方法。过期、缺少能力、宿主拒绝沿用 `zipzi.SdkFailure` 及其 code 和 details。确认入场拒绝后查 `draft.state`，普通已执行失败结束 Draft。结果未知时保留资源并用 `zipzi.recover_call(error)` 恢复原请求，禁止重发。复合读取也要从丢失响应的步骤恢复。遵循[现有生命周期](../../../crates/zipzi-python/client/python/zipzi/docs/lifecycle.md)。
 
 <a id="function"></a>
 
@@ -121,7 +121,7 @@ with session.draft("回应与眨眼", expected=model.version) as d:
 | `edit.drive(parameter, signal, *, blend, weight=1.0) -> ApplicationRef` | `v.ExpressionBlend.ADD` 和 `OVERWRITE` 接受 Control，`MULTIPLY` 接受 Ratio。每次绑定返回独立应用 ID，两种应用的权重均为 [0, 1] 常数或角色 Weight 信号 |
 | `edit.set_weight(application, weight) -> None` | 只改指定的已有角色应用，保留源输出、目标、混合方式和顺序。使用 `PropertyAddressApplicationWeight`，不更改共用信号 |
 
-`Signal` 记录 Edit、所属定义、单位和来源。支持 `x + y`、`x - y`（同单位信号）与 `x * k`（右侧 Ratio 信号或有限数）。左侧单位限 Control、Degrees、Distance、Ratio。表达式在所属定义内产生原生节点，复用同一个结果只产生一个节点。禁止跨图捕获、隐式单位转换、把 Weight 当 Ratio 或在 Python 中求值。Control 转 Weight 采用示例里的具名轴映射。跨定义先导出再调用。同一个 Call 的多个输出共享调用身份。具体端口和取值范围遵循[标量契约](../../crates/zipzi-contract/src/function/scalar.rs)与[原生校验](../../crates/zipzi-core/src/function/scalar.rs)。
+`Signal` 记录 Edit、所属定义、单位和来源。支持 `x + y`、`x - y`（同单位信号）与 `x * k`（右侧 Ratio 信号或有限数）。左侧单位限 Control、Degrees、Distance、Ratio。表达式在所属定义内产生原生节点，复用同一个结果只产生一个节点。禁止跨图捕获、隐式单位转换、把 Weight 当 Ratio 或在 Python 中求值。Control 转 Weight 采用示例里的具名轴映射。跨定义先导出再调用。同一个 Call 的多个输出共享调用身份。具体端口和取值范围遵循[标量契约](../../../crates/zipzi-contract/src/function/scalar.rs)与[原生校验](../../../crates/zipzi-core/src/function/scalar.rs)。
 
 <a id="motion"></a>
 
@@ -150,11 +150,11 @@ blink = shot.copy_attachment(source_track, source_frames=(49, 56), at=28)
 
 1. 只复制当前 source 上的直接键。要求 `0 <= start <= end` 且在源动作内，映射后的整个区间在目标动作内。起点写入该时刻的最后一个有效选择。没有前键时用 setup，有显式隐藏时保留隐藏。起点已有键只写一次，再复制 `(start, end]` 内的切换。目标末键持续有效，不自动补回原眼型。
 2. 目标帧为 `at + (source_frame - start) * target_fps / source_fps`，不取整。源时间与起点相同时直接使用 `at`。读取原生秒时，若最近整数帧按下述规则转回秒与原生值完全一致，使用该整数帧，否则保留子帧精度。区间中存在无法唯一还原的同刻切换时报错。
-3. **写键、按帧查键和采样使用同一换算**。`seconds(f, fps) = f32(f32(f) / f32(fps))`，与 [Runtime 帧输入](../../crates/zipzi-runtime/src/runtime/tasks.rs)一致。读取时先把 JSON 数值还原到原生精度。用原生秒判等，不用显示帧号或固定 epsilon 吸附邻键。未改时间的键直接沿用原秒值。Function 曲线的轴坐标遵循声明的域，只有动作帧与时钟帧用这条换算。
+3. **写键、按帧查键和采样使用同一换算**。`seconds(f, fps) = f32(f32(f) / f32(fps))`，与 [Runtime 帧输入](../../../crates/zipzi-runtime/src/runtime/tasks.rs)一致。读取时先把 JSON 数值还原到原生精度。用原生秒判等，不用显示帧号或固定 epsilon 吸附邻键。未改时间的键直接沿用原秒值。Function 曲线的轴坐标遵循声明的域，只有动作帧与时钟帧用这条换算。
 
 ### 两次引用同一段 Blink
 
-**v1 接口示例**。以下用[小猫样例](../../fixtures/function/scalar/README.md)中的 Blink，分别引用 EyeOpen 参数和 Lid 旋转，两次到达源第 10 帧的时刻不同。父动作是 24 fps，源为 30 fps。
+**v1 接口示例**。以下用[小猫样例](../../../fixtures/function/scalar/README.md)中的 Blink，分别引用 EyeOpen 参数和 Lid 旋转，两次到达源第 10 帧的时刻不同。父动作是 24 fps，源为 30 fps。
 
 ```python
 from zipzi import values as v
@@ -175,7 +175,7 @@ with session.draft("两次引用 Blink", expected=model.version) as d:
 
 - `shot.call(source, *, at, frames) -> MotionCall` 只声明一次引用。源必须是同模型中已有的可复用动作。`at` 为父定义内唯一的调用 ID。`frames` 将父帧映射到源帧，各自按自身 fps 转秒。v1 要求覆盖父动作首尾，值位于源动作含终点的范围内。用每次调用独有的线性时钟曲线，允许停留、变速和倒放。直接读取源定义的时间，不套用播放队列。
 - `call.apply_presets(*presets) -> tuple[ApplicationRef, ...]` 明确列出要写入的应用，按给定顺序生成。每个调用恰好配置一次，空列表、重复、跨源或不支持的预设都拒绝。按目标查找要求唯一，也可用 `source.presets.by_id(id)`。预设 ID 来自源实例的应用，不拿输出 ID 或轨道 ID 代替。
-- 编译为 `AddCall`、`ApplyPreset(source_instance=..., presets=...)` 和 `ArgumentKey`。依照[原生预设规则](../../crates/zipzi-core/src/state/function_data/edit.rs)，排除事件、物理重置和需要外部权重来源的应用。源定义中的计算与键保持引用关系，所选目标映射在应用时复制。不会引入源动作的其他应用或重放事件。只需独立附件片段时用复制。
+- 编译为 `AddCall`、`ApplyPreset(source_instance=..., presets=...)` 和 `ArgumentKey`。依照[原生预设规则](../../../crates/zipzi-core/src/state/function_data/edit.rs)，排除事件、物理重置和需要外部权重来源的应用。源定义中的计算与键保持引用关系，所选目标映射在应用时复制。不会引入源动作的其他应用或重放事件。只需独立附件片段时用复制。
 
 <a id="modify"></a>
 
@@ -213,7 +213,7 @@ with session.draft("试改幅度", expected=model.version) as d:
 
 三种方法都返回 `None`，不隐式插键。按帧查找无匹配或有多个匹配都抛 `LookupError`。同一 Edit 重复修改同一键、移动后越界或与邻键交叉、重合，均拒绝。时钟键的 `frame` 是父帧，`source_frame` 是源帧。
 
-v1 的单键编辑只写本动作。用调用位置核对共享关系，两条直接参数轨共用曲线时默认拒绝并列出受影响的轨。仅参数轨支持 `make_independent=True`，在同一批中先执行 [`MotionCurveEditMakeIndependent`](../../crates/zipzi-core/src/state/motion_curves.rs)，保留本地键 ID。时钟有其他读者、父定义本身被其他动作引用，或无法确认能独立修改时，拒绝局部编辑并给出引用路径。需要修改共享定义的脚本使用原生命令。
+v1 的单键编辑只写本动作。用调用位置核对共享关系，两条直接参数轨共用曲线时默认拒绝并列出受影响的轨。仅参数轨支持 `make_independent=True`，在同一批中先执行 [`MotionCurveEditMakeIndependent`](../../../crates/zipzi-core/src/state/motion_curves.rs)，保留本地键 ID。时钟有其他读者、父定义本身被其他动作引用，或无法确认能独立修改时，拒绝局部编辑并给出引用路径。需要修改共享定义的脚本使用原生命令。
 
 <a id="selection"></a>
 
@@ -221,7 +221,7 @@ v1 的单键编辑只写本动作。用调用位置核对共享关系，两条�
 
 ### 先查完整动作
 
-`motion.at(frames) -> Pose` 固定 Model 的 source、动作 ID 与作者帧。接受单个数或非空有限序列，支持小数、重复和乱序，不排序、不去重。按 [`SampleInputClip` 的编辑基线](../../crates/zipzi-animation/src/motion_editing_preview.rs)采样。非循环动作保持末姿势，循环动作在尾帧停留至下一周期，保留局部时间和循环序号。请求时间必须非负、有限且不超过宿主的采样上限，当前为 600 秒。播放激活、淡入淡出、物理和事件回放走已有的 `SampleInputAnimation` 接口。
+`motion.at(frames) -> Pose` 固定 Model 的 source、动作 ID 与作者帧。接受单个数或非空有限序列，支持小数、重复和乱序，不排序、不去重。按 [`SampleInputClip` 的编辑基线](../../../crates/zipzi-animation/src/motion_editing_preview.rs)采样。非循环动作保持末姿势，循环动作在尾帧停留至下一周期，保留局部时间和循环序号。请求时间必须非负、有限且不超过宿主的采样上限，当前为 600 秒。播放激活、淡入淡出、物理和事件回放走已有的 `SampleInputAnimation` 接口。
 
 | 签名 | 固定返回值 |
 |---|---|
@@ -264,7 +264,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 | `clip_trace_v1` | `pose.explain(target) -> tuple[Trace, ...]`。每个位置返回 `stamp`、`target`、按求值顺序的 `contributions` 和最终值 `result`。v1 接受参数或骨骼，骨骼追踪局部旋转并附最终世界姿势。带选择时同时要求 `clip_selection_v1` |
 
 - 扩展共享的 `SampleInputClip`，`selection=None` 保持原有完整求值，有选择时携带 `mode`（`only` 或 `exclude`）和有类型的 `items`。直接轨用动作内的稳定轨道 ID，嵌套调用用根实例和局部调用 ID 的完整路径。选择一次调用覆盖该次调用映射到父动作的应用，保留其时钟，不连带同定义的其他调用。执行顺序始终按原图。v1 支持参数轨、骨骼标量轨、附件轨及仅写这些目标的可独立调用。无法分离的共享计算或不支持的写入必须在求值前拒绝，禁止漏算或悄悄改成完整动作。
-- 在 [Runtime 的采样和观察路径](../../crates/zipzi-runtime/src/runtime/tasks.rs)使用同一选择，覆盖普通曲线、骨架和嵌套应用。插槽的占位项、成员和最终图像必须来自同一次过滤后的解析，不能再扫描未过滤的附件键拼装 `slots`。选择发生在动作输入侧。默认参数、角色接线、权重、约束和皮肤继续正常求值。不得为 Turn 自动补幅度。求值不发编辑命令、不产生历史或额外事件。
+- 在 [Runtime 的采样和观察路径](../../../crates/zipzi-runtime/src/runtime/tasks.rs)使用同一选择，覆盖普通曲线、骨架和嵌套应用。插槽的占位项、成员和最终图像必须来自同一次过滤后的解析，不能再扫描未过滤的附件键拼装 `slots`。选择发生在动作输入侧。默认参数、角色接线、权重、约束和皮肤继续正常求值。不得为 Turn 自动补幅度。求值不发编辑命令、不产生历史或额外事件。
 - 扩展 `SampleRequest.function_target` 对 Clip 的支持。每条贡献记录根实例、调用路径、应用或轨道 ID、实际读取值及来源、权重、写前值、贡献值、写后值和未生效原因。排除的来源与被实际读取的默认值要分开。只有真实追踪才能下结论。播放追踪的位置用 `motion_positions.local_time` 对齐，不拿播放结果或静态 `QueryFunctionSources` 代替 Clip 追踪。
 - 能力从 `runtime.capabilities()` 检查。缺失时向调用者报告 `SdkFailure("UNSUPPORTED_OPERATION", ...)` 和能力名。无选择的旧请求保持原有编码。新增字段、生成值、Runtime 和调用方一起更新。
 
@@ -292,7 +292,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 独立 Agent 使用全新上下文，拿到匿名工程、原型、小猫样例、随包文档和运行入口。任务是制作约 3 秒的回应动作，轻轻偏头、眨一次眼，让发梢和蝴蝶结稍后摆动，再回到起始姿势。要求统一调幅时保持眨眼时机，保留已有动画，交付工程、视频和可重跑脚本。创作期间没有提供模型结构或接线提示。
 
-[小猫样例](../../fixtures/function/scalar/README.md)有单独的 `Blink` 动作。盲测角色有 37 根骨骼、17 个网格、0 个参数，只有一个 6 秒的 `idle`，包含 44 条骨骼标量轨和一条 13 键的插槽附件轨。两者的“眨眼”需要不同的实现路径。
+[小猫样例](../../../fixtures/function/scalar/README.md)有单独的 `Blink` 动作。盲测角色有 37 根骨骼、17 个网格、0 个参数，只有一个 6 秒的 `idle`，包含 44 条骨骼标量轨和一条 13 键的插槽附件轨。两者的“眨眼”需要不同的实现路径。
 
 **成功迁移的能力。** Agent 先用两个参数试出 −8° × 0.8 = −6.4°，再将 8 组动作节奏和 1 个幅度接入 `ListenResponse`。一次调用输出 25 个角度和 1 个共享权重。独立的附件轨控制眨眼。创作者用帧号编排节奏，用同一姿势的数值和 PNG 检查结果，保存后重新打开并试改单键。
 
@@ -326,7 +326,7 @@ open_eye, = pose.exclude(blink_track).observe(view)
 
 ### 入口先回答“我手上的模型能怎么动”
 
-改版前的[随包 README](../../crates/zipzi-python/client/python/zipzi/README.md)按文档类别导航。[guide.md](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)已有任务表，但从安装到陌生角色创作之间还缺一条完整路径。比如，网格摘要在 PSD 小节，Function 接线在分页查询下面，参数曲线在 Job 和 Blob 下面，[插槽示例](../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)从已知 `clip_id` 和 `slot_id` 开始。[动画示例](../../crates/zipzi-python/client/python/zipzi/docs/animation.md)从绑定三角形开始。知道类型名的人可以查到细节，只有动画目标的人很难决定第一步。
+改版前的[随包 README](../../../crates/zipzi-python/client/python/zipzi/README.md)按文档类别导航。[guide.md](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md)已有任务表，但从安装到陌生角色创作之间还缺一条完整路径。比如，网格摘要在 PSD 小节，Function 接线在分页查询下面，参数曲线在 Job 和 Blob 下面，[插槽示例](../../../crates/zipzi-python/client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)从已知 `clip_id` 和 `slot_id` 开始。[动画示例](../../../crates/zipzi-python/client/python/zipzi/docs/animation.md)从绑定三角形开始。知道类型名的人可以查到细节，只有动画目标的人很难决定第一步。
 
 安装包 README 首屏按以下任务链接到对应章节与可运行配方，沿用随包文档的语言。
 
@@ -346,12 +346,12 @@ open_eye, = pose.exclude(blink_track).observe(view)
 | 位置 | 实施内容 |
 |---|---|
 | `README.md`、`docs/getting-started.md` | 保留首次安装与新建工程路径。并列增加“我已有工程”，给出如何从 `importlib.resources.files("zipzi")` 找随包文档，如何只读检查已打开文档或本地副本。说明谁拥有 Session，避免自动关闭用户的工程 |
-| `docs/guide.md` | 第一屏放任务索引、能力检查、从名称到稳定 ID 的例子。保留通用分页与资源生命周期入口。修正 [Function 目录示例](../../crates/zipzi-python/client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses)只取首个目录页且关联查询未固定 source 的问题 |
+| `docs/guide.md` | 第一屏放任务索引、能力检查、从名称到稳定 ID 的例子。保留通用分页与资源生命周期入口。修正 [Function 目录示例](../../../crates/zipzi-python/client/python/zipzi/docs/guide.md#inspect-a-function-and-its-uses)只取首个目录页且关联查询未固定 source 的问题 |
 | `docs/animation.md`、`docs/rig.md` | 保留从零创建的例子，新增从已有动作找到插槽、区分占位项和当前网格、重建一次眨眼的完整路线。覆盖多个插槽、换皮、隐藏和无独立 Blink。明确秒、作者帧、局部偏移与世界角度 |
 | 新增 `docs/functions.md` | 用同一个最小角色贯穿参数、采样轴与值端口、角度与权重、定义与调用、导出与绑定、预设与重定时。先跑通“一个参数带动一根骨骼”，再复用同一输出，最后只改一个调用。现有依赖 Smile、Turn 等工程的片段标明前置条件，并给随包可构建的等价小例子 |
-| 新增 `docs/diagnostics.md` | 以症状开头，给出最短复现、预期数值、检查顺序和修复动作。对照 `SampleInputClip` 与 `SampleInputAnimation`、静态来源与实际贡献、已发布与 Draft。链接 [lifecycle.md](../../crates/zipzi-python/client/python/zipzi/docs/lifecycle.md) 的恢复规则 |
-| [docs/recipes.py](../../crates/zipzi-python/client/python/zipzi/docs/recipes.py) | 用公开的动画接口串起摘要分页、插槽解析、分批采样和对照，避免在配方中维护第二份实现。保留一个短小的原生命令展开例，便于 Agent 跳出配方继续组合 |
-| `zipzi.describe` 与 `docs/reference/` | 让常用类型和方法可反查相关任务、下一条查询、单位与常见错误。扩展[生成器中的导航](../../crates/zipzi-python/tools/codegen/reference.py)和离线帮助来源，沿用同一份任务映射。字段含义在契约或公开 docstring 维护，生成页不手改 |
+| 新增 `docs/diagnostics.md` | 以症状开头，给出最短复现、预期数值、检查顺序和修复动作。对照 `SampleInputClip` 与 `SampleInputAnimation`、静态来源与实际贡献、已发布与 Draft。链接 [lifecycle.md](../../../crates/zipzi-python/client/python/zipzi/docs/lifecycle.md) 的恢复规则 |
+| [docs/recipes.py](../../../crates/zipzi-python/client/python/zipzi/docs/recipes.py) | 用公开的动画接口串起摘要分页、插槽解析、分批采样和对照，避免在配方中维护第二份实现。保留一个短小的原生命令展开例，便于 Agent 跳出配方继续组合 |
+| `zipzi.describe` 与 `docs/reference/` | 让常用类型和方法可反查相关任务、下一条查询、单位与常见错误。扩展[生成器中的导航](../../../crates/zipzi-python/tools/codegen/reference.py)和离线帮助来源，沿用同一份任务映射。字段含义在契约或公开 docstring 维护，生成页不手改 |
 
 ### 示例应成为可执行的引导
 
@@ -440,7 +440,7 @@ with zipzi.local() as runtime:
 | 5 | Runtime 的选择与追踪，契约、生成值和调用方同步 | 复现[七组结果](#runtime)。覆盖空选择、无效 ID、两个同源调用、时钟、未激活、零权重、覆盖、约束和缺能力。数值与图像同源同选择，检查过滤后的插槽解析。确认版本、历史、事件游标不变，原播放追踪不回归 |
 | 6 | 随包任务入口、可执行示例、生成参考和独立盲测 | 在无仓库的安装环境里运行示例。新上下文只给 SDK、陌生工程、目标和交付要求。分别记录只换文档与启用新 API 时的发现路径、失败恢复、退回原生命令的原因，独立复跑和检验非目标对象 |
 
-随包代码块使用 `<!-- example: 名称 -->`，沿用 [installed_example 和离线链接检查](../../crates/zipzi-python/tests/test_kernel.py)，从安装资源提取执行并断言行为。手写 API 的签名和 docstring、Rust 契约和生成源一起维护，按 [Python SDK 开发说明](../../crates/zipzi-python/README.md)选择对应验证。自动化用可重建的小场景，盲测模型仅用于本地复核。
+随包代码块使用 `<!-- example: 名称 -->`，沿用 [installed_example 和离线链接检查](../../../crates/zipzi-python/tests/test_kernel.py)，从安装资源提取执行并断言行为。手写 API 的签名和 docstring、Rust 契约和生成源一起维护，按 [Python SDK 开发说明](../../../crates/zipzi-python/README.md)选择对应验证。自动化用可重建的小场景，盲测模型仅用于本地复核。
 
 ```sh
 uv run --locked python crates/zipzi-python/tools/generate.py --check
@@ -468,7 +468,7 @@ uv run --locked python crates/zipzi-python/tools/generate.py --check
 | 5 | 第 30 帧七组选择通过。只留 Turn 时默认幅度使权重归零，PNG 与空选择相同。在新 API 盲测工程第 37 帧排除眨眼轨后，插槽、可见网格和 PNG 同步恢复睁眼。 |
 | 6 | 从安装资源提取示例并顺序执行，检查离线链接、签名、类型和生成漂移。两组盲测都交付可重跑脚本、独立工程和三秒视频。 |
 
-上述 Python 门槛、Pyright、`zipzi-contract`、`zipzi-animation` 库测试与 `motion_editing_preview`、`zipzi-runtime` 的 `spatial` 测试均通过。可重建用例见 [animation_cases.py](../../crates/zipzi-python/tests/animation_cases.py)。
+上述 Python 门槛、Pyright、`zipzi-contract`、`zipzi-animation` 库测试与 `motion_editing_preview`、`zipzi-runtime` 的 `spatial` 测试均通过。可重建用例见 [animation_cases.py](../../../crates/zipzi-python/tests/animation_cases.py)。
 
 ### 两组独立盲测
 
