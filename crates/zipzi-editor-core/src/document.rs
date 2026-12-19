@@ -71,37 +71,54 @@ pub struct ParameterValue {
     pub decimal_places: usize,
 }
 
-/// Presentation data derived from the bindings, rather than persisted on a parameter.
+/// Navigable samples in a reusable function, separate from editable parameter keys.
 #[derive(Clone, Debug, PartialEq)]
+pub struct FunctionKeySource {
+    pub definition: String,
+    pub input: String,
+    pub label: String,
+    pub values: Vec<f32>,
+    pub targets: Vec<String>,
+}
+
+/// One projection for the label, filter, slider and paired pad.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParameterVisual {
     pub kind: ParameterKind,
     pub repeat: bool,
     pub keys: Vec<ParameterKey>,
+    pub function_sources: Vec<FunctionKeySource>,
+    pub directly_related: bool,
+    /// Nearest source for an indirect match in the workspace selection.
+    pub indirect_source: Option<crate::ObjectRef>,
+    pub direct_count: usize,
+    pub indirect_count: usize,
+    pub selection_size: usize,
+}
+
+impl ParameterVisual {
+    pub fn matches_filter(&self) -> bool {
+        self.selection_size == 0 || self.directly_related || self.indirect_source.is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParameterKey {
     pub value: f32,
-    /// At least one selected target has this key.
     pub selected: bool,
-    /// Some, but not all, selected targets have this key.
     pub partial: bool,
-    /// Direct binding targets; inherited deformer effects are not direct bindings.
-    pub targets: Vec<String>,
+    pub targets: Vec<crate::ObjectRef>,
     pub base: bool,
-    pub shape: bool,
     pub properties: Vec<String>,
-    // Only joint samples can contribute to the two-axis pad. A target may
-    // have multiple independent bindings, so its ID alone is insufficient.
-    grids: Vec<ParameterGridSource>,
+    // The same occurrence ID is used on all of its axes, even after merging
+    // equal coordinates from distinct calls, columns and property rows.
+    samples: Vec<ParameterSample>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct ParameterGridSource {
-    binding: Arc<(Option<crate::ObjectKind>, String)>,
-    target: Arc<str>,
-    selected: bool,
-    selection_size: usize,
+struct ParameterSample {
+    source: usize,
+    selected: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

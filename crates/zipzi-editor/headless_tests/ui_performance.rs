@@ -2603,8 +2603,10 @@ fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
         let channel = TimelineChannelId::Property(StateProperty::Parameter {
             parameter: id.clone(),
         });
-        // The related-only filter survives the mode switch. This fixture has no bindings.
-        assert!(w.try_find(format!("parameter-row-{id}")).is_none());
+        // The filter survives the mode switch. Without a workspace selection,
+        // the full list remains available even on an unbound document.
+        assert_eq!(w.find("parameters-filter-related").checked(), Some(true));
+        assert!(w.find(format!("parameter-row-{id}")).visible());
         w.click("parameters-filter-related", cx);
         w.render_frame(cx);
         let bounds = w

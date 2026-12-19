@@ -1,10 +1,11 @@
 # 计划索引
 
+- **[Parameter 名称、关键点与相关参数过滤](parameter-key-markers.md)**（关联查询与图例已实施）。三处共用同一份选区关联结果。各类键统一用菱形，当前值沿用原来的圆形滑块。[约束示例](parameter-key-markers.md#名称关键点和过滤器用同一条规则) · [属性覆盖表](parameter-key-markers.md#属性覆盖表)
 - **编辑器跨文档对象复制与粘贴**（待评审，暂不实施）。讨论同一编辑器内的复制范围、依赖匹配和内存管理。当前保留单文档实现。[跨文档复制方案](editor-cross-document-clipboard.md)
 - **骨骼 AutoSmooth**（已停止推进）。保留自动切线、编辑规则和格式兼容性的原设计。[设计记录](bone-auto-smooth.md)
 - **Spine 附件、动画与资源的导入保真度**。记录 2026-11-26 的导入与保存重开对照，涵盖链接网格、物理轨道、事件音频和图集采样。[导入样例与差异](spine-attachment-import.md)
 - **Spine 裁剪与 Cubism 蒙版**（渲染方案评估）。说明两种格式如何确定裁剪范围，以及 Spine 复用 GPU 蒙版前需要对照的像素结果、耗时和纹理内存。[裁剪语义与验证项](spine-cubism-clipping.md)
 
-后续待办见[参数面板显示经 Function 驱动的属性](../archive/plans/editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)。
+函数端口的完整路径展示见[参数面板显示经 Function 驱动的属性](../archive/plans/editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)。
 
 历史设计与实施记录见[计划归档](../archive/plans/README.md)。

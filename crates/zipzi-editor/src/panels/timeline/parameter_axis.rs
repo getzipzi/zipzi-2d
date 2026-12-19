@@ -1,6 +1,7 @@
 //! Modeling uses the same Timeline dock and the parameter panel's preview owner.
 //! Only the horizontal domain and key writer differ from a motion timeline.
 use super::*;
+use crate::panels::parameters::track::source_key_marker;
 use crate::ui::keyframe_mark::KeyframeMark;
 use gpui_kit::base::StyledExt as _;
 
@@ -26,6 +27,45 @@ impl EditorView {
             .execute_for(document, EditorCommand::OpenParameterTimeline(id.into()));
         if result.is_ok() {
             self.show_panel(PanelKind::FunctionEditor, window, cx);
+        }
+        self.complete_edit(result, cx);
+    }
+
+    fn open_parameter_key_source(
+        &mut self,
+        document: DocumentId,
+        parameter: &str,
+        definition: &str,
+        input: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal
+            || self.editor.active_id() != Some(document)
+            || !self.prepare_property_inputs(document, window, cx)
+        {
+            return;
+        }
+        let Some(visuals) = self.editor.workspace_parameter_visuals() else {
+            return;
+        };
+        let Some(&value) = visuals
+            .get(parameter)
+            .and_then(|v| {
+                v.function_sources
+                    .iter()
+                    .find(|s| s.definition == definition && s.input == input)
+            })
+            .and_then(|s| s.values.first())
+        else {
+            return;
+        };
+        let result = self
+            .editor
+            .open_property_definition(document, definition)
+            .and_then(|()| self.editor.set_function_input(document, input, value, true));
+        if result.is_ok() {
+            self.show_panel(zipzi_editor_core::PanelKind::FunctionEditor, window, cx);
         }
         self.complete_edit(result, cx);
     }
@@ -265,6 +305,7 @@ impl FunctionEditor {
         let cursor = view.cursor;
         self.control_rows(channels, document, view, cx);
         self.shared_rows(channels, document, view, cx);
+        self.function_source_rows(channels, document, &axis.id, cx);
         let panel = cx.weak_entity();
         for n in 0..view.rows.len() {
             let row = &view.rows[n];
@@ -781,6 +822,91 @@ impl FunctionEditor {
                 element
             });
             self.shape_members(channels, document, view, n, locked(n), cx);
+        }
+    }
+
+    // These are references, not local tracks. They never enter row selection,
+    // K, Delete, or the parameter curve editor.
+    fn function_source_rows(
+        &self,
+        channels: &mut Channels,
+        document: DocumentId,
+        parameter: &str,
+        cx: &App,
+    ) {
+        if channels.inspector {
+            return;
+        }
+        let Some(visuals) = self
+            .owner
+            .upgrade()
+            .and_then(|o| o.read(cx).editor.workspace_parameter_visuals())
+        else {
+            return;
+        };
+        let Some(visual) = visuals.get(parameter) else {
+            return;
+        };
+        for source in &visual.function_sources {
+            let host = self.owner.clone();
+            let axis = parameter.to_owned();
+            let definition = source.definition.clone();
+            let input = source.input.clone();
+            let label = format!("{} ({})", source.label, source.targets.len());
+            let tip = format!("{}\n{}", label, source.targets.join("\n"));
+            let id = format!("source-axis-{}-{}", source.definition, source.input);
+            let controls = div()
+                .flex()
+                .items_center()
+                .w_full()
+                .gap_1()
+                .child(
+                    action_button(
+                        Button::new(SharedString::from(id.clone())),
+                        IconName::GitBranch,
+                    )
+                    .tooltip(t!("timeline.open_source_hint"))
+                    .on_click(move |_, w, cx| {
+                        let _ = host.update(cx, |o, cx| {
+                            o.open_parameter_key_source(document, &axis, &definition, &input, w, cx)
+                        });
+                    }),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-label")))
+                        .min_w_0()
+                        .truncate()
+                        .tooltip(move |w, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                        })
+                        .child(label.clone()),
+                );
+            channels.track(&label, controls, || {
+                let mut plot = div().relative().flex_1().h_full().overflow_hidden();
+                for &at in &source.values {
+                    let x = drawing::time_x(at.into(), self.view.time_range, 1.);
+                    if !(0.0..=1.).contains(&x) {
+                        continue;
+                    }
+                    plot = plot.child(
+                        div()
+                            .id(SharedString::from(format!("{id}-{at}")))
+                            .test_support()
+                            .absolute()
+                            .left(relative(x))
+                            .top_0()
+                            .h_full()
+                            .w(compact::rem(16.))
+                            .ml(compact::rem(-8.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(source_key_marker(div(), cx.theme())),
+                    );
+                }
+                plot.into_any_element()
+            });
         }
     }
 

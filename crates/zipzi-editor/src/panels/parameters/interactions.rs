@@ -56,27 +56,19 @@ impl ParametersPanel {
             if !owner.prepare_property_inputs(document_id, window, cx) {
                 return;
             }
-            let Some(document) = owner.editor.document() else {
-                return;
-            };
-            let index = document.object_index();
-            let selection = owner.editor.workspace_selection();
-            // Paths start at the parameter and its binding, followed by the
-            // directly bound ancestor and its descendants. Prefer the primary
-            // selection's shortest path when several selected objects qualify.
-            let target = index
-                .parameter(parameter_id)
-                .indirect
-                .iter()
-                .filter(|path| selection.contains(&path.target))
-                .min_by_key(|path| (selection.last() != Some(&path.target), path.path.len()))
-                .and_then(|path| {
-                    path.path
-                        .iter()
-                        .find_map(|reference| index.binding(reference))
-                })
-                .map(|binding| binding.target.clone());
+            let target = owner
+                .editor
+                .workspace_parameter_visuals()
+                .and_then(|v| v.get(parameter_id)?.indirect_source.clone());
             if let Some(target) = target {
+                if target.kind == zipzi_editor_core::ObjectKind::Parameter
+                    && target.id == parameter_id
+                    && !self.animation
+                {
+                    // A computed-only input has no closer bound object.
+                    owner.show_parameter_axis(document_id, parameter_id, window, cx);
+                    return;
+                }
                 let result = owner
                     .editor
                     .select_workspace_objects(document_id, vec![target]);

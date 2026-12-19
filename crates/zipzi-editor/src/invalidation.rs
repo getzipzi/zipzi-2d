@@ -7,6 +7,7 @@ use zipzi_editor_core::{DocumentId, EditingContextToken, ObjectRef, PanelKind};
 enum Change {
     Document,
     Selection,
+    ParameterRows,
     Structure,
     ObjectNames,
     TreeState,
@@ -24,6 +25,8 @@ enum Change {
 pub(super) struct InvalidationState {
     revisions: Option<Revisions>,
     selection: Vec<ObjectRef>,
+    parameter_rows: Vec<zipzi_editor_core::ParameterRowId>,
+    parameter_search: String,
     inspected: Option<ObjectRef>,
     focus: Option<ObjectRef>,
     binding: Option<ObjectRef>,
@@ -150,6 +153,9 @@ impl EditorInvalidation {
                 .into_iter()
                 .any(|change| self.includes(change))
         {
+            return true;
+        }
+        if self.includes(ParameterRows) && panel == Parameters {
             return true;
         }
         if self.includes(ObjectNames) && !panel.is_viewport() {
@@ -383,6 +389,14 @@ impl EditorView {
             state.focus = focus.cloned();
             state.binding = binding.cloned();
             event.insert(Change::Selection);
+        }
+        let (rows, search) = self.editor.parameter_row_scope();
+        if state.parameter_rows != rows || state.parameter_search != search {
+            state.parameter_rows.clear();
+            state.parameter_rows.extend_from_slice(rows);
+            state.parameter_search.clear();
+            state.parameter_search.push_str(search);
+            event.insert(Change::ParameterRows);
         }
         state.revisions = Some(next);
         if event.changes != 0

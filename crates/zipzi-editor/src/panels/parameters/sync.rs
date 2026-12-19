@@ -13,7 +13,7 @@ impl ParametersPanel {
         if self.drag.active() && !self.parameter_drag_valid(window, cx) {
             self.cancel_parameter_drag(window, cx);
         }
-        let (document_id, parameters, revision, link_revision, selection) = {
+        let (document_id, parameters, revision, link_revision, projection) = {
             let owner = owner.read(cx);
             let animation = owner.editor.editing_context()
                 == Some(zipzi_editor_core::EditingContext::Animation);
@@ -50,7 +50,7 @@ impl ParametersPanel {
                 parameters,
                 doc.map(|doc| doc.evaluation_layout_id()),
                 doc.map(|doc| doc.model_generation()),
-                doc.map(|_| owner.editor.workspace_selection().to_vec()),
+                owner.editor.workspace_parameter_visuals(),
             )
         };
         let structure_changed = self.document_id != document_id
@@ -94,25 +94,14 @@ impl ParametersPanel {
             self.link_revision = link_revision;
         }
         let visuals_changed = structure_changed
-            || self.visual_revision != revision
-            || self.visual_selection != selection;
-        let visuals = visuals_changed.then(|| {
-            let editor = &owner.read(cx).editor;
-            editor.document().map_or_else(Arc::default, |doc| {
-                if self.animation {
-                    let targets = editor
-                        .workspace_selection()
-                        .iter()
-                        .map(|object| object.id.clone())
-                        .collect::<Vec<_>>();
-                    doc.parameter_visuals_for_targets(&targets)
-                } else {
-                    doc.parameter_visuals()
-                }
-            })
-        });
+            || match (&self.visuals, &projection) {
+                (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
+                (None, None) => false,
+                _ => true,
+            };
         self.visual_revision = revision;
-        self.visual_selection = selection;
+        self.visuals = projection;
+        let visuals = visuals_changed.then_some(self.visuals.as_ref()).flatten();
 
         if structure_changed {
             if self.document_id != document_id {
@@ -154,9 +143,6 @@ impl ParametersPanel {
                     .and_then(|values| values.get(&parameter.id));
                 row.update(parameter, visual, window, cx);
             }
-        }
-        if visuals_changed {
-            self.refresh_binding_hints(&owner, cx);
         }
         if layout_changed || links_changed || (self.only_related && visuals_changed) {
             self.refresh_visible_rows(window, cx);
@@ -341,9 +327,6 @@ impl ParametersPanel {
             number_input: number_input.clone(),
             disabled: self.rows_disabled,
             motion: None,
-            summary: row.summary.clone(),
-            directly_related: row.directly_related,
-            indirectly_related: row.indirectly_related,
             selected,
             cursor,
             depth: row.depth,
@@ -479,65 +462,13 @@ impl ParametersPanel {
             _subscriptions: [slide_subscription, input_subscription, gesture_subscription],
         }
     }
-
-    fn refresh_binding_hints(&mut self, owner: &Entity<EditorView>, cx: &mut Context<Self>) {
-        if let Some(doc) = owner.read(cx).editor.document() {
-            let index = doc.object_index();
-            let selection = self.visual_selection.as_deref().unwrap_or_default();
-            for row in &mut self.rows {
-                let bindings = index.parameter(&row.parameter.id);
-                let summary = format!(
-                    "· {} {} · {} {} · B{}",
-                    t!("editor.direct_bindings"),
-                    bindings.direct_count(&index),
-                    t!("editor.indirect_influences"),
-                    bindings.indirect_count(),
-                    bindings.blend.len()
-                );
-                let directly_related = selection.iter().any(|r| {
-                    bindings
-                        .regular
-                        .iter()
-                        .chain(&bindings.blend)
-                        .any(|reference| index.binding(reference).is_some_and(|b| &b.target == r))
-                });
-                let indirectly_related = selection
-                    .iter()
-                    .any(|r| bindings.indirect.iter().any(|path| &path.target == r));
-                if row.directly_related == directly_related
-                    && row.indirectly_related == indirectly_related
-                    && row.summary == summary
-                {
-                    continue;
-                }
-                row.directly_related = directly_related;
-                row.indirectly_related = indirectly_related;
-                row.summary = summary;
-                if let Some(controls) = &row.controls {
-                    controls.view.update(cx, |v, cx| {
-                        v.directly_related = directly_related;
-                        v.indirectly_related = indirectly_related;
-                        v.summary.clone_from(&row.summary);
-                        cx.notify();
-                    });
-                }
-            }
-        }
-    }
 }
 
 impl ParameterRowModel {
     fn new(parameter: ParameterValue, visual: Option<&ParameterVisual>) -> Self {
         Self {
             parameter,
-            visual: visual.cloned().unwrap_or_else(|| ParameterVisual {
-                kind: Default::default(),
-                repeat: false,
-                keys: Vec::new(),
-            }),
-            summary: String::new(),
-            directly_related: false,
-            indirectly_related: false,
+            visual: visual.cloned().unwrap_or_default(),
             depth: 0,
             controls: None,
             input_dirty: false,

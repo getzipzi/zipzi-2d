@@ -1,5 +1,5 @@
 use super::support;
-use zipzi_editor_core::{Document, TreeNodeKind};
+use zipzi_editor_core::{Document, ObjectKind, ObjectRef, TreeNodeKind};
 
 #[test]
 fn cached_dirty_state_tracks_preview_revert_save_and_history() -> anyhow::Result<()> {
@@ -51,6 +51,11 @@ fn parameter_visuals_derive_keys_from_binding_and_selection() -> anyhow::Result<
     );
     assert!(visual.keys.iter().all(|key| key.selected));
     assert!(visual.keys.iter().all(|key| !key.base));
+    let cleared = document.parameter_visuals_for_targets(&[]);
+    let cleared = &cleared[&parameter.id];
+    assert!(cleared.matches_filter());
+    assert!(!cleared.directly_related && cleared.indirect_source.is_none());
+    assert!(cleared.keys.iter().all(|key| !key.selected && !key.partial));
     Ok(())
 }
 
@@ -64,13 +69,22 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let parameter_id = Uuid::new_v4().to_string();
     let part_id = Uuid::new_v4().to_string();
+    let opacity = Uuid::new_v4().to_string();
     let mut session = crate::support::fixture_session(
         &Uuid::new_v4().to_string(),
         Canvas::new(256., 256., Vec2::new(0., 0.), 1.),
     )?;
     crate::support::publish_fixture(&mut session, "Scene keys", |edit| {
         edit.create_parameter(Parameter {
+            id: opacity.clone(),
+            runtime_id: "PartEye".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        edit.create_parameter(Parameter {
             id: parameter_id.clone(),
+            runtime_id: "Order".into(),
             minimum: 0.,
             maximum: 1.,
             ..Default::default()
@@ -79,6 +93,7 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
             edit,
             Part {
                 id: part_id.clone(),
+                runtime_id: "PartEye".into(),
                 ..Default::default()
             },
         )?;
@@ -117,13 +132,51 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
         vec![0., 1.]
     );
     assert!(visual.keys.iter().all(|key| !key.selected));
-    let selected = document.parameter_visuals_for_targets(&[part_id.clone()]);
+    let part = ObjectRef::new(ObjectKind::Part, part_id);
+    let selected = document.parameter_visuals_for_targets(std::slice::from_ref(&part));
+    assert!(selected[&opacity].directly_related && selected[&opacity].matches_filter());
+    assert!(selected[&opacity].keys.is_empty());
     assert!(
         selected[&parameter_id]
             .keys
             .iter()
-            .all(|key| key.selected && !key.partial && key.targets == vec![part_id.clone()])
+            .all(|key| key.selected && !key.partial && key.targets == vec![part.clone()])
     );
+    // Order belongs to the Part only. An opacity contribution resolves
+    // to the real parameter and is addressable through either identity.
+    let alias = ObjectRef::new(ObjectKind::Parameter, &opacity);
+    assert!(
+        !document.parameter_visuals_for_targets(std::slice::from_ref(&alias))[&parameter_id]
+            .matches_filter()
+    );
+    let mut editor = support::editor_from_document(document);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &parameter_id)?;
+    editor.execute(zipzi_editor_core::EditorCommand::SetPreviewParameter {
+        parameter_id: parameter_id.clone(),
+        value: 0.5,
+    })?;
+    let view = editor.document().unwrap().parameter_timeline().unwrap();
+    editor.add_parameter_property(
+        id,
+        view.source(),
+        &zipzi_editor_core::TimelineChannelId::Property(
+            zipzi_core::function::PropertyKey::PartOpacity {
+                part: part.id.clone(),
+            },
+        ),
+    )?;
+    let doc = editor.document().unwrap();
+    let positions = |target| {
+        doc.parameter_visuals_for_targets(&[target])[&parameter_id]
+            .keys
+            .iter()
+            .filter(|key| key.selected)
+            .map(|key| key.value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(positions(part), [0., 0.5, 1.]);
+    assert_eq!(positions(alias), [0.5]);
     Ok(())
 }
 
@@ -514,7 +567,7 @@ fn key_coverage_distinguishes_partial_selection_from_unselected_targets() -> any
     let ids: Vec<_> = document
         .layers()
         .iter()
-        .map(|layer| layer.id.clone())
+        .map(|layer| ObjectRef::new(ObjectKind::Mesh, &layer.id))
         .collect();
     let parameter = document.parameters().remove(0);
     let visuals = document.parameter_visuals_for_targets(&ids);

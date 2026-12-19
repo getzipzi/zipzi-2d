@@ -126,7 +126,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
                 .collect(),
             vec![0, 1],
         ),
-        (Vec::new(), Vec::new()),
+        (Vec::new(), (0..parameters.len()).collect()),
     ] {
         harness.view.update(cx, |view, cx| {
             let result = view.editor.execute(EditorCommand::SelectObjects(selection));

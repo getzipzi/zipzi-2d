@@ -3,6 +3,7 @@ use super::{
     view::{LinkedPadState, LinkedRole},
     *,
 };
+use crate::ui::{compact, keyframe_mark::KeyframeMark};
 
 const TRACK_HEIGHT: f32 = 2.;
 const MARKER_SIZE: f32 = 10.;
@@ -90,7 +91,7 @@ pub(super) fn parameter_track(
         .when(!disabled && !animation, |this| {
             let snap_slider = slider.clone();
             let snap_panel = panel.clone();
-            let snap_keys = visual.keys.clone();
+            let snap_keys = visual.keys.iter().map(|key| key.value).collect::<Vec<_>>();
             let snap_parameter = parameter.clone();
             this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 let bounds = snap_slider.read(cx).bounds();
@@ -105,16 +106,11 @@ pub(super) fn parameter_track(
                     document_id,
                     snap_keys
                         .iter()
-                        .min_by(|a, b| (a.value - value).abs().total_cmp(&(b.value - value).abs())),
+                        .min_by(|&a, &b| (a - value).abs().total_cmp(&(b - value).abs())),
                 ) {
                     cx.stop_propagation();
                     let _ = snap_panel.update(cx, |panel, cx| {
-                        panel.apply_values(
-                            id,
-                            &[(snap_parameter.id.clone(), key.value)],
-                            window,
-                            cx,
-                        )
+                        panel.apply_values(id, &[(snap_parameter.id.clone(), *key)], window, cx)
                     });
                 }
             })
@@ -180,75 +176,53 @@ fn track_marks(
     } else {
         0.
     };
-    let cursor_color = cursor_color(visual.repeat, !visual.keys.is_empty(), theme);
+    let cursor_color = cursor_color(
+        visual.repeat,
+        !visual.keys.is_empty() || !visual.function_sources.is_empty(),
+        theme,
+    );
+    let hint = |key: &zipzi_editor_core::ParameterKey| {
+        let mut label = format!("{} = {}", parameter.name, key.value);
+        if key.base {
+            label.push_str(&format!(" · {}", t!("parameter.base_sample")));
+        }
+        for property in &key.properties {
+            label.push('\n');
+            label.push_str(property);
+        }
+        label
+    };
     // Animation uses model keyforms as value references. Pointer input on the
     // marks follows the same motion edit path as the rest of the track.
 
+    let marker_at = |kind: &str, at: f32| {
+        let position = if span > 0. {
+            ((at - parameter.minimum) / span).clamp(0., 1.)
+        } else {
+            0.
+        };
+        div()
+            .id(SharedString::from(format!(
+                "parameter-{kind}-{}-{at}",
+                parameter.id
+            )))
+            .test_support()
+            .absolute()
+            .left(relative(position))
+            .top(compact::rem((TRACK_HEIGHT - MARKER_SIZE) / 2.))
+            .ml(compact::rem(-MARKER_SIZE / 2.))
+    };
     let mut marks: Vec<AnyElement> = visual
         .keys
         .iter()
         .map(|key| {
-            let position = if span > 0. {
-                ((key.value - parameter.minimum) / span).clamp(0., 1.)
-            } else {
-                0.
-            };
-            div()
-                .id(SharedString::from(format!(
-                    "parameter-key-{}-{}",
-                    parameter.id, key.value
-                )))
-                .test_support()
-                .absolute()
-                .left(relative(position))
-                .top(crate::ui::compact::rem((TRACK_HEIGHT - MARKER_SIZE) / 2.))
-                .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
+            marker_at("key", key.value)
                 .map(|marker| {
-                    let marker = if key.shape {
-                        key_marker_style(
-                            marker,
-                            visual.kind,
-                            key.base,
-                            key.selected,
-                            key.partial,
-                            theme,
-                        )
-                    } else {
-                        marker.size(crate::ui::compact::rem(MARKER_SIZE))
-                    };
-                    if key.properties.is_empty() {
-                        return marker;
-                    }
-                    let color = if key.partial {
-                        theme.yellow
-                    } else if key.selected {
-                        theme.green
-                    } else {
-                        theme.muted_foreground
-                    };
-                    let hint = format!(
-                        "{} = {} · {} ({}) · {}",
-                        parameter.name,
-                        key.value,
-                        t!("parameter.legend_property_key"),
-                        key.properties.len(),
-                        key.properties.join(", ")
-                    );
-                    marker
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            crate::ui::keyframe_mark::KeyframeMark::AtPlayhead
-                                .icon()
-                                .size(crate::ui::compact::rem(if key.shape { 7. } else { 12. }))
-                                .text_color(if key.shape && key.selected {
-                                    theme.background
-                                } else {
-                                    color
-                                }),
-                        )
-                        .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                    let label = hint(key);
+                    key_marker_style(marker, key.selected, theme)
+                        .aria_selected(key.selected)
+                        .aria_label(label.clone())
+                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
                 })
                 .when_some(
                     interaction.as_ref(),
@@ -287,10 +261,34 @@ fn track_marks(
                 .into_any_element()
         })
         .collect();
-    let at_key = visual.keys.iter().any(|key| key.value == value);
+    // Source keys are visual references. Leave pointer input to the slider
+    // and give the editable key priority at a shared coordinate.
+    let mut positions = visual
+        .function_sources
+        .iter()
+        .flat_map(|s| s.values.iter().copied())
+        .collect::<Vec<_>>();
+    positions.sort_by(f32::total_cmp);
+    positions.dedup();
+    for &at in &positions {
+        if visual
+            .keys
+            .binary_search_by(|key| key.value.total_cmp(&at))
+            .is_ok()
+        {
+            continue;
+        }
+        marks.push(source_key_marker(marker_at("source", at), theme).into_any_element());
+    }
+    let current = visual.keys.iter().find(|key| key.value == value);
+    let at_key = current.is_some() || positions.contains(&value);
+
     marks.push(
         div()
             .id(("slider-thumb", 0_u32))
+            .when_some(current.map(hint), |thumb, label| {
+                thumb.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            })
             .test_support()
             .when_some(interaction, |this, (slider, panel, document_id)| {
                 this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
@@ -334,38 +332,46 @@ fn track_style<T: Styled>(element: T, theme: &gpui_kit::component::Theme) -> T {
 }
 
 fn track_color(theme: &gpui_kit::component::Theme) -> Hsla {
-    theme.muted_foreground.opacity(0.55)
+    theme.muted_foreground.opacity(0.36)
 }
 
-pub(super) fn key_marker_style<T: Styled + FluentBuilder + ParentElement>(
+pub(super) fn key_marker_style<T: Styled + ParentElement>(
     marker: T,
-    kind: zipzi_core::ParameterKind,
-    base: bool,
-    selected: bool,
-    partial: bool,
+    highlighted: bool,
     theme: &gpui_kit::component::Theme,
 ) -> T {
-    let color = if partial {
-        theme.yellow
-    } else if selected {
-        theme.green
+    let color = if highlighted {
+        theme.primary
     } else {
         theme.muted_foreground
     };
+    marker_style(marker, color)
+}
+
+pub(in crate::panels) fn source_key_marker<T: Styled + ParentElement>(
+    marker: T,
+    theme: &gpui_kit::component::Theme,
+) -> T {
+    marker_style(marker, source_key_color(theme))
+}
+
+fn source_key_color(theme: &gpui_kit::component::Theme) -> Hsla {
+    // Keep the fill opaque over the rail, with less contrast than a local key.
+    theme.background.blend(theme.muted_foreground.opacity(0.58))
+}
+
+fn marker_style<T: Styled + ParentElement>(marker: T, color: Hsla) -> T {
     marker
-        .size(crate::ui::compact::rem(MARKER_SIZE))
-        .border_1()
-        .border_color(color)
-        .when(!base && kind == zipzi_core::ParameterKind::Normal, |this| {
-            this.rounded_full()
-        })
-        .bg(if base && selected {
-            theme.foreground
-        } else if selected && !base {
-            color
-        } else {
-            theme.background
-        })
+        .size(compact::rem(MARKER_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            KeyframeMark::AtPlayhead
+                .icon()
+                .size(compact::rem(12.))
+                .text_color(color),
+        )
 }
 
 pub(super) fn cursor_color(
@@ -375,10 +381,12 @@ pub(super) fn cursor_color(
 ) -> Hsla {
     if repeat {
         theme.magenta
-    } else if has_keys {
-        theme.red
-    } else {
+    } else if !has_keys {
         theme.foreground
+    } else if theme.is_dark() {
+        gpui::white()
+    } else {
+        gpui::black()
     }
 }
 
@@ -630,11 +638,6 @@ fn pad_marks(
         let py_norm = y_norm(vy);
         let top_id = top.id.clone();
         let bottom_id = bottom.id.clone();
-        let kind = if linked.top_visual.kind == zipzi_core::ParameterKind::Normal {
-            linked.bottom_visual.kind
-        } else {
-            linked.top_visual.kind
-        };
         elements.push(
             div()
                 .id(SharedString::from(format!(
@@ -642,13 +645,12 @@ fn pad_marks(
                 )))
                 .test_support()
                 .absolute()
+                .aria_selected(point.selected)
                 .left(relative(px_norm))
                 .top(relative(1. - py_norm))
                 .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
                 .mt(crate::ui::compact::rem(-MARKER_SIZE / 2.))
-                .map(|marker| {
-                    key_marker_style(marker, kind, false, point.selected, point.partial, theme)
-                })
+                .map(|marker| key_marker_style(marker, point.selected, theme))
                 .when_some(interaction.clone(), |this, (_, panel, document_id)| {
                     this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
@@ -724,4 +726,34 @@ fn pad_marks(
             .into_any_element(),
     );
     elements
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cursor_color, source_key_color, track_color};
+    use crate::theme::{self, ColorTheme};
+    use gpui_kit::{TestAppContext, component::ActiveTheme};
+
+    #[gpui_kit::test]
+    fn parameter_key_contrast_follows_the_theme(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for choice in ColorTheme::ALL {
+                theme::change(choice, cx);
+                let theme = cx.theme();
+                let rail = theme.background.blend(track_color(theme));
+                let source = source_key_color(theme);
+                let local = theme.muted_foreground;
+                let cursor = cursor_color(false, true, theme);
+                assert_eq!(source.a, 1.);
+                if theme.is_dark() {
+                    assert!(rail.l < source.l && source.l < local.l);
+                    assert_eq!(cursor, gpui::white());
+                } else {
+                    assert!(rail.l > source.l && source.l > local.l);
+                    assert_eq!(cursor, gpui::black());
+                }
+            }
+        });
+    }
 }

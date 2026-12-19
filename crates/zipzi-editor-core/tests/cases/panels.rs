@@ -570,6 +570,18 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
     let mut doc = Document::open(&saved.path)?;
+    let marks = doc.parameter_visuals_for_targets(&[ObjectRef::new(K::Mesh, &meshes[0])]);
+    for axis in &parameters[1..] {
+        assert!(marks[axis].directly_related && marks[axis].matches_filter());
+        assert_eq!(marks[axis].keys.iter().filter(|k| k.selected).count(), 2);
+    }
+    assert_eq!(
+        marks[&parameters[0]].indirect_source,
+        Some(ObjectRef::new(K::Glue, &glue))
+    );
+    let unused =
+        doc.parameter_visuals_for_targets(&[ObjectRef::new(K::BlendKeyTable, &unused_table)]);
+    assert!(!unused[&parameters[2]].matches_filter());
     let view = doc.view();
     let index = view.object_index();
     let contains_edge = |source: ObjectRef, kind: R, target: ObjectRef| {

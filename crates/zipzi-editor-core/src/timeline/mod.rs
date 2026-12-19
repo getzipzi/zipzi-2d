@@ -87,7 +87,12 @@ impl TimelineChannelId {
                 | StateProperty::WarpPoints { deformer },
             ) => (K::Deformer, deformer),
             Self::Property(StateProperty::Parameter { parameter: id }) => (K::Parameter, id),
-            _ => return None,
+            // Parameter projections also resolve their targets here. Keep
+            // this exhaustive so each new property has an explicit owner.
+            Self::Property(StateProperty::ModelOpacity)
+            | Self::Model(_)
+            | Self::Skeletal(_)
+            | Self::Unresolved { .. } => return None,
         };
         Some(crate::ObjectRef::new(kind, id))
     }

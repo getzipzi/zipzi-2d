@@ -43,9 +43,6 @@ pub(super) struct ParameterRowView {
     pub(super) number_input: Entity<SlideNumberInput>,
     pub(super) disabled: bool,
     pub(super) motion: Option<MotionRowState>,
-    pub(super) summary: String,
-    pub(super) directly_related: bool,
-    pub(super) indirectly_related: bool,
     pub(super) selected: bool,
     pub(super) cursor: bool,
     pub(super) depth: usize,
@@ -80,13 +77,28 @@ impl Render for ParameterRowView {
         let focus_parameter_id = parameter_id.clone();
         let focus_panel = self.panel.clone();
         let mut tooltip = format!(
-            "{} {}\n{} – {}\n{}",
+            "{} · {} {} · {} {}\n{} – {}\n{}",
             parameter.name,
-            self.summary,
+            t!("editor.direct_bindings"),
+            self.visual.direct_count,
+            t!("editor.indirect_influences"),
+            self.visual.indirect_count,
             parameter.minimum,
             parameter.maximum,
             t!("timeline.open_axis")
         );
+        if self.visual.directly_related {
+            tooltip.push_str(&format!("\n{}", t!("parameter.direct_selection")));
+        }
+        if self.visual.indirect_source.is_some() {
+            tooltip.push_str(&format!("\n{}", t!("parameter.indirect_selection")));
+        }
+        if self.visual.directly_related
+            && self.visual.function_sources.is_empty()
+            && !self.visual.keys.iter().any(|k| k.selected)
+        {
+            tooltip.push_str(&format!("\n{}", t!("parameter.direct_no_samples")));
+        }
         if let Some(result) = self.applied {
             tooltip.push_str(&format!(
                 "\n{}   {} → {}",
@@ -168,6 +180,7 @@ impl Render for ParameterRowView {
                         )
                     })
                     .test_support()
+                    .aria_label(tooltip.clone())
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                     .on_click(move |event, window, cx| {
                         if event.click_count() == 2
@@ -187,7 +200,7 @@ impl Render for ParameterRowView {
                             }
                         });
                     })
-                    .text_color(if self.directly_related {
+                    .text_color(if self.visual.directly_related {
                         theme.primary
                     } else {
                         theme.foreground
@@ -214,7 +227,15 @@ impl Render for ParameterRowView {
                                 .child(format!("→ {:.*}", parameter.decimal_places, result)),
                         )
                     })
-                    .when(self.indirectly_related, |name| {
+                    .when(self.visual.repeat, |name| {
+                        name.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(theme.muted_foreground)
+                                .child("↻"),
+                        )
+                    })
+                    .when(self.visual.indirect_source.is_some(), |name| {
                         name.child(
                             crate::ui::compact::header_button(
                                 Button::new(SharedString::from(format!(

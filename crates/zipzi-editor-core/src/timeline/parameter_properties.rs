@@ -783,6 +783,22 @@ impl ParameterTimeline {
             .collect()
     }
 
+    pub(crate) fn visible_selected_ids(&self, query: &str) -> Vec<ParameterRowId> {
+        let visible = |s: &str| s.to_lowercase().contains(query);
+        self.selected_rows
+            .iter()
+            .map(|&n| &self.rows[n])
+            .filter(|r| visible(&r.label))
+            .map(|r| ParameterRowId::Grid(r.binding.clone()))
+            .chain(
+                self.properties
+                    .iter()
+                    .filter(|r| self.property_selected(r) && visible(&r.property.name))
+                    .map(ParameterPropertyRow::id),
+            )
+            .collect()
+    }
+
     pub fn row_target(&self, id: &ParameterRowId) -> Option<ObjectRef> {
         match id {
             ParameterRowId::Grid(binding) => Some(
@@ -805,6 +821,19 @@ impl ParameterTimeline {
 }
 
 impl Document {
+    /// Auto-following the sole grid on an object is a keying convenience,
+    /// not an explicit request to hide its other contributions.
+    pub(crate) fn explicit_parameter_rows(&self) -> &[ParameterRowId] {
+        if self.character_axis_active()
+            && let Some(axis) = self.parameter_timeline.as_ref()
+            && let Some(rows) = self.tabs.parameter_rows.get(&axis.parameter)
+            && rows.selection_revision == self.context().selection_revision
+        {
+            return &rows.ids;
+        }
+        &[]
+    }
+
     pub(super) fn restore_parameter_rows(&mut self, axis: &str) -> Result<()> {
         let Some(saved) = self.tabs.parameter_rows.get(axis) else {
             return Ok(());

@@ -36,7 +36,7 @@ fn parameter_legend_opens_and_dismisses_without_editing(cx: &mut TestAppContext)
         window.click(button, cx);
         let legend = window.find(content);
         assert!(legend.visible());
-        assert!(window.find("parameter-legend-red-ring").visible());
+        assert!(window.find("parameter-legend-cursor-ring").visible());
         let legend_bounds = legend.bounds();
         assert!(
             legend_bounds.bottom() <= trigger_bounds.top()
@@ -129,7 +129,7 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
 
         window.click("parameter-legend-button", cx);
         assert!(window.find("parameter-legend-motion-keys").visible());
-        assert!(window.find("parameter-legend-red-ring").visible());
+        assert!(window.find("parameter-legend-cursor-ring").visible());
         window.press("escape", cx);
         assert!(window.try_find("parameter-legend-content").is_none());
 
@@ -259,7 +259,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
     use gpui_kit::component::{WindowExt, input::AnyInputState};
     use zipzi_editor_core::ParameterDraft;
 
-    let (mut document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
+    let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let precise = document
         .create_parameter(ParameterDraft {
             runtime_id: "PreciseDefault".into(),
@@ -1892,5 +1892,157 @@ fn parameter_indirect_navigation_in_motion_uses_the_workspace_selection(cx: &mut
         let doc = editor.document().unwrap();
         assert!(doc.context().selections.is_empty());
         assert_eq!(doc.history_lengths(), history);
+    });
+}
+
+#[gpui_kit::test]
+fn parameter_constraint_uses_the_same_relation_for_name_points_and_filter(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    use zipzi_editor_core::{Document, ParameterDraft, TimelineChannelId};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slider.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let constraint = model.skeletal_constraint_order()[0].clone();
+    let axis = model.parameter_order()[0].clone();
+    let unused = doc
+        .create_parameter(ParameterDraft {
+            runtime_id: "Unused".into(),
+            name: "Unused".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    let x = h.update_view(cx, |v, _, cx| {
+        let editor = &mut v.editor;
+        let id = editor.active_id().unwrap();
+        editor.open_character_axis(id, &axis).unwrap();
+        let view = editor.document().unwrap().parameter_timeline().unwrap();
+        editor
+            .add_parameter_property(
+                id,
+                view.source(),
+                &TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: constraint.clone(),
+                    channel: ConstraintChannel::Mix,
+                }),
+            )
+            .unwrap();
+        v.redraw(cx);
+        view.cursor
+    });
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let name = format!("parameter-name-{axis}");
+        let point = format!("parameter-key-{axis}-{x}");
+        let label = w.find(name.clone()).label().unwrap().to_owned();
+        assert!(label.contains("Directly controls"), "{label}");
+        assert_eq!(w.find(point.clone()).selected(), Some(true));
+        w.click("parameters-filter-related", cx);
+        w.render_frame(cx);
+        assert!(w.find(name.clone()).visible());
+        assert!(w.try_find(format!("parameter-name-{unused}")).is_none());
+    });
+    // Only Mix is explicitly selected. Time belongs to this same
+    // constraint and owns the other endpoint.
+    let other = format!("parameter-key-{axis}-1");
+    h.in_window(cx, |w, _| {
+        assert_eq!(w.find(other.clone()).selected(), Some(false));
+    });
+    h.update_view(cx, |v, _, cx| {
+        let editor = &mut v.editor;
+        editor
+            .update_function_view(editor.active_id().unwrap(), |view| {
+                view.search = "Time".into()
+            })
+            .unwrap();
+        v.redraw(cx);
+    });
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(w.find(other).selected(), Some(true));
+    });
+    h.update_view(cx, |v, _, cx| {
+        let editor = &mut v.editor;
+        editor
+            .select_workspace_objects(editor.active_id().unwrap(), vec![])
+            .unwrap();
+        v.redraw(cx);
+    });
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let name = format!("parameter-name-{axis}");
+        let point = format!("parameter-key-{axis}-{x}");
+        assert!(w.find(format!("parameter-name-{unused}")).visible());
+        assert!(!w.find(name).label().unwrap().contains("Directly controls"));
+        assert_eq!(w.find(point).selected(), Some(false));
+    });
+}
+
+#[gpui_kit::test]
+fn parameter_source_markers_align_with_the_slider_without_opening_a_definition(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../fixtures/function/controls/joy-v53.zipzi"),
+    )
+    .unwrap();
+    let doc = zipzi_editor_core::Document::open(&path).unwrap();
+    let p = doc
+        .parameters()
+        .into_iter()
+        .find(|p| p.name == "Joy")
+        .unwrap();
+    let visuals = doc.parameter_visuals();
+    let sources = &visuals[&p.id].function_sources;
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].definition, "HappyFace");
+    let at = *sources[0].values.last().unwrap();
+    let history = doc.history_lengths();
+    let h = super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{}", p.id), cx);
+        w.render_frame(cx);
+        let marker = format!("parameter-source-{}-{at}", p.id);
+        let bounds = w.find(marker.clone()).bounds();
+        let track = w
+            .within(format!("parameter-row-{}", p.id))
+            .find("slider-bar-container")
+            .bounds();
+        assert!((bounds.center().y - track.center().y).abs() <= px(1.));
+        // The marker is at the right endpoint. Click inside the track.
+        w.click_at(
+            marker,
+            point(bounds.size.width / 2. - px(1.), bounds.size.height / 2.),
+            cx,
+        );
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert!(editor.definition_view().is_none());
+        let value = editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .cursor;
+        assert!((value - at).abs() < 0.05, "slider value = {value}");
+        w.click("source-axis-HappyFace-x-0", cx);
+        w.render_frame(cx);
+        assert!(h.view.read(cx).editor.definition_view().is_none());
+        w.click("source-axis-HappyFace-x", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.definition_view().unwrap().values["x"], 0.);
+        assert_eq!(editor.document().unwrap().history_lengths(), history);
     });
 }

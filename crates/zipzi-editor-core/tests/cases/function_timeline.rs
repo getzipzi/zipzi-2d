@@ -1500,6 +1500,11 @@ fn independent_property_and_grid_key_in_one_history_step() -> anyhow::Result<()>
     editor.key_function_selection(id)?;
     assert_eq!(key_count(&editor), 2);
     assert_eq!(axis(&editor).rows[0].size, 12);
+    let mixed = editor.workspace_parameter_visuals().unwrap();
+    let both = mixed[X].keys.iter().find(|k| k.value == 15.).unwrap();
+    assert_eq!(mixed[X].keys.iter().filter(|k| k.value == 15.).count(), 1);
+    assert!(both.properties.contains(&row.property.name));
+    assert!(both.selected && !both.partial);
     editor.key_function_selection(id)?;
     assert_eq!(
         editor.document().unwrap().history_lengths(),
@@ -1518,9 +1523,18 @@ fn independent_property_and_grid_key_in_one_history_step() -> anyhow::Result<()>
     )?;
     editor.activate_function_tab(id, &format!("parameter/{X}"))?;
     assert_eq!(axis(&editor).selected_ids(), at.selected_ids());
+    let filtered = editor.workspace_parameter_visuals().unwrap();
+    assert!(filtered[X].directly_related);
+    assert!(!filtered[Y].matches_filter());
+    assert_eq!(filtered[X].keys.iter().filter(|k| k.selected).count(), 1);
+
     editor.key_function_selection(id)?;
     assert_eq!(key_count(&editor), 2);
     assert_eq!(axis(&editor).rows[0].size, 9);
+    let filtered = editor.workspace_parameter_visuals().unwrap();
+    let property = filtered[X].keys.iter().find(|k| k.value == 15.).unwrap();
+    assert_eq!(property.properties, [row.property.name.clone()]);
+    assert!(property.selected && !property.partial);
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(key_count(&editor), 1);
     Ok(())
@@ -1589,6 +1603,41 @@ fn property_picker_resolves_rotation_constraint_and_existing_sources() -> anyhow
             editor.document().unwrap().history_lengths().0,
             history.0 + 1
         );
+        let target = row.property.target.clone();
+        let by_object = editor
+            .document()
+            .unwrap()
+            .parameter_visuals_for_targets(std::slice::from_ref(&target));
+        assert!(by_object[axis].directly_related && by_object[axis].matches_filter());
+        assert!(by_object[axis].keys.iter().any(|k| k.selected));
+        let wrong_kind = ObjectRef::new(ObjectKind::Mesh, &target.id);
+        let unrelated = editor
+            .document()
+            .unwrap()
+            .parameter_visuals_for_targets(&[wrong_kind]);
+        assert!(!unrelated[axis].matches_filter());
+        assert!(unrelated[axis].keys.iter().all(|k| !k.selected));
+        if target.kind == ObjectKind::RigConstraint {
+            let p = state.function_program().unwrap();
+            let slider = &p.instances()[&zipzi_core::function::slider_instance(&target.id)];
+            let driven = slider
+                .applications
+                .iter()
+                .find_map(|a| match a.target.property_key()? {
+                    StateProperty::Bone { bone, .. } => Some(bone),
+                    _ => None,
+                })
+                .unwrap();
+            let bone = ObjectRef::new(ObjectKind::Bone, driven);
+            let indirect = editor
+                .document()
+                .unwrap()
+                .parameter_visuals_for_targets(&[bone]);
+            assert!(indirect[axis].matches_filter());
+            assert_eq!(indirect[axis].indirect_source.as_ref(), Some(&target));
+            assert!(!indirect[axis].directly_related);
+            assert!(indirect[axis].keys.iter().all(|k| !k.selected));
+        }
         let marks = editor.document().unwrap().parameter_visuals();
         assert!(
             marks[axis]
@@ -1608,7 +1657,7 @@ fn property_picker_resolves_rotation_constraint_and_existing_sources() -> anyhow
 fn unrelated_axes_have_no_joint_grid_markers() -> anyhow::Result<()> {
     let (mut doc, _dir) = support::sample_document_with_bound_and_unbound_layers()?;
     let x = doc.parameters()[0].id.clone();
-    let bound = doc.parameter_visuals()[&x].keys[0].targets[0].clone();
+    let bound = doc.parameter_visuals()[&x].keys[0].targets[0].id.clone();
     let other = doc.layers().into_iter().find(|l| l.id != bound).unwrap().id;
     let y = doc.create_parameter(ParameterDraft {
         runtime_id: "SeparateAxis".into(),
@@ -1955,6 +2004,25 @@ fn face_independent_appearance_keeps_nine_ordinary_samples() -> anyhow::Result<(
     };
     assert_eq!((curve.initial.time, curve.initial.value), (15., 0.));
     editor.select_parameter_row(id, view.source(), row.id(), false)?;
+    let visuals = editor.workspace_parameter_visuals().unwrap();
+    assert!(visuals[X].directly_related && visuals[X].matches_filter());
+    assert!(!visuals[Y].matches_filter());
+    assert_eq!(
+        visuals[X]
+            .keys
+            .iter()
+            .filter(|k| k.selected)
+            .map(|k| k.value)
+            .collect::<Vec<_>>(),
+        vec![15.]
+    );
+    assert!(
+        visuals[X]
+            .joint_keys(&visuals[Y])
+            .iter()
+            .all(|k| !k.selected)
+    );
+
     editor.edit_function_curve(
         id,
         &row.source,
@@ -2712,6 +2780,26 @@ fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Resul
     let plan = split.cell(1).unwrap();
     assert_eq!((plan.row().size, plan.new_size()), (9, 16));
     doc.write_grid_cell(&plan, None)?;
+    let marks = doc.parameter_visuals();
+    for axis in [X, Y] {
+        assert!(marks[axis].directly_related && marks[axis].matches_filter());
+        assert_eq!(marks[axis].keys.len(), 4);
+        assert!(
+            marks[axis]
+                .keys
+                .iter()
+                .any(|k| k.value == 15. && k.selected)
+        );
+    }
+    let pad = marks[X].joint_keys(&marks[Y]);
+    assert_eq!(pad.len(), 16);
+    assert!(pad.iter().all(|p| p.selected));
+    doc.undo()?;
+    let restored = doc.parameter_visuals();
+    assert_eq!(restored[X].joint_keys(&restored[Y]).len(), 9);
+    doc.redo()?;
+    assert_eq!(marks, doc.parameter_visuals());
+
     assert_eq!(doc.history_lengths(), (1, 0));
     let keyed = doc.parameter_timeline().unwrap();
     assert_eq!((keyed.rows[0].size, keyed.rows[1].size), (9, 16));
@@ -2759,6 +2847,10 @@ fn model_opacity_on_character_axis_can_be_selected_keyed_and_undone() -> anyhow:
         .find(|p| p.property.channel == c)
         .unwrap();
     assert!(view.property_selected(p));
+    let visuals = editor.workspace_parameter_visuals().unwrap();
+    assert!(visuals[X].directly_related && visuals[X].matches_filter());
+    assert!(!visuals[Y].matches_filter());
+    assert_eq!(visuals[X].keys.iter().filter(|k| k.selected).count(), 1);
     assert_eq!(p.property.neutral, 1.);
     editor.execute(EditorCommand::SetPreviewParameter {
         parameter_id: X.into(),
@@ -2773,5 +2865,165 @@ fn model_opacity_on_character_axis_can_be_selected_keyed_and_undone() -> anyhow:
             .iter()
             .all(|p| p.property.channel != c)
     );
+    Ok(())
+}
+
+#[test]
+fn parameter_relations_follow_nested_outputs_and_weight_axes_separately() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("grid.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/grid-v53.zipzi"),
+    )?;
+    let doc = Document::open(&path)?;
+    let state = doc.skeletal_document();
+    let id = |runtime: &str| {
+        state
+            .parameter_order()
+            .iter()
+            .find(|p| state.parameter(p).unwrap().runtime_id == runtime)
+            .unwrap()
+    };
+    let selected = |runtime: &str| {
+        doc.parameter_visuals_for_targets(&[ObjectRef::new(ObjectKind::Parameter, id(runtime))])
+    };
+    let eyes = selected("EyeOpen");
+    let cheek = selected("Cheek");
+    let x = id("AngleX");
+    let y = id("AngleY");
+    for axis in [x, y] {
+        assert!(eyes[axis].directly_related && eyes[axis].matches_filter());
+        assert_eq!(eyes[axis].keys.len(), 2);
+        assert!(eyes[axis].keys.iter().all(|k| k.selected));
+        assert!(!cheek[axis].matches_filter());
+        assert!(cheek[axis].keys.iter().all(|k| !k.selected));
+    }
+    let pad = eyes[x].joint_keys(&eyes[y]);
+    assert_eq!(pad.len(), 4);
+    assert!(pad.iter().all(|p| p.selected));
+    let joy = id("Joy");
+    let smile = selected("Smile");
+    assert!(smile[joy].directly_related);
+    assert!(smile[joy].keys.iter().all(|k| k.selected));
+    assert_eq!(
+        eyes[joy].indirect_source,
+        Some(ObjectRef::new(ObjectKind::Parameter, id("Smile")))
+    );
+    assert!(!eyes[joy].directly_related && eyes[joy].matches_filter());
+    assert!(eyes[joy].keys.iter().all(|k| !k.selected));
+    Ok(())
+}
+
+#[test]
+fn parameter_relations_follow_the_actual_input_of_an_extracted_grid() -> anyhow::Result<()> {
+    use zipzi_core::function::{
+        CHARACTER_INSTANCE, FunctionArgument, FunctionEdit, FunctionValue, Unit,
+    };
+    let (mut doc, dir) = open("face")?;
+    let state = doc.skeletal_document();
+    let binding = &state.binding_order()[0];
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &state.binding(binding).unwrap().mesh_id);
+    let visuals = |doc: &Document| doc.parameter_visuals_for_targets(std::slice::from_ref(&mesh));
+    let extract = doc.plan_function(FunctionEdit::ExtractMeshes {
+        definition: "face".into(),
+        name: "Face".into(),
+        call: "face-call".into(),
+        bindings: vec![binding.clone()],
+    })?;
+    doc.execute_function(&extract)?;
+    let original = visuals(&doc);
+    assert_eq!(original[X].joint_keys(&original[Y]).len(), 9);
+    let assign = |value| FunctionEdit::SetArgument {
+        owner: CHARACTER_INSTANCE.into(),
+        call: "face-call".into(),
+        argument: FunctionArgument {
+            port: X.into(),
+            value,
+        },
+    };
+    let fixed = doc.plan_function(assign(FunctionValue::Constant {
+        unit: Unit::Control,
+        value: 0.,
+    }))?;
+    doc.execute_function(&fixed)?;
+    let check_fixed = |d: &Document| {
+        let now = visuals(d);
+        assert!(!now[X].matches_filter());
+        assert!(now[X].keys.iter().all(|k| !k.selected));
+        assert!(now[Y].directly_related);
+        assert!(now[X].joint_keys(&now[Y]).iter().all(|k| !k.selected));
+    };
+    check_fixed(&doc);
+    let saved = doc.save(&dir.path().join("fixed.zipzi"))?;
+    check_fixed(&Document::open(&saved.path)?);
+    doc.undo()?;
+    assert!(visuals(&doc)[X].directly_related);
+    let mapped = doc.plan_functions(vec![
+        FunctionEdit::ScalarKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "map".into(),
+            axis: X.into(),
+            unit: Unit::Control,
+            coordinate: 0.,
+            value: 0.,
+        },
+        assign(FunctionValue::Output {
+            call: "map".into(),
+            output: "value".into(),
+        }),
+    ])?;
+    doc.execute_function(&mapped)?;
+    let now = visuals(&doc);
+    assert!(now[X].matches_filter() && !now[X].directly_related);
+    assert!(now[X].keys.iter().all(|k| !k.selected));
+    Ok(())
+}
+
+#[test]
+fn explicit_parameter_row_keeps_only_its_own_axes_and_their_upstream_controls() -> anyhow::Result<()>
+{
+    let (mut doc, _dir) = open("face")?;
+    let target = doc.create_parameter(ParameterDraft {
+        runtime_id: "ParamOpacity".into(),
+        name: "Opacity".into(),
+        ..Default::default()
+    })?;
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    let add = |editor: &mut Editor, axis: &str, key| -> anyhow::Result<()> {
+        editor.open_character_axis(id, axis)?;
+        let view = editor.document().unwrap().parameter_timeline().unwrap();
+        editor.add_parameter_property(id, view.source(), &TimelineChannelId::Property(key))?;
+        Ok(())
+    };
+    add(
+        &mut editor,
+        X,
+        StateProperty::Parameter {
+            parameter: target.clone(),
+        },
+    )?;
+    add(&mut editor, &target, StateProperty::ModelOpacity)?;
+    let selected = editor.workspace_parameter_visuals().unwrap();
+    assert!(selected[&target].directly_related);
+    assert!(selected[X].matches_filter() && !selected[X].directly_related);
+    assert_eq!(
+        selected[X].indirect_source,
+        Some(ObjectRef::new(ObjectKind::Parameter, &target))
+    );
+    assert!(selected[X].keys.iter().all(|k| !k.selected));
+    assert!(!selected[Y].matches_filter());
+    Ok(())
+}
+
+#[test]
+fn parameter_nested_source_keys_follow_the_library_input() -> anyhow::Result<()> {
+    let (doc, _dir) = open_fixture("../scalar/smile-v53")?;
+    let visuals = doc.parameter_visuals();
+    let smile = &visuals["e81d428a-ca4c-4405-b0f8-47c9dbccc7b7"];
+    assert!(smile.function_sources.iter().any(|source| {
+        source.definition == "NarrowEyes" && source.input == "x" && source.values == [0., 1.]
+    }));
     Ok(())
 }

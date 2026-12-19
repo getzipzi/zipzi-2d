@@ -2046,3 +2046,105 @@ fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_un
     assert_eq!(model.scene_deformer_parent(&grouped_mesh), Some(""));
     Ok(())
 }
+
+#[test]
+fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -> anyhow::Result<()>
+{
+    use zipzi_core::{
+        document::MeshAppearanceChannel,
+        function::{PropertyKey as P, RotationChannel, StepTarget},
+        skeleton::SlotColorChannel,
+    };
+    use zipzi_editor_core::{EditorCommand, ParameterDraft, TimelineChannelId};
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let bone = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone))?;
+    let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&slot))?;
+    let rotation = create(&mut doc, T::Rotation, &[])?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    let p = doc.create_parameter(ParameterDraft {
+        runtime_id: "Driver".into(),
+        ..Default::default()
+    })?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &p)?;
+    for (object, property) in [
+        (
+            &slot,
+            P::SlotColor {
+                slot: slot.id.clone(),
+                channel: SlotColorChannel::Alpha,
+            },
+        ),
+        (
+            &slot,
+            P::Selection {
+                member: StepTarget::SlotOrder {
+                    slot: slot.id.clone(),
+                },
+            },
+        ),
+        (
+            &slot,
+            P::Selection {
+                member: StepTarget::Attachment {
+                    slot: slot.id.clone(),
+                },
+            },
+        ),
+        (
+            &part,
+            P::PartOrder {
+                part: part.id.clone(),
+            },
+        ),
+        (
+            &warp,
+            P::DeformerAppearance {
+                deformer: warp.id.clone(),
+                channel: MeshAppearanceChannel::Opacity,
+            },
+        ),
+        (
+            &rotation,
+            P::Rotation {
+                deformer: rotation.id.clone(),
+                channel: RotationChannel::ReflectX,
+            },
+        ),
+        (
+            &rotation,
+            P::Rotation {
+                deformer: rotation.id.clone(),
+                channel: RotationChannel::Angle,
+            },
+        ),
+    ] {
+        let axis = editor.document().unwrap().parameter_timeline().unwrap();
+        let channel = TimelineChannelId::Property(property);
+        editor.add_parameter_property(id, axis.source(), &channel)?;
+        let doc = editor.document().unwrap();
+        let marks = doc.parameter_visuals_for_targets(std::slice::from_ref(object));
+        assert!(
+            marks[&p].directly_related && marks[&p].matches_filter(),
+            "{channel:?}"
+        );
+        assert_eq!(marks[&p].keys.iter().filter(|k| k.selected).count(), 1);
+        if object == &slot {
+            let child = doc.parameter_visuals_for_targets(std::slice::from_ref(&mesh));
+            assert_eq!(child[&p].indirect_source.as_ref(), Some(&slot));
+            assert!(!child[&p].directly_related && child[&p].matches_filter());
+            assert!(!child[&p].keys[0].selected);
+        }
+        editor.execute(EditorCommand::Undo)?;
+        let after = editor
+            .document()
+            .unwrap()
+            .parameter_visuals_for_targets(std::slice::from_ref(object));
+        assert!(!after[&p].matches_filter());
+        assert!(after[&p].keys.is_empty());
+    }
+    Ok(())
+}

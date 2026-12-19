@@ -123,6 +123,10 @@ impl ObjectIndex {
             .get(r)
             .map(|&i| &self.bindings[i])
     }
+    pub(crate) fn model_relations(&self) -> impl Iterator<Item = &Relation> {
+        self.relations.iter()
+    }
+
     pub fn relations(&self) -> impl Iterator<Item = &Relation> {
         self.relations
             .iter()

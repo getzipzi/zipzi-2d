@@ -49,9 +49,6 @@ const PARAMETER_SLIDE_DISTANCE_PX: f64 = 400.;
 struct ParameterRowModel {
     parameter: ParameterValue,
     visual: ParameterVisual,
-    summary: String,
-    directly_related: bool,
-    indirectly_related: bool,
     depth: usize,
     controls: Option<ParameterControls>,
     input_dirty: bool,
@@ -113,7 +110,7 @@ pub struct ParametersPanel {
     document_id: Option<DocumentId>,
     visual_revision: Option<zipzi_core::state::ContentId>,
     link_revision: Option<u64>,
-    visual_selection: Option<Vec<ObjectRef>>,
+    visuals: Option<Arc<HashMap<String, ParameterVisual>>>,
     only_related: bool,
     collapsed_groups: HashSet<Option<String>>,
     layout: ParameterLayout,
@@ -191,7 +188,7 @@ impl ParametersPanel {
                 document_id: None,
                 visual_revision: None,
                 link_revision: None,
-                visual_selection: None,
+                visuals: None,
                 only_related: false,
                 collapsed_groups: HashSet::new(),
                 layout: ParameterLayout::default(),
@@ -496,9 +493,7 @@ impl ParametersPanel {
             self.rows
                 .iter()
                 .enumerate()
-                .filter_map(|(index, row)| {
-                    (row.directly_related || row.indirectly_related).then_some(index)
-                })
+                .filter_map(|(index, row)| row.visual.matches_filter().then_some(index))
                 .collect()
         });
         self.visible_rows =

@@ -2215,3 +2215,102 @@ fn ordered_function_insertion_commits_one_undo_and_reorder_previews_the_call(
         });
     }
 }
+
+#[gpui_kit::test]
+fn parameter_ik_and_bone_share_one_track_without_highlighting_the_read_only_goal(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::skeleton::{BoneChannel, ConstraintChannel};
+    use zipzi_editor_core::TimelineChannelId;
+    let (h, bones, _) = arm(cx, true);
+    let upper = ObjectRef::new(ObjectKind::Bone, &bones[0]);
+    let forearm = ObjectRef::new(ObjectKind::Bone, &bones[1]);
+    let goal = ObjectRef::new(ObjectKind::Bone, &bones[2]);
+    let (axis, ik) = h.view.update(cx, |v, cx| {
+        let editor = &mut v.editor;
+        let id = editor.active_id().unwrap();
+        editor
+            .execute(EditorCommand::CreateParameter(Default::default()))
+            .unwrap();
+        let doc = editor.document().unwrap();
+        let axis = doc.parameters()[0].id.clone();
+        let constraint = doc.skeletal_document().skeletal_constraint_order()[0].clone();
+        editor.open_character_axis(id, &axis).unwrap();
+        for (at, key) in [
+            (
+                -1.,
+                StateProperty::Constraint {
+                    constraint: constraint.clone(),
+                    channel: ConstraintChannel::Mix,
+                },
+            ),
+            (
+                0.,
+                StateProperty::Bone {
+                    bone: forearm.id.clone(),
+                    channel: BoneChannel::Rotation,
+                },
+            ),
+        ] {
+            editor
+                .execute(EditorCommand::SetPreviewParameter {
+                    parameter_id: axis.clone(),
+                    value: at,
+                })
+                .unwrap();
+            let view = editor.document().unwrap().parameter_timeline().unwrap();
+            editor
+                .add_parameter_property(id, view.source(), &TimelineChannelId::Property(key))
+                .unwrap();
+            if at == -1. {
+                editor
+                    .execute(EditorCommand::SetPreviewParameter {
+                        parameter_id: axis.clone(),
+                        value: 1.,
+                    })
+                    .unwrap();
+                editor.key_function_selection(id).unwrap();
+            }
+        }
+        v.redraw(cx);
+        (axis, ObjectRef::new(ObjectKind::RigConstraint, constraint))
+    });
+    show(&h, PanelKind::Parameters, cx);
+    h.in_window(cx, |w, cx| w.click("parameters-filter-related", cx));
+    let name = format!("parameter-name-{axis}");
+    let link = format!("parameter-indirect-{axis}");
+    for (selection, direct, indirect, marked) in [
+        (vec![ik.clone()], true, false, vec![-1, 1]),
+        (vec![upper], false, true, vec![]),
+        (vec![forearm.clone()], true, true, vec![0]),
+        (vec![ik, forearm], true, true, vec![-1, 0, 1]),
+        (vec![goal], false, false, vec![]),
+    ] {
+        h.update_view(cx, |v, _, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.select_workspace_objects(id, selection).unwrap();
+            v.redraw(cx);
+        });
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.try_find(name.clone()).is_some(), direct || indirect);
+            assert_eq!(w.try_find(link.clone()).is_some(), indirect);
+            if direct || indirect {
+                assert_eq!(
+                    w.find(name.clone())
+                        .label()
+                        .unwrap()
+                        .contains("Directly controls"),
+                    direct
+                );
+                for x in [-1, 0, 1] {
+                    assert_eq!(
+                        w.find(format!("parameter-key-{axis}-{x}")).selected(),
+                        Some(marked.contains(&x)),
+                        "axis position {x}, expected keys {marked:?}"
+                    );
+                }
+            }
+        });
+    }
+}
