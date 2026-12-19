@@ -744,6 +744,7 @@ keyform_linked_hint = "キーフォームを追加するには連動プレビュ
 cell_legend = "白抜きは補間値、塗りつぶしは保存済みのキーフォームです"
 call_stale = "表示またはプロジェクトが変更されました。呼び出しを選び直してください。"
 call_value = "サンプル値"
+call_hold_last = "最後のキーを削除し、子モーションを現在のサンプルフレームに固定します"
 call_fixed = "固定値"
 call_create_curve = "この呼び出しのサンプリング曲線を作成"
 call_local = "サンプリング曲線を編集"

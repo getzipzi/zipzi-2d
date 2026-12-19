@@ -1,5 +1,6 @@
 //! Local time is edited in the child's frames at a fixed parent coordinate.
 use super::*;
+use crate::ui::keyframe_mark::KeyframeMark;
 use crate::ui::slide_number_input::{
     SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
 };
@@ -21,6 +22,12 @@ pub(in super::super) struct SampleDrag {
     changed: bool,
 }
 
+enum SampleEdit {
+    Write(f32),
+    Delete(String),
+    Hold,
+}
+
 impl Lane {
     fn sample_edit(&self, curve: String, frames: f32) -> FunctionEdit {
         FunctionEdit::ArgumentKey {
@@ -37,7 +44,8 @@ impl Lane {
 
     fn curve_id(&self) -> String {
         self.curve
-            .clone()
+            .as_ref()
+            .map(|mapping| mapping.definition.clone())
             .unwrap_or_else(|| Uuid::new_v4().to_string())
     }
 }
@@ -199,20 +207,48 @@ impl FunctionEditor {
         control
             .input
             .update(cx, |input, cx| input.set_value(original, w, cx));
-        self.commit_sample(lane.clone(), value, enter, w, cx);
+        let lane = lane.clone();
+        self.commit_sample(&lane, &SampleEdit::Write(value), enter, w, cx);
     }
 
-    pub(super) fn key_sample(&mut self, lane: &Lane, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.editable(w, cx) || self.interaction.is_some() || lane.external {
-            return;
-        }
-        self.commit_sample(lane.clone(), lane.value * lane.fps, true, w, cx);
+    pub(super) fn sample_key_button(
+        &self,
+        lane: &Lane,
+        curve: Option<&zipzi_core::function::Curve>,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let key = curve.and_then(|curve| function_curve::key_at(curve, lane.address.at));
+        let mark = KeyframeMark::from(curve.map(|_| key.is_some()));
+        let id = SharedString::from(format!("function-key-{}", lane.call));
+        let blocked = !enabled || lane.external;
+        let action = match (curve, key) {
+            (Some(c), Some(_)) if c.segments.is_empty() => SampleEdit::Hold,
+            (_, Some(k)) => SampleEdit::Delete(k.id.clone()),
+            _ => SampleEdit::Write(lane.value * lane.fps),
+        };
+        let button = if matches!(action, SampleEdit::Hold) {
+            mark.labeled_button(
+                id,
+                blocked,
+                t!("timeline.call_hold_last").into_owned(),
+                None,
+            )
+        } else {
+            mark.button(id, blocked, None)
+        };
+        let lane = lane.clone();
+        button.on_click(cx.listener(move |this, _, w, cx| {
+            if this.editable(w, cx) && this.interaction.is_none() && !lane.external {
+                this.commit_sample(&lane, &action, true, w, cx);
+            }
+        }))
     }
 
     fn commit_sample(
         &mut self,
-        lane: Lane,
-        value: f32,
+        lane: &Lane,
+        action: &SampleEdit,
         focus: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -221,12 +257,43 @@ impl FunctionEditor {
             .owner
             .update(cx, |o, cx| -> anyhow::Result<()> {
                 anyhow::ensure!(lane.address.valid(o), "{}", t!("timeline.call_stale"));
-                let plan = o
-                    .editor
-                    .document()
-                    .unwrap()
-                    .plan_function(lane.sample_edit(lane.curve_id(), value))?;
-                o.editor.execute_function(lane.address.document, &plan)?;
+                let document = lane.address.document;
+                let editor = &mut o.editor;
+                match (action, &lane.curve) {
+                    (SampleEdit::Write(value), _) => {
+                        let plan = editor
+                            .document()
+                            .unwrap()
+                            .plan_function(lane.sample_edit(lane.curve_id(), *value))?;
+                        editor.execute_function(document, &plan)?;
+                    }
+                    (SampleEdit::Delete(key), Some(mapping)) => {
+                        editor.edit_function_curve(
+                            document,
+                            &mapping.definition,
+                            key,
+                            zipzi_editor_core::FunctionCurveEdit::Delete,
+                        )?;
+                    }
+                    (SampleEdit::Hold, Some(mapping)) => {
+                        // A scalar curve cannot be empty. Keep the child's sampled
+                        // time, removing only the private producer in the parent.
+                        let plan = editor.document().unwrap().plan_functions(vec![
+                            lane.fixed_sample(lane.value),
+                            FunctionEdit::RemoveCall {
+                                owner: lane.address.view.definition.clone(),
+                                call: mapping.call.clone(),
+                            },
+                        ])?;
+                        editor.execute_function(document, &plan)?;
+                    }
+                    (_, None) => anyhow::bail!("{}", t!("timeline.call_stale")),
+                }
+                if !matches!(action, SampleEdit::Write(_))
+                    && let Some(binding) = editor.timeline_binding(self.id)
+                {
+                    editor.focus_motion_call(binding, Some(lane.call.clone()));
+                }
                 o.redraw(cx);
                 Ok(())
             })

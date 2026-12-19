@@ -658,6 +658,12 @@ impl Render for CallDialog {
 }
 
 #[derive(Clone)]
+struct SampleCurve {
+    call: String,
+    definition: String,
+}
+
+#[derive(Clone)]
 struct Lane {
     caller: String,
     address: Address,
@@ -667,11 +673,25 @@ struct Lane {
     fps: f32,
     limit: f32,
     value: f32,
-    curve: Option<String>,
+    curve: Option<SampleCurve>,
     external: bool,
     follows_input: bool,
 }
 impl Lane {
+    fn fixed_sample(&self, value: f32) -> FunctionEdit {
+        FunctionEdit::SetArgument {
+            owner: self.address.view.definition.clone(),
+            call: self.call.clone(),
+            argument: FunctionArgument {
+                port: self.port.clone(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Seconds,
+                    value,
+                },
+            },
+        }
+    }
+
     fn set_constant(&self, owner: WeakEntity<EditorView>, w: &mut Window, cx: &mut App) {
         let input = match self.address.axis().domain {
             Domain::Seconds { fps, .. } => axis::frame_label(self.address.at, fps),
@@ -695,23 +715,7 @@ impl Lane {
             title,
             description,
             Field::Number(self.value * self.fps, 0., self.limit * self.fps),
-            move |s| {
-                let value = s.parse::<f32>()? / lane.fps;
-                let owner = lane.address.view.definition.clone();
-                let call = lane.call.clone();
-                let port = lane.port.clone();
-                Ok(FunctionEdit::SetArgument {
-                    owner,
-                    call,
-                    argument: FunctionArgument {
-                        port,
-                        value: FunctionValue::Constant {
-                            unit: Unit::Seconds,
-                            value,
-                        },
-                    },
-                })
-            },
+            move |s| Ok(lane.fixed_sample(s.parse::<f32>()? / lane.fps)),
             w,
             cx,
         )
@@ -775,10 +779,12 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
             };
             if let Some((source, shared)) =
                 ports::mapping_curve(program, c, argument, &address.axis().id)
-                && let FunctionDef::Curve(_) = program.definition(&source.function_id)?
             {
                 lane.external = shared;
-                lane.curve = Some(source.function_id.clone());
+                lane.curve = Some(SampleCurve {
+                    call: source.id.clone(),
+                    definition: source.function_id.clone(),
+                });
             }
             Some(lane)
         })
@@ -1022,7 +1028,8 @@ impl FunctionEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let curve = lane.curve.as_deref().and_then(|source| {
+        let curve = lane.curve.as_ref().and_then(|mapping| {
+            let source = mapping.definition.as_str();
             let FunctionDef::Curve(curve) = model.function_program()?.definition(source)? else {
                 return None;
             };
@@ -1034,19 +1041,7 @@ impl FunctionEditor {
         let selected = id.clone();
         let active = state.focused_call.as_ref() == Some(&id);
         let sample = self.sample_input(&lane, enabled, window, cx);
-        let keyed = curve.is_some_and(|(_, curve)| {
-            function_curve::CurveSource::Local(curve).has_key(address.at)
-        });
-        let key_lane = lane.clone();
-        let edit = compact::header_button(Button::new(SharedString::from(format!(
-            "function-key-{id}"
-        ))))
-        .ghost()
-        .icon(crate::ui::keyframe_mark::KeyframeMark::from(Some(keyed)).icon())
-        .accessibility_label(t!("parameter.add_keyform").into_owned())
-        .tooltip(t!("parameter.add_keyform"))
-        .disabled(!enabled || lane.external)
-        .on_click(cx.listener(move |this, _, w, cx| this.key_sample(&key_lane, w, cx)));
+        let edit = self.sample_key_button(&lane, curve.map(|(_, curve)| curve), enabled, cx);
         let timeline = cx.weak_entity();
         let name_id = id.clone();
         let route = address.clone();
@@ -1194,6 +1189,7 @@ impl FunctionEditor {
                 .id(SharedString::from(format!("function-lane-{id}")))
                 .test_support()
                 .size_full()
+                .relative()
                 .flex()
                 .children(buttons.map(|(column, _)| column))
                 .child(
@@ -1201,9 +1197,15 @@ impl FunctionEditor {
                         .overflow_x_scroll(),
                 )
                 .when(active, |d| {
-                    d.bg(cx.theme().primary.opacity(0.12))
-                        .border_r_2()
-                        .border_color(cx.theme().primary)
+                    d.bg(cx.theme().primary.opacity(0.12)).child(
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(2.))
+                            .bg(cx.theme().primary),
+                    )
                 }),
             plot,
         );
@@ -1492,9 +1494,7 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
             let (key, time, value) = match program.definition(&source)? {
                 FunctionDef::Curve(c) => {
                     let t = sample.arguments[&c.input_id];
-                    let k = std::iter::once(&c.initial)
-                        .chain(c.segments.iter().map(|s| &s.end))
-                        .find(|k| k.time == t)?;
+                    let k = function_curve::key_at(c, t)?;
                     (k.id.clone(), t, k.value)
                 }
                 FunctionDef::Timeline(Timeline::Scalar {

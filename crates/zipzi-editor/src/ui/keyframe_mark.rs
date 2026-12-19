@@ -45,14 +45,24 @@ impl KeyframeMark {
             Self::AtPlayhead => "timeline.key_remove",
         };
         let label = t!(label);
+        self.labeled_button(id, blocked || reason.is_some(), label.into_owned(), reason)
+    }
+
+    pub(crate) fn labeled_button(
+        self,
+        id: impl Into<ElementId>,
+        blocked: bool,
+        label: String,
+        reason: Option<&str>,
+    ) -> Button {
         Button::new(id)
             .ghost()
             .xsmall()
             .size(compact::rem(compact::NUMBER_CONTROL))
             .p_0()
             .icon(self.icon())
-            .accessibility_label(label.clone().into_owned())
+            .accessibility_label(label.clone())
             .tooltip(reason.unwrap_or(&label).to_owned())
-            .disabled(blocked || reason.is_some())
+            .disabled(blocked)
     }
 }

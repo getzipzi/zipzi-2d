@@ -8,7 +8,7 @@ use crate::curve_authoring;
 use zipzi_contract::motion_curve::MotionFrameStep;
 use zipzi_core::{
     curve::CompiledCurve,
-    document::{MotionCurve, MotionPoint},
+    document::{MotionCurve, MotionKey, MotionPoint},
     function::{Curve, Domain},
 };
 use zipzi_editor_core::{EditTarget, FunctionCurveEdit as Edit};
@@ -229,10 +229,22 @@ impl<'a> From<&'a Curve> for CurveSource<'a> {
     }
 }
 
+pub(super) fn key_at(curve: &Curve, at: f32) -> Option<&MotionKey> {
+    if curve.initial.time == at {
+        return Some(&curve.initial);
+    }
+    let i = curve.segments.partition_point(|s| s.end.time < at);
+    curve
+        .segments
+        .get(i)
+        .map(|s| &s.end)
+        .filter(|k| k.time == at)
+}
+
 impl CurveSource<'_> {
     pub(super) fn has_key(self, at: f32) -> bool {
         match self {
-            Self::Local(c) => c.initial.time == at || c.segments.iter().any(|s| s.end.time == at),
+            Self::Local(c) => key_at(c, at).is_some(),
             Self::Skeletal(_, c) => {
                 c.initial.time == at || c.segments.iter().any(|s| s.end.time == at)
             }
@@ -316,7 +328,6 @@ pub(super) struct Handles {
 
 fn graph(
     curve: CurveSource<'_>,
-    targets: &[PointTarget],
     sampled: Vec<MotionPoint>,
     range: (f64, f64),
     color: Hsla,
@@ -341,11 +352,6 @@ fn graph(
         }
         CurveSource::Skeletal(..) => None,
     };
-    let markers: Vec<_> = targets
-        .iter()
-        .filter(|t| t.handle.is_none() && (range.0..=range.1).contains(&f64::from(t.point.time)))
-        .map(|t| t.point)
-        .collect();
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -396,10 +402,6 @@ fn graph(
                 for (key, control) in pairs {
                     drawing::line(window, pos(key), pos(control), color, 1.);
                 }
-            }
-            for key in &markers {
-                let x = ((f64::from(key.time) - range.0) / (range.1 - range.0)) as f32;
-                drawing::diamond(window, coordinate(x, key.value), 4., color);
             }
         },
     )
@@ -531,7 +533,6 @@ impl FunctionEditor {
             .when(expanded, |r| {
                 r.child(graph(
                     curve,
-                    &targets,
                     sampled,
                     range,
                     if enabled {
@@ -622,6 +623,7 @@ impl FunctionEditor {
                     cx.notify();
                 });
             });
+        let mut markers = Vec::new();
         for target in targets {
             let point = target.point;
             if !(min..=max).contains(&point.time) {
@@ -647,6 +649,9 @@ impl FunctionEditor {
                 && selection
                     .as_ref()
                     .is_some_and(|s| s.keys.contains(&target.key));
+            if target.handle.is_none() {
+                markers.push((x, y, selected));
+            }
             let mut keys = vec![target.key.clone()];
             if selected {
                 keys.extend(
@@ -678,15 +683,8 @@ impl FunctionEditor {
                     .ml(px(-5.))
                     .size(px(10.))
                     .when(column, |d| d.top_0().mt_0().h_full())
-                    .when(!expanded, |d| {
-                        d.flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(cx.theme().primary)
-                            .child("◆")
-                    })
+                    .aria_selected(selected)
                     .when(enabled, |d| d.cursor_pointer())
-                    .when(selected, |d| d.border_1().border_color(cx.theme().primary))
                     .when(target.handle.is_some(), |d| {
                         d.rounded(px(5.))
                             .border_1()
@@ -762,7 +760,26 @@ impl FunctionEditor {
                     }),
             );
         }
-        row.into_any_element()
+        // A call key can be hit along its entire column. Paint at the actual
+        // curve point, independently of that larger hit region.
+        row.child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, w, cx| {
+                    let style = drawing::KeyMarkers::new(cx);
+                    for (x, y, selected) in markers {
+                        let p = point(
+                            bounds.left() + bounds.size.width * x,
+                            bounds.top() + px(5.) + (bounds.size.height - px(10.)) * y,
+                        );
+                        style.paint(w, p, selected);
+                    }
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+        .into_any_element()
     }
 }
 impl FunctionEditor {

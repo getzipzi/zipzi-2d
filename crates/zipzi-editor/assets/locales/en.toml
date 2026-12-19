@@ -750,6 +750,7 @@ keyform_linked_hint = "Switch from linked preview to shape editing to add a keyf
 cell_legend = "Hollow markers are interpolated. Filled markers are stored keyforms."
 call_stale = "The view or project changed. Select the call again."
 call_value = "Sample value"
+call_hold_last = "Remove the last key and hold the child motion at the current sample"
 call_fixed = "Fixed value"
 call_create_curve = "Create a sampling curve for this call"
 call_local = "Edit sampling curve"

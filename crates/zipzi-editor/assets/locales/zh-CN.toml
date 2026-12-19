@@ -749,6 +749,7 @@ keyform_linked_hint = "联动预览中无法添加关键形态，请切换到“
 cell_legend = "空心点表示插值，实心点表示已有形态"
 call_stale = "视图或工程已变化，请重新选择调用。"
 call_value = "采样值"
+call_hold_last = "删除最后一个键，将子动作固定在当前采样帧"
 call_fixed = "固定值"
 call_create_curve = "为当前调用创建采样曲线"
 call_local = "编辑采样曲线"

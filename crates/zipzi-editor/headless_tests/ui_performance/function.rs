@@ -593,7 +593,36 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
 }
 
 #[gpui_kit::test]
-fn function_editor_keys_sample_on_diamond_click(cx: &mut TestAppContext) {
+fn selecting_a_submotion_keeps_row_controls_in_place(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        let controls = [
+            "function-label-blink",
+            "function-menu-blink",
+            "function-sample-blink",
+            "function-key-blink",
+        ];
+        w.render_frame(cx);
+        assert!(h.editor(cx).timeline_view().unwrap().focused_call.is_none());
+        let before = controls.map(|id| w.find(id).bounds());
+        w.click("function-label-blink", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx)
+                .timeline_view()
+                .unwrap()
+                .focused_call
+                .as_deref(),
+            Some("blink")
+        );
+        for (id, bounds) in controls.into_iter().zip(before) {
+            assert_eq!(w.find(id).bounds(), bounds, "{id}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn function_editor_toggles_sample_on_diamond_click(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
     h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
@@ -603,9 +632,71 @@ fn function_editor_keys_sample_on_diamond_click(cx: &mut TestAppContext) {
             v.redraw(cx);
         });
         w.render_frame(cx);
+        let marker = |frame: f32| format!("function-marker-blink-{}", (frame / 30.).to_bits());
+        assert!(w.try_find(marker(43.)).is_none());
         w.click("function-key-blink", cx);
         w.render_frame(cx);
+        w.find(marker(43.));
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        w.click("function-key-blink", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(marker(43.)).is_none());
+        w.find(marker(40.));
+        w.find(marker(44.));
+        assert_eq!(h.document(cx).history_lengths(), (2, 0));
+
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find(marker(43.));
+    });
+}
+
+#[gpui_kit::test]
+fn function_editor_removes_only_the_current_submotion_key_and_holds_the_last_sample(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::function::Argument;
+
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        let marker = |frame: f32| format!("function-marker-blink-{}", (frame / 30.).to_bits());
+        for frame in [20., 30., 40., 44., 52., 48.] {
+            w.render_frame(cx);
+            assert_eq!(w.find(marker(frame)).selected(), Some(false));
+            w.click(marker(frame), cx);
+            w.render_frame(cx);
+            assert_eq!(w.find(marker(frame)).selected(), Some(true));
+            assert_eq!(h.editor(cx).animation().unwrap().edit_time, frame / 30.);
+            w.click("function-key-blink", cx);
+            w.render_frame(cx);
+            assert!(w.try_find(marker(frame)).is_none(), "frame {frame}");
+            assert!(h.editor(cx).call_key_selection().is_none());
+        }
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (6, 0));
+        let model = doc.skeletal_document();
+        let projection = h.editor(cx).timeline_projection().unwrap();
+        let mut calls = model.function_calls(&projection.clip_id);
+        let blink = calls.find(|call| call.id == "blink").unwrap();
+        assert!(matches!(&blink.arguments["time"], Argument::Constant { value, .. } if *value == 10. / 30.));
+        w.find("function-label-blink");
+
+        // A held sample can start a new local curve without changing the child.
+        w.click("function-key-blink", cx);
+        w.render_frame(cx);
+        w.find(marker(48.));
+        w.click("function-key-blink", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(marker(48.)).is_none());
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find(marker(48.));
     });
 }
 

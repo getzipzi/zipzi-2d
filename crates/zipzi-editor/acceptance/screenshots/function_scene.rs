@@ -97,6 +97,13 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         "the two blinks must close and reopen the eyes"
     );
     h.cx.update_window(h.window, |_, w, cx| {
+        let key = format!("function-marker-blink-{}", (48f32 / 30.).to_bits());
+        w.click(key.clone(), cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(key).selected(), Some(true));
+    })?;
+    save(&h.capture()?, directory, "Happy-selected.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
         w.double_click("function-label-blink", cx);
         w.render_frame(cx);
         let e = &h.view.read(cx).editor;
