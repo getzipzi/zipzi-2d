@@ -257,6 +257,7 @@ pub(crate) struct ParameterSources<'a> {
 pub(crate) fn parameter_sources<'a>(
     model: &'a DocumentState,
     axis: Option<&str>,
+    readers: &zipzi_core::function::OutputReaders<'_>,
 ) -> ParameterSources<'a> {
     let Some(program) = model.function_program() else {
         return ParameterSources::default();
@@ -265,7 +266,6 @@ pub(crate) fn parameter_sources<'a>(
         return ParameterSources::default();
     };
     use std::collections::HashMap;
-    let readers = program.output_readers();
     let exports = root
         .outputs
         .iter()

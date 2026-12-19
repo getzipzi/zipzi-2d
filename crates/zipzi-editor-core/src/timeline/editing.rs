@@ -234,7 +234,74 @@ enum TimelineEditTarget<'a> {
     Timing,
 }
 
+/// How a gesture can change a motion projection. Keep key discovery and
+/// incremental updates together so each new command declares its behavior.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreviewChange {
+    /// Absolute writes can either change existing values or create keys.
+    AbsoluteWrite,
+    InsertKey,
+    Values,
+    RebuildWithNewKeys,
+    Rebuild,
+}
+
+impl PreviewChange {
+    fn may_insert(self) -> bool {
+        matches!(
+            self,
+            Self::AbsoluteWrite | Self::InsertKey | Self::RebuildWithNewKeys
+        )
+    }
+
+    fn incremental(
+        self,
+        projection: &TimelineProjection,
+        model: &zipzi_core::state::DocumentState,
+        previous: &MotionClip,
+        next: &MotionClip,
+    ) -> Option<TimelineProjection> {
+        match self {
+            Self::AbsoluteWrite => projection
+                .with_value_changes(previous, next)
+                .or_else(|| projection.with_key_changes(model, previous, next)),
+            Self::InsertKey => projection.with_key_changes(model, previous, next),
+            Self::Values => projection.with_value_changes(previous, next),
+            Self::RebuildWithNewKeys | Self::Rebuild => None,
+        }
+    }
+}
+
 impl TimelineCommand {
+    fn preview_change(&self) -> PreviewChange {
+        use PreviewChange as P;
+        match self {
+            Self::WriteValue { .. }
+            | Self::WriteSelection(_)
+            | Self::WriteBoneTranslation { .. }
+            | Self::WriteMeshDeform { .. } => P::AbsoluteWrite,
+            Self::InsertKey { .. } => P::InsertKey,
+            Self::WriteWarpPoint { .. }
+            | Self::WriteDrawOrder { .. }
+            | Self::WriteSlotColor { .. }
+            | Self::WriteSlotDarkColor { .. }
+            | Self::WriteSequence { .. }
+            | Self::WriteSlotAttachment { .. } => P::RebuildWithNewKeys,
+            Self::MoveKeys { time_delta, .. } if *time_delta == 0. => P::Values,
+            Self::Handle { .. } | Self::AlignedHandle { .. } | Self::SetKey { .. } => P::Values,
+            Self::MoveKeys { .. }
+            | Self::CurveSource { .. }
+            | Self::Delete { .. }
+            | Self::Interpolation { .. }
+            | Self::EasingPreset { .. }
+            | Self::FrameStep { .. }
+            | Self::TidyHandles { .. }
+            | Self::Event { .. }
+            | Self::ScaleTime(_)
+            | Self::Timing { .. } => P::Rebuild,
+        }
+    }
+
     fn target(&self) -> TimelineEditTarget<'_> {
         use TimelineEditTarget as T;
         match self {
@@ -1912,14 +1979,8 @@ impl Editor {
         // A pointer-up normally repeats the last absolute pose. The draft
         // already contains that exact command, including all vertex writes.
         // Keep the generation checks above, and never elide relative edits.
-        if matches!(
-            &command,
-            TimelineCommand::WriteValue { .. }
-                | TimelineCommand::WriteBoneTranslation { .. }
-                | TimelineCommand::WriteMeshDeform { .. }
-                | TimelineCommand::WriteSelection(_)
-        ) && edit.last_command.as_ref() == Some(&command)
-        {
+        let change = command.preview_change();
+        if change == PreviewChange::AbsoluteWrite && edit.last_command.as_ref() == Some(&command) {
             return Ok(edit.identity);
         }
         let clip_id = edit.original_candidate.id.clone();
@@ -1932,34 +1993,13 @@ impl Editor {
             .expect("Timeline clip")
             .clone();
         edit.last_command = Some(command);
-        let command = edit.last_command.as_ref().unwrap();
         if candidate != edit.candidate {
-            let fixed_key_layout = match command {
-                TimelineCommand::WriteValue { .. }
-                | TimelineCommand::WriteSelection(_)
-                | TimelineCommand::WriteBoneTranslation { .. }
-                | TimelineCommand::WriteMeshDeform { .. }
-                | TimelineCommand::Handle { .. }
-                | TimelineCommand::AlignedHandle { .. }
-                | TimelineCommand::SetKey { .. } => true,
-                TimelineCommand::MoveKeys { time_delta, .. } => *time_delta == 0.,
-                _ => false,
-            };
-            let incremental = fixed_key_layout
-                .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
-                .flatten()
-                .or_else(|| match command {
-                    TimelineCommand::WriteValue { .. }
-                    | TimelineCommand::WriteSelection(_)
-                    | TimelineCommand::WriteBoneTranslation { .. }
-                    | TimelineCommand::WriteMeshDeform { .. }
-                    | TimelineCommand::InsertKey { .. } => previous_projection.with_key_changes(
-                        snapshot.snapshot.document(),
-                        &edit.candidate,
-                        &candidate,
-                    ),
-                    _ => None,
-                });
+            let incremental = change.incremental(
+                &previous_projection,
+                snapshot.snapshot.document(),
+                &edit.candidate,
+                &candidate,
+            );
             let projection = Arc::new(match incremental {
                 Some(projection) => projection,
                 None => {
@@ -1975,21 +2015,7 @@ impl Editor {
                 }
             });
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
-            let may_insert = matches!(
-                command,
-                TimelineCommand::WriteValue { .. }
-                    | TimelineCommand::WriteSelection(_)
-                    | TimelineCommand::WriteBoneTranslation { .. }
-                    | TimelineCommand::WriteWarpPoint { .. }
-                    | TimelineCommand::WriteDrawOrder { .. }
-                    | TimelineCommand::WriteSlotColor { .. }
-                    | TimelineCommand::WriteSlotDarkColor { .. }
-                    | TimelineCommand::WriteSequence { .. }
-                    | TimelineCommand::WriteSlotAttachment { .. }
-                    | TimelineCommand::InsertKey { .. }
-                    | TimelineCommand::WriteMeshDeform { .. }
-            );
-            let added: Vec<_> = if same_rows || !may_insert {
+            let added: Vec<_> = if same_rows || !change.may_insert() {
                 vec![]
             } else {
                 projection.keys_added_since(&edit.original_projection)

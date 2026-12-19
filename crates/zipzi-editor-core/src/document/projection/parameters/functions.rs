@@ -151,7 +151,7 @@ impl Builder {
             .iter()
             .map(|e| (e.id.as_str(), e))
             .collect::<HashMap<_, _>>();
-        let properties = crate::timeline::parameter_sources(model, None);
+        let properties = crate::timeline::parameter_sources(model, None, &program.output_readers());
         let scalars = properties
             .properties
             .iter()

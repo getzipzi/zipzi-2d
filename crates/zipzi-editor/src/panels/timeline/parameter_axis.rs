@@ -538,40 +538,11 @@ impl FunctionEditor {
                 })();
                 let scalar = (|| {
                     use super::calls::{Address, Field, confirm};
-                    use zipzi_core::function::{FunctionDef, FunctionEdit, GridLayout};
-                    use zipzi_editor_core::ParameterGridKind as Kind;
-                    let absolute = matches!(row.kind, Kind::Column(Some(_)));
-                    let (Kind::Appearance(_) | Kind::Column(Some(_))) = row.kind else {
-                        return None;
-                    };
-                    if !stored {
-                        return None;
-                    }
                     let host = self.owner.upgrade()?;
                     let editor = &host.read(cx).editor;
                     let model = editor.document()?.skeletal_document();
-                    let function = row.definition.clone();
-                    let output = row.output.clone();
-                    let application = row.binding.clone();
-                    let samples = view
-                        .cell(n)?
-                        .coordinates()
-                        .iter()
-                        .map(|c| (c.axis.clone(), c.sample.clone()))
-                        .collect();
-                    let value = match model.function_definition(&function)? {
-                        FunctionDef::Table(t) => {
-                            let zipzi_core::function::Column::Scalar { values, .. } =
-                                &t.outputs[&row.output]
-                            else {
-                                return None;
-                            };
-                            values[GridLayout::new(&t.axes)
-                                .resolve_address(&samples, values.len())
-                                .ok()?]
-                        }
-                        _ => return None,
-                    };
+                    let scalar = view.stored_scalar(&model, n)?;
+                    let value = scalar.value;
                     let address = Address {
                         parameter_source: Some(source),
                         target: editor.inspection_context_token()?,
@@ -586,37 +557,21 @@ impl FunctionEditor {
                         Button::new(SharedString::from(format!("joint-cell-{}", row.binding)))
                             .ghost()
                             .xsmall()
-                            .label(if absolute {
+                            .label(if scalar.is_absolute() {
                                 format!("{value:.3}")
                             } else {
                                 format!("{value:+.3}")
                             })
                             .disabled(row_locked || row.extracted || view.linked_preview)
                             .on_click(move |_, w, cx| {
-                                let (function, samples) = (function.clone(), samples.clone());
-                                let application = application.clone();
-                                let output = output.clone();
+                                let scalar = scalar.clone();
                                 confirm(
                                     owner.clone(),
                                     address.clone(),
                                     label.clone(),
                                     t!("timeline.joint_sampling").into_owned(),
                                     Field::Number(value, -f32::MAX, f32::MAX),
-                                    move |s| {
-                                        if absolute {
-                                            return Ok(FunctionEdit::SetColumnScalar {
-                                                application: application.clone(),
-                                                samples: samples.clone(),
-                                                value: s.parse()?,
-                                            });
-                                        }
-                                        Ok(FunctionEdit::SetScalarCell {
-                                            output: output.clone(),
-                                            function: function.clone(),
-                                            samples: samples.clone(),
-                                            value: s.parse()?,
-                                        })
-                                    },
+                                    move |s| Ok(scalar.edit(s.parse()?)),
                                     w,
                                     cx,
                                 )
@@ -625,11 +580,7 @@ impl FunctionEditor {
                 })();
                 let rejoin = matches!(row.kind, zipzi_editor_core::ParameterGridKind::Column(_))
                     .then(|| {
-                        let compatible = view.rows.iter().any(|group| {
-                            group.target == row.target
-                                && group.kind == zipzi_editor_core::ParameterGridKind::Ordinary
-                                && group.axes == row.axes
-                        });
+                        let compatible = row.can_rejoin;
                         let owner = self.owner.clone();
                         let application = row.binding.clone();
                         Button::new(SharedString::from(format!("column-rejoin-{application}")))
