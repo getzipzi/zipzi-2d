@@ -2718,9 +2718,16 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
-        w.click("start-motion", cx);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::ChooseFunction);
+        let center = w.find("function-editor").bounds().center();
+        let hint = w.find("function-start-hint").bounds().center();
+        assert!((hint.x - center.x).abs() <= px(1.));
+        assert!((hint.y - center.y).abs() <= px(1.));
+        assert!(w.try_find("function-start").is_none());
+        w.click("function-open", cx);
         w.render_frame(cx);
         w.render_frame(cx);
+        assert!(w.find("open-new-motion").visible());
         let happy = "open-motion-30000000-0000-4000-8000-000000000099";
         let blink = "open-motion-54000000-0000-4000-8000-000000000003";
         assert!(w.find(happy).bounds().top() < w.find(blink).bounds().top());
@@ -2734,6 +2741,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             h.editor(cx).current_function_name().as_deref(),
             Some("Happy")
         );
+        assert!(w.try_find("function-start-hint").is_none());
         assert!(w.try_find("function-sample-readout").is_none());
     });
     // Dock beside the inspector to exercise the compact navigation and actions.

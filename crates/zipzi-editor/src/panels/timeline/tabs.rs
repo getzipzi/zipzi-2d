@@ -247,6 +247,26 @@ fn function_menu(
 
 impl FunctionEditor {
     pub(super) fn start_view(&self, target: EditTarget, hint: String, cx: &App) -> AnyElement {
+        if target == EditTarget::ChooseFunction {
+            return div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px_3()
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    div()
+                        .id("function-start-hint")
+                        .test_support()
+                        .min_w_0()
+                        .text_center()
+                        .whitespace_normal()
+                        .child(hint),
+                )
+                .into_any_element();
+        }
         let Some(host) = self.owner.upgrade() else {
             return div().into_any_element();
         };
@@ -315,7 +335,6 @@ impl FunctionEditor {
                     .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, Some(mode), cx)),
             );
         }
-        let owner = self.owner.clone();
         div()
             .id("function-start-body")
             .flex_1()
@@ -329,17 +348,6 @@ impl FunctionEditor {
             .child(div().font_semibold().child(hint))
             .when(!matches!(target, EditTarget::SetupWeights), |d| {
                 d.child(options)
-            })
-            .when(target == EditTarget::ChooseFunction, |d| {
-                d.child(
-                    compact::button(Button::new("start-new-motion"))
-                        .ghost()
-                        .icon(IconName::Plus)
-                        .label(t!("timeline.new_motion"))
-                        .on_click(move |_, w, cx| {
-                            Destination::CreateMotion.open(&owner, token, w, cx)
-                        }),
-                )
             })
             .into_any_element()
     }
