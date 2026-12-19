@@ -29,6 +29,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Function-start.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        w.find("function-start-hint");
+    })?;
+    save(&h.capture()?, directory, "Function-setup.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("edit-function", cx);
+        w.render_frame(cx);
         w.click(("animation-motion", 1usize), cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {

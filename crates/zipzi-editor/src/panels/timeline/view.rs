@@ -477,13 +477,6 @@ impl Render for FunctionEditor {
             self.axis = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
-            let hint = match editor.edit_target() {
-                EditTarget::Setup => t!("timeline.setup"),
-                EditTarget::SetupWeights => t!("timeline.setup_weights"),
-                EditTarget::Unavailable => t!("timeline.call_stale"),
-                EditTarget::ChooseFunction => t!("timeline.choose_function"),
-                _ => t!("timeline.empty"),
-            };
             let target = editor.edit_target();
             let controls = self.editing_tools(None, None, window, cx);
             return panel
@@ -491,7 +484,7 @@ impl Render for FunctionEditor {
                 .when_some(controls, |panel, controls| {
                     panel.child(toolbar.child(controls))
                 })
-                .child(self.start_view(target, hint.into_owned(), cx))
+                .child(self.start_view(target, cx))
                 .into_any_element();
         };
         self.view = active.view;

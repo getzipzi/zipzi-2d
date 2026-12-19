@@ -2720,10 +2720,18 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         w.render_frame(cx);
         assert_eq!(h.editor(cx).edit_target(), EditTarget::ChooseFunction);
         let center = w.find("function-editor").bounds().center();
-        let hint = w.find("function-start-hint").bounds().center();
-        assert!((hint.x - center.x).abs() <= px(1.));
-        assert!((hint.y - center.y).abs() <= px(1.));
-        assert!(w.try_find("function-start").is_none());
+        for (button, target) in [
+            ("edit-setup", EditTarget::Setup),
+            ("edit-function", EditTarget::ChooseFunction),
+        ] {
+            w.click(button, cx);
+            w.render_frame(cx);
+            assert_eq!(h.editor(cx).edit_target(), target);
+            let hint = w.find("function-start-hint").bounds().center();
+            assert!((hint.x - center.x).abs() <= px(1.));
+            assert!((hint.y - center.y).abs() <= px(1.));
+            assert!(w.try_find("function-start").is_none());
+        }
         w.click("function-open", cx);
         w.render_frame(cx);
         w.render_frame(cx);

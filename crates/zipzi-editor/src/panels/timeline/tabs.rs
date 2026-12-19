@@ -246,8 +246,8 @@ fn function_menu(
 }
 
 impl FunctionEditor {
-    pub(super) fn start_view(&self, target: EditTarget, hint: String, cx: &App) -> AnyElement {
-        if target == EditTarget::ChooseFunction {
+    pub(super) fn start_view(&self, target: EditTarget, cx: &App) -> AnyElement {
+        if matches!(target, EditTarget::Setup | EditTarget::ChooseFunction) {
             return div()
                 .flex_1()
                 .min_h_0()
@@ -263,7 +263,7 @@ impl FunctionEditor {
                         .min_w_0()
                         .text_center()
                         .whitespace_normal()
-                        .child(hint),
+                        .child(t!("timeline.choose_function")),
                 )
                 .into_any_element();
         }
@@ -271,6 +271,11 @@ impl FunctionEditor {
             return div().into_any_element();
         };
         let editor = &host.read(cx).editor;
+        let hint = match target {
+            EditTarget::SetupWeights => t!("timeline.setup_weights"),
+            EditTarget::Unavailable => t!("timeline.call_stale"),
+            _ => t!("timeline.empty"),
+        };
         let Some((token, doc)) = editor.editing_context_token().zip(editor.document()) else {
             return div().p_3().child(hint).into_any_element();
         };
