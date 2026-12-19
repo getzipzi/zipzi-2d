@@ -128,6 +128,31 @@ pub(super) fn rows(
     rows
 }
 impl ParameterTimeline {
+    /// Keep the Part's reference ticks but fill only mapped Offscreen
+    /// samples at the current slice. A negative slot is neutral.
+    pub fn mapped_samples(
+        &self,
+        model: &DocumentState,
+        row: &SharedSampleRow,
+    ) -> Option<Vec<bool>> {
+        let n = row.parent?;
+        let grid = &self.rows[n];
+        let os = model.offscreen(&row.owner.id)?;
+        let mut inputs = self.inputs.clone();
+        let axis = &grid.axes[grid.horizontal].parameter_id;
+        Some(
+            row.keys
+                .iter()
+                .map(|&value| {
+                    *inputs.get_mut(axis).expect("assigned axis") = value;
+                    zipzi_core::evaluation::stored_keyform_slot(model, &inputs, &grid.axes)
+                        .and_then(|cell| os.keyform_index(cell, Some(grid.size)).ok().flatten())
+                        .is_some()
+                })
+                .collect(),
+        )
+    }
+
     fn stored_cell(&self, model: &DocumentState, n: usize) -> Option<usize> {
         if !self.has_keyform(n) || self.rows[n].extracted {
             return None;

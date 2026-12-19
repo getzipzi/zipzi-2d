@@ -5500,6 +5500,17 @@ fn parameter_shared_table_requires_its_own_review(cx: &mut TestAppContext) {
         let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
         let table = view(cx).shared[0].owner.id.clone();
         let initial = h.document(cx).history_lengths();
+        w.click(format!("shared-row-{table}"), cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(format!("shared-row-{table}")).selected(), Some(true));
+        let visuals = h
+            .view
+            .read(cx)
+            .editor
+            .workspace_parameter_visuals()
+            .unwrap();
+        assert!(visuals[&axis].directly_related && visuals[&axis].matches_filter());
+        assert!(visuals[&axis].keys.iter().all(|k| k.selected));
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(view(cx).shared[0].keys, [0., 1.]);

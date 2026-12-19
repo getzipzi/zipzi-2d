@@ -705,3 +705,95 @@ fn active_binding_keeps_partial_coverage_in_multi_selection() -> anyhow::Result<
     assert_eq!(first, doc.parameter_visuals());
     Ok(())
 }
+
+#[test]
+fn parameter_relations_offscreen_keeps_sparse_slot_pairs() -> anyhow::Result<()> {
+    use uuid::Uuid;
+    use zipzi_core::{
+        BindingAxis, Canvas, Offscreen, OffscreenKeyform, Parameter, Part, PartKeyform,
+        SceneBinding, SceneTrack, Vec2,
+    };
+    let id = || Uuid::new_v4().to_string();
+    let (x, y, part, os) = (id(), id(), id(), id());
+    let dir = tempfile::tempdir()?;
+    let mut session =
+        support::fixture_session(&id(), Canvas::new(256., 256., Vec2::default(), 1.))?;
+    support::publish_fixture(&mut session, "Sparse compositing", |edit| {
+        for axis in [&x, &y] {
+            edit.create_parameter(Parameter {
+                id: axis.clone(),
+                runtime_id: axis.clone(),
+                ..Default::default()
+            })?;
+        }
+        support::insert_fixture_part(
+            edit,
+            Part {
+                id: part.clone(),
+                runtime_id: part.clone(),
+                ..Default::default()
+            },
+        )?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(),
+            axes: [&x, &y]
+                .map(|axis| BindingAxis {
+                    parameter_id: axis.clone(),
+                    keys: vec![0., 1.],
+                    id: Default::default(),
+                    samples: Default::default(),
+                })
+                .into(),
+            track: SceneTrack::Part {
+                target_id: part.clone().into(),
+                keyforms: (0..4)
+                    .map(|i| PartKeyform {
+                        keys: vec![(i % 2) as f32, (i / 2) as f32],
+                        samples: vec![],
+                        draw_order: i as f32,
+                    })
+                    .collect(),
+            },
+        })?;
+        support::insert_offscreen(
+            edit,
+            Offscreen {
+                id: os.clone(),
+                runtime_id: os.clone(),
+                name: "Layer".into(),
+                enabled: true,
+                part_id: part.clone(),
+                masks: vec![],
+                flags: 0,
+                blend_mode: 0,
+                part_keyform_indices: vec![0, -1, -1, 0],
+                keyforms: vec![OffscreenKeyform {
+                    opacity: 0.5,
+                    ..Default::default()
+                }],
+            },
+        )?;
+        Ok(())
+    })?;
+    let path = support::save_fixture(&mut session, &dir.path().join("sparse.zipzi"))?.path;
+    let mut doc = Document::open(&path)?;
+    doc.open_parameter_timeline(&x)?;
+    for (value, expected) in [
+        (0., vec![true, false]),
+        (0.5, vec![false, false]),
+        (1., vec![false, true]),
+    ] {
+        doc.set_preview_parameter(&y, value)?;
+        let axis = doc.parameter_timeline().unwrap();
+        assert_eq!(
+            axis.mapped_samples(&doc.skeletal_document(), &axis.shared[0]),
+            Some(expected)
+        );
+    }
+    let marks = doc.parameter_visuals_for_targets(&[ObjectRef::new(ObjectKind::Offscreen, os)]);
+    assert!(marks[&x].directly_related && marks[&y].directly_related);
+    let pad = marks[&x].joint_keys(&marks[&y]);
+    assert_eq!(pad.len(), 4);
+    assert!(pad.iter().all(|k| k.selected == (k.x == k.y)));
+    Ok(())
+}

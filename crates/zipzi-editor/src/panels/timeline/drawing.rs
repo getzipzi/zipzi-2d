@@ -710,6 +710,53 @@ pub(super) fn diamond(window: &mut Window, p: Point<Pixels>, r: f32, color: Hsla
         window.paint_path(path, color);
     }
 }
+/// The visible diamond is independent of the size of its pointer target.
+pub(super) struct KeyMarkers {
+    radius: f32,
+    idle: Hsla,
+    selected: Hsla,
+}
+
+impl KeyMarkers {
+    pub(super) fn new(cx: &App) -> Self {
+        Self {
+            radius: compact::scaled(4.5, cx).as_f32(),
+            idle: cx.theme().muted_foreground,
+            selected: cx.theme().primary,
+        }
+    }
+
+    pub(super) fn paint(&self, window: &mut Window, p: Point<Pixels>, selected: bool) {
+        diamond(
+            window,
+            p,
+            self.radius,
+            if selected { self.selected } else { self.idle },
+        );
+    }
+
+    /// Samples on other slices are positioning references, not keys.
+    pub(super) fn sample(
+        &self,
+        window: &mut Window,
+        p: Point<Pixels>,
+        selected: bool,
+        reference: bool,
+    ) {
+        if reference {
+            window.paint_quad(fill(
+                Bounds::new(
+                    p - point(px(0.5), px(self.radius)),
+                    size(px(1.), px(2. * self.radius)),
+                ),
+                self.idle.opacity(0.45),
+            ));
+        } else {
+            self.paint(window, p, selected);
+        }
+    }
+}
+
 pub(super) fn shape_label(
     window: &mut Window,
     font: Font,
@@ -1206,6 +1253,10 @@ fn paint_scene(
                 }
             }
         }
+        let mut keys = KeyMarkers::new(cx);
+        if weak_selection {
+            keys.selected = keys.selected.opacity(0.48);
+        }
         for marker in &scene.markers {
             let selected = match &marker.hit {
                 Hit::Curve(..) => false,
@@ -1214,13 +1265,6 @@ fn paint_scene(
                 Hit::Handle { .. } => true,
                 Hit::Summary(keys) => keys.iter().all(|key| state.keys.contains(key)),
             };
-            let color = if selected && weak_selection {
-                theme.primary.opacity(0.48)
-            } else if selected {
-                theme.primary
-            } else {
-                theme.muted_foreground
-            };
             if matches!(marker.hit, Hit::Handle { .. }) {
                 window.paint_quad(
                     fill(
@@ -1228,7 +1272,7 @@ fn paint_scene(
                             bounds.origin + marker.position - point(px(3.5), px(3.5)),
                             size(px(7.), px(7.)),
                         ),
-                        color,
+                        keys.selected,
                     )
                     .corner_radii(px(3.5)),
                 );
@@ -1243,12 +1287,7 @@ fn paint_scene(
                     .corner_radii(px(2.)),
                 );
             } else {
-                diamond(
-                    window,
-                    bounds.origin + marker.position,
-                    4.5 * compact::scale(cx),
-                    color,
-                );
+                keys.paint(window, bounds.origin + marker.position, selected);
             }
         }
     });

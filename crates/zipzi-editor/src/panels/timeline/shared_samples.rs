@@ -8,7 +8,7 @@ use super::{
 use zipzi_editor_core::{ObjectRef, ParameterTimeline, SampleAction as A, SampleState as S};
 
 impl FunctionEditor {
-    fn sample_address(
+    pub(super) fn sample_address(
         &self,
         document: DocumentId,
         view: &ParameterTimeline,
@@ -122,14 +122,42 @@ impl FunctionEditor {
         let locks = doc.object_state_index();
         let source = view.source();
         for (i, row) in view.shared.iter().enumerate() {
+            // A shared row selects its actual owner. It never enters the
+            // ordinary multi-row keying set, even for a single user.
+            let owner = &row.owner;
+            let selected = doc.context().selections.contains(owner);
+            let target = owner.clone();
+            let editor = self.owner.clone();
+            let focus = self.focus.clone();
             let mut controls = div()
                 .w_full()
                 .flex()
                 .items_center()
                 .gap_1()
                 .px_1()
-                .child(div().flex_1().min_w_0().truncate().child(row.label.clone()));
-            let owner = &row.owner;
+                .when(selected, |line| line.bg(cx.theme().primary.opacity(0.16)))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("shared-row-{}", owner.id)))
+                        .test_support()
+                        .aria_selected(selected)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(row.label.clone())
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            window.focus(&focus, cx);
+                            let _ = editor.update(cx, |o, cx| {
+                                if !o.prepare_property_inputs(document, window, cx) {
+                                    return;
+                                }
+                                let result = o
+                                    .editor
+                                    .select_workspace_objects(document, vec![target.clone()]);
+                                o.complete_edit(result, cx);
+                            });
+                        }),
+                );
             let disabled = view.linked_preview
                 || locks.is_locked(owner)
                 || row.users.iter().any(|u| locks.is_locked(u))
@@ -305,6 +333,7 @@ impl FunctionEditor {
             let title = row.label.clone();
             channels.track(&row.label, controls, || {
                 let samples = axis.clone();
+                let mapped = axis.mapped_samples(&model, row);
                 div()
                     .id(("shared-samples", i))
                     .test_support()
@@ -325,19 +354,19 @@ impl FunctionEditor {
                                     w,
                                 );
                                 let row = &axis.shared[i];
-                                for &v in &row.keys {
+                                let markers = drawing::KeyMarkers::new(cx);
+                                for (index, &v) in row.keys.iter().enumerate() {
                                     let p = point(
                                         b.left()
                                             + b.size.width * drawing::time_x(v.into(), range, 1.),
                                         b.center().y,
                                     );
-                                    let r = compact::scaled(5., cx).as_f32();
-                                    drawing::diamond(w, p, r, cx.theme().foreground);
-                                    if row.base == Some(v)
-                                        || row.parent.is_some_and(|n| axis.interpolated_slice(n))
-                                    {
-                                        drawing::diamond(w, p, r * 0.65, cx.theme().background);
-                                    }
+                                    markers.sample(
+                                        w,
+                                        p,
+                                        selected && v == axis.cursor,
+                                        mapped.as_ref().is_some_and(|slots| !slots[index]),
+                                    );
                                 }
                             },
                         )
@@ -351,12 +380,17 @@ impl FunctionEditor {
                     .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
                         let Some(panel) = panel.upgrade() else { return };
                         let b = panel.read(cx).ruler.get();
-                        let value = samples.shared[i].keys.iter().copied().find(|v| {
-                            (b.left() + b.size.width * drawing::time_x((*v).into(), range, 1.)
+                        let distance = |v: f32| {
+                            (b.left() + b.size.width * drawing::time_x(v.into(), range, 1.)
                                 - ev.position.x)
                                 .abs()
-                                <= compact::scaled(6., cx)
-                        });
+                        };
+                        let value = samples.shared[i]
+                            .keys
+                            .iter()
+                            .copied()
+                            .min_by_key(|&v| distance(v))
+                            .filter(|&v| distance(v) <= compact::scaled(6., cx));
                         if let Some(x) = value.filter(|_| !samples.linked_preview) {
                             let _ = owner.update(cx, |o, cx| {
                                 if !o.prepare_property_inputs(document, w, cx) {
