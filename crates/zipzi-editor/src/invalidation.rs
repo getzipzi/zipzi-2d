@@ -26,7 +26,7 @@ pub(super) struct InvalidationState {
     revisions: Option<Revisions>,
     selection: Vec<ObjectRef>,
     parameter_rows: Vec<zipzi_editor_core::ParameterRowId>,
-    parameter_search: String,
+    parameter_filter: zipzi_editor_core::ParameterRowFilter,
     inspected: Option<ObjectRef>,
     focus: Option<ObjectRef>,
     binding: Option<ObjectRef>,
@@ -390,12 +390,11 @@ impl EditorView {
             state.binding = binding.cloned();
             event.insert(Change::Selection);
         }
-        let (rows, search) = self.editor.parameter_row_scope();
-        if state.parameter_rows != rows || state.parameter_search != search {
+        let (rows, filter) = self.editor.parameter_row_scope();
+        if state.parameter_rows != rows || state.parameter_filter != filter {
             state.parameter_rows.clear();
             state.parameter_rows.extend_from_slice(rows);
-            state.parameter_search.clear();
-            state.parameter_search.push_str(search);
+            state.parameter_filter = filter;
             event.insert(Change::ParameterRows);
         }
         state.revisions = Some(next);

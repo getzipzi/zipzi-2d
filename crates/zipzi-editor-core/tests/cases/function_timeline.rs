@@ -3033,6 +3033,123 @@ fn parameter_nested_source_keys_follow_the_library_input() -> anyhow::Result<()>
 }
 
 #[test]
+fn parameter_preview_isolates_control_writes_and_keeps_only_visible_rows_for_k()
+-> anyhow::Result<()> {
+    use zipzi_contract::kernel_tasks::ClipSelectionMode;
+    use zipzi_core::function::FunctionDef;
+    let (mut doc, _dir) = open("face")?;
+    let parameter = doc.create_parameter(ParameterDraft {
+        runtime_id: "Smile".into(),
+        name: "Smile".into(),
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.,
+        ..Default::default()
+    })?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let axis = |editor: &Editor| editor.document().unwrap().parameter_timeline().unwrap();
+    editor.add_parameter_property(
+        id,
+        axis(&editor).source(),
+        &TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: parameter.clone(),
+        }),
+    )?;
+    let view = axis(&editor);
+    let row = &view.properties[0];
+    assert_eq!(view.groups[0].id, TimelineRowId::Parameters);
+    let model = editor.document().unwrap().skeletal_document();
+    let Some(FunctionDef::Curve(curve)) = model.function_definition(&row.source) else {
+        panic!()
+    };
+    editor.edit_function_curve(
+        id,
+        &row.source,
+        &curve.initial.id,
+        FunctionCurveEdit::Move {
+            coordinate: view.cursor,
+            value: 0.5,
+        },
+    )?;
+    let value = |editor: &mut Editor| -> anyhow::Result<f32> {
+        Ok(editor
+            .preview()?
+            .scene
+            .runtime_frame
+            .parameters
+            .iter()
+            .find(|p| p.id == parameter)
+            .unwrap()
+            .value)
+    };
+    assert_eq!(value(&mut editor)?, 0.5);
+    let history = editor.document().unwrap().history_lengths();
+    let current = axis(&editor);
+    assert!(
+        editor
+            .toggle_parameter_items(
+                id,
+                current.source(),
+                ClipSelectionMode::Only,
+                &[ParameterRowId::Grid("missing".into())]
+            )
+            .is_err()
+    );
+    assert!(editor.document().unwrap().parameter_preview().is_none());
+    editor.toggle_parameter_items(
+        id,
+        current.source(),
+        ClipSelectionMode::Exclude,
+        &current.groups[0].items,
+    )?;
+    assert_eq!(value(&mut editor)?, 0.);
+    assert!(
+        editor
+            .toggle_parameter_items(
+                id,
+                current.source(),
+                ClipSelectionMode::Only,
+                &current.groups[0].items
+            )
+            .is_err()
+    );
+    editor.toggle_parameter_comparison(id)?;
+    assert_eq!(value(&mut editor)?, 0.5);
+    editor.toggle_parameter_comparison(id)?;
+    editor.locate_function_input(id, 15.)?;
+    assert_eq!(value(&mut editor)?, 0.);
+    editor.select_parameter_row(id, axis(&editor).source(), row.id(), false)?;
+    editor.update_function_view(id, |state| {
+        state.collapsed.insert(TimelineRowId::Parameters);
+    })?;
+    editor.key_function_selection(id)?;
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.update_function_view(id, |state| state.search = "smile".into())?;
+    editor.key_function_selection(id)?;
+    assert_eq!(
+        editor.document().unwrap().history_lengths().0,
+        history.0 + 1
+    );
+    assert_eq!(value(&mut editor)?, 0.);
+    editor.clear_parameter_selection_preview(id)?;
+    assert_eq!(value(&mut editor)?, 0.5);
+    editor.execute(EditorCommand::Undo)?;
+    editor.toggle_parameter_items(
+        id,
+        axis(&editor).source(),
+        ClipSelectionMode::Only,
+        &[row.id()],
+    )?;
+    editor.execute(EditorCommand::Undo)?;
+    editor.execute(EditorCommand::Undo)?;
+    assert!(axis(&editor).properties.is_empty());
+    assert!(editor.document().unwrap().parameter_preview().is_none());
+    Ok(())
+}
+
+#[test]
 fn parameter_canvas_bone_rotation_preserves_the_other_axis_weighted_offset() -> anyhow::Result<()> {
     use zipzi_core::{
         function::{CHARACTER_INSTANCE, FunctionEdit, FunctionValue, PropertyAddress, Unit},

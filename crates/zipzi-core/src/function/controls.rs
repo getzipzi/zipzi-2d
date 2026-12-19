@@ -522,7 +522,15 @@ impl FunctionProgram {
     /// Resolve the role's public inputs atomically. Unlike sample_outputs,
     /// this runs the instance's ordered applications and records their provenance.
     pub fn apply_controls(&self, values: &mut Arguments) -> Result<ControlFrame, Status> {
-        self.resolve_controls(values, None)
+        self.resolve_controls(values, None, None)
+    }
+
+    pub(crate) fn apply_preview_controls(
+        &self,
+        values: &mut Arguments,
+        exclusions: &crate::preview::CharacterExclusions,
+    ) -> Result<ControlFrame, Status> {
+        self.resolve_controls(values, None, Some(exclusions))
     }
 
     /// Freeze a single call's inputs without changing the other occurrences
@@ -543,13 +551,18 @@ impl FunctionProgram {
             return Err(Status::error("MISSING_FUNCTION_CALL", CHARACTER_INSTANCE));
         }
         self.sample_outputs(callee, inputs, &[])?;
-        self.resolve_controls(values, Some(Arc::new((path.to_vec(), inputs.clone()))))
+        self.resolve_controls(
+            values,
+            Some(Arc::new((path.to_vec(), inputs.clone()))),
+            None,
+        )
     }
 
     fn resolve_controls(
         &self,
         values: &mut Arguments,
         occurrence: Option<Arc<(Vec<String>, Arguments)>>,
+        exclusions: Option<&crate::preview::CharacterExclusions>,
     ) -> Result<ControlFrame, Status> {
         let instance = self
             .graph
@@ -590,6 +603,9 @@ impl FunctionProgram {
                 }
                 Step::Apply(i, domain, mode) => {
                     let app = &instance.applications[*i];
+                    if exclusions.is_some_and(|e| !e.includes(app)) {
+                        continue;
+                    }
                     let Some(input_id) = app.target.control_id() else {
                         unreachable!()
                     };

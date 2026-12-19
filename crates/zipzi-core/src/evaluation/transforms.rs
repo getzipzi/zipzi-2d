@@ -128,10 +128,13 @@ pub(super) fn evaluate(
         if let Some(w) = t.warp() {
             state.points.extend_from_slice(&w.points);
         }
-        let b = doc.scene_samples(id);
+        let b = doc
+            .scene_samples(id)
+            .filter(|_| state.exclusions.includes_shape(id));
         let selection = prepared
             .scene_selections
             .get(id)
+            .filter(|_| b.is_some())
             .map(|&slot| &state.selections[slot]);
 
         if let Some(sel) = selection {

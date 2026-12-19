@@ -1,3 +1,4 @@
+use crate::preview::CharacterExclusions;
 use std::borrow::Cow;
 
 use crate::{
@@ -65,26 +66,28 @@ pub fn sample_character_inputs(
         }
         _ => controls,
     };
-    resolve_character_inputs(doc, &args, controls, None)
+    resolve_character_inputs(doc, &args, controls, &Default::default(), None)
 }
 
 pub(super) fn character_inputs(
     doc: &impl EvaluationModel,
     values: impl Iterator<Item = f32>,
     controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
     trace: Option<&mut crate::skeleton::RigFunctionTrace>,
 ) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
     if !has_character_inputs(doc) {
         return Ok(None);
     }
     let args = doc.parameter_order().iter().cloned().zip(values).collect();
-    resolve_character_inputs(doc, &args, controls, trace)
+    resolve_character_inputs(doc, &args, controls, exclusions, trace)
 }
 
 fn resolve_character_inputs(
     doc: &impl EvaluationModel,
     args: &crate::function::Arguments,
     controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
     mut trace: Option<&mut crate::skeleton::RigFunctionTrace>,
 ) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
     use crate::function::{constraint_input, CHARACTER_INSTANCE};
@@ -98,7 +101,9 @@ fn resolve_character_inputs(
         return Ok(Some(inputs));
     };
     for (app, sample) in
-        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, character_input)?
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, |app| {
+            character_input(app) && exclusions.includes(app)
+        })?
     {
         if let Some((id, channel)) = app.slot_color() {
             let Some(value) = sample.scalar() else {
@@ -449,7 +454,14 @@ pub fn sample_bone_base_observed(
         });
         apply(doc, target, selection, &mut locals[*bone]);
     }
-    apply_calls(doc, parameters.into_iter(), &mut locals, controls, observer)?;
+    apply_calls(
+        doc,
+        parameters.into_iter(),
+        &mut locals,
+        controls,
+        &Default::default(),
+        observer,
+    )?;
     Ok(locals)
 }
 
@@ -464,6 +476,7 @@ pub(super) fn apply_calls(
     values: impl Iterator<Item = f32>,
     locals: &mut [BoneLocal],
     controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
     observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
     use crate::function::CHARACTER_INSTANCE;
@@ -485,7 +498,7 @@ pub(super) fn apply_calls(
                 &inputs,
                 state
                     .function_applications(CHARACTER_INSTANCE)
-                    .filter(|a| is_bone_application(a))
+                    .filter(|a| is_bone_application(a) && exclusions.includes(a))
                     .collect(),
                 controls,
             )?,
@@ -582,10 +595,13 @@ pub(super) fn apply_prepared(
     prepared: &EvaluationLayout,
     selections: &[Selection],
     locals: &mut Vec<BoneLocal>,
+    exclusions: &CharacterExclusions,
 ) {
     setup(doc, locals);
     for (bone, target, slot) in &prepared.bone_selections {
-        apply(doc, target, &selections[*slot], &mut locals[*bone]);
+        if exclusions.includes_shape(target) {
+            apply(doc, target, &selections[*slot], &mut locals[*bone]);
+        }
     }
 }
 

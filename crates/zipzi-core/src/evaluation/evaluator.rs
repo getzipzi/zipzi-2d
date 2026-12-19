@@ -10,6 +10,7 @@ use super::transforms::TransformState;
 use super::types::{DrawableFrame, PreviewValues};
 
 pub(super) struct EvalContext<'a> {
+    pub(super) exclusions: &'a crate::preview::CharacterExclusions,
     pub(super) scene: std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>,
     pub(super) motion_scene:
         Option<&'a std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>>,
@@ -33,6 +34,7 @@ pub struct FrameEvaluator {
     // Only owned by an editing PreviewState. Apply after the control pass,
     // before any geometry or rig selections consume the parameter slots.
     pub(crate) shape_slice: PreviewValues,
+    pub(crate) exclusions: crate::preview::CharacterExclusions,
     rig_workspace: RigWorkspace,
     bone_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_locals: Vec<crate::skeleton::BoneLocal>,
@@ -345,6 +347,7 @@ fn evaluate_into(
     }
     let FrameEvaluator {
         shape_slice,
+        exclusions,
         rig_workspace,
         bone_worlds,
         bone_locals,
@@ -387,6 +390,7 @@ fn evaluate_into(
 
     let layout = &prepared.layout;
     let mut state = EvalContext {
+        exclusions,
         scene: Default::default(),
         motion_scene: pose.scene_offsets,
         vertex_trace,
@@ -419,7 +423,7 @@ fn evaluate_into(
             .iter()
             .map(|p| (p.id.clone(), p.value))
             .collect();
-        resolved = match program.apply_controls(&mut args) {
+        resolved = match program.apply_preview_controls(&mut args, exclusions) {
             Ok(frame) => frame,
             Err(e) => return e,
         };
@@ -449,7 +453,10 @@ fn evaluate_into(
     };
     if let Some(model) = doc.character_calls() {
         use crate::function::CHARACTER_INSTANCE;
-        let include = |app: &crate::function::Application| matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some());
+        let include = |app: &crate::function::Application| {
+            exclusions.includes(app)
+                && matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some())
+        };
         if model.function_applications(CHARACTER_INSTANCE).any(include) {
             let args = state
                 .frame
@@ -518,12 +525,13 @@ fn evaluate_into(
     let pose = if pose.locals.is_none()
         && (!layout.bone_selections.is_empty() || doc.has_character_bone_calls())
     {
-        super::bones::apply_prepared(doc, layout, state.selections, bone_locals);
+        super::bones::apply_prepared(doc, layout, state.selections, bone_locals, exclusions);
         if let Err(status) = super::bones::apply_calls(
             doc,
             state.frame.parameters.iter().map(|p| p.value),
             bone_locals,
             controls,
+            exclusions,
             None,
         ) {
             return status;
@@ -539,6 +547,7 @@ fn evaluate_into(
         doc,
         state.frame.parameters.iter().map(|p| p.value),
         controls,
+        exclusions,
         functions.as_mut(),
     ) {
         Ok(v) => v,
@@ -784,10 +793,18 @@ fn evaluate_into(
         };
     }
     if !pose.separate_model_opacity {
-        if let Some(model) = doc
-            .character_calls()
-            .filter(|m| m.has_character_model_opacity())
-        {
+        if let Some(model) = doc.character_calls().filter(|m| {
+            m.function_applications(crate::function::CHARACTER_INSTANCE)
+                .any(|app| {
+                    matches!(
+                        app.target,
+                        crate::function::Target::Property {
+                            key: crate::function::PropertyKey::ModelOpacity,
+                            ..
+                        }
+                    ) && exclusions.includes(app)
+                })
+        }) {
             let args = state
                 .frame
                 .parameters

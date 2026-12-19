@@ -815,6 +815,14 @@ impl Document {
         self.view().layers()
     }
 
+    pub(crate) fn replace_character_exclusions(
+        &mut self,
+        exclusions: zipzi_core::preview::CharacterExclusions,
+    ) {
+        self.session.preview.set_character_exclusions(exclusions);
+        self.preview_revision += 1;
+    }
+
     pub(crate) fn replace_shape_slice(&mut self, values: zipzi_core::PreviewValues) {
         self.session.preview.set_shape_slice(values);
         self.preview_revision += 1;
@@ -1130,6 +1138,8 @@ impl Document {
                     ActiveCandidate::MeshGeneration(pending) => &mut pending.preview,
                 };
                 preview.set_shape_slice(self.session.preview.shape_slice().clone());
+                preview
+                    .set_character_exclusions(self.session.preview.character_exclusions().clone());
                 preview
                     .replace(model, 0, self.session.preview_values().clone())
                     .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;

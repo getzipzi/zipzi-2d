@@ -8,7 +8,9 @@ mod remap;
 pub use remap::*;
 mod editor;
 pub use editor::*;
+mod parameter_preview;
 mod parameter_properties;
+pub use parameter_preview::{ParameterGroup, ParameterPreview};
 mod shared;
 mod steps;
 pub use parameter_properties::*;
@@ -171,6 +173,14 @@ pub enum TimelineRowId {
     Events,
 }
 impl TimelineRowId {
+    pub fn property_group(target: &crate::ObjectRef) -> Self {
+        match target.kind {
+            crate::ObjectKind::Parameter => Self::Parameters,
+            crate::ObjectKind::Document => Self::Category(TimelineCategory::Model),
+            _ => Self::Object(target.clone()),
+        }
+    }
+
     fn for_object(object: &crate::ObjectRef) -> Self {
         if object.kind == crate::ObjectKind::Parameter {
             Self::Channel(TimelineChannelId::Property(StateProperty::Parameter {
@@ -261,6 +271,45 @@ impl Default for TimelineViewState {
             reveal_row: None,
             mesh_deform_vertices: HashMap::default(),
             mesh_deform_influences: HashMap::default(),
+        }
+    }
+}
+
+/// The same visibility rules govern row rendering, multi-row K and slider highlights.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ParameterRowFilter {
+    search: String,
+    collapsed: HashSet<TimelineRowId>,
+}
+
+impl ParameterRowFilter {
+    pub fn active(&self) -> bool {
+        !self.search.is_empty() || !self.collapsed.is_empty()
+    }
+
+    pub fn visible(&self, target: &crate::ObjectRef, name: &str) -> bool {
+        if self.search.is_empty() {
+            self.collapsed.is_empty()
+                || !self
+                    .collapsed
+                    .contains(&TimelineRowId::property_group(target))
+        } else {
+            name.to_lowercase().contains(&self.search)
+        }
+    }
+}
+
+impl TimelineViewState {
+    pub fn parameter_filter(&self) -> ParameterRowFilter {
+        let search = self.search.trim().to_lowercase();
+        // Search opens all matching groups without changing their saved folds.
+        ParameterRowFilter {
+            collapsed: if search.is_empty() {
+                self.collapsed.clone()
+            } else {
+                HashSet::new()
+            },
+            search,
         }
     }
 }

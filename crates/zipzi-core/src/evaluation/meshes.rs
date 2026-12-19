@@ -33,6 +33,9 @@ pub(super) fn evaluate(
     if let Some(model) = doc.character_calls() {
         use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
         let is_mesh = |a: &crate::function::Application| {
+            if !state.exclusions.includes(a) {
+                return false;
+            }
             matches!(a.target, Target::MeshDomain { .. })
                 || a.target.mesh_absolute().is_some()
                 || a.mesh_appearance().is_some()
@@ -170,13 +173,17 @@ pub(super) fn evaluate(
                 .transform()
                 .is_none_or(|slot| state.transforms[slot].enabled);
 
-        let b = doc.mesh_rows(id);
-        let selection = layout.mesh_selections[mesh_index].map(|slot| {
-            coordinates
-                .get(id)
-                .and_then(|s| s.as_deref())
-                .unwrap_or(&state.selections[slot])
-        });
+        let b = doc
+            .mesh_rows(id)
+            .filter(|_| state.exclusions.includes_shape(id));
+        let selection = layout.mesh_selections[mesh_index]
+            .filter(|_| b.is_some())
+            .map(|slot| {
+                coordinates
+                    .get(id)
+                    .and_then(|s| s.as_deref())
+                    .unwrap_or(&state.selections[slot])
+            });
         if coordinates.get(id).is_some_and(Option::is_none) {
             d.visible = false;
         }

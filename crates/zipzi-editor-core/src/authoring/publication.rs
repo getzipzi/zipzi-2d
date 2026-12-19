@@ -65,6 +65,7 @@ impl Document {
         let effect = DocumentEffect::from_publication(receipt, before.or(cached.as_ref()), &after);
         self.record_document_effect(effect);
         if receipt.kind == zipzi_sdk::PublicationKind::Replace {
+            self.clear_parameter_preview();
             self.object_clipboard = Default::default();
             self.animation_catalog.get_mut().unwrap().take();
             self.after_history(true);
@@ -118,6 +119,7 @@ impl Document {
         let animation_revision = self.animation_input_revision;
         self.restore_paste_selection(receipt, before);
         self.after_history(false);
+        self.reconcile_parameter_preview_rows();
         if !writes.animation_inputs_changed() {
             self.animation_input_revision = animation_revision;
         }

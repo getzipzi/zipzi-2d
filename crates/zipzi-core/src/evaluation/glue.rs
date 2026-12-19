@@ -23,18 +23,20 @@ pub(super) fn evaluate(
                 continue;
             }
             if let Some(glue) = doc.glue_view(gid) {
-                let mut intensity =
-                    if let Some((_, forms)) = glue.binding.filter(|(_, forms)| !forms.is_empty()) {
-                        let selection = &state.selections[prepared.scene_selections[gid]];
-                        selection
-                            .indices
-                            .iter()
-                            .zip(&selection.weights)
-                            .map(|(&i, &w)| forms[i].intensity * w)
-                            .sum()
-                    } else {
-                        glue.intensity
-                    };
+                let mut intensity = if let Some((_, forms)) = glue
+                    .binding
+                    .filter(|(_, forms)| !forms.is_empty() && state.exclusions.includes_shape(gid))
+                {
+                    let selection = &state.selections[prepared.scene_selections[gid]];
+                    selection
+                        .indices
+                        .iter()
+                        .zip(&selection.weights)
+                        .map(|(&i, &w)| forms[i].intensity * w)
+                        .sum()
+                } else {
+                    glue.intensity
+                };
 
                 for change in [
                     state.scene.get(gid),

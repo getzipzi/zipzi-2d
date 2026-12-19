@@ -1,9 +1,9 @@
 //! Session-owned preview evaluation. Published frames are immutable snapshots.
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use crate::{
-    DrawableFrame, FrameEvaluator, PreviewValues, Status, evaluation::EvaluatedRigPose,
-    state::DocumentState,
+    evaluation::EvaluatedRigPose, state::DocumentState, DrawableFrame, FrameEvaluator,
+    PreviewValues, Status,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +11,24 @@ struct FrameKey {
     generation: u64,
     inputs: crate::state::ContentId,
     preview_revision: u64,
+}
+
+/// Session-local exclusions from the character pose. An ordinary shape is a
+/// single binding even when it supplies several columns of the same table.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CharacterExclusions {
+    pub applications: HashSet<String>,
+    pub shape_targets: HashSet<String>,
+}
+
+impl CharacterExclusions {
+    pub(crate) fn includes(&self, app: &crate::function::Application) -> bool {
+        !self.applications.contains(&app.id)
+    }
+
+    pub(crate) fn includes_shape(&self, target: &str) -> bool {
+        !self.shape_targets.contains(target)
+    }
 }
 
 /// One instance per editing session. Call `reset` when replacing a document,
@@ -53,6 +71,18 @@ impl PreviewState {
         }
     }
 
+    pub fn character_exclusions(&self) -> &CharacterExclusions {
+        &self.evaluator.exclusions
+    }
+
+    pub fn set_character_exclusions(&mut self, exclusions: CharacterExclusions) {
+        if self.evaluator.exclusions != exclusions {
+            self.evaluator.exclusions = exclusions;
+            self.revision += 1;
+            self.invalidate();
+        }
+    }
+
     pub fn values(&self) -> &PreviewValues {
         &self.values
     }
@@ -74,6 +104,7 @@ impl PreviewState {
 
     pub fn reset(&mut self) {
         self.evaluator.shape_slice.clear();
+        self.evaluator.exclusions = Default::default();
         self.values.clear();
         self.revision += 1;
         self.invalidate();

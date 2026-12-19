@@ -711,15 +711,14 @@ impl TimelineProjection {
             .filter(|c| c.tracks.iter().any(|t| !self.tracks[t].keys.is_empty()))
         {
             let (id, label) = match &channel.id {
-                TimelineChannelId::Property(StateProperty::Parameter { .. }) => {
-                    (TimelineRowId::Parameters, "Parameters".into())
-                }
-                id if id.object().is_some() => {
-                    let object = id.object().unwrap();
-                    (
-                        TimelineRowId::Object(object.clone()),
-                        index.name(&object).to_owned(),
-                    )
+                id if let Some(object) = id.object() => {
+                    let group = TimelineRowId::property_group(&object);
+                    let label = if group == TimelineRowId::Parameters {
+                        "Parameters".into()
+                    } else {
+                        index.name(&object).to_owned()
+                    };
+                    (group, label)
                 }
                 TimelineChannelId::Unresolved { .. } => (
                     TimelineRowId::Category(TimelineCategory::Unresolved),

@@ -28,10 +28,12 @@ pub(crate) struct ParameterAxis {
     id: Uuid,
     pub(super) parameter: String,
     linked_preview: bool,
+    pub(super) preview: Option<super::ParameterPreview>,
     rows: Mutex<Option<GridRows>>,
 }
 
 struct GridRows {
+    groups: Arc<[super::ParameterGroup]>,
     shared: Arc<[super::SharedSampleRow]>,
     properties: Arc<[super::ParameterPropertyRow]>,
     other_bone_curves: Arc<HashSet<String>>,
@@ -308,6 +310,7 @@ impl GridCellEdit {
 
 #[derive(Debug, Clone)]
 pub struct ParameterTimeline {
+    pub groups: Arc<[super::ParameterGroup]>,
     pub shared: Arc<[super::SharedSampleRow]>,
     pub context: FunctionView,
     pub linked_preview: bool,
@@ -425,11 +428,13 @@ impl ParameterTimeline {
 impl Document {
     pub fn open_parameter_timeline(&mut self, id: &str) -> Result<()> {
         self.focus_parameter(id)?;
+        self.clear_parameter_preview();
         self.clear_shape_slice();
         self.parameter_timeline = Some(ParameterAxis {
             id: Uuid::new_v4(),
             parameter: id.to_owned(),
             linked_preview: false,
+            preview: None,
             rows: Default::default(),
         });
         self.set_linked_preview(false)
@@ -903,6 +908,7 @@ impl Document {
                 by_target.entry(row.target.clone()).or_default().push(index);
             }
             *cache = Some(GridRows {
+                groups: super::parameter_preview::groups(&index, &sources.properties, &rows),
                 shared: super::shared::rows(model, &index, &rows, &session.parameter).into(),
                 properties: sources.properties.into(),
                 other_bone_curves: Arc::new(sources.other_bone_curves),
@@ -938,6 +944,7 @@ impl Document {
                 }
             })
             .collect();
+        let groups = cached.groups.clone();
         let properties = cached.properties.clone();
         let other_bone_curves = cached.other_bone_curves.clone();
         let shared = cached.shared.clone();
@@ -1007,6 +1014,7 @@ impl Document {
             );
         }
         Some(ParameterTimeline {
+            groups,
             shared,
             context: FunctionView {
                 instance: Some(CHARACTER_INSTANCE.into()),

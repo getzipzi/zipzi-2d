@@ -379,15 +379,14 @@ impl crate::Editor {
         view: &crate::ParameterTimeline,
     ) -> Result<(Vec<GridCellEdit>, Vec<zipzi_core::function::FunctionEdit>)> {
         let doc = self.document().unwrap();
-        let search = self
+        let filter = self
             .function_view_state()
-            .map_or("", |v| v.search.trim())
-            .to_lowercase();
-        let visible = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
+            .map(|s| s.parameter_filter())
+            .unwrap_or_default();
         let mut plans = vec![];
         for i in view
             .missing_selected_rows()
-            .filter(|&i| visible(&view.rows[i].label))
+            .filter(|&i| filter.visible(&view.rows[i].target, &view.rows[i].label))
         {
             plans.push(
                 view.cell(i)
@@ -395,11 +394,9 @@ impl crate::Editor {
             );
         }
         let mut edits = vec![];
-        for row in view
-            .properties
-            .iter()
-            .filter(|r| view.property_selected(r) && visible(&r.property.name))
-        {
+        for row in view.properties.iter().filter(|r| {
+            view.property_selected(r) && filter.visible(&r.property.target, &r.property.name)
+        }) {
             ensure!(row.local, "Open the shared source to edit this property");
             doc.ensure_editable(std::slice::from_ref(&row.property.target))?;
             if let Some(edit) = self.sample_local_key(&view.context, &row.source, view.cursor)? {

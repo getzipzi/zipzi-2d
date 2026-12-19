@@ -21,34 +21,36 @@ pub(in crate::document) struct ParameterVisualCache {
 struct Scope {
     objects: Vec<ObjectRef>,
     rows: Vec<ParameterRowId>,
-    search: String,
+    filter: crate::ParameterRowFilter,
 }
 
 impl crate::Editor {
     /// Only explicit, current character-row selections narrow model keys.
     /// This is also the panel's invalidation input when the object is unchanged.
-    pub fn parameter_row_scope(&self) -> (&[ParameterRowId], &str) {
+    pub fn parameter_row_scope(&self) -> (&[ParameterRowId], crate::ParameterRowFilter) {
         let Some(doc) = self.document() else {
-            return (&[], "");
+            return (&[], Default::default());
         };
         if self.editing_context() == Some(crate::EditingContext::Animation) {
-            return (&[], "");
+            return (&[], Default::default());
         }
         let rows = doc.explicit_parameter_rows();
         if rows.is_empty() {
-            return (&[], "");
+            return (&[], Default::default());
         }
         (
             rows,
-            self.function_view_state().map_or("", |s| s.search.trim()),
+            self.function_view_state()
+                .map(|s| s.parameter_filter())
+                .unwrap_or_default(),
         )
     }
 
     pub fn workspace_parameter_visuals(&self) -> Option<Arc<Visuals>> {
-        let (rows, search) = self.parameter_row_scope();
+        let (rows, filter) = self.parameter_row_scope();
         Some(
             self.document()?
-                .project_parameters(self.workspace_selection(), rows, search),
+                .project_parameters(self.workspace_selection(), rows, filter),
         )
     }
 }
@@ -58,19 +60,19 @@ impl Document {
         self.project_parameters(
             &self.context().selections,
             self.explicit_parameter_rows(),
-            "",
+            Default::default(),
         )
     }
 
     pub fn parameter_visuals_for_targets(&self, objects: &[ObjectRef]) -> Arc<Visuals> {
-        self.project_parameters(objects, &[], "")
+        self.project_parameters(objects, &[], Default::default())
     }
 
     fn project_parameters(
         &self,
         objects: &[ObjectRef],
         rows: &[ParameterRowId],
-        search: &str,
+        filter: crate::ParameterRowFilter,
     ) -> Arc<Visuals> {
         // Pose previews do not change the authored connections or samples.
         let view = self.committed_view();
@@ -89,15 +91,15 @@ impl Document {
         if let Some((scope, result)) = &cache.selected
             && scope.objects == objects
             && scope.rows == rows
-            && scope.search == search
+            && scope.filter == filter
         {
             return result.clone();
         }
         let visible;
-        let selected = if !rows.is_empty() && !search.is_empty() {
-            visible = self.parameter_timeline().map_or_else(Vec::new, |view| {
-                view.visible_selected_ids(&search.to_lowercase())
-            });
+        let selected = if !rows.is_empty() && filter.active() {
+            visible = self
+                .parameter_timeline()
+                .map_or_else(Vec::new, |view| view.visible_selected_ids(&filter));
             visible.as_slice()
         } else {
             rows
@@ -105,7 +107,7 @@ impl Document {
         let scope = Scope {
             objects: objects.to_vec(),
             rows: rows.to_vec(),
-            search: search.into(),
+            filter,
         };
         let result = cache.index.select(objects, selected);
         cache.selected = Some((scope, result.clone()));

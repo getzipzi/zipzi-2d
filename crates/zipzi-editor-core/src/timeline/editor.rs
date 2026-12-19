@@ -214,6 +214,9 @@ impl Editor {
             next.scroll = 0.;
             next.function_keys = None;
         }
+        if state.collapsed != next.collapsed {
+            next.function_keys = None;
+        }
         *state = next;
         Ok(())
     }

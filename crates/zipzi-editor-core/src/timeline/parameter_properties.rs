@@ -795,17 +795,22 @@ impl ParameterTimeline {
             .collect()
     }
 
-    pub(crate) fn visible_selected_ids(&self, query: &str) -> Vec<ParameterRowId> {
-        let visible = |s: &str| s.to_lowercase().contains(query);
+    pub(crate) fn visible_selected_ids(
+        &self,
+        filter: &super::ParameterRowFilter,
+    ) -> Vec<ParameterRowId> {
         self.selected_rows
             .iter()
             .map(|&n| &self.rows[n])
-            .filter(|r| visible(&r.label))
+            .filter(|r| filter.visible(&r.target, &r.label))
             .map(|r| ParameterRowId::Grid(r.binding.clone()))
             .chain(
                 self.properties
                     .iter()
-                    .filter(|r| self.property_selected(r) && visible(&r.property.name))
+                    .filter(|r| {
+                        self.property_selected(r)
+                            && filter.visible(&r.property.target, &r.property.name)
+                    })
                     .map(ParameterPropertyRow::id),
             )
             .collect()

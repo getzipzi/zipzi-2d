@@ -302,8 +302,11 @@ impl Editor {
         // the timeline clock before we remember the previous tab's cursor.
         self.set_physics_manual(id, false)?;
         if let Some(s) = self.active_session_mut()
-            && (s.document.linked_preview() || !s.document.shape_slice().is_empty())
+            && (s.document.parameter_preview().is_some()
+                || s.document.linked_preview()
+                || !s.document.shape_slice().is_empty())
         {
+            s.document.clear_parameter_preview();
             s.document.clear_shape_slice();
             s.invalidate_scene();
         }
