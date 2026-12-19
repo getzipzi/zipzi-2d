@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn shared_blend_move_across_base_keeps_each_form_with_its_sample() {
+    let mut s = shared();
+    let before = s.snapshot().document().clone();
+    let old = before.blend_key_table(&id(1701)).unwrap();
+    let moved = old.samples[0].id.clone();
+    apply(
+        &mut s,
+        E::Blend(B::Table {
+            id: old.id.clone(),
+            operation: BO::Move {
+                sample_id: moved.clone(),
+                value: 0.5,
+            },
+        }),
+    );
+    let after = s.snapshot().document();
+    let table = after.blend_key_table(&old.id).unwrap();
+    assert_eq!(table.base_sample_id, old.base_sample_id);
+    assert_eq!(table.base_key_idx, 0);
+    assert_eq!(table.samples[1].id, moved);
+    for binding in [1702, 1703] {
+        let DeltaKeyforms::Mesh(previous) = &before.blend_binding(&id(binding)).unwrap().keyforms
+        else {
+            panic!()
+        };
+        let DeltaKeyforms::Mesh(current) = &after.blend_binding(&id(binding)).unwrap().keyforms
+        else {
+            panic!()
+        };
+        for (form, previous_slot) in current.iter().zip([1, 0, 2]) {
+            assert_eq!(form, &previous[previous_slot]);
+        }
+    }
+}
+
+#[test]
 fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     let mut s = shared();
     let initial = s.snapshot().document().clone();

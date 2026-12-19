@@ -230,14 +230,17 @@ impl Model<'_> {
 /// Ordinary table edits retain each existing authored form, including optional
 /// channels and the non-contributing base entry. Only generated/rebased forms
 /// need a numeric reconstruction.
-pub(super) fn retain_existing(source: &DeltaKeyforms, result: &mut DeltaKeyforms) {
+pub(super) fn retain_existing(
+    source: &DeltaKeyforms,
+    result: &mut DeltaKeyforms,
+    old_slots: &[Option<usize>],
+) {
     macro_rules! retain {
         ($source:expr, $result:expr) => {{
-            let old: std::collections::HashMap<_, _> =
-                $source.iter().map(|f| (f.sample_id.as_str(), f)).collect();
-            for f in $result {
-                if let Some(previous) = old.get(f.sample_id.as_str()) {
-                    *f = (*previous).clone();
+            for (form, &slot) in $result.iter_mut().zip(old_slots) {
+                if let Some(i) = slot {
+                    debug_assert_eq!(form.sample_id, $source[i].sample_id);
+                    *form = $source[i].clone();
                 }
             }
         }};
