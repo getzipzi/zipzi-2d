@@ -1475,6 +1475,48 @@ fn single_key_click_preserves_authored_precision(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn parameter_click_opens_new_tabs_in_overview_and_preserves_tab_modes(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{PanelKind, TimelineDisplayMode};
+
+    let (document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
+    let parameters = document.parameters();
+    let first = &parameters[0].id;
+    let second = &parameters[1].id;
+    let harness = super::setup_character_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.show_panel(PanelKind::FunctionEditor, window, cx)
+        });
+        window.render_frame(cx);
+        assert_eq!(window.find("timeline-view-overview").checked(), Some(true));
+        window.click("timeline-view", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("timeline-view").checked(), Some(true));
+
+        window.click(format!("parameter-name-{second}"), cx);
+        window.render_frame(cx);
+        assert_eq!(
+            harness.editor(cx).active_parameter_axis(),
+            Some(second.as_str())
+        );
+        assert_eq!(
+            harness.editor(cx).function_projection().unwrap().view.mode,
+            TimelineDisplayMode::Overview
+        );
+        assert_eq!(window.find("timeline-view-overview").checked(), Some(true));
+
+        window.click(format!("parameter-name-{first}"), cx);
+        window.render_frame(cx);
+        assert_eq!(
+            harness.editor(cx).function_projection().unwrap().view.mode,
+            TimelineDisplayMode::Curves
+        );
+        assert_eq!(window.find("timeline-view").checked(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
 fn parameter_header_keeps_management_and_opens_sampling_on_the_axis(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();

@@ -12,16 +12,7 @@ impl FunctionEditor {
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
         let owner = self.owner.upgrade().unwrap();
-        let state = owner
-            .read(cx)
-            .editor
-            .function_view_state()
-            .cloned()
-            .unwrap_or_else(|| {
-                let mut state = TimelineViewState::default();
-                state.mode = TimelineDisplayMode::Curves;
-                state
-            });
+        let curves = self.view.mode == TimelineDisplayMode::Curves;
         let looping = owner
             .read(cx)
             .editor
@@ -48,7 +39,7 @@ impl FunctionEditor {
                 "timeline-snap",
                 IconName::Magnet,
                 t!("timeline.snap_hint").into_owned(),
-                state.snap,
+                self.view.snap,
                 allowed,
             ),
             (
@@ -73,8 +64,8 @@ impl FunctionEditor {
                 "timeline-normalized",
                 IconName::Percent,
                 t!("timeline.normalize_hint").into_owned(),
-                state.normalized,
-                allowed && state.mode == TimelineDisplayMode::Curves,
+                self.view.normalized,
+                allowed && curves,
             ),
         ];
         for (id, _, _, _, enabled) in &mut actions {
@@ -113,7 +104,6 @@ impl FunctionEditor {
         }
         let settings = self.current_curve_settings(cx);
         self.sync_curve_settings(settings.as_ref(), editable, window, cx);
-        let curves = state.mode == TimelineDisplayMode::Curves;
         let curve_tools = div()
             .id("timeline-curve-tools")
             .test_support()

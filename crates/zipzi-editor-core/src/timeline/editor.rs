@@ -60,7 +60,11 @@ impl FunctionView {
     fn initial_view(&self) -> TimelineViewState {
         let (lo, hi) = self.bounds();
         TimelineViewState {
-            mode: TimelineDisplayMode::Curves,
+            mode: if self.definition == CHARACTER_INSTANCE {
+                TimelineDisplayMode::Overview
+            } else {
+                TimelineDisplayMode::Curves
+            },
             snap: false,
             time_range: (lo, if hi > lo { hi } else { lo + 1. }),
             ..Default::default()

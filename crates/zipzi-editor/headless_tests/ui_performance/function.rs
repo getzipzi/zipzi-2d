@@ -1329,6 +1329,8 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         });
         w.click(format!("function-tab-{tab}"), cx);
         w.render_frame(cx);
+        w.click("timeline-view", cx);
+        w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.character_input_cursor(), Some(0.25));
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
