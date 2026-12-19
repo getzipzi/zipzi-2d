@@ -1,5 +1,5 @@
 use super::{curve_settings::CurvePopoverTarget, *};
-use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
+use crate::ui::keyframe_mark::KeyframeMark;
 use gpui_kit::base::StyledExt as _;
 use zipzi_core::function::PropertyKey as StateProperty;
 
@@ -420,14 +420,13 @@ impl FunctionEditor {
         cx.notify();
     }
 
-    pub(super) fn row(
+    pub(super) fn motion_row(
         &mut self,
         row: &TimelineRow,
         state: &TimelineViewState,
         projection: &TimelineProjection,
         axis_reference: Option<&zipzi_editor_core::TimelineChannelId>,
         time: f64,
-        top: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -455,189 +454,74 @@ impl FunctionEditor {
                 .as_ref()
                 .is_some_and(|id| projection.channel(id).is_some_and(|c| c.tracks.len() > 1))
                 && row.track_id.is_none();
-        let expanded = !state.collapsed.contains(&id);
-        let name = match &id {
-            TimelineRowId::Group(None) => t!("parameter.ungrouped").into_owned(),
-            TimelineRowId::Category(TimelineCategory::Model) => t!("timeline.model").into_owned(),
-            TimelineRowId::Category(TimelineCategory::Parts) => t!("timeline.parts").into_owned(),
-            TimelineRowId::Category(TimelineCategory::Skeletal) => {
-                t!("timeline.skeleton").into_owned()
-            }
-            TimelineRowId::Category(TimelineCategory::MeshDeforms) => {
-                t!("timeline.mesh_deforms").into_owned()
-            }
-            TimelineRowId::Category(TimelineCategory::Unresolved) => {
-                t!("timeline.unresolved").into_owned()
-            }
-            TimelineRowId::Parameters => t!("editor.parameters").into_owned(),
-            TimelineRowId::Events => t!("timeline.events").into_owned(),
-            _ => row.name.clone(),
-        };
-        let mut element = div()
-            .id(SharedString::from(format!("timeline-row-{id:?}")))
-            .test_support()
-            .absolute()
-            .top(px(top))
-            .left_0()
-            .w_full()
-            .h(px(self.row_height()))
-            .flex()
-            .items_center()
-            .gap_1()
-            .pr_1()
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.4))
-            .when(selected, |e| e.bg(cx.theme().primary.opacity(0.18)));
-        let indent = row.depth as f32 * 12.;
+        let name = Self::row_name(&id, &row.name);
         let preview = self.clip_column(
             format!("{id:?}"),
             &name,
             projection.preview_items(&row.id).cloned(),
             cx,
         );
-        let muted = preview.as_ref().is_some_and(|(_, excluded)| *excluded);
-        element = match preview {
-            Some((column, _)) => element.child(column.mr(compact::rem(indent))),
-            None => element.pl(compact::rem(6. + indent)),
-        };
-        if group {
-            let id = row.id.clone();
-            element = element.child(
-                Button::new(SharedString::from(format!("timeline-toggle-{id:?}")))
-                    .ghost()
-                    .xsmall()
-                    .icon(if expanded {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.allowed(window, cx) {
-                            let id = id.clone();
-                            this.change_view(
-                                move |view| {
-                                    if !view.collapsed.remove(&id) {
-                                        view.collapsed.insert(id);
-                                    }
-                                },
-                                cx,
-                            );
+        let mut item = PropertyRow::timeline(&id, name, row.depth, selected, preview);
+        item.unkeyed = unkeyed;
+        item.disclosure = group.then(|| self.tree_toggle(&id, cx));
+        item.color =
+            focused.then(|| drawing::channel_color(projection, row.channel.as_ref().unwrap()));
+        let select = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            if !this.allowed(window, cx) {
+                return;
+            }
+            window.focus(&this.focus, cx);
+            let id = id.clone();
+            let channel = channel.clone();
+            let additive =
+                event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
+            this.finish_number(cx);
+            if id == TimelineRowId::Parameters {
+                this.toggle_group(id, cx);
+                return;
+            }
+            let clicked = id.clone();
+            this.change_view(
+                move |view| {
+                    if !additive {
+                        if view.mode != TimelineDisplayMode::Curves || !view.channels.contains(&id)
+                        {
+                            view.channels.clear();
                         }
-                    })),
+                        view.keys.clear();
+                        view.events.clear();
+                    }
+                    view.curve_focus = if additive { None } else { channel };
+                    if !view.channels.insert(id.clone()) && additive {
+                        view.channels.remove(&id);
+                    }
+                },
+                cx,
             );
-        }
-        let label = div()
-            .when(muted, |label| label.opacity(0.45))
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .text_xs()
-            .when(
-                state.mode == TimelineDisplayMode::Curves && selected,
-                |title| title.line_height(compact::rem(12.)),
-            )
-            .when(focused, |title| {
-                title.text_color(drawing::channel_color(
-                    projection,
-                    row.channel.as_ref().unwrap(),
-                ))
-            })
-            .child(name);
-        let label = match &row.id {
-            TimelineRowId::Object(object) => div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(object_reference::prefix(object.kind))
-                .child(label)
-                .when(unkeyed, |label| {
-                    label.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("timeline.object_no_keys")),
-                    )
-                }),
-            _ => label,
-        };
-        let mut title = div()
-            .id(SharedString::from(format!("timeline-label-{:?}", row.id)))
-            .test_support()
-            .h_full()
-            .justify_center()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    if !this.allowed(window, cx) {
-                        return;
-                    }
-                    window.focus(&this.focus, cx);
-                    let id = id.clone();
-                    let channel = channel.clone();
-                    let additive =
-                        event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
-                    this.finish_number(cx);
-                    if id == TimelineRowId::Parameters {
-                        this.change_view(
-                            move |view| {
-                                if !view.collapsed.remove(&id) {
-                                    view.collapsed.insert(id);
-                                }
-                            },
-                            cx,
-                        );
-                        return;
-                    }
-                    let clicked = id.clone();
-                    this.change_view(
-                        move |view| {
-                            if !additive {
-                                if view.mode != TimelineDisplayMode::Curves
-                                    || !view.channels.contains(&id)
-                                {
-                                    view.channels.clear();
-                                }
-                                view.keys.clear();
-                                view.events.clear();
-                            }
-                            view.curve_focus = if additive { None } else { channel };
-                            if !view.channels.insert(id.clone()) && additive {
-                                view.channels.remove(&id);
-                            }
-                        },
-                        cx,
-                    );
-                    let _ = this.owner.update(cx, |owner, cx| {
-                        if let Some(document) = owner.editor.active_id() {
-                            let result = if additive {
-                                owner.editor.inspect_timeline_selection(document)
-                            } else {
-                                owner.editor.inspect_timeline_row(document, &clicked)
-                            };
-                            if !additive
-                                && result.is_ok()
-                                && let Some(object) = match &clicked {
-                                    TimelineRowId::Object(o) => Some(o.clone()),
-                                    _ => owner
-                                        .editor
-                                        .animation()
-                                        .and_then(|a| a.selection.inspected_field.as_ref())
-                                        .and_then(|c| c.object()),
-                                }
-                            {
-                                owner.reveal_visible_object(document, &object, window, cx);
-                            }
-                            owner.complete_edit(result, cx);
+            let _ = this.owner.update(cx, |owner, cx| {
+                if let Some(document) = owner.editor.active_id() {
+                    let result = if additive {
+                        owner.editor.inspect_timeline_selection(document)
+                    } else {
+                        owner.editor.inspect_timeline_row(document, &clicked)
+                    };
+                    if !additive
+                        && result.is_ok()
+                        && let Some(object) = match &clicked {
+                            TimelineRowId::Object(o) => Some(o.clone()),
+                            _ => owner
+                                .editor
+                                .animation()
+                                .and_then(|a| a.selection.inspected_field.as_ref())
+                                .and_then(|c| c.object()),
                         }
-                    });
-                }),
-            )
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(label);
+                    {
+                        owner.reveal_visible_object(document, &object, window, cx);
+                    }
+                    owner.complete_edit(result, cx);
+                }
+            });
+        });
         if state.mode == TimelineDisplayMode::Curves && selected {
             if let Some((min, max)) = row
                 .channel
@@ -645,20 +529,13 @@ impl FunctionEditor {
                 .and_then(|id| projection.channel(id))
                 .and_then(|channel| channel.range)
             {
-                title = title.child(
-                    div()
-                        .text_size(compact::rem(9.))
-                        .line_height(compact::rem(10.))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "{} … {}",
-                            axis::number(f64::from(min)),
-                            axis::number(f64::from(max))
-                        )),
-                );
+                item.detail = Some(format!(
+                    "{} … {}",
+                    axis::number(f64::from(min)),
+                    axis::number(f64::from(max))
+                ));
             }
         }
-        element = element.child(title);
         if row.id == TimelineRowId::Events {
             let (count, hint) = self.owner.upgrade().map_or_else(
                 || (0, String::new()),
@@ -689,7 +566,7 @@ impl FunctionEditor {
                 },
             );
             if count > 0 {
-                element = element.child(
+                item.actions.push(
                     div()
                         .id("timeline-fired-events")
                         .test_support()
@@ -699,7 +576,8 @@ impl FunctionEditor {
                         .tooltip(move |window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(hint.clone())
                                 .build(window, cx)
-                        }),
+                        })
+                        .into_any_element(),
                 );
             }
         }
@@ -733,19 +611,17 @@ impl FunctionEditor {
                         || editor
                             .motion_field_command_for_track(&channel.id, source, Some(value))
                             .is_err();
-                    element = element.child(
-                        div().w(compact::rem(62.)).flex_shrink_0().child(
-                            self.number(
-                                values::Field::RowValue(row.id.clone()),
-                                value as f64,
-                                channel
-                                    .input_range()
-                                    .map(|(a, b)| (a as f64, b as f64))
-                                    .unwrap_or((-1e9, 1e9)),
-                                value_blocked,
-                                window,
-                                cx,
-                            ),
+                    item.value = Some(
+                        self.number(
+                            values::Field::RowValue(row.id.clone()),
+                            value as f64,
+                            channel
+                                .input_range()
+                                .map(|(a, b)| (a as f64, b as f64))
+                                .unwrap_or((-1e9, 1e9)),
+                            value_blocked,
+                            window,
+                            cx,
                         ),
                     );
                 }
@@ -774,7 +650,7 @@ impl FunctionEditor {
                         columns = warp.columns
                     )
                     .into_owned();
-                    element = element.child(
+                    item.actions.push(
                         Button::new(SharedString::from(format!("timeline-warp-{deformer}")))
                             .ghost()
                             .xsmall()
@@ -810,7 +686,8 @@ impl FunctionEditor {
                                     w,
                                     cx,
                                 )
-                            }),
+                            })
+                            .into_any_element(),
                     );
                 }
                 let mark = KeyframeMark::from(
@@ -833,7 +710,7 @@ impl FunctionEditor {
                     )
                 {
                     let time_us = (time * 1e6).round() as u64;
-                    element = element.child(
+                    item.actions.push(
                         canvas(
                             |_, _, _| (),
                             move |_, _, _, _| {
@@ -845,13 +722,14 @@ impl FunctionEditor {
                             },
                         )
                         .absolute()
-                        .size(px(1.)),
+                        .size(px(1.))
+                        .into_any_element(),
                     );
                 }
                 // Retain just the command target, not the row's entire key list.
                 let channel = channel.id.clone();
                 let track_id = row.track_id.clone();
-                element = element.child(
+                item.key = Some(
                     mark.button(
                         SharedString::from(format!("timeline-insert-{:?}", row.id)),
                         blocked,
@@ -887,7 +765,7 @@ impl FunctionEditor {
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                element = element.child(
+                item.actions.push(
                     Button::new(SharedString::from(format!(
                         "timeline-diagnostic-{:?}",
                         row.id
@@ -895,10 +773,12 @@ impl FunctionEditor {
                     .xsmall()
                     .ghost()
                     .label("!")
-                    .tooltip(diagnostic),
+                    .tooltip(diagnostic)
+                    .into_any_element(),
                 );
             }
         }
+        let element = item.render(state.mode, cx, select);
         let track = row.track_id.as_ref().or_else(|| {
             let channel = projection.channel(row.channel.as_ref()?)?;
             let [id] = channel.tracks.as_slice() else {

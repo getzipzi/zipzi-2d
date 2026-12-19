@@ -1,10 +1,10 @@
-//! Temporary motion input selection. The key rows remain editable at raw values.
+//! Temporary motion and parameter input selection. The key rows remain editable at raw values.
 use super::*;
 use zipzi_contract::kernel_tasks::{ClipSelectionItem, ClipSelectionMode};
 
 const BUTTON_SIZE: f32 = 18.;
 
-fn column(cx: &App) -> Div {
+pub(super) fn column(cx: &App) -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -52,13 +52,69 @@ impl FunctionEditor {
         let Some(items) = items else {
             return Some((column(cx), false));
         };
-        let target = self.target(cx)?;
         let filter = editor.animation()?.clip_filter();
         let selection = filter.map(|f| f.selection());
         let count = filter.map_or(0, |f| items.iter().filter(|item| f.selects(item)).count());
-        let muted = selection.is_some_and(|s| match s.mode {
+        self.preview_column(
+            id,
+            name,
+            selection.map(|s| s.mode),
+            count,
+            items.len(),
+            move |e, doc, mode| e.toggle_clip_items(doc, mode, &items),
+            cx,
+        )
+    }
+
+    pub(super) fn parameter_column(
+        &self,
+        id: String,
+        name: &str,
+        source: zipzi_editor_core::ParameterTimelineSource,
+        items: Arc<[zipzi_editor_core::ParameterRowId]>,
+        cx: &Context<Self>,
+    ) -> Option<(Div, bool)> {
+        let owner = self.owner.upgrade()?;
+        let selection = owner
+            .read(cx)
+            .editor
+            .document()?
+            .parameter_preview()
+            .filter(|p| !p.bypassed);
+        let count = selection.map_or(0, |p| {
+            items.iter().filter(|item| p.items.contains(item)).count()
+        });
+        self.preview_column(
+            id,
+            name,
+            selection.map(|p| p.mode),
+            count,
+            items.len(),
+            move |e, doc, mode| e.toggle_parameter_items(doc, source, mode, &items),
+            cx,
+        )
+    }
+
+    fn preview_column(
+        &self,
+        id: String,
+        name: &str,
+        selection: Option<ClipSelectionMode>,
+        count: usize,
+        total: usize,
+        toggle: impl Fn(
+            &mut zipzi_editor_core::Editor,
+            DocumentId,
+            ClipSelectionMode,
+        ) -> anyhow::Result<()>
+        + Clone
+        + 'static,
+        cx: &Context<Self>,
+    ) -> Option<(Div, bool)> {
+        let target = self.target(cx)?;
+        let muted = selection.is_some_and(|mode| match mode {
             ClipSelectionMode::Only => count == 0,
-            ClipSelectionMode::Exclude => count == items.len(),
+            ClipSelectionMode::Exclude => count == total,
         });
         let mut controls = column(cx);
         for (mode, key, label, hint) in [
@@ -75,7 +131,7 @@ impl FunctionEditor {
                 t!("timeline.clip_mute"),
             ),
         ] {
-            let active = selection.is_some_and(|s| s.mode == mode) && count == items.len();
+            let active = selection == Some(mode) && count == total;
             let hint = format!("{name} · {hint}");
             let button = compact::toggle(
                 Button::new(SharedString::from(format!("timeline-{key}-{id}"))),
@@ -88,33 +144,52 @@ impl FunctionEditor {
             .label(label)
             .accessibility_label(hint.clone())
             .tooltip(hint);
-            let items = items.clone();
+            let toggle = toggle.clone();
             controls = controls.child(self.preview_button(
                 button,
                 target.clone(),
-                move |e, doc| e.toggle_clip_items(doc, mode, &items),
+                move |e, doc| toggle(e, doc, mode),
                 cx,
             ));
         }
         Some((controls, muted))
     }
 
-    pub(super) fn clip_preview_status(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn preview_status(&self, cx: &Context<Self>) -> Option<Div> {
+        use zipzi_editor_core::{EditTarget, Editor};
+        type Action = fn(&mut Editor, DocumentId) -> anyhow::Result<()>;
         let owner = self.owner.upgrade()?;
         let editor = &owner.read(cx).editor;
-        if !editor.can_preview_tracks() {
-            return None;
-        }
-        let animation = editor.animation()?;
-        let selection = animation.clip_selection()?;
         let target = self.target(cx)?;
-        let filtered = animation.clip_filter().is_some();
+        let (mode, count, filtered, compare_action, clear_action): (_, _, _, Action, Action) =
+            if editor.edit_target() == EditTarget::Character {
+                let p = editor.document()?.parameter_preview()?;
+                (
+                    p.mode,
+                    p.items.len(),
+                    !p.bypassed,
+                    Editor::toggle_parameter_comparison,
+                    Editor::clear_parameter_selection_preview,
+                )
+            } else if editor.can_preview_tracks() {
+                let animation = editor.animation()?;
+                let selection = animation.clip_selection()?;
+                (
+                    selection.mode,
+                    selection.items.len(),
+                    animation.clip_filter().is_some(),
+                    Editor::toggle_clip_comparison,
+                    Editor::clear_clip_selection,
+                )
+            } else {
+                return None;
+            };
         let label = if filtered {
-            let mode = match selection.mode {
+            let mode = match mode {
                 ClipSelectionMode::Only => "S",
                 ClipSelectionMode::Exclude => "M",
             };
-            format!("{mode} · {}", selection.items.len())
+            format!("{mode} · {count}")
         } else {
             t!("timeline.clip_full").into_owned()
         };
@@ -135,18 +210,8 @@ impl FunctionEditor {
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .child(self.preview_button(
-                    compare,
-                    target.clone(),
-                    zipzi_editor_core::Editor::toggle_clip_comparison,
-                    cx,
-                ))
-                .child(self.preview_button(
-                    clear,
-                    target,
-                    zipzi_editor_core::Editor::clear_clip_selection,
-                    cx,
-                )),
+                .child(self.preview_button(compare, target.clone(), compare_action, cx))
+                .child(self.preview_button(clear, target, clear_action, cx)),
         )
     }
 }

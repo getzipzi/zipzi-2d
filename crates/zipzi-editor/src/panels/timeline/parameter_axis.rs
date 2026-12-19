@@ -224,11 +224,14 @@ impl FunctionEditor {
             let row = &view.rows[n];
             row.kind != zipzi_editor_core::ParameterGridKind::Ordinary && row.extracted
         };
+        let filter = self.view.parameter_filter();
+        let visible_grid = |i: usize| filter.visible(&view.rows[i].target, &view.rows[i].label);
         let removal = view.removal_at_cursor().filter(|plan| {
             plan.changes()
                 .iter()
                 .all(|row| channels.matches(&row.label))
-                && !(0..view.rows.len()).any(|i| view.row_selected(i) && locked(i))
+                && !(0..view.rows.len())
+                    .any(|i| view.row_selected(i) && (locked(i) || !visible_grid(i)))
         });
         if self
             .parameter_review
@@ -299,42 +302,62 @@ impl FunctionEditor {
                         view.linked_preview
                             || (!first_pose
                                 && !view.properties.iter().any(|r| {
-                                    view.property_selected(r) && channels.matches(&r.property.name)
+                                    view.property_selected(r)
+                                        && filter.visible(&r.property.target, &r.property.name)
                                 })
-                                && !view
-                                    .missing_selected_rows()
-                                    .any(|i| channels.matches(&view.rows[i].label)))
-                            || view.missing_selected_rows().any(|i| {
-                                channels.matches(&view.rows[i].label) && (locked(i) || shared(i))
-                            }),
+                                && !view.missing_selected_rows().any(visible_grid))
+                            || view
+                                .missing_selected_rows()
+                                .any(|i| visible_grid(i) && (locked(i) || shared(i))),
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
         }
         channels.tool(bar);
-        let width = self.item_column_width();
+        self.control_rows(channels, document, view, cx);
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let Some(doc) = host.read(cx).editor.document() else {
+            return;
+        };
+        let model = doc.skeletal_document();
+        let Some(at) = self.sample_address(document, view, cx) else {
+            return;
+        };
+        for group in view.groups.iter() {
+            if self.parameter_group(channels, group, &model, &at, view, cx) {
+                self.parameter_grids(channels, document, view, &group.grids, &locked, &shared, cx);
+            }
+        }
+        self.shared_rows(channels, document, view, cx);
+        self.function_source_rows(channels, document, &axis.id, cx);
+    }
+
+    fn parameter_grids(
+        &self,
+        channels: &mut Channels,
+        document: DocumentId,
+        view: &Arc<ParameterTimeline>,
+        indices: &[usize],
+        locked: impl Fn(usize) -> bool,
+        shared: impl Fn(usize) -> bool,
+        cx: &mut Context<Self>,
+    ) {
         let range = self.view.time_range;
         let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
         let cursor = view.cursor;
-        self.control_rows(channels, document, view, cx);
-        self.shared_rows(channels, document, view, cx);
-        self.function_source_rows(channels, document, &axis.id, cx);
         let panel = cx.weak_entity();
-        for n in 0..view.rows.len() {
+        for &n in indices {
             let row = &view.rows[n];
-            channels.row(&row.label, ROW, || {
+            channels.track_with(&row.label, ROW, |_| {
                 let selected = view.row_selected(n);
                 let bg = if selected {
                     cx.theme().primary.opacity(0.16)
                 } else {
                     cx.theme().background
                 };
-                let ink = if selected {
-                    cx.theme().primary
-                } else {
-                    cx.theme().foreground
-                };
-                let hollow = view.interpolated_slice(n);
+                let interpolated = view.interpolated_slice(n);
                 let points = view.clone();
                 let click = panel.clone();
                 let target = zipzi_editor_core::ParameterRowId::Grid(row.binding.clone());
@@ -355,15 +378,13 @@ impl FunctionEditor {
                 let source = view.source();
                 let key_panel = panel.clone();
                 let owner = self.owner.clone();
-                let key = Button::new(SharedString::from(format!("axis-key-{}", row.binding)))
-                    .ghost()
-                    .xsmall()
-                    .size(compact::rem(compact::NUMBER_CONTROL))
-                    .p_0()
-                    .icon(KeyframeMark::from(Some(stored)).icon())
-                    .accessibility_label(hint.clone())
-                    .tooltip(hint)
-                    .disabled(stored || view.linked_preview || row_locked || shared(n))
+                let key = KeyframeMark::from(Some(stored))
+                    .labeled_button(
+                        SharedString::from(format!("axis-key-{}", row.binding)),
+                        stored || view.linked_preview || row_locked || shared(n),
+                        hint,
+                        None,
+                    )
                     .on_click(move |_, w, cx| {
                         // Settle other controls before borrowing the timeline, since
                         // input capture cancellation also visits this panel.
@@ -696,143 +717,134 @@ impl FunctionEditor {
                             });
                         })
                 });
-                let element = div()
-                    .id(SharedString::from(format!("axis-row-{}", row.binding)))
-                    .test_support()
-                    .aria_selected(selected)
-                    .flex()
-                    .items_center()
-                    .w_full()
-                    .h(compact::rem(ROW))
-                    .bg(bg)
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(
+                let preview = self.parameter_column(
+                    format!("axis-{}", row.binding),
+                    &row.label,
+                    source,
+                    Arc::from([target.clone()]),
+                    cx,
+                );
+                let field = if row.kind == zipzi_editor_core::ParameterGridKind::Ordinary
+                    && row.target.kind != zipzi_editor_core::ObjectKind::Glue
+                {
+                    t!("timeline.ordinary_shape").into_owned()
+                } else {
+                    row.label
+                        .rsplit_once(" · ")
+                        .map_or(&row.label[..], |(_, field)| field)
+                        .to_owned()
+                };
+                let mut item = PropertyRow::parameter(&target, field, selected, preview);
+                item.disclosure = self.shape_toggle(document, row, cx);
+                if shared(n) {
+                    item.actions.push(
                         div()
-                            .w(width)
-                            .max_w(relative(self.item_column_max_share()))
-                            .pl_2()
-                            .pr_1()
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .children(self.shape_toggle(document, row, cx))
-                            .child(div().min_w_0().flex_1().truncate().child(row.label.clone()))
-                            .when(shared(n), |row| {
-                                row.child(
-                                    div()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(t!("timeline.shared_grid")),
-                                )
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("timeline.shared_grid"))
+                            .into_any_element(),
+                    );
+                }
+                item.actions
+                    .extend(self.glue_strength(document, view, n, row_locked, cx));
+                item.actions.extend(choice);
+                item.actions
+                    .extend(scalar.map(IntoElement::into_any_element));
+                item.actions
+                    .extend(rejoin.map(IntoElement::into_any_element));
+                item.actions
+                    .extend(disconnect.map(IntoElement::into_any_element));
+                item.key = Some(key);
+                let select = move |event: &MouseDownEvent, w: &mut Window, cx: &mut App| {
+                    let _ = click.update(cx, |this, cx| {
+                        w.focus(&this.focus, cx);
+                        let bounds = this.ruler.get();
+                        let row = &samples.rows[n];
+                        let value = row.axes[row.horizontal]
+                            .samples
+                            .iter()
+                            .map(|s| {
+                                let dist = (bounds.left() + bounds.size.width * fraction(s.value)
+                                    - event.position.x)
+                                    .abs();
+                                (dist, s.value)
                             })
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .flex_shrink_0()
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .children(self.glue_strength(document, view, n, row_locked, cx))
-                                    .children(choice)
-                                    .children(scalar)
-                                    .children(rejoin)
-                                    .children(disconnect)
-                                    .child(key),
-                            ),
-                    )
-                    .child(
-                        div().relative().overflow_hidden().flex_1().h_full().child(
-                            canvas(
-                                |_, _, _| (),
-                                move |b, _, window, cx| {
-                                    drawing::paint_grid(b, range, 1., false, window, cx);
-                                    drawing::paint_head(
-                                        b,
-                                        range,
-                                        cursor,
-                                        None,
-                                        cx.theme().primary,
-                                        window,
-                                    );
-                                    if points.linked_preview {
-                                        let p = point(
-                                            b.left() + b.size.width * fraction(points.input_cursor),
-                                            b.center().y,
-                                        );
-                                        let r = compact::scaled(5., cx).as_f32();
-                                        drawing::diamond(window, p, r, ink);
-                                        drawing::diamond(window, p, r * 0.7, cx.theme().background);
-                                    }
-                                    let row = &points.rows[n];
-                                    let r = compact::scaled(5., cx).as_f32();
-                                    for s in &row.axes[row.horizontal].samples {
-                                        let x = b.left() + b.size.width * fraction(s.value);
-                                        let p = point(x, b.center().y);
-                                        drawing::diamond(window, p, r, ink);
-                                        if hollow {
-                                            drawing::diamond(
-                                                window,
-                                                p,
-                                                r * 0.7,
-                                                cx.theme().background,
-                                            );
+                            .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
+                            .min_by(|a, b| a.0.cmp(&b.0))
+                            .map(|s| s.1);
+                        let _ = this.owner.update(cx, |owner, cx| {
+                            if let Some(b) = owner.editor.timeline_binding(this.id) {
+                                owner.editor.set_call_key_selection(b, None);
+                            }
+                            let result = owner
+                                .editor
+                                .select_parameter_row(
+                                    document,
+                                    samples.source(),
+                                    target.clone(),
+                                    event.modifiers.shift,
+                                )
+                                .and_then(|()| {
+                                    if let Some(value) = value {
+                                        if !samples.linked_preview {
+                                            owner.editor.locate_function_input(document, value)?;
                                         }
                                     }
-                                },
-                            )
-                            .absolute()
-                            .inset_0()
-                            .size_full(),
-                        ),
-                    )
-                    .on_mouse_down(MouseButton::Left, move |event, w, cx| {
-                        let _ = click.update(cx, |this, cx| {
-                            w.focus(&this.focus, cx);
-                            let bounds = this.ruler.get();
-                            let row = &samples.rows[n];
-                            let value = row.axes[row.horizontal]
-                                .samples
-                                .iter()
-                                .map(|s| {
-                                    let dist = (bounds.left()
-                                        + bounds.size.width * fraction(s.value)
-                                        - event.position.x)
-                                        .abs();
-                                    (dist, s.value)
-                                })
-                                .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
-                                .min_by(|a, b| a.0.cmp(&b.0))
-                                .map(|s| s.1);
-                            let _ = this.owner.update(cx, |owner, cx| {
-                                if let Some(b) = owner.editor.timeline_binding(this.id) {
-                                    owner.editor.set_call_key_selection(b, None);
-                                }
-                                let result = owner
-                                    .editor
-                                    .select_parameter_row(
-                                        document,
-                                        samples.source(),
-                                        target.clone(),
-                                        event.modifiers.shift,
-                                    )
-                                    .and_then(|()| {
-                                        if let Some(value) = value {
-                                            if !samples.linked_preview {
-                                                owner
-                                                    .editor
-                                                    .locate_function_input(document, value)?;
-                                            }
-                                        }
-                                        Ok(())
-                                    });
-                                owner.complete_edit(result, cx);
-                            });
-                            cx.notify();
+                                    Ok(())
+                                });
+                            owner.complete_edit(result, cx);
                         });
+                        cx.notify();
                     });
-                element
+                };
+                let line = item.render(self.view.mode, cx, select.clone());
+                let plot = div()
+                    .relative()
+                    .overflow_hidden()
+                    .flex_1()
+                    .h_full()
+                    .bg(bg)
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |b, _, window, cx| {
+                                drawing::paint_grid(b, range, 1., false, window, cx);
+                                drawing::paint_head(
+                                    b,
+                                    range,
+                                    cursor,
+                                    None,
+                                    cx.theme().primary,
+                                    window,
+                                );
+                                if points.linked_preview {
+                                    let p = point(
+                                        b.left() + b.size.width * fraction(points.input_cursor),
+                                        b.center().y,
+                                    );
+                                    let r = compact::scaled(5., cx).as_f32();
+                                    drawing::diamond(window, p, r, cx.theme().primary);
+                                    drawing::diamond(window, p, r * 0.7, cx.theme().background);
+                                }
+                                let row = &points.rows[n];
+                                let markers = drawing::KeyMarkers::new(cx);
+                                for s in &row.axes[row.horizontal].samples {
+                                    let x = b.left() + b.size.width * fraction(s.value);
+                                    let p = point(x, b.center().y);
+                                    markers.sample(
+                                        window,
+                                        p,
+                                        selected && stored && s.value == cursor,
+                                        interpolated,
+                                    );
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
+                    )
+                    .on_mouse_down(MouseButton::Left, select);
+                (line.into_any_element(), plot.into_any_element())
             });
             self.shape_members(channels, document, view, n, locked(n), cx);
         }
@@ -871,8 +883,10 @@ impl FunctionEditor {
             let controls = div()
                 .flex()
                 .items_center()
-                .w_full()
+                .size_full()
+                .text_xs()
                 .gap_1()
+                .child(clip_preview::column(cx))
                 .child(
                     action_button(
                         Button::new(SharedString::from(id.clone())),

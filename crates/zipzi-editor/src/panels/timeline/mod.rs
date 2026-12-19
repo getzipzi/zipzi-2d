@@ -46,6 +46,8 @@ mod navigation;
 use channels::{Channels, action_button, source_button, value_button};
 mod seek;
 mod transport;
+mod tree;
+use tree::{PropertyRow, ROW};
 mod view;
 mod weight_grid;
 
@@ -68,7 +70,6 @@ use zipzi_editor_core::{
     timeline_time,
 };
 
-const ROW: f32 = 24.;
 const RULER: f32 = 32.;
 const COMPACT_WIDTH: f32 = 780.;
 

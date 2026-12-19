@@ -686,7 +686,7 @@ impl Render for FunctionEditor {
                     .flex_shrink_0()
                     .min_w_0()
                     .on_prepaint(move |bounds, _, _| column.set(bounds))
-                    .children(self.clip_preview_status(cx))
+                    .children(self.preview_status(cx))
                     .child(
                         crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
                             .id("timeline-search")
@@ -846,17 +846,26 @@ impl FunctionEditor {
         let count = (self.body_height / self.row_height()).ceil() as usize + 2;
         let axis_channels = axis::channels(&projection, &state);
         let axis_reference = axis::reference(&axis_channels, &state);
+        let layout = tree::RowLayout::new(self, cx);
         for (index, row) in rows.iter().enumerate().skip(first).take(count) {
-            left = left.child(self.row(
+            let controls = self.motion_row(
                 row,
                 &state,
                 &projection,
                 axis_reference.map(|channel| &channel.id),
                 f64::from(time),
-                index as f32 * self.row_height() - state.scroll as f32,
                 window,
                 cx,
-            ));
+            );
+            let top = index as f32 * self.row_height() - state.scroll as f32;
+            left = left.child(
+                layout
+                    .frame(controls, None)
+                    .absolute()
+                    .left_0()
+                    .top(px(top))
+                    .h(px(self.row_height())),
+            );
         }
         let range = self.value_range;
         // The sampled range may change while moving a bone handle. Keep the

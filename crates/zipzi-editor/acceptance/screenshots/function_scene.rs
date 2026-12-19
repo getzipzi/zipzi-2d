@@ -292,5 +292,61 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.click("flow-back", cx);
         w.render_frame(cx);
     })?;
+    // A direct property and its ordinary shape share the same object group.
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/calls/face-v53.zipzi");
+    let mut document = Document::open(&file)?;
+    let model = document.skeletal_document();
+    let axis = model.parameter_order()[0].clone();
+    let mesh = model.mesh_order()[0].clone();
+    document.set_preview_parameters(&[
+        (axis.clone(), 15.),
+        (model.parameter_order()[1].clone(), 15.),
+    ])?;
+    let property = h.cx.update_window(h.window, |_, w, cx| {
+        let property = h.view.update(cx, |v, cx| {
+            v.replace_editor(Editor::from_document(document), cx);
+            v.set_status_message("face-v53.zipzi", cx);
+            let id = v.editor.active_id().unwrap();
+            v.show_parameter_axis(id, &axis, w, cx);
+            let view = v.editor.document().unwrap().parameter_timeline().unwrap();
+            v.editor
+                .add_parameter_property(
+                    id,
+                    view.source(),
+                    &TimelineChannelId::Property(StateProperty::MeshAppearance {
+                        mesh,
+                        channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                    }),
+                )
+                .unwrap();
+            v.run_command(CommandId::FitView, w, cx);
+            v.redraw(cx);
+            v.editor
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap()
+                .properties[0]
+                .application
+                .clone()
+        });
+        w.render_frame(cx);
+        property
+    })?;
+    save(&h.capture()?, directory, "Parameter-tree.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click(format!("timeline-solo-property-{property}"), cx);
+        w.render_frame(cx);
+        w.find("timeline-clip-compare");
+    })?;
+    save(&h.capture()?, directory, "Parameter-solo.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("timeline-clip-clear", cx);
+        w.render_frame(cx);
+        w.click("timeline-view-overview", cx);
+        w.render_frame(cx);
+    })?;
+    save(&h.capture()?, directory, "Parameter-overview.png")?;
     Ok(())
 }

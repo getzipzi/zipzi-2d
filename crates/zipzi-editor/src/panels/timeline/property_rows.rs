@@ -1,45 +1,155 @@
 //! Direct scalar applications share the parameter ruler and key selection
 //! with ordinary shapes. A plot retains the existing curve gesture owner.
-use super::{calls::Address, control_functions::grid_row, *};
+use super::{calls::Address, *};
 use crate::ui::keyframe_mark::KeyframeMark;
 use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{function::FunctionDef, state::DocumentState};
-use zipzi_editor_core::ParameterTimeline;
+use zipzi_editor_core::{ParameterGroup, ParameterPropertyRow, ParameterTimeline};
 
 impl FunctionEditor {
-    pub(super) fn parameter_property_rows(
+    pub(super) fn parameter_group(
+        &self,
+        channels: &mut Channels,
+        group: &ParameterGroup,
+        model: &DocumentState,
+        at: &Address,
+        view: &ParameterTimeline,
+        cx: &Context<Self>,
+    ) -> bool {
+        // Only matching descendants contribute markers. S/M always operates
+        // on the cached, unfiltered group, even while folded.
+        let labels = group
+            .properties
+            .iter()
+            .map(|&i| view.properties[i].property.name.as_str())
+            .chain(group.grids.iter().map(|&i| view.rows[i].label.as_str()));
+        let Some(label) = labels.into_iter().find(|name| channels.matches(name)) else {
+            return false;
+        };
+        let id = &group.id;
+        let name = Self::row_name(id, &group.name);
+        channels.track_with(label, ROW, |channels| {
+            let preview = self.parameter_column(
+                format!("{id:?}"),
+                &name,
+                view.source(),
+                group.items.clone(),
+                cx,
+            );
+            let selected = match id {
+                TimelineRowId::Object(o) => self
+                    .owner
+                    .upgrade()
+                    .is_some_and(|h| h.read(cx).editor.workspace_selection().contains(o)),
+                _ => false,
+            };
+            let mut item = PropertyRow::timeline(id, name, 0, selected, preview);
+            item.disclosure = Some(self.tree_toggle(id, cx));
+            let id = id.clone();
+            let line = item.render(
+                self.view.mode,
+                cx,
+                cx.listener(move |this, _, window, cx| {
+                    if this.allowed(window, cx) {
+                        window.focus(&this.focus, cx);
+                        this.toggle_group(id.clone(), cx);
+                    }
+                }),
+            );
+            let plot = self.parameter_summary(channels, group, model, view);
+            (line.into_any_element(), plot.into_any_element())
+        });
+        if self.view.search.trim().is_empty() && self.view.collapsed.contains(id) {
+            return false;
+        }
+        for &i in &group.properties {
+            self.parameter_property_row(channels, model, at, view, &view.properties[i], cx);
+        }
+        true
+    }
+
+    fn parameter_summary(
+        &self,
+        channels: &Channels,
+        group: &ParameterGroup,
+        model: &DocumentState,
+        view: &ParameterTimeline,
+    ) -> Div {
+        let range = self.view.time_range;
+        let cursor = view.cursor;
+        let mut times = Vec::new();
+        for &i in &group.properties {
+            let row = &view.properties[i];
+            if channels.matches(&row.property.name)
+                && let Some(FunctionDef::Curve(curve)) = model
+                    .function_program()
+                    .and_then(|p| p.definition(&row.source))
+            {
+                times.push(curve.initial.time);
+                times.extend(curve.segments.iter().map(|s| s.end.time));
+            }
+        }
+        for &i in &group.grids {
+            let row = &view.rows[i];
+            if channels.matches(&row.label) {
+                times.extend_from_slice(&row.axes[row.horizontal].keys);
+            }
+        }
+        times.sort_unstable_by(f32::total_cmp);
+        times.dedup();
+        div().relative().overflow_hidden().flex_1().h_full().child(
+            canvas(
+                |_, _, _| (),
+                move |b, _, window, cx| {
+                    drawing::paint_grid(b, range, 1., false, window, cx);
+                    drawing::paint_head(b, range, cursor, None, cx.theme().primary, window);
+                    let markers = drawing::KeyMarkers::new(cx);
+                    for time in times {
+                        let x = b.left() + b.size.width * drawing::time_x(time.into(), range, 1.);
+                        markers.paint(window, point(x, b.center().y), false);
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+    }
+
+    fn parameter_property_row(
         &self,
         channels: &mut Channels,
         model: &DocumentState,
         at: &Address,
         view: &ParameterTimeline,
+        row: &ParameterPropertyRow,
         cx: &Context<Self>,
     ) {
-        if channels.inspector {
-            return;
-        }
         let Some(host) = self.owner.upgrade() else {
             return;
         };
         let Some(doc) = host.read(cx).editor.document() else {
             return;
         };
-        let Some(program) = model.function_program() else {
+        let Some(FunctionDef::Curve(curve)) = model
+            .function_program()
+            .and_then(|p| p.definition(&row.source))
+        else {
             return;
         };
-        for row in view.properties.iter() {
-            let Some(FunctionDef::Curve(curve)) = program.definition(&row.source) else {
-                continue;
-            };
+        let height = if self.view.mode == TimelineDisplayMode::Curves {
+            channels.curve_height
+        } else {
+            ROW
+        };
+        channels.track_with(&row.property.name, height, |_| {
             let selected = view.property_selected(row);
             let writable = !view.linked_preview
                 && row.local
                 && doc
                     .ensure_editable(std::slice::from_ref(&row.property.target))
                     .is_ok();
-            let current_key = std::iter::once(&curve.initial)
-                .chain(curve.segments.iter().map(|s| &s.end))
-                .find(|k| k.time == view.cursor);
+            let current_key = function_curve::key_at(curve, view.cursor);
             let stored = current_key.is_some();
             let last = stored && curve.segments.is_empty();
             let hint = if last {
@@ -58,71 +168,68 @@ impl FunctionEditor {
             let disconnect = row.property.address.clone();
             let label = row.property.name.clone();
             let widget = cx.weak_entity();
-            let key = Button::new(SharedString::from(format!(
-                "property-key-{}",
-                row.application
-            )))
-            .ghost()
-            .xsmall()
-            .size(compact::rem(compact::NUMBER_CONTROL))
-            .p_0()
-            .icon(KeyframeMark::from(Some(stored)).icon())
-            .accessibility_label(hint.clone().into_owned())
-            .tooltip(hint)
-            .disabled(!writable)
-            .on_click(move |_, w, cx| {
-                w.focus(&focus, cx);
-                if last {
-                    let Ok(Some(plan)) = owner.update(cx, |o, cx| {
-                        if !o.prepare_property_inputs(document, w, cx)
-                            || o.editor.active_id() != Some(document)
-                        {
-                            return None;
-                        }
-                        let doc = o.editor.document()?;
-                        if doc.parameter_timeline()?.source() != source {
-                            return None;
-                        }
-                        match doc.plan_function(zipzi_core::function::FunctionEdit::SetProperty {
-                            address: disconnect.clone(),
-                            source: None,
-                        }) {
-                            Ok(plan) => Some(plan),
-                            Err(e) => {
-                                o.complete_edit(Err(e), cx);
-                                None
+            let key = KeyframeMark::from(Some(stored))
+                .labeled_button(
+                    SharedString::from(format!("property-key-{}", row.application)),
+                    !writable,
+                    hint.into_owned(),
+                    None,
+                )
+                .on_click(move |_, w, cx| {
+                    w.focus(&focus, cx);
+                    if last {
+                        let Ok(Some(plan)) = owner.update(cx, |o, cx| {
+                            if !o.prepare_property_inputs(document, w, cx)
+                                || o.editor.active_id() != Some(document)
+                            {
+                                return None;
                             }
+                            let doc = o.editor.document()?;
+                            if doc.parameter_timeline()?.source() != source {
+                                return None;
+                            }
+                            match doc.plan_function(
+                                zipzi_core::function::FunctionEdit::SetProperty {
+                                    address: disconnect.clone(),
+                                    source: None,
+                                },
+                            ) {
+                                Ok(plan) => Some(plan),
+                                Err(e) => {
+                                    o.complete_edit(Err(e), cx);
+                                    None
+                                }
+                            }
+                        }) else {
+                            return;
+                        };
+                        let _ = widget.update(cx, |this, cx| {
+                            this.dismiss_add(w, cx);
+                            this.parameter_review = Some(Rc::new(
+                                super::parameter_axis::ParameterReview::Disconnect {
+                                    source,
+                                    row: id.clone(),
+                                    label: label.clone(),
+                                    plan,
+                                },
+                            ));
+                            cx.notify();
+                        });
+                        return;
+                    }
+                    let _ = owner.update(cx, |o, cx| {
+                        if !o.prepare_property_inputs(document, w, cx) {
+                            return;
                         }
-                    }) else {
-                        return;
-                    };
-                    let _ = widget.update(cx, |this, cx| {
-                        this.dismiss_add(w, cx);
-                        this.parameter_review = Some(Rc::new(
-                            super::parameter_axis::ParameterReview::Disconnect {
-                                source,
-                                row: id.clone(),
-                                label: label.clone(),
-                                plan,
-                            },
-                        ));
-                        cx.notify();
+                        if let Some(b) = o.editor.timeline_binding(panel) {
+                            o.editor.set_call_key_selection(b, None);
+                        }
+                        let result =
+                            o.editor
+                                .toggle_parameter_property_key(document, source, id.clone());
+                        o.complete_edit(result, cx);
                     });
-                    return;
-                }
-                let _ = owner.update(cx, |o, cx| {
-                    if !o.prepare_property_inputs(document, w, cx) {
-                        return;
-                    }
-                    if let Some(b) = o.editor.timeline_binding(panel) {
-                        o.editor.set_call_key_selection(b, None);
-                    }
-                    let result =
-                        o.editor
-                            .toggle_parameter_property_key(document, source, id.clone());
-                    o.complete_edit(result, cx);
                 });
-            });
             let id = row.id();
             let focus = self.focus.clone();
             let owner = self.owner.clone();
@@ -154,15 +261,19 @@ impl FunctionEditor {
                         let definition = row.source.clone();
                         let key = current_key.map(|k| k.id.clone());
                         let coordinate = view.cursor;
-                        Some(
+                        Some((
+                            offset,
                             Button::new(SharedString::from(format!(
                                 "property-result-{}",
                                 row.application
                             )))
                             .ghost()
                             .xsmall()
-                            .label(format!("{offset:+.3} → {result:.3}"))
-                            .tooltip(t!("timeline.local_result_scope"))
+                            .label(format!("→ {result:.3}"))
+                            .tooltip(format!(
+                                "{offset:+.3} → {result:.3}\n{}",
+                                t!("timeline.local_result_scope")
+                            ))
                             .disabled(!writable || key.is_none())
                             .on_click(move |_, w, cx| {
                                 let Some(key) = key.clone() else {
@@ -187,13 +298,18 @@ impl FunctionEditor {
                                     cx,
                                 );
                             }),
-                        )
+                        ))
                     })
                 })
             } else {
                 None
             };
-            let switch = matches!(row.property.channel,zipzi_editor_core::TimelineChannelId::Property(StateProperty::Constraint { channel,.. }) if channel.is_discrete());
+            let switch = matches!(
+                row.property.channel,
+                zipzi_editor_core::TimelineChannelId::Property(
+                    StateProperty::Constraint { channel, .. }
+                ) if channel.is_discrete()
+            );
             let toggle = switch.then(|| {
                 let owner = self.owner.clone();
                 let source = row.source.clone();
@@ -232,61 +348,61 @@ impl FunctionEditor {
                         });
                     })
             });
-            let line = grid_row(ROW)
-                .id(SharedString::from(format!(
-                    "property-row-{}",
-                    row.application
-                )))
-                .test_support()
-                .aria_selected(selected)
-                .w_full()
-                .gap_1()
-                .pr_1()
-                .when(selected, |line| line.bg(cx.theme().primary.opacity(0.16)))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .child(name.clone())
-                        .on_mouse_down(MouseButton::Left, move |event, w, cx| {
-                            w.focus(&focus, cx);
-                            let _ = owner.update(cx, |o, cx| {
-                                if let Some(b) = o.editor.timeline_binding(panel) {
-                                    o.editor.set_call_key_selection(b, None);
-                                }
-                                let result = o.editor.select_parameter_row(
-                                    document,
-                                    source,
-                                    id.clone(),
-                                    event.modifiers.shift,
-                                );
-                                o.complete_edit(result, cx);
-                            });
-                        }),
-                )
-                .children(local)
-                .when(!writable, |line| {
-                    line.child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
-                })
-                .children(
-                    (writable && !switch)
-                        .then(|| {
-                            function_curve::tools(
-                                self.owner.clone(),
-                                at,
-                                &row.source,
-                                curve,
-                                1.,
-                                true,
-                                cx,
-                            )
-                        })
-                        .flatten(),
-                )
-                .children(toggle)
-                .child(key);
-            channels.track(name, line, || {
+            let preview = self.parameter_column(
+                format!("property-{}", row.application),
+                name,
+                source,
+                Arc::from([id.clone()]),
+                cx,
+            );
+            let field = if row.property.target.kind == zipzi_editor_core::ObjectKind::Parameter {
+                name.as_str()
+            } else {
+                name.rsplit_once(" · ")
+                    .map_or(name.as_str(), |(_, field)| field)
+            };
+            let mut item = PropertyRow::parameter(&id, field.into(), selected, preview);
+            let (offset, result) = local.unzip();
+            item.detail = offset.map(|value| format!("{value:+.3}"));
+            item.value = result.map(IntoElement::into_any_element);
+            if !writable {
+                item.actions.push(
+                    gpui_kit::component::Icon::new(IconName::Lock)
+                        .xsmall()
+                        .into_any_element(),
+                );
+            } else if !switch {
+                item.actions.extend(function_curve::tools(
+                    self.owner.clone(),
+                    at,
+                    &row.source,
+                    curve,
+                    1.,
+                    true,
+                    cx,
+                ));
+            }
+            if let Some(toggle) = toggle {
+                item.actions.push(toggle.into_any_element());
+            }
+            item.key = Some(key);
+            let line = item.render(self.view.mode, cx, move |event, w, cx| {
+                w.focus(&focus, cx);
+                let _ = owner.update(cx, |o, cx| {
+                    if let Some(b) = o.editor.timeline_binding(panel) {
+                        o.editor.set_call_key_selection(b, None);
+                    }
+                    let result = o.editor.select_parameter_row(
+                        document,
+                        source,
+                        id.clone(),
+                        event.modifiers.shift,
+                    );
+                    o.complete_edit(result, cx);
+                });
+            });
+            (
+                line.into_any_element(),
                 self.curve_track(
                     at,
                     &row.source,
@@ -300,8 +416,8 @@ impl FunctionEditor {
                     None,
                     &self.view,
                     cx,
-                )
-            });
-        }
+                ),
+            )
+        });
     }
 }

@@ -172,7 +172,6 @@ impl FunctionEditor {
             at: view.cursor,
             revision: model.content_id(),
         };
-        self.parameter_property_rows(channels, &model, &address, view, cx);
         self.delta_links(channels, &model, &address);
         self.constraint_rows(channels, &model, &address, cx);
         let axis_id = axis.id.clone();

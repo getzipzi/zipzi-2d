@@ -11,32 +11,19 @@ impl FunctionEditor {
         document: DocumentId,
         row: &GridRow,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Button> {
         if row.members.is_empty() {
             return None;
         }
         let id = (document, row.binding.clone());
         let open = self.expanded_shape.as_ref() == Some(&id);
         Some(
-            div()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    Button::new(SharedString::from(format!("shape-expand-{}", row.binding)))
-                        .ghost()
-                        .xsmall()
-                        .p_0()
-                        .icon(if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .tooltip(t!("timeline.shape_properties"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.expanded_shape = (!open).then(|| id.clone());
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
+            tree::disclosure(format!("shape-expand-{}", row.binding), open)
+                .tooltip(t!("timeline.shape_properties"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.expanded_shape = (!open).then(|| id.clone());
+                    cx.notify();
+                })),
         )
     }
 
@@ -59,7 +46,7 @@ impl FunctionEditor {
         }
         let source = view.source();
         for member in &row.members {
-            channels.row(&format!("{} · {}", row.label, member.label), ROW, || {
+            channels.row(&format!("{} · {}", row.label, member.label), ROW, |_| {
                 let edit = (|| {
                     if !view.has_keyform(n) {
                         return None;
@@ -260,11 +247,12 @@ impl FunctionEditor {
                     .flex()
                     .w_full()
                     .h_full()
-                    .pl_6()
+                    .text_xs()
                     .gap_2()
                     .items_center()
                     .border_b_1()
                     .border_color(cx.theme().border)
+                    .child(clip_preview::column(cx).mr(compact::rem(36.)))
                     .child(member.label.clone())
                     .child(
                         div()

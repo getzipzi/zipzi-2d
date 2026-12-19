@@ -478,9 +478,14 @@ impl FunctionEditor {
                     .unwrap_or(title);
                 channels.track(
                     &caption,
-                    grid_row(ROW)
-                        .w_full()
+                    div()
+                        .flex()
+                        .items_center()
+                        .size_full()
+                        .text_xs()
+                        .pr_1()
                         .gap_1()
+                        .child(clip_preview::column(cx))
                         .child(
                             Icon::default()
                                 .data(include_bytes!("../../../assets/icons/bezier-curve.svg"))

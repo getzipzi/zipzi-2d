@@ -40,7 +40,17 @@ Shift-click property and shape rows, then press **K** to fill missing keys on vi
 
 Create bindings and apply presets in the Function Editor under **Add → Ordinary shape**. The pad shows intersections only when both axes belong to the same grid. On a repeating axis the edit coordinate can differ from the evaluated value at the upper endpoint.
 
-The slider legend and related-object filter work across modes. In Motion, click a model key point to use its exact value at the playhead or drag from it to adjust the value. The row diamond controls motion keys. Model editing tools stay disabled.
+Each diamond on a slider or pad marks one sampled position, even when several properties share it. The current value is a dot between keys and a ring on a key. Selecting an object highlights its keys in blue. Clearing the selection restores the default text color and gray diamonds. A blue parameter name means the parameter controls the selection directly. A link indicates an indirect influence, such as a constraint driving a selected bone. Both can appear together. A direct input can have a blue name without any local samples.
+
+**Only show parameters related to the selection** keeps direct and indirect influences. With the selection cleared, all parameters are visible and the filter stays on. Selecting property rows narrows the highlights to the visible selected rows and their axes. If search hides all of them, highlights follow the object selection again. Click a shared row name to inspect its own samples. Shared tables keep their separate editing controls.
+
+In Motion, click a model key point to use its exact value at the playhead or drag from it to adjust the value. The row diamond controls motion keys. Model editing tools stay disabled.
+
+## Solo and mute on a parameter axis
+
+The Function Editor groups direct property curves and shape rows by object. Use the arrow to fold a group. Search temporarily reveals matching rows. **K** fills only visible selected rows.
+
+Click **S** to preview selected rows on this axis or **M** to leave them out. Group buttons include all children, even when folded or filtered by search. An ordinary shape and its attached columns preview together. Other axes, shared sample tables and source references keep their normal behavior. Use the badge beside search to compare with the full pose, or **×** to clear. Switching axes or leaving the parameter tab clears the preview. These controls leave the project and undo history unchanged.
 
 ## Solo and mute in a motion
 

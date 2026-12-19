@@ -97,19 +97,15 @@ pub(super) struct Channels {
     filter: String,
     scale: f32,
     visible: std::ops::Range<f32>,
-    width: Pixels,
-    share: f32,
-    curve_height: f32,
-    border: Hsla,
-    rail: Hsla,
+    pub(super) curve_height: f32,
+    layout: tree::RowLayout,
 }
 
 impl Channels {
     pub fn new(panel: &FunctionEditor, cx: &App) -> Self {
         let start = panel.view.scroll as f32;
         Self {
-            border: cx.theme().border,
-            rail: cx.theme().foreground.opacity(0.025),
+            layout: tree::RowLayout::new(panel, cx),
             inspector: false,
             context: None,
             add: None,
@@ -120,10 +116,12 @@ impl Channels {
             filter: panel.view.search.trim().to_lowercase(),
             scale: panel.ui_scale,
             visible: (start - panel.body_height).max(0.)..start + panel.body_height.max(300.),
-            width: panel.item_column_width(),
-            share: panel.item_column_max_share(),
             curve_height: if panel.view.mode == TimelineDisplayMode::Curves {
-                if panel.numeric(cx) { 60. } else { 78. }
+                if panel.numeric(cx) {
+                    tree::INLINE_CURVE_HEIGHT
+                } else {
+                    78.
+                }
             } else if panel.numeric(cx) {
                 36.
             } else {
@@ -152,10 +150,15 @@ impl Channels {
     }
 
     pub fn push(&mut self, label: &str, height: f32, element: impl IntoElement) {
-        self.row(label, height, || element);
+        self.row(label, height, |_| element);
     }
 
-    pub fn row<E: IntoElement>(&mut self, label: &str, height: f32, build: impl FnOnce() -> E) {
+    pub fn row<E: IntoElement>(
+        &mut self,
+        label: &str,
+        height: f32,
+        build: impl FnOnce(&Self) -> E,
+    ) {
         let Some(top) = self.reserve(label, height) else {
             return;
         };
@@ -166,7 +169,7 @@ impl Channels {
                 .h(px(height * self.scale))
                 .w_full()
                 .overflow_hidden()
-                .child(build())
+                .child(build(self))
                 .into_any_element(),
         );
     }
@@ -191,7 +194,7 @@ impl Channels {
                 .flex_col()
                 .flex_shrink_0()
                 .border_b_1()
-                .border_color(self.border)
+                .border_color(self.layout.border)
                 .child(
                     div()
                         .flex()
@@ -221,31 +224,20 @@ impl Channels {
         controls: impl IntoElement,
         plot: impl FnOnce() -> AnyElement,
     ) {
-        let width = self.width;
-        let share = self.share;
-        let (border, rail) = (self.border, self.rail);
-        self.row(label, self.curve_height, || {
-            div()
-                .size_full()
-                .border_b_1()
-                .border_color(border)
-                .flex()
-                .items_center()
-                .child(
-                    div()
-                        .h_full()
-                        .bg(rail)
-                        .border_r_1()
-                        .border_color(border)
-                        .w(width)
-                        .max_w(relative(share))
-                        .flex_shrink_0()
-                        .overflow_hidden()
-                        .flex()
-                        .items_center()
-                        .child(controls),
-                )
-                .child(plot())
+        self.track_with(label, self.curve_height, |_| {
+            (controls.into_any_element(), plot())
+        });
+    }
+
+    pub(super) fn track_with(
+        &mut self,
+        label: &str,
+        height: f32,
+        build: impl FnOnce(&Self) -> (AnyElement, AnyElement),
+    ) {
+        self.row(label, height, |channels| {
+            let (controls, plot) = build(channels);
+            channels.layout.frame(controls, Some(plot))
         });
     }
 }
