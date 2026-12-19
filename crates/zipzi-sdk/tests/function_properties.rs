@@ -1886,7 +1886,10 @@ fn setup_and_motion_previews_reuse_only_the_unchanged_solver_inputs() {
     motion.name.push_str("-preview");
     b.replace_motion(motion).unwrap();
     let renamed = b.preview().unwrap();
-    assert!(std::ptr::eq(before, renamed.prepared_rig().unwrap().unwrap()));
+    assert!(std::ptr::eq(
+        before,
+        renamed.prepared_rig().unwrap().unwrap()
+    ));
     assert_eq!(base.evaluation_layout_id(), renamed.evaluation_layout_id());
 }
 
