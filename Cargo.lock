@@ -10725,6 +10725,7 @@ version = "0.9.0-alpha.1"
 dependencies = [
  "anyhow",
  "async-channel",
+ "block2 0.6.2",
  "ed25519-dalek",
  "embed-resource",
  "gpui-fast-apple",
@@ -10734,6 +10735,8 @@ dependencies = [
  "libc",
  "metal",
  "objc2 0.6.4",
+ "objc2-core-foundation",
+ "raw-window-handle",
  "rust-i18n",
  "serde",
  "serde_json",

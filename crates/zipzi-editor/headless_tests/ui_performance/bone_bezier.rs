@@ -20,22 +20,16 @@ fn present_requested_frame(
 ) {
     cx.run_until_parked();
     h.view.update(cx, |view, cx| {
-        let (request, trace_id) = view
+        let result = view
             .presentation
             .animation_worker
             .as_ref()
             .unwrap()
-            .take_pending()
+            .evaluate_pending(evaluator)
             .expect("the input must enqueue an animation evaluation");
-        assert_eq!(request.identity.candidate, candidate);
-        view.receive_animation_result(
-            crate::animation::ResultFrame {
-                trace_id,
-                identity: request.identity,
-                result: evaluator.evaluate(&request, |_, _| true),
-            },
-            cx,
-        );
+        let identity = result.identity;
+        assert_eq!(identity.candidate, candidate);
+        view.receive_animation_result(result, cx);
         let frame = view
             .presentation
             .requests
@@ -43,7 +37,7 @@ fn present_requested_frame(
             .unwrap()
             .take_pending()
             .expect("the evaluated input must enqueue a viewport frame");
-        assert_eq!(frame.animation.as_ref().unwrap().identity, request.identity);
+        assert_eq!(frame.animation.as_ref().unwrap().identity, identity);
         view.receive_viewport_frame(
             crate::preview::Frame {
                 binding: Some(frame.binding),

@@ -207,8 +207,18 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     );
 
     editor.execute_timeline(document, write(30.))?;
+    let first_projection = editor.timeline_projection().unwrap();
     editor.seek_timeline(document, 20. / 30.)?;
-    editor.execute_timeline(document, write(50.))?;
+    editor.execute_timeline(document, TimelineCommand::WriteSelection(vec![write(50.)]))?;
+    let refreshed = editor.timeline_projection().unwrap();
+    let group = &first_projection.rows[0].id;
+    assert!(std::sync::Arc::ptr_eq(
+        first_projection.preview_items(group).unwrap(),
+        refreshed.preview_items(group).unwrap()
+    ));
+    let full = TimelineProjection::new(editor.document().unwrap(), &id(4))?;
+    let view = editor.timeline_view().unwrap();
+    assert_eq!(refreshed.visible_rows(view), full.visible_rows(view));
     let state = editor.document().unwrap().skeletal_document();
     let timeline = SkeletalClip::bind_motion(&state, &id(4))?;
     let authored = SkeletalClip::bind_motion(&state, &id(5))?;

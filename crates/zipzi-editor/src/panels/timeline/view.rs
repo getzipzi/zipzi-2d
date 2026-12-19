@@ -3,6 +3,13 @@ use super::*;
 use gpui_kit::base::StyledExt as _;
 use zipzi_core::function::PropertyKey as StateProperty;
 
+fn fast_motion_key() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        cfg!(target_os = "macos") && std::env::var("ZIPZI_FAST_KEY").as_deref() == Ok("1")
+    })
+}
+
 impl FunctionEditor {
     // Header controls are siblings of the content now. Both regions must use
     // the same edit guards, commit-on-click behavior and keyboard actions.
@@ -78,8 +85,30 @@ impl FunctionEditor {
                             let Some(doc) = o.editor.active_id() else {
                                 return;
                             };
+                            let input = gpui_kit::frame_trace::current_input();
+                            gpui_kit::frame_trace::emit(input, "key_selection_begin", &[]);
                             let result = o.editor.key_function_selection(doc);
-                            o.complete_edit(result, cx);
+                            gpui_kit::frame_trace::emit(input, "key_selection_end", &[]);
+                            if fast_motion_key()
+                                && result.is_ok()
+                                && !event.is_held
+                                && !event.prefer_character_input
+                                && o.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
+                                && o.editor.timeline_edit().is_none()
+                                && o.editor.animation().is_some_and(|a| {
+                                    !a.playing
+                                        && a.error.is_none()
+                                        && a.preview_mode
+                                            == zipzi_editor_core::AnimationPreviewMode::Editing
+                                })
+                            {
+                                o.clear_edit_error(cx);
+                                o.redraw_after_edit(input, true, cx);
+                                window.pair_shortcut_release(&this.focus, "k");
+                                gpui_kit::frame_trace::emit(input, "key_commit_queued", &[]);
+                            } else {
+                                o.complete_edit(result, cx);
+                            }
                         });
                         cx.stop_propagation();
                     }
@@ -283,6 +312,12 @@ impl FunctionEditor {
 
 impl Render for FunctionEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        static DEFER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if fast_motion_key()
+            || *DEFER.get_or_init(|| std::env::var("ZIPZI_DEFER_KEY_STYLING").as_deref() == Ok("1"))
+        {
+            window.defer_shortcut_styling(&self.focus, "k");
+        }
         #[cfg(any(test, feature = "test-support"))]
         {
             self.renders += 1;

@@ -102,6 +102,8 @@ mod context_menu;
 mod cursor_preview;
 mod input;
 mod isolation;
+#[cfg(target_os = "macos")]
+pub(crate) mod latency;
 mod painting;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use painting::CanvasOverlay;

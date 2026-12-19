@@ -819,3 +819,51 @@ fn paused_pose_outline_tracks_camera_and_exits_without_motion_edits() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn motion_mesh_keys_match_cold_geometry_across_publication_and_undo() -> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    let mesh = editor.workspace_selection()[0].id.clone();
+    let vertex = editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .mesh(&mesh)
+        .unwrap()
+        .vertex_ids[0];
+    let mut previous = None;
+    for (time, offset) in [(0.5, Some(5.)), (0.7, Some(25.)), (0.7, None)] {
+        if let Some(offset) = offset {
+            editor.seek_timeline(b.document, time)?;
+            editor.execute_timeline(
+                b.document,
+                TimelineCommand::WriteSelection(vec![TimelineCommand::WriteMeshDeform {
+                    mesh: mesh.clone(),
+                    vertex,
+                    influence: None,
+                    selected_key: None,
+                    x: Some(offset),
+                    y: None,
+                }]),
+            )?;
+        } else {
+            editor.execute(EditorCommand::Undo)?;
+        }
+        let request = editor.animation_request().unwrap();
+        let cached = eval.evaluate(&request, |_, _| true)?.geometry.unwrap();
+        let cold = AnimationEvaluator::default()
+            .evaluate(&request, |_, _| true)?
+            .geometry
+            .unwrap();
+        let vertices = cached.mesh_vertices(&mesh).unwrap();
+        assert_eq!(vertices, cold.mesh_vertices(&mesh).unwrap());
+        let position = vertices.iter().find(|(id, _)| *id == vertex).unwrap().1;
+        assert_ne!(previous, Some(position));
+        previous = Some(position);
+        let projection = editor.timeline_projection().unwrap();
+        let full = TimelineProjection::new(editor.document().unwrap(), &projection.clip_id)?;
+        let view = editor.timeline_view().unwrap();
+        assert_eq!(projection.visible_rows(view), full.visible_rows(view));
+    }
+    Ok(())
+}

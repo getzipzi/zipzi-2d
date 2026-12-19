@@ -56,6 +56,56 @@ fn scalar_curve_range(curve: &ScalarCurve, neutral: f32) -> (f32, f32) {
 }
 
 impl TimelineProjection {
+    // A key insertion can change adjacency locks, handles and the curve range.
+    // Regenerate these from the same builder as a fresh projection.
+    pub(super) fn replace_bone_keys(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        track: &ScalarTrack,
+    ) -> Option<()> {
+        let Channel::Bone(kind) = track.channel else {
+            return None;
+        };
+        let index = self.channel_index(&self.tracks.get(&track.id)?.channel)?;
+        let mut channel = self.channels[index].clone();
+        channel.curve_range = Some(scalar_curve_range(&track.curve, kind.neutral()));
+        self.project_skeletal_keys(
+            model,
+            &channel,
+            &track.id,
+            true,
+            Some(track.curve.clone()),
+            track.keys().map(|(id, p)| (id, p.time, p.value)),
+        );
+        Arc::make_mut(&mut self.channels).update(index, |slot| *slot = channel);
+        Some(())
+    }
+
+    pub(super) fn replace_mesh_keys(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        track: &SkeletalKeyTrack<DeformKey>,
+    ) -> Option<()> {
+        let channel = self.channel(&self.tracks.get(&track.id)?.channel)?.clone();
+        if track.keys.is_empty()
+            || !matches!(
+                channel.id,
+                TimelineChannelId::Property(StateProperty::MeshGeometry { .. })
+            )
+        {
+            return None;
+        }
+        self.project_skeletal_keys(
+            model,
+            &channel,
+            &track.id,
+            true,
+            None,
+            track.keys.iter().map(|key| (key.id.as_str(), key.time, 0.)),
+        );
+        Some(())
+    }
+
     pub(super) fn update_skeletal_values(
         &mut self,
         previous: &MotionClip,
@@ -548,6 +598,26 @@ impl TimelineProjection {
         bone_curve: Option<ScalarCurve>,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
+        self.project_skeletal_keys(
+            model,
+            &channel,
+            id,
+            protect_adjacent_intervals,
+            bone_curve,
+            points,
+        );
+        self.push_channel(channel);
+    }
+
+    fn project_skeletal_keys<'a>(
+        &mut self,
+        model: &zipzi_core::state::DocumentState,
+        channel: &TimelineChannel,
+        id: &str,
+        protect_adjacent_intervals: bool,
+        bone_curve: Option<ScalarCurve>,
+        points: impl Iterator<Item = (&'a str, f32, f32)>,
+    ) {
         let track_unlocked = self.editable
             && ![self.clip_id.as_str(), id]
                 .into_iter()
@@ -614,7 +684,6 @@ impl TimelineProjection {
         let channel_id = channel.id.clone();
         let editable =
             channel.editable || (track_unlocked && matches!(data, TimelineTrackData::Sequence));
-        self.push_channel(channel);
         self.tracks.insert(
             id.into(),
             Arc::new(TimelineTrack {

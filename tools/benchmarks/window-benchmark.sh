@@ -62,3 +62,12 @@ elif [[ "${ZIPZI_BENCH_ANIMATION:-0}" == 1 ]]; then
 else
     python3 "$repo_root/tools/benchmarks/frame-trace-report.py" "$output/trace.jsonl" --output "$output"
 fi
+if [[ "${ZIPZI_LAYER_PROBE:-0}" == 1 ]]; then
+    if [[ -n "${ZIPZI_BENCH_FUNCTION:-}" && -z "${ZIPZI_LAYER_CONTROL:-}" ]]; then
+        python3 "$repo_root/tools/benchmarks/function-trace-report.py" --layer "$output"
+    else
+        python3 "$repo_root/tools/benchmarks/viewport-layer-report.py" "$output"
+    fi
+elif [[ "${ZIPZI_DRAG_LAYER:-0}" == 1 && "${ZIPZI_BENCH_FUNCTION:-}" =~ ^(mesh|multi|rotate|translate|scale)$ ]]; then
+    python3 "$repo_root/tools/benchmarks/function-trace-report.py" --drag-layer "$output"
+fi

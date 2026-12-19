@@ -80,7 +80,7 @@ impl Editor {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TimelineCommand {
     /// Absolute field values and vertex positions evaluated against one gesture baseline.
     WriteSelection(Vec<TimelineCommand>),
@@ -326,7 +326,7 @@ pub struct TimelineEdit {
     original_candidate: zipzi_core::document::MotionClip,
     original_projection: Arc<TimelineProjection>,
     source: Arc<AnimationSource>,
-    first_command: Option<TimelineCommand>,
+    last_command: Option<TimelineCommand>,
     function_key: Option<MappingTarget>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
     // A gesture always writes against the original clip, even after a preview.
@@ -341,6 +341,25 @@ struct TimelineChanges {
 }
 
 impl TimelineEdit {
+    fn stage(&mut self, clip_id: &str, command: &TimelineCommand, snap: bool) -> Result<()> {
+        let TimelineChanges {
+            replacement,
+            curves,
+            motion,
+        } = self.prepare(command, snap)?;
+        self.draft.preview_from_baseline(|commands| {
+            if let Some(clip) = replacement {
+                commands.replace_motion(clip)?;
+            }
+            if let Some(motion) = motion {
+                commands.edit_motion(motion)?;
+            }
+            commands.edit_motion_curves(clip_id, curves)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     fn prepare(&mut self, command: &TimelineCommand, snap: bool) -> Result<TimelineChanges> {
         if let TimelineCommand::WriteSelection(writes) = command {
             ensure!(!writes.is_empty(), "Select at least one field or vertex");
@@ -1186,6 +1205,17 @@ impl TimelineEdit {
     }
 }
 
+impl TimelineProjection {
+    fn keys_added_since(&self, before: &Self) -> Vec<TimelineKeyRef> {
+        self.tracks
+            .values()
+            .flat_map(|track| &track.keys)
+            .filter(|key| before.key(&key.reference).is_none())
+            .map(|key| key.reference.clone())
+            .collect()
+    }
+}
+
 impl DocumentSession {
     pub(crate) fn cancel_timeline_edit(&mut self) {
         if let Some(edit) = self.animation.timeline.edit.take() {
@@ -1206,6 +1236,10 @@ impl DocumentSession {
         }
     }
     pub(crate) fn finish_timeline_edit(&mut self) -> Result<()> {
+        self.publish_timeline_edit(false)
+    }
+
+    fn publish_timeline_edit(&mut self, staged_selection: bool) -> Result<()> {
         if let Some(mut edit) = self.animation.timeline.edit.take() {
             let previous_frame = self.document.committed_model().frame_input_id();
             let result = self.document.commit_timeline_draft(&mut edit.draft);
@@ -1236,11 +1270,12 @@ impl DocumentSession {
                     }
                     Ok(receipt)
                         if current
-                            && edit.identity.revision != 0
+                            && (staged_selection || edit.identity.revision != 0)
                             && receipt.version.generation == edit.base_version.generation
                             && receipt.version.revision == edit.base_version.revision + 1
                             && receipt.content == published.content_id()
-                            && published.motion(clip_id) == Some(&edit.candidate)
+                            && (staged_selection
+                                || published.motion(clip_id) == Some(&edit.candidate))
                             && !receipt.writes.setup_changed()
                             && receipt.writes.changed_orders().next().is_none()
                             && receipt.writes.changed_content_roots().next().is_none()
@@ -1252,7 +1287,23 @@ impl DocumentSession {
                                     && write.id == *clip_id
                             }) =>
                     {
-                        state.record_published_input(&published);
+                        if !staged_selection {
+                            state.record_published_input(&published);
+                        } else if let Some(projection) =
+                            published.motion(clip_id).and_then(|next| {
+                                edit.original_projection.with_key_changes(
+                                    &published,
+                                    &edit.original_candidate,
+                                    next,
+                                )
+                            })
+                        {
+                            state.projection = Arc::new(projection);
+                            state.record_published_input(&published);
+                            state.refresh_visible();
+                        } else {
+                            state.timeline_input_id = None;
+                        }
                     }
                     _ => state.timeline_input_id = None,
                 }
@@ -1260,6 +1311,23 @@ impl DocumentSession {
             self.reconcile_animation();
             result?;
             if let Some(state) = self.animation.timeline.current_mut() {
+                // The single-command path never exposed a candidate. Resolve
+                // key identities and selection only from the published clip.
+                if staged_selection
+                    && state.projection.clip_id == edit.original_candidate.id
+                    && self
+                        .animation
+                        .playback
+                        .selection
+                        .inspected
+                        .as_ref()
+                        .is_none_or(|r| matches!(r.kind, crate::ObjectKind::Motion))
+                {
+                    let added = state.projection.keys_added_since(&edit.original_projection);
+                    if !added.is_empty() {
+                        state.reveal(&added);
+                    }
+                }
                 state.follow_first_key(&edit.original_projection);
             }
         }
@@ -1616,7 +1684,7 @@ impl Editor {
             source,
             candidate,
             local_time: f64::from(session.animation.playback.edit_time),
-            first_command: None,
+            last_command: None,
             function_key: None,
             channel_ids: Default::default(),
             mesh_poses: Default::default(),
@@ -1767,7 +1835,7 @@ impl Editor {
         ensure!(
             edit.identity.edit == gesture.edit
                 && edit.base_version == session.document.session.version()
-                && edit.first_command.is_none()
+                && edit.last_command.is_none()
                 && edit
                     .function_key
                     .as_ref()
@@ -1836,27 +1904,26 @@ impl Editor {
         ensure!(
             edit.function_key.is_none()
                 && edit
-                    .first_command
+                    .last_command
                     .as_ref()
                     .is_none_or(|first| first.same_target(&command)),
             "Gesture target changed"
         );
+        // A pointer-up normally repeats the last absolute pose. The draft
+        // already contains that exact command, including all vertex writes.
+        // Keep the generation checks above, and never elide relative edits.
+        if matches!(
+            &command,
+            TimelineCommand::WriteValue { .. }
+                | TimelineCommand::WriteBoneTranslation { .. }
+                | TimelineCommand::WriteMeshDeform { .. }
+                | TimelineCommand::WriteSelection(_)
+        ) && edit.last_command.as_ref() == Some(&command)
+        {
+            return Ok(edit.identity);
+        }
         let clip_id = edit.original_candidate.id.clone();
-        let TimelineChanges {
-            replacement,
-            curves,
-            motion,
-        } = edit.prepare(&command, snap)?;
-        edit.draft.preview_from_baseline(|commands| {
-            if let Some(clip) = replacement {
-                commands.replace_motion(clip)?;
-            }
-            if let Some(motion) = motion {
-                commands.edit_motion(motion)?;
-            }
-            commands.edit_motion_curves(&clip_id, curves)?;
-            Ok(())
-        })?;
+        edit.stage(&clip_id, &command, snap)?;
         let snapshot = edit.draft.read_snapshot()?;
         let candidate = snapshot
             .snapshot
@@ -1864,9 +1931,8 @@ impl Editor {
             .motion(&clip_id)
             .expect("Timeline clip")
             .clone();
-        if edit.first_command.is_none() {
-            edit.first_command = Some(command.clone());
-        }
+        edit.last_command = Some(command);
+        let command = edit.last_command.as_ref().unwrap();
         if candidate != edit.candidate {
             let fixed_key_layout = match command {
                 TimelineCommand::WriteValue { .. }
@@ -1876,21 +1942,36 @@ impl Editor {
                 | TimelineCommand::Handle { .. }
                 | TimelineCommand::AlignedHandle { .. }
                 | TimelineCommand::SetKey { .. } => true,
-                TimelineCommand::MoveKeys { time_delta, .. } => time_delta == 0.,
+                TimelineCommand::MoveKeys { time_delta, .. } => *time_delta == 0.,
                 _ => false,
             };
             let incremental = fixed_key_layout
                 .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
-                .flatten();
+                .flatten()
+                .or_else(|| match command {
+                    TimelineCommand::WriteValue { .. }
+                    | TimelineCommand::WriteSelection(_)
+                    | TimelineCommand::WriteBoneTranslation { .. }
+                    | TimelineCommand::WriteMeshDeform { .. }
+                    | TimelineCommand::InsertKey { .. } => previous_projection.with_key_changes(
+                        snapshot.snapshot.document(),
+                        &edit.candidate,
+                        &candidate,
+                    ),
+                    _ => None,
+                });
             let projection = Arc::new(match incremental {
                 Some(projection) => projection,
                 None => {
-                    let view = session.document.view_of_motion_edit(
-                        &edit.source.snapshot,
-                        &snapshot,
-                        &clip_id,
-                    );
-                    TimelineProjection::from_clip(&view, &candidate)
+                    // A timeline command can change tracks and keys, never the
+                    // names of the rig objects they target. Use the exact base
+                    // for labels and the candidate for all motion data.
+                    let names = session.document.committed_view().object_index();
+                    TimelineProjection::from_motion(
+                        snapshot.snapshot.document(),
+                        &candidate,
+                        &names,
+                    )
                 }
             });
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
@@ -1911,13 +1992,7 @@ impl Editor {
             let added: Vec<_> = if same_rows || !may_insert {
                 vec![]
             } else {
-                projection
-                    .tracks
-                    .values()
-                    .flat_map(|track| &track.keys)
-                    .filter(|key| edit.original_projection.key(&key.reference).is_none())
-                    .map(|key| key.reference.clone())
-                    .collect()
+                projection.keys_added_since(&edit.original_projection)
             };
             edit.candidate = candidate;
             edit.identity.revision += 1;
@@ -1971,6 +2046,20 @@ impl Editor {
         command: TimelineCommand,
     ) -> Result<()> {
         let gesture = self.begin_timeline_edit(document, "Edit motion")?;
+        if matches!(command, TimelineCommand::WriteSelection(_)) {
+            // K is synchronous. Keep multi-row validation and the same hosted
+            // draft, but do not project or schedule an intermediate pose.
+            let session = self.active_session_mut().unwrap();
+            let edit = session.animation.timeline.edit.as_mut().unwrap();
+            let clip_id = edit.original_candidate.id.clone();
+            let result = edit
+                .stage(&clip_id, &command, false)
+                .and_then(|_| session.publish_timeline_edit(true));
+            if result.is_err() {
+                session.cancel_timeline_edit();
+            }
+            return result;
+        }
         if let Err(error) = self.update_timeline_edit(document, gesture, command) {
             self.cancel_timeline_edit();
             return Err(error);

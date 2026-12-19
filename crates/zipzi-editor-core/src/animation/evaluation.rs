@@ -171,13 +171,22 @@ pub struct AnimationEvaluator {
     motion: Option<MotionSelection>,
     source: Option<Arc<AnimationSource>>,
     editing: Option<zipzi_animation::MotionEditingPreview>,
-    mesh_geometry: Option<Arc<crate::CanvasScene>>,
+    mesh_geometry: Option<MeshCache>,
     completed: Option<(AnimationRequest, AnimationEvaluated)>,
     physics: crate::PhysicsPreviewSettings,
     expressions: Vec<ExpressionTrigger>,
     motion_fades: bool,
     eye_blink_seed: Option<u32>,
 }
+// Pose evaluation and the static picking topology have different lifetimes.
+// Keep exactly one previous scene, tagged at capture (not at the last seek,
+// which might not have requested meshes).
+struct MeshCache {
+    document: DocumentId,
+    topology: zipzi_core::state::ContentId,
+    scene: Arc<crate::CanvasScene>,
+}
+
 impl AnimationEvaluator {
     /// Detached SDK cache accounting for profiling; preview state is unchanged.
     pub fn seek_cache_stats(&self) -> Option<zipzi_animation::SeekCacheStats> {
@@ -195,14 +204,27 @@ impl AnimationEvaluator {
         let constraint_values = std::mem::take(&mut pose.constraint_values);
         let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
         let meshes = request.capture_meshes.then(|| {
+            let document = request.identity.document;
+            let topology = model.canvas_topology_id();
+            // Motion revisions can share triangle/edge tables. CanvasScene
+            // still compares each drawable's positions and builds a new
+            // skeleton, visibility set and control geometry for this pose.
+            let previous = self
+                .mesh_geometry
+                .as_ref()
+                .filter(|cached| cached.document == document && cached.topology == topology);
             let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
                 model,
                 &request.object_states,
                 scene.clone(),
                 skeleton.clone(),
-                self.mesh_geometry.as_deref(),
+                previous.map(|cached| cached.scene.as_ref()),
             ));
-            self.mesh_geometry = Some(meshes.clone());
+            self.mesh_geometry = Some(MeshCache {
+                document,
+                topology,
+                scene: meshes.clone(),
+            });
             meshes
         });
         Arc::new(AnimationCanvasGeometry {
@@ -271,7 +293,6 @@ impl AnimationEvaluator {
                             .is_some_and(|source| source.same_document(&request.source))
                 })
             {
-                self.mesh_geometry = None;
                 self.editing = Some({
                     #[cfg(feature = "bench-instrumentation")]
                     let _benchmark_preview =

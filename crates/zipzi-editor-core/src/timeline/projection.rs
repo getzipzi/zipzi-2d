@@ -53,7 +53,7 @@ impl TimelineChannel {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineKey {
     pub reference: TimelineKeyRef,
     pub time: f64,
@@ -168,12 +168,12 @@ impl TimelineTrack {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineSummary {
     pub time: f64,
     pub keys: Vec<TimelineKeyRef>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineRow {
     pub id: TimelineRowId,
     pub name: String,
@@ -418,9 +418,16 @@ impl TimelineProjection {
         Ok(Self::from_clip(&view, clip))
     }
     pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClip) -> Self {
+        Self::from_motion(view.model(), clip, &view.object_index())
+    }
+
+    pub(super) fn from_motion(
+        model: &zipzi_core::state::DocumentState,
+        clip: &MotionClip,
+        names: &crate::ObjectIndex,
+    ) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_full_projection");
-        let model = view.model();
         let source = model
             .motion_source(&clip.id)
             .expect("projected motion has a source");
@@ -658,7 +665,7 @@ impl TimelineProjection {
         }
         result.append_mesh_deforms(model, clip, &properties, &mesh_deforms);
         result.bind_call_fields(model);
-        result.build_authored_rows(&view.object_index(), &selectable);
+        result.build_authored_rows(names, &selectable);
         if !result.events.is_empty() {
             Arc::make_mut(&mut result.rows).push(TimelineRow::group(
                 TimelineRowId::Events,
@@ -673,18 +680,8 @@ impl TimelineProjection {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, row)| {
-                    matches!(row.id, TimelineRowId::Object(_)).then(|| {
-                        (
-                            i,
-                            [TimelineDisplayMode::Overview, TimelineDisplayMode::Curves].map(
-                                |mode| {
-                                    result.summarize_row(i, |_, child| {
-                                        child.channel.as_ref().is_some_and(|id| id.visible_in(mode))
-                                    })
-                                },
-                            ),
-                        )
-                    })
+                    matches!(row.id, TimelineRowId::Object(_))
+                        .then(|| (i, result.object_summary(i)))
                 })
                 .collect(),
         );
@@ -1030,6 +1027,40 @@ impl TimelineProjection {
             }
         }
     }
+    fn object_summary(&self, i: usize) -> [Arc<[TimelineSummary]>; 2] {
+        [TimelineDisplayMode::Overview, TimelineDisplayMode::Curves].map(|mode| {
+            self.summarize_row(i, |_, child| {
+                child.channel.as_ref().is_some_and(|id| id.visible_in(mode))
+            })
+        })
+    }
+
+    fn refresh_key_rows(&mut self, before: &Self) {
+        // An object group may have several changed child tracks. Refresh its
+        // summary once, after all row key references are up to date.
+        let mut groups = Vec::new();
+        let mut group = None;
+        for (i, row) in before.rows.iter().enumerate() {
+            if row.depth == 0 {
+                group = self.object_summaries.contains_key(&i).then_some(i);
+            }
+            let Some(track) = &row.track_id else { continue };
+            let current = &self.tracks[track];
+            if Arc::ptr_eq(current, &before.tracks[track]) {
+                continue;
+            }
+            Arc::make_mut(&mut self.rows)[i].keys =
+                current.keys.iter().map(|k| k.reference.clone()).collect();
+            if let Some(i) = group.take() {
+                groups.push(i);
+            }
+        }
+        for i in groups {
+            let summary = self.object_summary(i);
+            Arc::make_mut(&mut self.object_summaries).insert(i, summary);
+        }
+    }
+
     fn summarize_row(
         &self,
         index: usize,
@@ -1061,23 +1092,19 @@ impl TimelineProjection {
 
     pub fn visible_rows(&self, view: &TimelineViewState) -> Vec<TimelineRow> {
         let search = view.search.trim().to_lowercase();
-        let matches: HashSet<_> = self
-            .channels
-            .iter()
-            .filter(|channel| channel.id.visible_in(view.mode))
-            .filter(|channel| {
-                search.is_empty()
-                    || channel.name.to_lowercase().contains(&search)
-                    || channel.runtime_id.to_lowercase().contains(&search)
-            })
-            .map(|channel| &channel.id)
-            .collect();
         let mut included: Vec<_> = self
             .rows
             .iter()
             .map(|row| {
                 row.id == TimelineRowId::Events
-                    || row.channel.as_ref().is_some_and(|id| matches.contains(id))
+                    || row.channel.as_ref().is_some_and(|id| {
+                        id.visible_in(view.mode)
+                            && (search.is_empty()
+                                || self.channel(id).is_some_and(|channel| {
+                                    channel.name.to_lowercase().contains(&search)
+                                        || channel.runtime_id.to_lowercase().contains(&search)
+                                }))
+                    })
             })
             .collect();
         let mut parents: Vec<usize> = Vec::new();

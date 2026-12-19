@@ -63,7 +63,7 @@ impl AnimationPreviewEffects {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct AnimationSelection {
     pub inspected_field: Option<crate::TimelineChannelId>,
     pub(crate) inspected: Option<crate::ObjectRef>,

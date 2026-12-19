@@ -12,6 +12,26 @@ pub struct DisabledExpressionEntry {
     pub reason: ExpressionDisabledReason,
 }
 
+impl DisabledExpressionEntry {
+    /// Only the target determines availability. Listing expression resources
+    /// does not need a compiled function or a native-to-runtime index.
+    pub fn from_entry(entry: &ExpressionEntry) -> Option<Self> {
+        let reason = match &entry.target {
+            ExpressionTarget::Unspecified => ExpressionDisabledReason::NeedsConfiguration,
+            ExpressionTarget::Unresolved { runtime_id } => {
+                ExpressionDisabledReason::UnresolvedParameter {
+                    runtime_id: runtime_id.clone(),
+                }
+            }
+            ExpressionTarget::Resolved { .. } => return None,
+        };
+        Some(Self {
+            entry_id: entry.id.clone(),
+            reason,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ExpressionProjection {
     pub entries: Vec<ExpressionEntry>,
@@ -39,26 +59,14 @@ impl Model<'_> {
             disabled: vec![],
         };
         for entry in entries {
-            let reason = match &entry.target {
-                ExpressionTarget::Unspecified => Some(ExpressionDisabledReason::NeedsConfiguration),
-                ExpressionTarget::Unresolved { runtime_id } => {
-                    Some(ExpressionDisabledReason::UnresolvedParameter {
-                        runtime_id: runtime_id.clone(),
-                    })
-                }
-                ExpressionTarget::Resolved { parameter_id } => {
-                    if self.get_parameter(parameter_id).is_none() {
-                        return Err(Status::error("MISSING_PARAMETER", &entry.id));
-                    }
-                    None
-                }
-            };
-            if let Some(reason) = reason {
+            if matches!(&entry.target, ExpressionTarget::Resolved { parameter_id }
+                if self.get_parameter(parameter_id).is_none())
+            {
+                return Err(Status::error("MISSING_PARAMETER", &entry.id));
+            }
+            if let Some(disabled) = DisabledExpressionEntry::from_entry(&entry) {
                 result.native_to_runtime.insert(entry.id.clone(), None);
-                result.disabled.push(DisabledExpressionEntry {
-                    entry_id: entry.id.clone(),
-                    reason,
-                });
+                result.disabled.push(disabled);
             } else {
                 result
                     .native_to_runtime

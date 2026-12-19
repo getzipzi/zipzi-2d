@@ -327,6 +327,14 @@ impl EditorView {
     }
 
     fn redraw_for_input(&mut self, input: u64, cx: &mut Context<Self>) {
+        self.redraw_after_edit(input, false, cx);
+    }
+
+    fn redraw_after_edit(&mut self, input: u64, motion_commit: bool, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(layer) = &self.presentation.layer_probe {
+            layer.check_capture(self);
+        }
         if self.authoring.constraint_audition.is_some() && self.audition_active().is_none() {
             self.authoring.constraint_audition = None;
         }
@@ -337,9 +345,24 @@ impl EditorView {
                 App::notify(cx, dock.bone_tree.entity_id());
             }
         }
-        self.sync_runtime_editor_context();
+        let first = motion_commit && Self::first_compose_enabled();
+        if !first {
+            self.sync_runtime_editor_context();
+        }
         self.sync_viewports();
-        self.request_preview_for_input(input);
+        self.request_edit_preview(input, motion_commit);
+        if first {
+            // Start evaluation before exporting editor context and rebuilding
+            // menus. A retained viewport must participate in the first frame
+            // to latch a result completed during layout.
+            self.sync_runtime_editor_context();
+            self.menus.after_commit = self.presentation.pending_commit;
+            if self.menus.after_commit.is_some() {
+                self.notify_canvas(cx);
+            }
+        } else {
+            self.menus.after_commit = None;
+        }
         self.sync_animation_clock(cx);
         self.sync_viewport_notice(cx);
         workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
@@ -360,10 +383,10 @@ impl EditorView {
     }
 
     fn request_animation_candidate(&mut self, input: u64) {
-        if let Some(worker) = &mut self.presentation.animation_worker
+        if self.presentation.animation_worker.is_some()
             && let Some(request) = self.editor.animation_request()
         {
-            worker.send_for_input(request, input);
+            self.queue_animation(request, input, false);
         }
     }
 

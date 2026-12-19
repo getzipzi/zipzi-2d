@@ -278,6 +278,16 @@ impl ViewportSurface {
                     ..
                 }
             ) && mesh_token.is_some();
+            // A successful vertex commit may reuse the last movement's
+            // preview. In that case Up reports no additional model change.
+            #[cfg(target_os = "macos")]
+            let committing_mesh = matches!(input, CanvasInput::Up { .. })
+                && mesh_token.is_some()
+                && owner.presentation.layer_probe.is_some()
+                && owner
+                    .editor
+                    .document()
+                    .is_some_and(|d| d.has_pending_edit());
             let release_demand =
                 self.modeling_input_barrier(owner, input, preview_move, modifiers, cx);
             let trace_candidate = mesh_token.is_some() && !matches!(input, CanvasInput::Leave);
@@ -337,6 +347,20 @@ impl ViewportSurface {
                 Ok(update) => {
                     owner.sync_viewport_notice(cx);
                     let previous = self.interaction;
+                    #[cfg(target_os = "macos")]
+                    if matches!(input, CanvasInput::Up { .. })
+                        && (update.model_changed || committing_mesh)
+                        && let Some(layer) = &owner.presentation.layer_probe
+                    {
+                        layer.finish_drag(previous, window, cx);
+                        if committing_mesh
+                            && !update.model_changed
+                            && release_demand.is_none()
+                            && layer.watch_current_mesh(owner, binding)
+                        {
+                            App::notify(cx, surface_id);
+                        }
+                    }
                     self.interaction = update.capture;
                     let newly_selected = before_selection.and_then(|before| {
                         let selected = owner.editor.document()?.context().selection.as_ref()?;

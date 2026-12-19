@@ -539,3 +539,101 @@ fn shrinking_motion_reconciles_the_edit_head_with_the_preview_clock() -> anyhow:
     assert_eq!(clip.tracks.last().unwrap().initial.time, 1.6);
     Ok(())
 }
+
+#[test]
+fn selection_publication_rejects_partial_writes_and_undoes_as_one() -> anyhow::Result<()> {
+    let (mut e, _temp) = fixture(false, false)?;
+    let doc = e.active_id().unwrap();
+    e.seek_timeline(doc, 0.37)?;
+    let before = e.document().unwrap().view().model().content_id();
+    let initial = e.timeline_projection().unwrap();
+    let invalid = TimelineCommand::WriteSelection(vec![write(3, None, 0.7), write(999, None, 0.4)]);
+    assert!(e.execute_timeline(doc, invalid).is_err());
+    assert!(e.timeline_edit().is_none());
+    assert_eq!(e.document().unwrap().view().model().content_id(), before);
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    assert_eq!(
+        e.timeline_projection().unwrap().tracks.len(),
+        initial.tracks.len()
+    );
+    let both = TimelineCommand::WriteSelection(vec![write(2, None, 0.4), write(3, None, 0.7)]);
+    e.execute_timeline(doc, both)?;
+    assert!(e.animation().unwrap().candidate.is_none());
+    assert!(e.timeline_edit().is_none());
+    assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
+    for n in [2, 3] {
+        let channel = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(n) });
+        assert_eq!(e.motion_field_key_at_head(&channel), Some(true));
+    }
+    let keys = e.timeline_view().unwrap().keys.clone();
+    assert_eq!(keys.len(), 2);
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(e.document().unwrap().view().model().content_id(), before);
+    e.execute(EditorCommand::Redo)?;
+    for key in &keys {
+        assert!(e.timeline_projection().unwrap().key(key).is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_absolute_pose_reuses_only_the_last_valid_draft() -> anyhow::Result<()> {
+    let (mut e, _temp) = fixture(false, false)?;
+    let doc = e.active_id().unwrap();
+    e.seek_timeline(doc, 0.37)?;
+    let gesture = e.begin_timeline_edit(doc, "Drag")?;
+    let first = e.update_timeline_edit(doc, gesture, write(3, None, 0.4))?;
+    let projection = e.timeline_projection().unwrap();
+    let duplicate = e.update_timeline_edit(doc, gesture, write(3, None, 0.4))?;
+    assert_eq!(duplicate, first);
+    assert!(std::sync::Arc::ptr_eq(
+        &projection,
+        &e.timeline_projection().unwrap()
+    ));
+    let next = e.update_timeline_edit(doc, gesture, write(3, None, 0.6))?;
+    assert_eq!(next.revision, first.revision + 1);
+    let last = e.update_timeline_edit(doc, gesture, write(3, None, 0.4))?;
+    assert_eq!(last.revision, next.revision + 1);
+    e.finish_timeline_edit(doc, gesture)?;
+    assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
+    assert!(
+        e.update_timeline_edit(doc, gesture, write(3, None, 0.4))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn selection_insert_preserves_channels_and_matches_fresh_projection() -> anyhow::Result<()> {
+    let (mut editor, _temp) = fixture(false, false)?;
+    let doc = editor.active_id().unwrap();
+    let original = editor.timeline_projection().unwrap();
+    editor.seek_timeline(doc, 0.37)?;
+    editor.execute_timeline(
+        doc,
+        TimelineCommand::WriteSelection(vec![write(2, Some(id(8)), 0.43)]),
+    )?;
+    let current = editor.timeline_projection().unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &current.channels,
+        &original.channels
+    ));
+    assert_eq!(
+        current.tracks[&id(8)].keys.len(),
+        original.tracks[&id(8)].keys.len() + 1
+    );
+    let fresh = TimelineProjection::new(editor.document().unwrap(), &id(4))?;
+    assert_eq!(current.tracks[&id(8)].keys, fresh.tracks[&id(8)].keys);
+    for key in &fresh.tracks[&id(8)].keys {
+        assert_eq!(current.key(&key.reference), Some(key));
+    }
+    assert_eq!(current.rows, fresh.rows);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor.timeline_projection().unwrap().tracks[&id(8)]
+            .keys
+            .len(),
+        original.tracks[&id(8)].keys.len()
+    );
+    Ok(())
+}

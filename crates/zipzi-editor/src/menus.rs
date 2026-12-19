@@ -60,6 +60,7 @@ pub(super) struct MenuController {
     pub(crate) state: MenuState,
     pub(crate) scene_creation: SceneCreationMenuCache,
     pending_after_draw: bool,
+    pub(super) after_commit: Option<zipzi_editor_core::AnimationViewportIdentity>,
     revision: u64,
     refreshed: Option<u64>,
 }
@@ -200,6 +201,7 @@ impl EditorView {
             window.on_next_frame(move |window, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.menus.pending_after_draw = false;
+                    view.menus.after_commit = None;
                     let modal = view.modal || window.has_active_dialog(cx);
                     view.refresh_menus(modal, window, cx);
                 });
@@ -431,6 +433,8 @@ impl EditorView {
         } else {
             vec![item(CommandId::Undo), item(CommandId::Redo)]
         };
+        let trace = frame_trace::next_id();
+        frame_trace::emit(trace, "native_menus_begin", &[]);
         cx.set_menus([
             Menu::new(t!("app.title")).items([
                 MenuItem::action(t!("app.about"), About),
@@ -575,6 +579,7 @@ impl EditorView {
                 MenuItem::action(t!("menu.zoom_window"), ZoomWindow),
             ]),
         ]);
+        frame_trace::emit(trace, "native_menus_end", &[]);
     }
 }
 

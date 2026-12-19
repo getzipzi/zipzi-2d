@@ -196,9 +196,18 @@ impl ViewportSurface {
                         0.
                     },
                 };
+                #[cfg(target_os = "macos")]
+                let blocked = super::latency::Probe::drag_enabled()
+                    && (!window.is_window_active()
+                        || window.has_active_dialog(cx)
+                        || window.has_active_sheet(cx));
                 let surface = measure.read(cx);
                 let metrics_changed = surface.owner.upgrade().is_some_and(|owner| {
                     let owner = owner.read(cx);
+                    #[cfg(target_os = "macos")]
+                    if let Some(probe) = &owner.presentation.layer_probe {
+                        probe.layout(owner, surface, bounds, metrics.scale_factor, blocked);
+                    }
                     surface.binding(&owner.editor).is_some_and(|binding| {
                         owner.editor.viewport_metrics(binding.viewport) != Some(metrics)
                     })
@@ -281,6 +290,12 @@ impl ViewportSurface {
                         }
                     }
                 });
+                #[cfg(target_os = "macos")]
+                if let Some(owner) = view.read(_cx).owner.upgrade()
+                    && let Some(probe) = &owner.read(_cx).presentation.layer_probe
+                {
+                    probe.paint_control(bounds, window);
+                }
                 if capture {
                     let mouse = mouse.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {

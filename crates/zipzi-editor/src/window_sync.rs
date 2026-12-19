@@ -186,13 +186,26 @@ impl EditorView {
         self.schedule_animation_frame(window, cx);
         let environment = WindowEnvironment::read(modal, window, cx);
         if self.window_sync.environment.as_ref() != Some(&environment) {
+            self.menus.after_commit = None;
             self.menus.invalidate();
             self.application_menu
                 .update(cx, |menu, cx| menu.set_modal(modal, cx));
             self.window_sync.environment = Some(environment);
         }
         if self.menus.needs_refresh() {
-            self.refresh_menus(modal, window, cx);
+            // Native menu installation is synchronous on macOS. Only the
+            // same foreground edit may defer it through the first draw.
+            if self.menus.after_commit.is_some_and(|commit| {
+                window.is_visible()
+                    && !modal
+                    && self.editor.viewport_binding_valid(commit.binding)
+                    && self.editor.accepts_animation(commit.content)
+            }) {
+                self.refresh_native_menus_after_draw(window, cx);
+            } else {
+                self.menus.after_commit = None;
+                self.refresh_menus(modal, window, cx);
+            }
         }
         self.publish_invalidation(window.is_visible(), modal, cx);
     }

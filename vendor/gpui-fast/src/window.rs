@@ -1504,6 +1504,9 @@ pub struct Window {
     /// input session can restart the IME connection).
     last_text_input_configuration: Option<TextInputConfiguration>,
     focused_text_input: Option<FocusId>,
+    modality_shortcut: Option<(FocusId, &'static str)>,
+    paired_release: Option<(FocusId, &'static str, usize)>,
+    external_surface: Rc<RefCell<Weak<AtomicBool>>>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
@@ -1987,6 +1990,7 @@ impl Window {
         #[cfg(feature = "profiler")]
         profiler::journal::record_window_visibility(handle.window_id(), visibility);
         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
+        let external_surface = Rc::new(RefCell::new(Weak::<AtomicBool>::new()));
         let needs_present = Rc::new(Cell::new(false));
         let scene_animation_interval = Rc::new(Cell::new(None::<Duration>));
         let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
@@ -2153,6 +2157,7 @@ impl Window {
             let mut cx = cx.to_async();
             let invalidator = invalidator.clone();
             let active = active.clone();
+            let external_surface = external_surface.clone();
             let needs_present = needs_present.clone();
             let scene_animation_interval = scene_animation_interval.clone();
             let next_frame_callbacks = next_frame_callbacks.clone();
@@ -2242,10 +2247,31 @@ impl Window {
                     .filter(|interval| !has_demand_besides_animation && !interval.is_zero());
                 let min_frame_interval = min_frame_interval.max(animation_frame_interval);
 
+                // An independently presented surface may own continuous input.
+                // Keep the surrounding panels live, and never hold callbacks,
+                // required presents, scene animation or recovery behind this cap.
+                let covered = should_throttle
+                    && !force_render
+                    && active.get()
+                    && !has_next_frame_callbacks
+                    && scene_animation_interval.get().is_none()
+                    && external_surface
+                        .borrow()
+                        .upgrade()
+                        .is_some_and(|flag| flag.load(SeqCst));
+                let min_frame_interval =
+                    min_frame_interval.max(covered.then_some(Duration::from_micros(33_333)));
                 let now = Instant::now();
                 // Idle display-link ticks must neither consume a frame slot nor
                 // wake a demand-driven frame source.
                 if has_frame_demand && frame_pacer.should_defer(now, min_frame_interval) {
+                    if covered {
+                        crate::frame_trace::emit(
+                            crate::frame_trace::next_id(),
+                            "covered_window_deferred",
+                            &[],
+                        );
+                    }
                     // Don't lose a pending forced render to throttling.
                     deferred_force_render |= force_render;
                     // Deferred by throttling: ask demand-driven platforms to retry.
@@ -2720,6 +2746,9 @@ impl Window {
             requested_autoscroll: None,
             last_text_input_configuration: None,
             focused_text_input: None,
+            modality_shortcut: None,
+            paired_release: None,
+            external_surface,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
@@ -3347,19 +3376,25 @@ impl Window {
         &self,
         mut callback: impl FnMut(&mut Window, &mut App) + 'static,
     ) -> Subscription {
-        let (subscription, activate) = self.before_draw_observers.insert_pending(
-            Box::new(move |window, cx| {
-                callback(window, cx);
-                true
-            }),
-        );
+        let (subscription, activate) =
+            self.before_draw_observers
+                .insert_pending(Box::new(move |window, cx| {
+                    callback(window, cx);
+                    true
+                }));
         activate();
         subscription
     }
 
     /// Whether this view or the entire window has been invalidated for the current draw.
     pub fn is_view_invalidated(&self, entity: EntityId) -> bool {
-        self.refreshing || self.invalidator.inner.borrow().dirty_views.contains(&entity)
+        self.refreshing
+            || self
+                .invalidator
+                .inner
+                .borrow()
+                .dirty_views
+                .contains(&entity)
     }
 
     /// Schedule a frame to be drawn on the next animation frame.
@@ -3570,7 +3605,8 @@ impl Window {
         fn collect(scene: &Scene, quads: &mut Vec<Quad>) {
             quads.extend_from_slice(&scene.quads);
             for frame in &scene.layers.frames {
-                if frame.tile_size == 0 && frame.key.0 != u32::MAX
+                if frame.tile_size == 0
+                    && frame.key.0 != u32::MAX
                     && let Some(child) = frame.content.scene()
                 {
                     collect(child, quads);
@@ -4176,6 +4212,51 @@ impl Window {
         self.modifiers
     }
 
+    /// Coalesce ordinary window redraws only while an external surface
+    /// is actively presenting. Dropping the owner restores normal cadence.
+    pub fn observe_external_surface(&self, active: &Arc<AtomicBool>) {
+        self.external_surface.replace(Arc::downgrade(active));
+    }
+
+    /// A handler that kept its route intact can reuse it for the matching
+    /// release. An intervening dispatch, invalidation or paint expires it.
+    pub fn pair_shortcut_release(&mut self, focus: &FocusHandle, key: &'static str) {
+        if self.modality_shortcut == Some((focus.id, key))
+            && self.focus == Some(focus.id)
+            && self.rendered_frame.focus == self.focus
+            && self.focused_text_input.is_none()
+            && self.pending_input.is_none()
+        {
+            self.paired_release = Some((focus.id, key, self.invalidator.update_count()));
+        }
+    }
+
+    /// Opt a focus target into dispatching one unmodified shortcut before
+    /// refreshing its hover/focus-visible styling. The key route must not
+    /// depend on input modality. Existing invalidations always take priority.
+    pub fn defer_shortcut_styling(&mut self, focus: &FocusHandle, key: &'static str) {
+        self.modality_shortcut = Some((focus.id, key));
+    }
+
+    fn defer_keyboard_refresh(&self, event: &PlatformInput) -> bool {
+        let Some((focus, key)) = self.modality_shortcut else {
+            return false;
+        };
+        matches!(event, PlatformInput::KeyDown(k)
+            if k.keystroke.key == key && k.keystroke.modifiers == Modifiers::default()
+                && !k.is_held && !k.prefer_character_input)
+            && self.focus == Some(focus)
+            && self.rendered_frame.focus == self.focus
+            && self.focused_text_input.is_none()
+            && self.pending_input.is_none()
+            && !self.invalidator.is_dirty()
+            && self
+                .rendered_frame
+                .dispatch_tree
+                .focusable_node_id(focus)
+                .is_some()
+    }
+
     /// Returns true if the last input event was keyboard-based (key press, tab navigation, etc.)
     /// This is used for focus-visible styling to show focus indicators only for keyboard navigation.
     pub fn last_input_was_keyboard(&self) -> bool {
@@ -4197,6 +4278,7 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        self.paired_release = None;
         self.before_draw_observers
             .clone()
             .retain(|callback| callback(self, cx));
@@ -6669,7 +6751,10 @@ impl Window {
     }
 
     fn reset_cursor_style(&self, cx: &mut App) {
-        let style = cx.active_drag_cursor_style().or_else(|| self.rendered_frame.cursor_style(self)).unwrap_or(CursorStyle::Arrow);
+        let style = cx
+            .active_drag_cursor_style()
+            .or_else(|| self.rendered_frame.cursor_style(self))
+            .unwrap_or(CursorStyle::Arrow);
         // Window-local backends check pointer/capture ownership themselves. They
         // must receive updates even while a captured pointer is outside the window.
         // Legacy platform-wide setters remain restricted to the hovered window.
@@ -6723,6 +6808,7 @@ impl Window {
     /// Dispatch a mouse, keyboard, or touch event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        let paired = self.paired_release.take();
         if let Some(result) = crate::fast::beyond_window::outside_press::dispatch(self, &event, cx)
         {
             return result;
@@ -6769,7 +6855,9 @@ impl Window {
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
-        if self.last_input_modality != old_modality {
+        let changed_modality = self.last_input_modality != old_modality;
+        let defer_styling = changed_modality && self.defer_keyboard_refresh(&event);
+        if changed_modality && !defer_styling {
             self.refresh();
         }
 
@@ -6906,7 +6994,40 @@ impl Window {
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
-            self.dispatch_key_event(any_key_event, cx);
+            let trace = crate::frame_trace::current_input();
+            if trace != 0 {
+                crate::frame_trace::emit(
+                    trace,
+                    "keyboard_route",
+                    &[
+                        ("defer_styling", defer_styling as u64),
+                        ("dirty", self.invalidator.is_dirty() as u64),
+                        ("modality", changed_modality as u64),
+                        ("text", self.focused_text_input.is_some() as u64),
+                    ],
+                );
+            }
+            let reuse = paired.is_some_and(|(focus, key, changes)| {
+                matches!(&event, PlatformInput::KeyUp(up)
+                    if up.keystroke.key == key && up.keystroke.modifiers == Modifiers::default())
+                    && self.modality_shortcut == Some((focus, key))
+                    && self.focus == Some(focus)
+                    && self.rendered_frame.focus == self.focus
+                    && self.focused_text_input.is_none()
+                    && self.pending_input.is_none()
+                    && changes == self.invalidator.update_count()
+            });
+            if reuse {
+                crate::frame_trace::emit(trace, "key_release_route_reused", &[]);
+            }
+            self.dispatch_key_event(any_key_event, reuse, cx);
+            if defer_styling {
+                self.refresh();
+                // Include this dispatch's own styling invalidation in the pair.
+                if let Some((_, _, changes)) = &mut self.paired_release {
+                    *changes = self.invalidator.update_count();
+                }
+            }
         } else if let Some(touch_event) = event.touch_event() {
             self.dispatch_touch_event(touch_event, cx);
         }
@@ -7200,8 +7321,8 @@ impl Window {
         }
     }
 
-    fn dispatch_key_event(&mut self, event: &dyn Any, cx: &mut App) {
-        if self.invalidator.is_dirty() {
+    fn dispatch_key_event(&mut self, event: &dyn Any, reuse: bool, cx: &mut App) {
+        if !reuse && self.invalidator.is_dirty() {
             self.draw(cx).clear(cx);
         }
 

@@ -101,6 +101,13 @@ pub(in crate::benchmark) async fn run(
     })??;
     pause(cx, 800).await;
     eprintln!("Function {kind} on {obj:?}");
+    #[cfg(target_os = "macos")]
+    let control = view.update_in(cx, |v, _, _| {
+        v.presentation
+            .layer_probe
+            .as_ref()
+            .and_then(|probe| probe.control())
+    })?;
     let id = TimelineRowId::Channel(ch.clone());
     let button = format!("timeline-insert-{id:?}");
     if row {
@@ -290,6 +297,10 @@ pub(in crate::benchmark) async fn run(
                         ("warmup", (i < config.warmup) as u64),
                     ],
                 );
+                #[cfg(target_os = "macos")]
+                if let Some(control) = &control {
+                    control.tick(scope.id());
+                }
                 let d = (j as f32 + 4.) * if i % 2 == 0 { 1. } else { -1. };
                 pos = start
                     + if kind == "rotate" {

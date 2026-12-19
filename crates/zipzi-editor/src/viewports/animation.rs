@@ -92,6 +92,9 @@ impl ViewportSurface {
                 let selecting = self
                     .interaction
                     .is_some_and(|t| t.kind == AnimationSelection);
+                let pose = self
+                    .interaction
+                    .is_some_and(|t| t.kind == zipzi_editor_core::ViewportInteractionKind::Pose);
                 let continuing = matches!(
                     input,
                     CanvasInput::Move {
@@ -99,7 +102,8 @@ impl ViewportSurface {
                         ..
                     }
                 ) && self.interaction.is_some()
-                    && owner.editor.timeline_edit().is_some();
+                    && (pose || owner.editor.timeline_edit().is_some());
+                let mut pressed = None;
                 if matches!(input, CanvasInput::Down { .. }) {
                     let Some(id) = owner
                         .animation_frame_for(self.viewport)
@@ -109,6 +113,19 @@ impl ViewportSurface {
                     };
                     if owner.editor.animation_object_frame(id).is_none() {
                         return false;
+                    }
+                    if !weights
+                        && owner.editor.timeline_edit().is_none()
+                        && let Some(a) = owner.editor.animation()
+                        && !a.playing
+                        && a.error.is_none()
+                        && a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
+                    {
+                        pressed = Some((
+                            a.selection.clone(),
+                            a.preview_generation,
+                            owner.editor.inspection_context_token(),
+                        ));
                     }
                     owner.clear_edit_error(cx);
                 }
@@ -152,6 +169,13 @@ impl ViewportSurface {
                 };
                 match result {
                     Ok(update) => {
+                        #[cfg(target_os = "macos")]
+                        if matches!(input, CanvasInput::Up { .. })
+                            && update.model_changed
+                            && let Some(layer) = &owner.presentation.layer_probe
+                        {
+                            layer.finish_drag(self.interaction, window, cx);
+                        }
                         self.interaction = update.capture;
                         if weights {
                             if let Some(bar) = &self.brush_bar {
@@ -174,10 +198,47 @@ impl ViewportSurface {
                             // for release before refreshing the document panels.
                             return true;
                         }
+                        // An already selected pose only needs capture listeners
+                        // and the local cursor until a value actually changes.
+                        if let Some((selection, generation, inspection)) = pressed
+                            && update.capture.is_some_and(|t| {
+                                t.kind == zipzi_editor_core::ViewportInteractionKind::Pose
+                            })
+                            && !update.model_changed
+                            && inspection == owner.editor.inspection_context_token()
+                            && owner.editor.animation().is_some_and(|a| {
+                                a.selection == selection && a.preview_generation == generation
+                            })
+                        {
+                            crate::workspace::status_bar::StatusBar::sync(
+                                &owner.feedback.bar,
+                                owner,
+                                cx,
+                            );
+                            return true;
+                        }
                         if matches!(input, CanvasInput::Down { .. })
-                            || selecting && matches!(input, CanvasInput::Up { .. })
+                            || (selecting || pose && !update.model_changed)
+                                && matches!(input, CanvasInput::Up { .. })
                         {
                             owner.reveal_canvas_selection(window, cx);
+                        }
+                        if pose
+                            && matches!(input, CanvasInput::Up { .. })
+                            && update.model_changed
+                            && update.capture.is_none()
+                            && EditorView::direct_commit_enabled()
+                            && owner.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
+                            && owner.editor.timeline_edit().is_none()
+                            && owner.editor.animation().is_some_and(|a| {
+                                !a.playing
+                                    && a.error.is_none()
+                                    && a.preview_mode
+                                        == zipzi_editor_core::AnimationPreviewMode::Editing
+                            })
+                        {
+                            owner.redraw_after_edit(frame_trace::current_input(), true, cx);
+                            return false;
                         }
                         if continuing
                             && update.capture.is_some()

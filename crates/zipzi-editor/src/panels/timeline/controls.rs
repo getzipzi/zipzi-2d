@@ -819,6 +819,35 @@ impl FunctionEditor {
                         .editor
                         .motion_field_key_at_head_for_track(&channel.id, source),
                 );
+                // The shortcut fixture authors a single rotation channel in an empty
+                // motion. Stamp the paint of the keyed row, not the key event itself.
+                #[cfg(feature = "benchmark")]
+                if mark == KeyframeMark::AtPlayhead
+                    && gpui_kit::frame_trace::enabled()
+                    && matches!(
+                        &channel.id,
+                        TimelineChannelId::Property(StateProperty::Bone {
+                            channel: zipzi_core::skeleton::BoneChannel::Rotation,
+                            ..
+                        })
+                    )
+                {
+                    let time_us = (time * 1e6).round() as u64;
+                    element = element.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |_, _, _, _| {
+                                gpui_kit::frame_trace::emit(
+                                    gpui_kit::frame_trace::next_id(),
+                                    "keyed_row_paint",
+                                    &[("time_us", time_us)],
+                                );
+                            },
+                        )
+                        .absolute()
+                        .size(px(1.)),
+                    );
+                }
                 // Retain just the command target, not the row's entire key list.
                 let channel = channel.id.clone();
                 let track_id = row.track_id.clone();

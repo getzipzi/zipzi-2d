@@ -64,10 +64,11 @@ impl Document {
                 Some(ExpressionResource {
                     id: id.clone(),
                     name: expression.name.clone(),
-                    disabled_entries: model
-                        .expression_projection(id)
-                        .expect("validated expression projects")
-                        .disabled,
+                    disabled_entries: expression
+                        .entries
+                        .iter()
+                        .filter_map(zipzi_core::state::DisabledExpressionEntry::from_entry)
+                        .collect(),
                     fade_in: expression.fade_in.unwrap_or(1.),
                     fade_out: expression.fade_out.unwrap_or(1.),
                     parameters: expression.entries.len(),

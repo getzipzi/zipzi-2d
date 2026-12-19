@@ -96,6 +96,90 @@ impl TimelineProjection {
         self.tracks.insert(track.id.clone(), Arc::new(projected));
     }
 
+    /// Only a timeline key write may use this path. Structural edits and changes
+    /// to other records require a fresh projection. Keep all track identities,
+    /// bindings, channel order, group membership and diagnostics stable.
+    pub(in crate::timeline) fn with_key_changes(
+        &self,
+        model: &DocumentState,
+        previous: &MotionClip,
+        next: &MotionClip,
+    ) -> Option<Self> {
+        if self.clip_id != previous.id
+            || self.display_end > self.duration
+            || previous.tracks.len() != next.tracks.len()
+            || next.has_extensions()
+            || !self.editable
+        {
+            return None;
+        }
+        let mut shape = previous.clone();
+        shape.tracks = next.tracks.clone();
+        shape.skeletal = next.skeletal.clone();
+        if shape != *next {
+            return None;
+        }
+        let mut result = self.clone();
+        for (old, track) in previous.tracks.iter().zip(&next.tracks) {
+            if old.id != track.id || old.target != track.target {
+                return None;
+            }
+            if old.initial == track.initial && Arc::ptr_eq(&old.segments, &track.segments) {
+                continue;
+            }
+            self.tracks.get(&track.id)?;
+            if !next.restricted_beziers && (!monotonic_track(old) || !monotonic_track(track)) {
+                return None;
+            }
+            result.append_curve_track(model, track);
+        }
+        match (&previous.skeletal, &next.skeletal) {
+            (None, None) => (),
+            (Some(old), Some(new)) if old.binding_name == new.binding_name => {
+                let (a, b) = (&old.channels, &new.channels);
+                if !Arc::ptr_eq(a, b) {
+                    if a.scalars.len() != b.scalars.len()
+                        || a.deforms.len() != b.deforms.len()
+                        || a.attachments != b.attachments
+                        || a.physics_resets != b.physics_resets
+                        || a.draw_order != b.draw_order
+                        || a.sequences != b.sequences
+                        || a.warps != b.warps
+                        || a.source_deforms != b.source_deforms
+                    {
+                        return None;
+                    }
+                    for (old, track) in a.scalars.iter().zip(&b.scalars) {
+                        if old.id != track.id
+                            || old.target != track.target
+                            || old.channel != track.channel
+                        {
+                            return None;
+                        }
+                        if old != track {
+                            result.replace_bone_keys(model, track)?;
+                        }
+                    }
+                    for (mesh, track) in &b.deforms {
+                        let old = a.deforms.get(mesh)?;
+                        if old.id != track.id || old.keys.is_empty() {
+                            return None;
+                        }
+                        if old != track {
+                            result.replace_mesh_keys(model, track)?;
+                        }
+                    }
+                }
+            }
+            _ => return None,
+        }
+        if self.bone_preview.is_some() {
+            result.bone_preview = TimelineBonePreview::new(model, next).map(Arc::new);
+        }
+        result.refresh_key_rows(self);
+        Some(result)
+    }
+
     /// Numeric channel edits keep key identities, times and row layout intact.
     /// Share that structure and every unchanged track with earlier projections.
     pub(crate) fn with_value_changes(
