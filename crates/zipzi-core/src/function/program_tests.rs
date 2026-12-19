@@ -953,6 +953,34 @@ fn ports_follow_nested_forwarding_and_count_distinct_consumers() {
 mod tables;
 
 #[test]
+fn weighted_bone_only_graph_keeps_the_source_mix_mode() {
+    use crate::skeleton::{BoneChannel, Channel};
+    let mut g = FunctionGraph::default();
+    g.functions
+        .insert("angle".into(), curve(CONTROL, Unit::Degrees, &[(0., 20.)]));
+    g.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![call("rotate", "angle", "x".into())],
+            &[("rotation", "rotate", "y")],
+        ),
+    );
+    let mut actor = control_instance("rotation");
+    actor.mix_modes.insert("x".into(), MixMode::Additive);
+    actor.applications[0].target =
+        Target::skeletal("lid".into(), Channel::Bone(BoneChannel::Rotation));
+    actor.applications[0].weight = Some(Argument::Constant {
+        unit: Unit::Weight,
+        value: 0.5,
+    });
+    g.instances.insert(CHARACTER_INSTANCE.into(), actor);
+    let p = compile(g);
+    assert!(!p.drives_controls());
+    assert_eq!(p.character_mix("rotation"), Some(MixMode::Additive));
+}
+
+#[test]
 fn function_mix_follows_value_links_but_never_picks_a_joint_axis() {
     let mut g = FunctionGraph::default();
     g.functions

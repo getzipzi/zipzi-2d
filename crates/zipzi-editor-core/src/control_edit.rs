@@ -388,12 +388,24 @@ fn resolve_target<'a>(
                         && r.kind == crate::ParameterGridKind::Deform
                 })
             });
+            // At the neutral sample of this mesh's BlendShape, edit the
+            // existing ordinary keyform. The blend axis cannot create one.
+            let at_blend_base = |view: &crate::ParameterTimeline| {
+                doc.blend_bindings_for_target(&object.id)
+                    .filter(|b| doc.blend_binding_active(b))
+                    .filter_map(|b| doc.blend_key_table(&b.key_table_id))
+                    .any(|table| {
+                        table.parameter_id == view.context.axis.id
+                            && scene.parameter_values().get(&table.parameter_id)
+                                == Some(&table.keys[table.base_key_idx])
+                    })
+            };
             let source = if !deform
                 && let Some((binding, index, weight)) =
                     blend_edit_target(document, doc, scene.parameter_values(), object)?
             {
                 MeshSource::BlendShape(binding, index, weight)
-            } else if let Some(view) = view {
+            } else if let Some(view) = view.filter(|v| deform || !at_blend_base(v)) {
                 let sample = document.canvas_sample(&view, object)?;
                 if sample.missing() {
                     MeshSource::Sample(sample)

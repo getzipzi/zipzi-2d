@@ -1,6 +1,6 @@
 use super::{
     document_fixture,
-    properties::{fill, show},
+    properties::{fill, reveal, show},
     setup_function_document,
 };
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
@@ -184,6 +184,7 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
         let registration_field = format!("property-input-registration_fade_in-{entry}");
         let registration_status = format!("registration-status-registration_fade_in-{entry}");
         assert!(window.find("property-input-name").visible());
+        reveal(window, &registration_field, cx);
         assert!(window.find(registration_field.clone()).visible());
         assert!(
             window
@@ -195,10 +196,13 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
         window.render_frame(cx);
         assert!(window.try_find(registration_field.clone()).is_none());
         assert!(window.try_find(registration_status).is_none());
+        reveal(window, "property-input-name", cx);
         assert!(window.find("property-input-name").visible());
 
+        reveal(window, &registration_group, cx);
         window.click(registration_group, cx);
         window.render_frame(cx);
+        reveal(window, &registration_field, cx);
         assert!(window.find(registration_field).visible());
         assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });

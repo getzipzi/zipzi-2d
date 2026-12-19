@@ -112,6 +112,8 @@ pub struct SkeletalClip {
 pub struct SkeletalSample<'a> {
     // Presence is independent of value: a key may explicitly restore setup.
     written: Vec<(usize, BoneChannel, f32)>,
+    // Draw order is one stepped channel. An empty key restores setup.
+    draw_order_written: bool,
     pub locals: Vec<BoneLocal>,
     pub slots: Vec<SlotSelection<'a>>,
     pub channels: RigPoseChannels,
@@ -604,46 +606,49 @@ impl SkeletalClip {
                 })
             })
             .collect();
-        let record_order = |record: &mut dyn FnMut(&dyn Fn() -> DiscreteWrite),
-                            app: &str,
-                            seconds: f32,
-                            key: &zipzi_core::skeleton::DrawOrderKey| {
-            use zipzi_core::skeleton::{DiscretePosition, DiscreteValue};
-            if !tracing {
-                return;
-            }
-            for (target, value) in key
-                .values
-                .iter()
-                .map(|(id, &value)| (id, DiscreteValue::SlotOrder { value }))
-                .chain(
-                    key.mesh_values
-                        .iter()
-                        .map(|(id, &value)| (id, DiscreteValue::MeshOrder { value })),
-                )
-            {
-                record(&|| DiscreteWrite {
-                    application: app.into(),
-                    target: target.clone(),
-                    position: DiscretePosition::Time {
-                        seconds,
-                        key_time: key.time,
-                    },
-                    key: key.id.clone(),
-                    value: value.clone(),
-                    overridden: false,
-                });
-            }
-        };
+        let mut draw_order_written = false;
+        let mut apply_order =
+            |record: &mut dyn FnMut(&dyn Fn() -> DiscreteWrite),
+             app: &str,
+             seconds: f32,
+             key: &zipzi_core::skeleton::DrawOrderKey| {
+                use zipzi_core::skeleton::{DiscretePosition, DiscreteValue};
+                draw_order_written = true;
+                channels.draw_order.clone_from(&key.values);
+                channels.mesh_draw_order.clone_from(&key.mesh_values);
+                if !tracing {
+                    return;
+                }
+                for (target, value) in key
+                    .values
+                    .iter()
+                    .map(|(id, &value)| (id, DiscreteValue::SlotOrder { value }))
+                    .chain(
+                        key.mesh_values
+                            .iter()
+                            .map(|(id, &value)| (id, DiscreteValue::MeshOrder { value })),
+                    )
+                {
+                    record(&|| DiscreteWrite {
+                        application: app.into(),
+                        target: target.clone(),
+                        position: DiscretePosition::Time {
+                            seconds,
+                            key_time: key.time,
+                        },
+                        key: key.id.clone(),
+                        value: value.clone(),
+                        overridden: false,
+                    });
+                }
+            };
         let order = &data.draw_order.keys;
         if let Some(i) = at(order, time, |k| k.time).filter(|_| {
             self.filter
                 .as_ref()
                 .is_none_or(|f| f.includes_track(&data.draw_order.id))
         }) {
-            record_order(&mut record, &data.draw_order.id, time, &order[i]);
-            channels.draw_order.clone_from(&order[i].values);
-            channels.mesh_draw_order.clone_from(&order[i].mesh_values);
+            apply_order(&mut record, &data.draw_order.id, time, &order[i]);
         }
         for (id, track) in &data.sequences {
             if self
@@ -714,9 +719,7 @@ impl SkeletalClip {
                     Timeline::DrawOrder(keys),
                 ) => {
                     if let Some(i) = at(keys, t, |k| k.time) {
-                        record_order(&mut record, &a.id, t, &keys[i]);
-                        channels.draw_order.clone_from(&keys[i].values);
-                        channels.mesh_draw_order.clone_from(&keys[i].mesh_values);
+                        apply_order(&mut record, &a.id, t, &keys[i]);
                     }
                 }
                 (
@@ -779,6 +782,7 @@ impl SkeletalClip {
         written.dedup_by_key(|&mut (i, c, _)| (i, c as u8));
         Ok(SkeletalSample {
             written,
+            draw_order_written,
             locals,
             slots,
             channels,
@@ -1021,6 +1025,7 @@ impl<'a> SkeletalSample<'a> {
         Self {
             locals,
             written: vec![],
+            draw_order_written: false,
             slots: vec![],
             channels: Default::default(),
         }
@@ -1058,8 +1063,11 @@ impl<'a> SkeletalSample<'a> {
                 self.slots.retain(|old| old.slot_id != selection.slot_id);
                 self.slots.push(selection);
             }
-            a.draw_order.extend(b.draw_order);
-            a.mesh_draw_order.extend(b.mesh_draw_order);
+            if other.draw_order_written {
+                self.draw_order_written = true;
+                a.draw_order = b.draw_order;
+                a.mesh_draw_order = b.mesh_draw_order;
+            }
             a.sequences.extend(b.sequences);
             if !b.skins.is_empty() {
                 a.skins = b.skins;
@@ -1250,6 +1258,22 @@ impl SkeletalLibrary {
 #[cfg(test)]
 mod discrete_blend {
     use super::*;
+    #[test]
+    fn draw_order_switches_as_one_track_even_when_the_key_restores_setup() {
+        for (written, weight, reset) in [(false, 1., false), (true, 0.49, false), (true, 0.5, true)]
+        {
+            let mut lower = SkeletalSample::from_base(vec![]);
+            lower.draw_order_written = true;
+            lower.channels.draw_order.insert("slot".into(), 2);
+            lower.channels.mesh_draw_order.insert("mesh".into(), 3);
+            let mut upper = SkeletalSample::from_base(vec![]);
+            upper.draw_order_written = written;
+            lower.blend(None, upper, weight, MixMode::Override);
+            assert_eq!(lower.channels.draw_order.is_empty(), reset);
+            assert_eq!(lower.channels.mesh_draw_order.is_empty(), reset);
+        }
+    }
+
     #[test]
     fn sparse_motion_preserves_unwritten_channels() {
         for weight in [0.49, 0.5, 1.] {

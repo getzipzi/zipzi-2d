@@ -520,10 +520,11 @@ impl Document {
                 .ok_or_else(|| anyhow!("Missing bone sources"))?;
             let (values, controls) = self.authoring_parameters(&model)?;
             let mut samples = std::collections::HashMap::new();
-            zipzi_core::evaluation::sample_bone_base_observed(
+            zipzi_core::evaluation::sample_preview_bone_base(
                 &*model,
                 |id| values.get(id).copied(),
                 controls.as_deref(),
+                self.session.preview.character_exclusions(),
                 Some(&mut |id, before, value, weight, _| {
                     if apps.iter().any(|(_, app)| app.id == id) {
                         samples.insert(id.to_owned(), (before, value, weight));

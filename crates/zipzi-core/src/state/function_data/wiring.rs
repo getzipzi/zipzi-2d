@@ -1070,6 +1070,36 @@ impl DocumentState {
         true
     }
 
+    // A source edit can change the write without changing the sampled output.
+    // Compare effective policies so making a default explicit stays a no-op.
+    fn application_mix(&self, instance: &str, app: &Application) -> Option<MixMode> {
+        let mode = if instance == CHARACTER_INSTANCE {
+            self.function_program()?
+                .character_mix(&app.output_id)
+                .unwrap_or_else(|| app.control_blend().into())
+        } else {
+            self.function_mix_or_default(PropertyHost::Motion(instance))
+        };
+        if app.target.control_id().is_some() {
+            return Some(mode);
+        }
+        let Target::Property { key, .. } = &app.target else {
+            return None;
+        };
+        let kind = match key {
+            PropertyKey::Bone { channel, .. } => Contribution::bone(*channel),
+            PropertyKey::MeshAppearance { .. }
+            | PropertyKey::MeshGeometry { .. }
+            | PropertyKey::WarpPoints { .. }
+                if instance != CHARACTER_INSTANCE =>
+            {
+                Contribution::Offset
+            }
+            _ => key.scene_scalar()?.contribution,
+        };
+        Some(mode.for_delta(kind))
+    }
+
     pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {
         if !self.editor_state().objects.values().any(|f| f.locked) {
             return Ok(());
@@ -1104,6 +1134,7 @@ impl DocumentState {
                         .get(id)
                         .and_then(|w| w.applications.get(&pos))
                         == Some(app)
+                        && a.application_mix(id, app) == b.application_mix(id, app)
                         && b.function_program().is_some_and(|other| {
                             program.same_output(other, owner, &app.output_id, app.weight())
                         })

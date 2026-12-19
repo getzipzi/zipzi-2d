@@ -50,14 +50,12 @@ impl Document {
             .iter()
             .filter_map(|id| model.parameter(id))
             .map(|p| (p.id.clone(), self.authoring_input_value(p)));
-        if !model
-            .function_program()
-            .is_some_and(|p| p.drives_controls())
-        {
+        let Some(program) = model.function_program().filter(|p| p.drives_controls()) else {
             return Ok((values.collect(), None));
-        }
+        };
         let mut args = values.collect();
-        let controls = model.apply_character_controls(&mut args)?;
+        let controls = program
+            .apply_preview_controls(&mut args, self.session.preview.character_exclusions())?;
         args.extend(
             self.session
                 .preview
@@ -65,7 +63,7 @@ impl Document {
                 .iter()
                 .map(|(k, v)| (k.clone(), *v)),
         );
-        Ok((args.into_iter().collect(), controls))
+        Ok((args.into_iter().collect(), Some(Arc::new(controls))))
     }
 
     pub(crate) fn property_parameter_values(
@@ -114,10 +112,12 @@ impl Document {
         object: &ObjectRef,
     ) -> Result<PropertyValues> {
         let (values, controls) = self.authoring_parameters(model)?;
-        let pose = zipzi_core::evaluation::sample_bone_base_with_controls(
+        let pose = zipzi_core::evaluation::sample_preview_bone_base(
             model,
             |id| values.get(id).copied(),
             controls.as_deref(),
+            self.session.preview.character_exclusions(),
+            None,
         )?;
         let index = model
             .bone_order()

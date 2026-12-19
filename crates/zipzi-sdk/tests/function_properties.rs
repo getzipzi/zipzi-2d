@@ -1930,3 +1930,37 @@ fn function_mix_uses_the_source_in_both_control_plans() {
         assert!((preview.seek(0.5).unwrap().parameters[CHEEK] - expected).abs() < 1e-6);
     }
 }
+
+#[test]
+fn changing_source_mix_respects_locked_control_targets() {
+    use zipzi_core::state::PropertyHost;
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = joy(&io(dir.path()), dir.path());
+    let (_, change) = prepared(&session, smile::create).unwrap();
+    session.publish(change).unwrap();
+    let mut builder = session.snapshot().document().builder();
+    let mut flags = builder.editor_state().clone();
+    flags.objects.entry(CHEEK.into()).or_default().locked = true;
+    builder.set_editor_state(flags).unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let smile = &doc.parameter_by_runtime_id("Smile").unwrap().id;
+
+    // Making an existing overwrite explicit leaves the locked output unchanged.
+    let mut builder = doc.builder();
+    builder
+        .set_function_mix(PropertyHost::Parameter(smile), Some(MixMode::Override))
+        .unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let mut builder = doc.builder();
+    builder
+        .set_function_mix(PropertyHost::Parameter(smile), Some(MixMode::Additive))
+        .unwrap();
+    assert_eq!(
+        builder
+            .freeze()
+            .expect_err("locked target must reject mix changes")
+            .code
+            .as_str(),
+        "OBJECT_LOCKED"
+    );
+}

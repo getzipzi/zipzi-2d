@@ -1,6 +1,7 @@
 use crate::parameter_values::{repeat_value, set_value};
 use crate::MotionSnapshot;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use zipzi_contract::function::MixMode;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
@@ -46,7 +47,7 @@ pub(crate) fn apply_motion_tracks(
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
-    mut relative_bases: Option<&mut std::collections::BTreeMap<String, f32>>,
+    mut baseline: Option<&mut BTreeMap<String, f32>>,
     mut trace: Option<(&mut crate::FunctionTrace, usize)>,
 ) -> Result<bool, crate::AnimationError> {
     // Only the root host mixes effects. Model outputs from either source
@@ -189,12 +190,13 @@ pub(crate) fn apply_motion_tracks(
     }
     let [blink, lip_sync] = effects;
     let has_effects = blink.is_some() || lip_sync.is_some();
-    let mut parameter_value = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
-                               snapshot: &mut MotionSnapshot,
-                               record: &str,
-                               parameter_id: &str,
-                               mut value: f32,
-                               weight: f32| {
+    let parameter_value = |baseline: Option<&mut BTreeMap<String, f32>>,
+                           trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
+                           snapshot: &mut MotionSnapshot,
+                           record: &str,
+                           parameter_id: &str,
+                           mut value: f32,
+                           weight: f32| {
         let parameter = document
             .parameter(parameter_id)
             .expect("resolved parameter");
@@ -228,16 +230,7 @@ pub(crate) fn apply_motion_tracks(
             value = repeat_value(parameter, value);
         }
         let before = trace.as_ref().map(|_| snapshot.parameters[parameter_id]);
-        if let Some(bases) = relative_bases.as_deref_mut() {
-            if mode != MixMode::Override {
-                bases
-                    .entry(parameter_id.to_owned())
-                    .or_insert(snapshot.parameters[parameter_id]);
-            } else if weight == 1. {
-                bases.remove(parameter_id);
-            }
-        }
-        apply_value(snapshot, parameter, value, weight, driven, mode);
+        apply_value(snapshot, parameter, value, weight, driven, mode, baseline);
         if let Some((t, activation)) = trace {
             t.write(
                 zipzi_core::function::SourceKind::Motion,
@@ -332,6 +325,7 @@ pub(crate) fn apply_motion_tracks(
                     },
             } => {
                 parameter_value(
+                    baseline.as_deref_mut(),
                     &mut trace,
                     snapshot,
                     &track.id,
@@ -359,6 +353,7 @@ pub(crate) fn apply_motion_tracks(
                 key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
             } if !has_effects => {
                 apply_part_opacity(
+                    baseline.as_deref_mut(),
                     document,
                     part_id,
                     sample(track),
@@ -414,6 +409,7 @@ pub(crate) fn apply_motion_tracks(
                 scene(&mut trace, snapshot, &app.id, key, value, motion_weight)
             }
             t if let Some(input_id) = t.control_id() => parameter_value(
+                baseline.as_deref_mut(),
                 &mut trace,
                 snapshot,
                 &app.id,
@@ -426,7 +422,14 @@ pub(crate) fn apply_motion_tracks(
                 ..
             } if !has_effects => {
                 apply_part_opacity(
-                    document, part_id, value, snapshot, &clip.id, &app.id, &mut trace,
+                    baseline.as_deref_mut(),
+                    document,
+                    part_id,
+                    value,
+                    snapshot,
+                    &clip.id,
+                    &app.id,
+                    &mut trace,
                 );
             }
             _ => {}
@@ -450,6 +453,7 @@ pub(crate) fn apply_motion_tracks(
                             motion_weight,
                             true,
                             MixMode::Override,
+                            baseline.as_deref_mut(),
                         );
                         if let Some((observer, activation)) = &mut trace {
                             observer.write(
@@ -476,6 +480,7 @@ pub(crate) fn apply_motion_tracks(
             } = &track.target
             {
                 apply_part_opacity(
+                    baseline.as_deref_mut(),
                     document,
                     part_id,
                     sample(track),
@@ -496,7 +501,14 @@ pub(crate) fn apply_motion_tracks(
             } = &app.target
             {
                 apply_part_opacity(
-                    document, part_id, value, snapshot, &clip.id, &app.id, &mut trace,
+                    baseline.as_deref_mut(),
+                    document,
+                    part_id,
+                    value,
+                    snapshot,
+                    &clip.id,
+                    &app.id,
+                    &mut trace,
                 );
             }
         }
@@ -511,24 +523,34 @@ fn apply_value(
     weight: f32,
     effect: bool,
     mode: MixMode,
+    baseline: Option<&mut BTreeMap<String, f32>>,
 ) {
     let current = snapshot.parameters[&parameter.id];
-    let value = if weight == 1. && mode == MixMode::Override {
-        value
-    } else if weight == 0. {
-        current
-    } else {
-        mode.apply(current, value, weight)
+    let mix = |base| {
+        let mixed = if weight == 0. {
+            base
+        } else {
+            mode.apply(base, value, weight)
+        };
+        if effect && parameter.repeat {
+            repeat_value(parameter, mixed)
+        } else {
+            mixed.clamp(parameter.minimum, parameter.maximum)
+        }
     };
-    let value = if effect && parameter.repeat {
-        repeat_value(parameter, value)
-    } else {
-        value.clamp(parameter.minimum, parameter.maximum)
-    };
-    set_value(&mut snapshot.parameters, &parameter.id, value);
+    // Only absolute writes carry over. Advance their fades independently
+    // from this frame's relative layers, including unkeyed motion effects.
+    let after = mix(current);
+    if mode == MixMode::Override {
+        if let Some(base) = baseline.and_then(|values| values.get_mut(&parameter.id)) {
+            *base = if *base == current { after } else { mix(*base) };
+        }
+    }
+    set_value(&mut snapshot.parameters, &parameter.id, after);
 }
 
 fn apply_part_opacity(
+    baseline: Option<&mut BTreeMap<String, f32>>,
     document: &DocumentState,
     part_id: &str,
     value: f32,
@@ -538,11 +560,11 @@ fn apply_part_opacity(
     trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
 ) {
     let (values, id, after) = if let Some(parameter) = document.real_parameter_for_part(part_id) {
-        (
-            &mut snapshot.parameters,
-            parameter.id.as_str(),
-            value.clamp(parameter.minimum, parameter.maximum),
-        )
+        let after = value.clamp(parameter.minimum, parameter.maximum);
+        if let Some(baseline) = baseline {
+            set_value(baseline, &parameter.id, after);
+        }
+        (&mut snapshot.parameters, parameter.id.as_str(), after)
     } else {
         (&mut snapshot.part_opacity_channels, part_id, value)
     };

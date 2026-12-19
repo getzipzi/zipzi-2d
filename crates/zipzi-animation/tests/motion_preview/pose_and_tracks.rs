@@ -512,3 +512,38 @@ fn overlapping_motions_mix_the_same_parameter_in_activation_order() {
         );
     }
 }
+
+#[test]
+fn neutral_relative_motion_preserves_overlapping_override_fade() {
+    use zipzi_core::{function::MixMode, state::PropertyHost};
+    const SECOND: &str = "00000000-0000-4000-8000-000000000d04";
+    let mut incoming: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    incoming["Meta"]["FadeInTime"] = 1.into();
+    incoming["Curves"][0]["Segments"][1] = 1.into();
+    let original = import_motion3(&document(), SECOND, "Incoming", &incoming.to_string())
+        .unwrap()
+        .candidate;
+    let play = |state: &DocumentState| {
+        let mut preview = MotionPreview::new(state);
+        if state.motion(MOTION).is_some() {
+            preview.schedule_motion(MOTION, 0.).unwrap();
+        }
+        preview.schedule_motion(SECOND, 0.25).unwrap();
+        [0., 0.25, 0.25, 0.25, 0.25].map(|dt| preview.advance(dt).unwrap().parameters[PARAM])
+    };
+    let baseline = play(&original);
+    for (mode, neutral) in [(MixMode::Additive, 0.), (MixMode::Multiply, 1.)] {
+        let mut outgoing: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+        outgoing["Meta"]["FadeOutTime"] = 1.into();
+        outgoing["Curves"][0]["Segments"][1] = neutral.into();
+        outgoing["Curves"][0]["Segments"][4] = neutral.into();
+        let mut builder = import_motion3(&original, MOTION, "Outgoing", &outgoing.to_string())
+            .unwrap()
+            .candidate
+            .builder();
+        builder
+            .set_function_mix(PropertyHost::Motion(MOTION), Some(mode))
+            .unwrap();
+        assert_eq!(play(&builder.freeze().unwrap().state), baseline, "{mode:?}");
+    }
+}

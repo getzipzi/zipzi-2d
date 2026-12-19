@@ -9,7 +9,7 @@ pub use blend_edit::resolve_blend_edit_target;
 mod evaluator;
 pub use bones::{
     sample_bone_base, sample_bone_base_observed, sample_bone_base_with_controls,
-    sample_template_bones, BoneObserver,
+    sample_preview_bone_base, sample_template_bones, BoneObserver,
 };
 mod model;
 mod projection;

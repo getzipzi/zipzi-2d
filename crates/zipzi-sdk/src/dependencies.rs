@@ -2,15 +2,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use zipzi_contract::authoring::ObjectKind as K;
 use zipzi_core::{
-    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
     document::{AttachmentRef, ExpressionTarget, MotionTrackTarget, MotionTrackView},
     state::DocumentState,
+    BlendShapeTargetKind, SceneTrack, SpaceParentId, Status,
 };
 
-use DependencyRelation as R;
 pub use zipzi_contract::authoring::reports::{
     DependencyEdge, DependencyNode, DependencyRelation, DependencyRole, DependencySpecial,
 };
+use DependencyRelation as R;
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }

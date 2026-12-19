@@ -3117,9 +3117,11 @@ fn parameter_preview_isolates_control_writes_and_keeps_only_visible_rows_for_k()
     );
     editor.toggle_parameter_comparison(id)?;
     assert_eq!(value(&mut editor)?, 0.5);
+    assert_eq!(axis(&editor).context.fixed[&parameter], 0.5);
     editor.toggle_parameter_comparison(id)?;
     editor.locate_function_input(id, 15.)?;
     assert_eq!(value(&mut editor)?, 0.);
+    assert_eq!(axis(&editor).context.fixed[&parameter], 0.);
     editor.select_parameter_row(id, axis(&editor).source(), row.id(), false)?;
     editor.update_function_view(id, |state| {
         state.collapsed.insert(TimelineRowId::Parameters);
@@ -3197,11 +3199,31 @@ fn parameter_canvas_bone_rotation_preserves_the_other_axis_weighted_offset() -> 
         },
     ])?;
     editor.execute_function(id, &plan)?;
+    let bone = ObjectRef::new(ObjectKind::Bone, LID);
+    let displayed_angle = |e: &Editor| -> anyhow::Result<f64> {
+        Ok(
+            e.document().unwrap().property_values(&bone)?[&property::bone::ROTATION.key]
+                .number()
+                .unwrap(),
+        )
+    };
+    assert_eq!(displayed_angle(&editor)?, 10.);
+    let axis = view(&editor);
+    editor.toggle_parameter_items(
+        id,
+        axis.source(),
+        zipzi_contract::kernel_tasks::ClipSelectionMode::Exclude,
+        &[axis
+            .properties
+            .iter()
+            .find(|r| r.property.target == bone)
+            .unwrap()
+            .id()],
+    )?;
+    assert_eq!(displayed_angle(&editor)?, 0.);
     editor.open_character_axis(id, active)?;
-    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
-        ObjectKind::Bone,
-        LID,
-    )))?;
+    assert_eq!(displayed_angle(&editor)?, 10.);
+    editor.execute(EditorCommand::SelectObject(bone))?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 400.,
         height: 400.,

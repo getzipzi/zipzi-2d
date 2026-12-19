@@ -394,6 +394,17 @@ pub fn sample_bone_base_observed(
     controls: Option<&crate::function::ControlFrame>,
     observer: Option<BoneObserver<'_>>,
 ) -> Result<Vec<BoneLocal>, Status> {
+    sample_preview_bone_base(doc, values, controls, &Default::default(), observer)
+}
+
+/// Sample the pre-motion pose used for character preview and viewport edits.
+pub fn sample_preview_bone_base(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
+    observer: Option<BoneObserver<'_>>,
+) -> Result<Vec<BoneLocal>, Status> {
     if let Some(frame) = controls {
         frame.validate(
             doc.character_calls()
@@ -433,7 +444,7 @@ pub fn sample_bone_base_observed(
             .cloned()
             .zip(parameters.iter().copied())
             .collect();
-        resolved = program.apply_controls(&mut args)?;
+        resolved = program.apply_preview_controls(&mut args, exclusions)?;
         for (p, id) in parameters.iter_mut().zip(doc.parameter_order()) {
             *p = args[id];
         }
@@ -443,6 +454,9 @@ pub fn sample_bone_base_observed(
     };
     let mut selections = std::collections::HashMap::new();
     for (bone, target, slot) in &prepared.layout.bone_selections {
+        if !exclusions.includes_shape(target) {
+            continue;
+        }
         let selection = selections.entry(*slot).or_insert_with(|| {
             let mut selected = Selection::default();
             super::selection::select_prepared_with(
@@ -459,7 +473,7 @@ pub fn sample_bone_base_observed(
         parameters.into_iter(),
         &mut locals,
         controls,
-        &Default::default(),
+        exclusions,
         observer,
     )?;
     Ok(locals)

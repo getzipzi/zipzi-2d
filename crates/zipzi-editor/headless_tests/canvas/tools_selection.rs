@@ -656,9 +656,14 @@ fn assert_preview_slider_quiet_until_edit_at(
     present_canvas(&harness, cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let p = harness
-            .view
-            .read_with(cx, |view, _| view.editor.overlay().vertices[0].position);
+        let p = harness.view.read_with(cx, |view, _| {
+            let overlay = view.editor.overlay();
+            if is_blend && expected_reason.is_empty() {
+                assert!(overlay.vertices[0].editable);
+                assert_eq!(overlay.feedback.blend_shape_target, final_fraction != 0.);
+            }
+            overlay.vertices[0].position
+        });
         let start = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
         window.dispatch_event(
             MouseDownEvent {

@@ -343,7 +343,9 @@ impl ControlPlan {
             }
         }
         if !apps.iter().any(|a| a.target.control_id().is_some()) {
-            return Ok(Self::default());
+            // A bone weight needs validation above, but no control steps.
+            // Keep the source policies used by pose evaluation.
+            return Ok(plan);
         }
         // Keep pre-physics siblings used by other applications, but don't
         // demand an unconnected export just because it shares an occurrence.
@@ -525,7 +527,8 @@ impl FunctionProgram {
         self.resolve_controls(values, None, None)
     }
 
-    pub(crate) fn apply_preview_controls(
+    /// Evaluate the same isolated control graph as the character viewport.
+    pub fn apply_preview_controls(
         &self,
         values: &mut Arguments,
         exclusions: &crate::preview::CharacterExclusions,
