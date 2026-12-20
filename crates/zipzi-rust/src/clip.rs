@@ -183,6 +183,19 @@ impl RigClip {
         };
         Ok(Self(Arc::new(program)))
     }
+    #[cfg(feature = "gpu")]
+    pub(crate) fn geometry(&self) -> &Geometry {
+        &self.0.geometry
+    }
+    #[cfg(feature = "gpu")]
+    pub(crate) fn layouts(&self) -> impl Iterator<Item = &[usize]> {
+        self.0.layouts.iter().map(|l| l.meshes.as_slice())
+    }
+    #[cfg(feature = "gpu")]
+    pub(crate) fn meshes(&self, layout: usize) -> &[usize] {
+        &self.0.layouts[layout].meshes
+    }
+
     pub fn model(&self) -> &Model {
         &self.0.model
     }
@@ -216,7 +229,7 @@ pub struct RigPlayer {
     clip: RigClip,
     time: f32,
     locals: Vec<BoneLocal>,
-    colors: Vec<[f32; 7]>,
+    pub(crate) colors: Vec<[f32; 7]>,
     channels: RigPoseChannels,
     worlds: Vec<BoneWorld>,
     scratch: Vec<BoneLocal>,
@@ -260,21 +273,30 @@ impl RigPlayer {
         self.sample(if time < duration { time } else { 0. })
     }
 
-    /// Seek to clip-local seconds, including both endpoints.
-    pub fn sample(&mut self, time: f32) -> Result<Frame<'_>, Status> {
+    // Both backends evaluate exactly the same curves and constraints.
+    pub(crate) fn solve(&mut self, time: f32) -> Result<usize, Status> {
         let p = &self.clip.0;
         if !(0. ..=p.duration).contains(&time) {
             return Err(Status::error("INVALID_TIME", "Outside clip"));
         }
         p.tracks
             .sample(time, &mut self.locals, &mut self.colors, &mut self.channels);
-        let layout = &p.layouts[p.layouts.partition_point(|l| l.time <= time) - 1];
+        let index = p.layouts.partition_point(|l| l.time <= time) - 1;
+        let layout = &p.layouts[index];
         layout.pose.evaluate_into(
             &self.locals,
             &self.channels,
             &mut self.worlds,
             &mut self.scratch,
         )?;
+        Ok(index)
+    }
+
+    /// Seek to clip-local seconds, including both endpoints.
+    pub fn sample(&mut self, time: f32) -> Result<Frame<'_>, Status> {
+        let index = self.solve(time)?;
+        let p = &self.clip.0;
+        let layout = &p.layouts[index];
         p.geometry.draw(
             &layout.meshes,
             &self.worlds,

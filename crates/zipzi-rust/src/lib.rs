@@ -1,4 +1,4 @@
-//! CPU playback of immutable Zipzi projects. Share a model or compiled clip
+//! CPU and optional GPU playback of immutable Zipzi projects. Share a model or compiled clip
 //! between instances. A returned frame borrows its player's reusable storage.
 #![forbid(unsafe_code)]
 mod clip;
@@ -6,6 +6,8 @@ mod geometry;
 mod tracks;
 
 pub use clip::{RigClip, RigPlayer};
+#[cfg(feature = "gpu")]
+pub use geometry::gpu;
 pub use geometry::{Draw, Frame};
 pub use zipzi_animation::{AnimationError, MotionPreview, MotionSnapshot};
 pub use zipzi_core::{state::DocumentState, DrawableFrame, Status, Vec2};

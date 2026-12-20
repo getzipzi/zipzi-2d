@@ -239,23 +239,8 @@ impl Geometry {
         out.positions.clear();
         for &index in order {
             let m = &self.meshes[index];
-            let mut appearance = m.appearance;
-            let mut dark = [0.; 3];
-            if let Some(slot) = m.slot {
-                let rgba = colors[slot];
-                appearance.opacity *= rgba[3];
-                for i in 0..3 {
-                    appearance.multiply[i] *= rgba[i];
-                }
-                dark.copy_from_slice(&rgba[4..]);
-            }
-            if appearance.opacity == 0. {
+            let Some((image, appearance, dark)) = m.resolve(colors, time) else {
                 continue;
-            }
-            let image = if m.keys.is_empty() {
-                m.setup
-            } else {
-                sequence_frame(m.images.len(), &m.keys, time).unwrap_or(m.setup)
             };
             let base = m.images[image].replacement.as_deref().unwrap_or(&m.base);
             let start = out.positions.len();
@@ -295,3 +280,30 @@ impl Geometry {
         Ok(())
     }
 }
+
+impl Mesh {
+    fn resolve(&self, colors: &[[f32; 7]], time: f32) -> Option<(usize, Appearance, [f32; 3])> {
+        let mut appearance = self.appearance;
+        let mut dark = [0.; 3];
+        if let Some(slot) = self.slot {
+            let rgba = colors[slot];
+            appearance.opacity *= rgba[3];
+            for i in 0..3 {
+                appearance.multiply[i] *= rgba[i];
+            }
+            dark.copy_from_slice(&rgba[4..]);
+        }
+        if appearance.opacity == 0. {
+            return None;
+        }
+        let image = if self.keys.is_empty() {
+            self.setup
+        } else {
+            sequence_frame(self.images.len(), &self.keys, time).unwrap_or(self.setup)
+        };
+        Some((image, appearance, dark))
+    }
+}
+
+#[cfg(feature = "gpu")]
+pub mod gpu;

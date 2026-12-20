@@ -5,12 +5,26 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Experimental CPU playback for immutable Zipzi models"
+description = "Experimental CPU and GPU playback for immutable Zipzi models"
+
+[features]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:zipzi-render-wgpu"]
 
 [dependencies]
+bytemuck = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+zipzi-render-wgpu = { path = "../zipzi-render-wgpu", optional = true }
 zipzi-animation.workspace = true
 zipzi-core.workspace = true
 zipzi-project.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+png.workspace = true
+serde_json.workspace = true
+
+[[example]]
+name = "gpu"
+path = "examples/gpu/main.rs"
+required-features = ["gpu"]
+test = true
