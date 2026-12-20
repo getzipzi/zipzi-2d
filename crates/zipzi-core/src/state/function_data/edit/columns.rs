@@ -60,18 +60,10 @@ impl DocumentBuilder {
                 self.authoring_unlocked(&group.application.id)?;
                 groups.insert(group.application.id.clone());
             }
-            let mut owner = instance.function_id.as_str();
-            for step in &path {
-                let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
-                    unreachable!()
-                };
-                let call = body.calls.iter().find(|c| c.id == *step).unwrap();
-                if owner == instance.function_id {
-                    for input in call.arguments.values().filter_map(Argument::input) {
-                        self.authoring_unlocked(input)?;
-                    }
-                }
-                owner = &call.function_id;
+            // Only arguments on the outer call refer to authoring parameters.
+            let (call, _) = program.output_call(&instance.function_id, &app.output_id)?;
+            for input in call.arguments.values().filter_map(Argument::input) {
+                self.authoring_unlocked(input)?;
             }
             if matches!(edit, DisconnectColumn { .. } | RejoinColumn { .. }) {
                 terminal.insert(application.clone());

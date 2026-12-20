@@ -71,7 +71,7 @@ impl<'a> MeshSamples<'a> {
                 continue;
             };
             let program = model.function_program().unwrap();
-            let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+            let (_, port) = program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
             let Some(FunctionDef::Table(grid)) = program.definition(&sample.definition) else {
                 unreachable!("validated mesh table")
             };

@@ -124,8 +124,7 @@ impl DocumentBuilder {
                     _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &app.id)),
                 }
                 if let Some(PropertyKey::MeshOrder { mesh }) = app.target.mesh_absolute() {
-                    let (_, _, output) =
-                        program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                    let (_, output) = program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
                     let order = doc.mesh(mesh).unwrap().draw_order.unwrap_or_else(|| {
                         doc.mesh_order().iter().position(|m| m == mesh).unwrap() as f32
                     });

@@ -195,14 +195,19 @@ impl DocumentBuilder {
             };
             if original.target.mesh_absolute().is_some() {
                 if let Some(group) = source.mesh_shape_for_target(id) {
-                    let (path, _, _) =
-                        program.output_source(CHARACTER_INSTANCE, &original.output_id)?;
                     let domain = program.instances()[CHARACTER_INSTANCE]
                         .applications
                         .iter()
                         .find(|a| a.id == group.application.id)
                         .unwrap();
-                    if path == program.output_path(CHARACTER_INSTANCE, &domain.output_id)? {
+                    if program
+                        .shared_output_ports(
+                            CHARACTER_INSTANCE,
+                            &domain.output_id,
+                            &original.output_id,
+                        )?
+                        .is_some()
+                    {
                         continue;
                     }
                 }

@@ -258,8 +258,8 @@ impl DocumentBuilder {
                     .function_applications(CHARACTER_INSTANCE)
                     .filter(|a| targets_geometry(a, &id))
                 {
-                    let (_, definition, port) =
-                        program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                    let (definition, port) =
+                        program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
                     if snapshot.mesh_shape_for_target(&id).is_some_and(|s| {
                         s.call.function_id == definition
                             && s.ports

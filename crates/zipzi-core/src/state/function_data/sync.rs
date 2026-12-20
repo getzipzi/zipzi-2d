@@ -163,8 +163,8 @@ impl Content {
                     let Some(p) = base.function_program() else {
                         continue;
                     };
-                    if p.output_path(CHARACTER_INSTANCE, &a.output_id)?
-                        != p.output_path(CHARACTER_INSTANCE, &domain.output_id)?
+                    if p.shared_output_ports(CHARACTER_INSTANCE, &domain.output_id, &a.output_id)?
+                        .is_none()
                     {
                         continue;
                     }

@@ -165,12 +165,11 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
                 .function_applications(CHARACTER_INSTANCE)
                 .find(|app| app.target == a.target);
             let caller = existing.and_then(|app| {
-                model
+                let (call, _) = model
                     .function_program()?
-                    .output_path(CHARACTER_INSTANCE, &app.output_id)
-                    .ok()?
-                    .first()
-                    .cloned()
+                    .output_call(CHARACTER_INSTANCE, &app.output_id)
+                    .ok()?;
+                Some(call.id.clone())
             });
             result.outputs.push(a.output_id.clone());
             result.presets.push(a.id.clone());

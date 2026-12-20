@@ -311,7 +311,7 @@ impl FunctionProgram {
                 .outputs
                 .iter()
                 .filter_map(|e| {
-                    let (_, leaf, port) = self.output_source(id, &e.id).ok()?;
+                    let (leaf, port) = self.output_leaf(id, &e.id).ok()?;
                     let unit = match self.definition(leaf)? {
                         FunctionDef::Table(t) => match t.outputs.get(port)? {
                             Column::Scalar { unit, .. } => *unit,
@@ -334,17 +334,22 @@ impl FunctionProgram {
         }
     }
 
+    /// Look up a call by its local ID in a compiled composite.
+    pub fn call(&self, owner: &str, id: &str) -> Option<&Call> {
+        let FunctionDef::Composite(body) = self.definition(owner)? else {
+            return None;
+        };
+        let index = self.schedules[owner].calls.get(id)?;
+        Some(&body.calls[*index])
+    }
+
     /// A wiring menu must check the arguments of this occurrence as well as
     /// the exported port on its definition.
     pub fn sampleable_scalar_outputs(&self, owner: &str, call_id: &str) -> Vec<(&str, Unit)> {
-        let Some(FunctionDef::Composite(c)) = self.definition(owner) else {
+        let Some(call) = self.call(owner, call_id) else {
             return vec![];
         };
         let s = &self.schedules[owner];
-        let Some(&i) = s.calls.get(call_id) else {
-            return vec![];
-        };
-        let call = &c.calls[i];
         self.scalar_outputs(&call.function_id)
             .into_iter()
             .filter(|(port, _)| !s.blocked_call(&self.graph, &self.schedules, call, port))
@@ -412,11 +417,7 @@ impl FunctionProgram {
                     format!("{root}/{}", path[..=n].join("/")),
                 )
             };
-            let FunctionDef::Composite(c) = &self.graph.functions[id] else {
-                return Err(invalid());
-            };
-            let i = self.schedules[id].calls.get(step).ok_or_else(invalid)?;
-            id = &c.calls[*i].function_id;
+            id = &self.call(id, step).ok_or_else(invalid)?.function_id;
         }
         Ok(id)
     }
@@ -985,12 +986,43 @@ impl FunctionProgram {
             })
     }
 
-    /// Motion hosts apply direct tracks first, then the outputs of nested calls.
-    pub(crate) fn is_nested_output(&self, root: &str, output: &str) -> Result<bool, Status> {
-        let Some(FunctionDef::Composite(c)) = self.definition(root) else {
+    /// The call and local port exported directly by this composite. Nested
+    /// calls keep their own argument bindings. Use output_source to follow
+    /// forwarding all the way to the leaf.
+    pub fn output_call(&self, root: &str, output: &str) -> Result<(&Call, &str), Status> {
+        let Some(FunctionDef::Composite(body)) = self.definition(root) else {
             return Err(Status::error("MISSING_COMPOSITE", root));
         };
-        let (call, _) = self.schedules[root].export(c, output)?;
+        let (call, export) = self.schedules[root].export(body, output)?;
+        Ok((call, &export.output_id))
+    }
+
+    /// Return both leaf ports only when the exports follow the same calls
+    /// at every level. Two instances of one table may bind different inputs.
+    pub fn shared_output_ports(
+        &self,
+        root: &str,
+        left: &str,
+        right: &str,
+    ) -> Result<Option<(&str, &str)>, Status> {
+        let (mut owner, mut a, mut b) = (root, left, right);
+        loop {
+            let (first, left_port) = self.output_call(owner, a)?;
+            let (second, right_port) = self.output_call(owner, b)?;
+            if first.id != second.id {
+                return Ok(None);
+            }
+            owner = &first.function_id;
+            if !matches!(self.definition(owner), Some(FunctionDef::Composite(_))) {
+                return Ok(Some((left_port, right_port)));
+            }
+            (a, b) = (left_port, right_port);
+        }
+    }
+
+    /// Motion hosts apply direct tracks first, then the outputs of nested calls.
+    pub(crate) fn is_nested_output(&self, root: &str, output: &str) -> Result<bool, Status> {
+        let (call, _) = self.output_call(root, output)?;
         Ok(matches!(
             self.definition(&call.function_id),
             Some(FunctionDef::Composite(_))
@@ -1010,19 +1042,31 @@ impl FunctionProgram {
         root: &str,
         output: &str,
     ) -> Result<(Vec<String>, &str, &str), Status> {
-        let Some(FunctionDef::Composite(body)) = self.graph.functions.get(root) else {
-            return Err(Status::error("MISSING_COMPOSITE", root));
-        };
-        let (first, export) = self.schedules[root].export(body, output)?;
-        let mut result = vec![first.id.clone()];
-        let (mut id, mut port) = (first.function_id.as_str(), export.output_id.as_str());
-        while let Some(FunctionDef::Composite(c)) = self.graph.functions.get(id) {
-            let (call, e) = self.schedules[id].export(c, port)?;
-            result.push(call.id.clone());
-            id = &call.function_id;
-            port = &e.output_id;
+        let mut path = Vec::new();
+        let (id, port) = self.trace_output(root, output, |call| path.push(call.id.clone()))?;
+        Ok((path, id, port))
+    }
+
+    /// Resolve a sampled port without allocating a path for every mesh.
+    pub(crate) fn output_leaf(&self, root: &str, output: &str) -> Result<(&str, &str), Status> {
+        self.trace_output(root, output, |_| {})
+    }
+
+    fn trace_output(
+        &self,
+        root: &str,
+        output: &str,
+        mut visit: impl FnMut(&Call),
+    ) -> Result<(&str, &str), Status> {
+        let (mut call, mut port) = self.output_call(root, output)?;
+        visit(call);
+        while let Some(FunctionDef::Composite(body)) = self.graph.functions.get(&call.function_id) {
+            let (child, export) = self.schedules[&call.function_id].export(body, port)?;
+            visit(child);
+            call = child;
+            port = &export.output_id;
         }
-        Ok((result, id, port))
+        Ok((&call.function_id, port))
     }
 }
 

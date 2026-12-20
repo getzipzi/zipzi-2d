@@ -262,29 +262,12 @@ pub(crate) fn parameter_sources<'a>(
     let Some(program) = model.function_program() else {
         return ParameterSources::default();
     };
-    let Some(FunctionDef::Composite(root)) = program.definition(ROOT) else {
-        return ParameterSources::default();
-    };
-    use std::collections::HashMap;
-    let exports = root
-        .outputs
-        .iter()
-        .map(|e| (&e.id, e))
-        .collect::<HashMap<_, _>>();
-    let calls = root
-        .calls
-        .iter()
-        .map(|c| (&c.id, c))
-        .collect::<HashMap<_, _>>();
     let mut sources = ParameterSources::default();
     for app in model.function_applications(ROOT) {
-        let Some(output) = exports.get(&app.output_id) else {
+        let Ok((call, port)) = program.output_call(ROOT, &app.output_id) else {
             continue;
         };
-        let Some(call) = calls.get(&output.call_id) else {
-            continue;
-        };
-        if readers.private_to(&call.function_id, &output.output_id, ROOT, &app.id) {
+        if readers.private_to(&call.function_id, port, ROOT, &app.id) {
             sources.local_applications.insert(&app.id);
         }
         let Some(channel) = app.target.property_key().map(TimelineChannelId::from) else {

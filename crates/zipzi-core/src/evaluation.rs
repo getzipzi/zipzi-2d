@@ -213,7 +213,7 @@ pub fn authoring_mesh_positions(
                 if !matches!(sample.value, SampleValue::Shape) {
                     continue;
                 }
-                let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                let (_, port) = program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
                 if let (Some(FunctionDef::Table(grid)), Some(sel)) =
                     (program.definition(&sample.definition), sample.selection)
                 {

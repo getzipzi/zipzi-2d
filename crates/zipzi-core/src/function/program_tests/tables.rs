@@ -92,6 +92,26 @@ fn two_outputs(sampling: Sampling) -> FunctionGraph {
 }
 
 #[test]
+fn shared_ports_require_the_same_occurrence_through_all_forwarding_layers() {
+    let p = compile(two_outputs(Sampling::Exact));
+    assert_eq!(
+        p.shared_output_ports("outer", "alpha", "angle").unwrap(),
+        Some(("left", "right"))
+    );
+    // Both paths end at nested/both/left, but their outer calls differ.
+    assert_eq!(
+        p.shared_output_ports("outer", "alpha", "second").unwrap(),
+        None
+    );
+    // The outer calls agree and the final pair of calls diverges.
+    let p = compile(graph());
+    assert_eq!(
+        p.shared_output_ports("Performance", "lid", "open").unwrap(),
+        None
+    );
+}
+
+#[test]
 fn table_ports_preserve_types_order_and_per_call_weights() {
     let p = compile(two_outputs(Sampling::Exact));
     assert_eq!(

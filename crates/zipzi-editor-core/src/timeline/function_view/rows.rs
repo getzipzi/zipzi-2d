@@ -2,7 +2,7 @@
 //! values, selection and gesture state are resolved separately on each read.
 use super::*;
 use crate::timeline::{ParameterSources, parameter_preview, parameter_sources, shared, steps};
-use zipzi_core::function::{Application, OutputReaders};
+use zipzi_core::function::{Application, FunctionDef, OutputReaders};
 use zipzi_core::state::DocumentState;
 
 impl GridRows {
@@ -82,25 +82,18 @@ impl<'a> MeshColumns<'a> {
                 let Some(group) = model.mesh_shape_for_target(mesh) else {
                     continue;
                 };
-                let (path, leaf, port) = program
-                    .output_source(CHARACTER_INSTANCE, &app.output_id)
-                    .ok()?;
                 let Some(domain) = columns.applications.get(group.application.id.as_str()) else {
                     continue;
                 };
-                if leaf != group.call.function_id {
+                let Some((_, port)) = program
+                    .shared_output_ports(CHARACTER_INSTANCE, &domain.output_id, &app.output_id)
+                    .ok()?
+                else {
                     if program.can_rejoin_column(readers, app, domain) {
                         columns.rejoinable.insert(app.id.as_str());
                     }
                     continue;
-                }
-                if path
-                    != program
-                        .output_path(CHARACTER_INSTANCE, &domain.output_id)
-                        .ok()?
-                {
-                    continue;
-                }
+                };
                 let Some((_, label)) = mesh_field(key) else {
                     continue;
                 };
@@ -113,7 +106,12 @@ impl<'a> MeshColumns<'a> {
                         application: app.id.clone(),
                         property: key.clone(),
                         output: port.into(),
-                        shared: !readers.private_to(leaf, port, CHARACTER_INSTANCE, &app.id),
+                        shared: !readers.private_to(
+                            &group.call.function_id,
+                            port,
+                            CHARACTER_INSTANCE,
+                            &app.id,
+                        ),
                     });
             }
         }
@@ -146,14 +144,14 @@ impl<'a> MeshColumns<'a> {
                 let mut extracted = false;
                 if let Some(program) = model.function_program() {
                     let domain = self.applications.get(id.as_str())?;
-                    let path = program
-                        .output_path(CHARACTER_INSTANCE, &domain.output_id)
+                    let (edge, _) = program
+                        .output_call(CHARACTER_INSTANCE, &domain.output_id)
                         .ok()?;
-                    if path.len() > 1 {
+                    if matches!(
+                        program.definition(&edge.function_id),
+                        Some(FunctionDef::Composite(_))
+                    ) {
                         extracted = true;
-                        let edge = model
-                            .function_calls(CHARACTER_INSTANCE)
-                            .find(|a| a.id == path[0])?;
                         if source
                             .call
                             .arguments
@@ -260,28 +258,17 @@ impl<'a> MeshColumns<'a> {
         let Some(program) = model.function_program() else {
             return Some(rows);
         };
-        use zipzi_core::function::FunctionDef;
-        // A normal shape call can also feed an independent property.
-        // Such calls live in the assembled root, outside the extra wiring.
-        let FunctionDef::Composite(root) = program.definition(CHARACTER_INSTANCE)? else {
-            return None;
-        };
-        let calls = root
-            .calls
-            .iter()
-            .map(|call| (&call.id, call))
-            .collect::<HashMap<_, _>>();
+        // Look up direct calls in the assembled root. An ordinary shape call
+        // can also feed an independent property outside the extra wiring.
         let members = ordinary
             .iter()
             .flat_map(|row| row.members.iter().map(|m| m.application.as_str()))
             .collect::<HashSet<_>>();
         for app in model.function_applications(CHARACTER_INSTANCE) {
             if let Some(property) = app.target.selection() {
-                let path = program
-                    .output_path(CHARACTER_INSTANCE, &app.output_id)
+                let (call, _) = program
+                    .output_call(CHARACTER_INSTANCE, &app.output_id)
                     .ok()?;
-                let [id] = path.as_slice() else { continue };
-                let call = *calls.get(id)?;
                 if !matches!(
                     model.function_definition(&call.function_id),
                     Some(FunctionDef::Steps(_))
@@ -316,12 +303,10 @@ impl<'a> MeshColumns<'a> {
             else {
                 continue;
             };
-            let (path, leaf, output) = program
-                .output_source(CHARACTER_INSTANCE, &app.output_id)
+            let (call, output) = program
+                .output_call(CHARACTER_INSTANCE, &app.output_id)
                 .ok()?;
-            let [id] = path.as_slice() else { continue };
-            let call = *calls.get(id)?;
-            let Some(FunctionDef::Table(table)) = program.definition(leaf) else {
+            let Some(FunctionDef::Table(table)) = program.definition(&call.function_id) else {
                 continue;
             };
             let (kind, size, label) = if let Some(key) = column {
@@ -381,7 +366,7 @@ impl<'a> MeshColumns<'a> {
                 extracted: !sources.local_applications.contains(app.id.as_str())
                     || (column.is_none()
                         && table.sampling == zipzi_core::function::Sampling::Ordinary),
-                call: id.clone(),
+                call: call.id.clone(),
                 definition: call.function_id.clone(),
                 output: output.into(),
                 axes,
