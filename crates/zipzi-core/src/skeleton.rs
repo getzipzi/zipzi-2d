@@ -16,7 +16,7 @@ mod rig;
 mod skinning;
 pub mod weights;
 pub use rig::{
-    CharacterInputs, DisplayedRigPose, PosedControlPath, PreparedRig, RigPoseChannels,
+    CharacterInputs, DisplayedRigPose, PlaybackRig, PosedControlPath, PreparedRig, RigPoseChannels,
     RigPoseInput, RigidMeshGeometry, SlotInputs, SlotSelection,
 };
 pub use skinning::skin_vertex;
@@ -155,6 +155,7 @@ pub struct BoneTree {
     subtrees: Vec<std::ops::Range<usize>>,
     inherit: Vec<Inherit>,
     setup: Vec<BoneLocal>,
+    setup_axes: Vec<[[f64; 2]; 2]>,
 }
 
 impl BoneTree {
@@ -216,7 +217,18 @@ impl BoneTree {
             traversal,
             inherit: bones.iter().map(|b| b.inherit).collect(),
             setup: bones.iter().map(|b| b.setup).collect(),
+            setup_axes: bones.iter().map(|b| Self::local_axes(b.setup)).collect(),
         })
+    }
+
+    fn local_axes(local: BoneLocal) -> [[f64; 2]; 2] {
+        let w = world(local, None, Inherit::Normal);
+        [w.x_axis, w.y_axis]
+    }
+
+    fn set_setup(&mut self, index: usize, local: BoneLocal) {
+        self.setup[index] = local;
+        self.setup_axes[index] = Self::local_axes(local);
     }
 
     /// Author-order input for evaluating an unanimated pose or copying to an animation workspace.
@@ -236,11 +248,27 @@ impl BoneTree {
         local: BoneLocal,
         worlds: &[BoneWorld],
     ) -> BoneWorld {
-        world(
-            local,
-            self.parents[index].map(|p| worlds[p]),
-            self.inherit[index],
-        )
+        let parent = self.parents[index].map(|p| worlds[p]);
+        let inherit = self.inherit[index];
+        // For normal inheritance the local basis is independent of the
+        // parent. Reuse setup axes on unanimated bones and translation tracks.
+        let setup = self.setup[index];
+        if inherit == Inherit::Normal
+            && local.rotation == setup.rotation
+            && local.shear_x == setup.shear_x
+            && local.shear_y == setup.shear_y
+            && local.scale_x == setup.scale_x
+            && local.scale_y == setup.scale_y
+        {
+            let [x, y] = self.setup_axes[index];
+            let p = [f64::from(local.x), f64::from(local.y)];
+            return BoneWorld {
+                origin: parent.map_or(p, |m| m.point(p)),
+                x_axis: parent.map_or(x, |m| m.vector(x)),
+                y_axis: parent.map_or(y, |m| m.vector(y)),
+            };
+        }
+        world(local, parent, inherit)
     }
 
     /// Returns author-order matrices. All temporary pose data belongs to this call.

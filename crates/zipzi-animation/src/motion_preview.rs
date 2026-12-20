@@ -1420,11 +1420,38 @@ impl MotionPreview {
     fn evaluate_drawables_with_hidden_geometry(
         &self,
         include_hidden: bool,
-        mut timings: Option<&mut PreviewGeometryTimings>,
+        timings: Option<&mut PreviewGeometryTimings>,
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
         trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<DrawableFrame, AnimationError> {
+        let mut frame = DrawableFrame::default();
+        self.evaluate_into(
+            &mut frame,
+            include_hidden,
+            timings,
+            capture,
+            vertex_trace,
+            trace,
+        )?;
+        Ok(frame)
+    }
+
+    /// Recycle a caller-owned frame across evaluations. On failure the previous
+    /// frame stays intact. Model opacity is separate, as in evaluate_drawables.
+    pub fn evaluate_drawables_into(&self, frame: &mut DrawableFrame) -> Result<(), AnimationError> {
+        self.evaluate_into(frame, false, None, None, None, None)
+    }
+
+    fn evaluate_into(
+        &self,
+        frame: &mut DrawableFrame,
+        include_hidden: bool,
+        mut timings: Option<&mut PreviewGeometryTimings>,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+        trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<(), AnimationError> {
         let setup_start = timings.as_ref().map(|_| Instant::now());
         let mut workspace = self
             .geometry
@@ -1444,7 +1471,6 @@ impl MotionPreview {
                 values.insert(id.clone(), *value);
             }
         }
-        let mut frame = DrawableFrame::default();
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
@@ -1499,7 +1525,7 @@ impl MotionPreview {
             evaluator.evaluate_observation_pose(
                 &self.document,
                 values,
-                &mut frame,
+                frame,
                 pose,
                 capture,
                 vertex_trace,
@@ -1514,7 +1540,7 @@ impl MotionPreview {
             evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,
-                &mut frame,
+                frame,
                 include_hidden,
                 pose,
                 timings.as_deref_mut().map(|t| &mut t.core),
@@ -1522,9 +1548,9 @@ impl MotionPreview {
                 vertex_trace,
             )
         } else if let Some(timings) = timings.as_deref_mut() {
-            evaluator.evaluate_timed(&self.document, values, &mut frame, &mut timings.core)
+            evaluator.evaluate_timed(&self.document, values, frame, &mut timings.core)
         } else {
-            evaluator.evaluate(&self.document, values, &mut frame)
+            evaluator.evaluate(&self.document, values, frame)
         };
         if status.is_ok() {
             // Core evaluation does not carry runtime Part opacity. Apply it to
@@ -1550,7 +1576,7 @@ impl MotionPreview {
             if let Some(timings) = timings {
                 timings.part_opacity = opacity_start.unwrap().elapsed();
             }
-            Ok(frame)
+            Ok(())
         } else {
             Err(AnimationError::Evaluation(format!(
                 "{}: {}",

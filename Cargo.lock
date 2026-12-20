@@ -11018,6 +11018,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zipzi-rust"
+version = "0.9.0-alpha.1"
+dependencies = [
+ "tempfile",
+ "zipzi-animation",
+ "zipzi-core",
+ "zipzi-project",
+]
+
+[[package]]
 name = "zipzi-sdk"
 version = "0.9.0-alpha.1"
 dependencies = [

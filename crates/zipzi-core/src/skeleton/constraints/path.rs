@@ -85,7 +85,11 @@ impl EvaluatedPath {
     pub fn length(&self) -> f64 {
         *self.ends.last().unwrap()
     }
-    pub fn sample(&self, mut d: f64) -> ([f64; 2], f64) {
+    pub fn sample(&self, d: f64) -> ([f64; 2], f64) {
+        self.sample_cached(d, &mut None)
+    }
+
+    fn sample_cached(&self, mut d: f64, cache: &mut Option<(usize, [f64; 10])>) -> (V, f64) {
         let total = self.length();
         if self.closed {
             d = d.rem_euclid(total);
@@ -102,8 +106,13 @@ impl EvaluatedPath {
         let (i, mut t) = interval(d, &self.ends);
         let c = &self.curves[i];
         if self.speed {
-            let fine = c.distances::<10>();
-            let (j, f) = interval(t * fine[9], &fine);
+            // Consecutive bones often occupy the same curve. The cache lives
+            // for this solve only, since control points can move each frame.
+            let fine = match cache {
+                Some((index, fine)) if *index == i => fine,
+                _ => &mut cache.insert((i, c.distances::<10>())).1,
+            };
+            let (j, f) = interval(t * fine[9], fine);
             t = (j as f64 + f) / 10.;
         }
         c.at(t)
@@ -134,7 +143,8 @@ pub(super) fn apply(
         return false;
     };
     let total = path.length();
-    let at = |d| path.sample(d);
+    let mut cache = None;
+    let mut at = |d| path.sample_cached(d, &mut cache);
     let space = v.get(C::Spacing, 0.);
     let mut d = v.get(C::Position, 0.) * if percent { total } else { 1. };
     let n = bones.len() + usize::from(rotation != PathRotation::Tangent);
@@ -143,7 +153,8 @@ pub(super) fn apply(
         .map(|&b| f64::from(s.lengths[b]) * len(s.worlds[b].x_axis))
         .collect();
     let sum: f64 = lengths[..n - 1].iter().sum();
-    let mut poses = vec![at(d)];
+    let mut poses = Vec::with_capacity(n);
+    poses.push(at(d));
     for (i, &b) in bones.iter().take(n - 1).enumerate() {
         let setup = f64::from(s.lengths[b]);
         d += match spacing {
@@ -198,8 +209,20 @@ pub(super) fn apply(
             w.x_axis = turn(w.x_axis, r);
             w.y_axis = turn(w.y_axis, r);
         }
-        s.recover_local(b);
-        s.descendants(b);
+        if !s.terminal_path {
+            s.recover_local(b);
+        }
+        // The next operation reads only its own world and its parent's.
+        // On a single-child chain update just that child now. The last write
+        // flushes the remaining subtree. Revisiting the entire tail after
+        // each bone would make long chains quadratic.
+        if let Some(&child) = bones.get(i + 1).filter(|&&c| {
+            s.tree.parents[c] == Some(b) && s.tree.subtrees[b].len() == s.tree.subtrees[c].len() + 1
+        }) {
+            s.update(child);
+        } else {
+            s.descendants(b);
+        }
     }
     true
 }
@@ -207,6 +230,17 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_sampling_handles_revisiting_curves_and_wraps() {
+        let points = [[0., 0.], [0., 0.], [1., 1.], [2., 0.], [3., 0.], [3., 1.]];
+        let path = EvaluatedPath::new(&points, true, true, &[]).unwrap();
+        let mut cache = None;
+        for t in [0., 0.1, 0.11, 0.9, 0.2, -0.3, 1.5, 2.2] {
+            let d = t * path.length();
+            assert_eq!(path.sample_cached(d, &mut cache), path.sample(d));
+        }
+    }
+
     #[test]
     fn evaluated_path_uses_authored_distance_and_open_end_tangents() {
         let points = [[0., 0.], [0., 0.], [1., 0.], [2., 0.], [3., 0.], [3., 0.]];

@@ -72,6 +72,38 @@ pub(super) struct Solver {
     skins: Vec<String>,
 }
 impl Solver {
+    /// The playback API returns only world matrices. A final, parent-first
+    /// path chain can leave its locals stale if later solvers neither read
+    /// them nor rebuild their branch by changing an ancestor.
+    pub(super) fn terminal_path(solvers: &[Self], tree: &BoneTree) -> Option<usize> {
+        let i = solvers.iter().rposition(Self::is_path)?;
+        let chain = &solvers[i].bones;
+        let root = *chain.first()?;
+        if !chain.windows(2).all(|p| tree.parents[p[1]] == Some(p[0])) {
+            return None;
+        }
+        let mut affected = vec![false; tree.parents.len()];
+        for &bone in chain {
+            affected[bone] = true;
+        }
+        let mut parent = tree.parents[root];
+        while let Some(bone) = parent {
+            affected[bone] = true;
+            parent = tree.parents[bone];
+        }
+        for solver in &solvers[i + 1..] {
+            if !matches!(
+                solver.data.kind,
+                ConstraintKind::Transform { .. } | ConstraintKind::Ik { .. }
+            ) || affected[solver.target]
+                || solver.bones.iter().any(|&bone| affected[bone])
+            {
+                return None;
+            }
+        }
+        Some(i)
+    }
+
     pub(super) fn writes_appearance(&self) -> bool {
         self.slider.as_ref().is_some_and(|s| s.appearance)
     }
@@ -874,6 +906,7 @@ impl Values<'_> {
 }
 
 pub(super) struct Pose<'a> {
+    pub terminal_path: bool,
     pub incoming: Option<&'a RigPoseChannels>,
     pub driven: Option<&'a CharacterInputs>,
     pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
@@ -888,11 +921,7 @@ impl Pose<'_> {
         self.tree.parents[i].map_or(IDENTITY, |p| self.worlds[p])
     }
     fn update(&mut self, i: usize) {
-        self.worlds[i] = world(
-            self.locals[i],
-            self.tree.parents[i].map(|p| self.worlds[p]),
-            self.tree.inherit[i],
-        );
+        self.worlds[i] = self.tree.world_for_local(i, self.locals[i], self.worlds);
     }
     fn descendants(&mut self, i: usize) {
         for pos in self.tree.subtrees[i].clone() {

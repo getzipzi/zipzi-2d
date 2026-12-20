@@ -19,6 +19,7 @@ members = [
     "crates/zipzi-project-preview",
     "crates/zipzi-sdk",
     "crates/zipzi-runtime",
+    "crates/zipzi-rust",
     "crates/zipzi-observe",
     "crates/zipzi-observe-backend",
     "crates/zipzi-python",

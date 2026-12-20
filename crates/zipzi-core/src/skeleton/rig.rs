@@ -290,7 +290,7 @@ impl PreparedRig {
             if !bone.setup.is_finite() || !bone.length.is_finite() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
-            bones.setup[slot] = bone.setup;
+            bones.set_setup(slot, bone.setup);
             lengths[slot] = bone.length;
         }
         let bind_worlds = bones.evaluate(bones.setup())?;
@@ -830,6 +830,7 @@ impl PreparedRig {
         let mut worlds = Vec::new();
         self.solve(
             input,
+            None,
             &mut worlds,
             &mut Vec::new(),
             None,
@@ -887,6 +888,7 @@ impl PreparedRig {
             }
             self.solve(
                 pose,
+                None,
                 &mut Vec::new(),
                 &mut Vec::new(),
                 None,
@@ -1208,6 +1210,7 @@ impl PreparedRig {
         };
         self.solve(
             input,
+            None,
             &mut Vec::new(),
             &mut Vec::new(),
             Some(&mut step),
@@ -1222,6 +1225,7 @@ impl PreparedRig {
     fn solve(
         &self,
         input: RigPoseInput<'_>,
+        bound: Option<&PlaybackRig>,
         worlds: &mut Vec<BoneWorld>,
         locals: &mut Vec<BoneLocal>,
         mut simulation: Option<&mut super::constraints::PhysicsStep>,
@@ -1236,6 +1240,7 @@ impl PreparedRig {
             locals.clear();
             locals.extend_from_slice(base);
             let mut pose = super::constraints::Pose {
+                terminal_path: false,
                 incoming: input.channels,
                 driven: input.character_inputs,
                 pending: Default::default(),
@@ -1245,20 +1250,26 @@ impl PreparedRig {
                 locals,
                 worlds,
             };
-            let selected = self.pose_members(input)?;
-            let active = self.active_bones(input)?;
+            let dynamic;
+            let (selected, active) = if let Some(bound) = bound {
+                (&bound.selected, &bound.active)
+            } else {
+                dynamic = (self.pose_members(input)?, self.active_bones(input)?);
+                (&dynamic.0, &dynamic.1)
+            };
             let mut traced_bones = 0;
             for (position, solver) in self.layout.solvers.iter().enumerate() {
                 if let Some(t) = functions.as_deref_mut() {
                     t.position = position;
                 }
+                pose.terminal_path = bound.is_some_and(|b| b.terminal_path == Some(position));
                 let entries = trace.as_ref().map_or(0, |t| t.len());
                 solver.apply(
                     input,
                     &mut pose,
                     self,
-                    &selected,
-                    &active,
+                    selected,
+                    active,
                     simulation.as_deref_mut(),
                     functions.as_deref_mut(),
                     trace.as_deref_mut(),
@@ -1309,6 +1320,7 @@ impl PreparedRig {
             let mut worlds = Vec::new();
             self.solve(
                 input,
+                None,
                 &mut worlds,
                 &mut Vec::new(),
                 None,
@@ -1386,6 +1398,7 @@ impl PreparedRig {
         }
         self.solve(
             input,
+            None,
             worlds,
             &mut scratch.locals,
             None,
@@ -1567,4 +1580,61 @@ pub(crate) struct RigWorkspace {
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,
     pub(crate) placeholders: Vec<Option<usize>>,
+}
+
+/// A fixed set of attachments under the setup skins. The associated rig is
+/// retained so pre-resolved member indices cannot be used on another rig.
+pub struct PlaybackRig {
+    terminal_path: Option<usize>,
+    rig: Arc<PreparedRig>,
+    selected: Vec<Option<usize>>,
+    active: Vec<bool>,
+}
+
+impl PlaybackRig {
+    pub fn bind(rig: Arc<PreparedRig>, slots: &[SlotSelection<'_>]) -> Result<Self, Status> {
+        let pose = RigPoseInput {
+            slots,
+            ..Default::default()
+        };
+        Ok(Self {
+            terminal_path: super::constraints::Solver::terminal_path(
+                &rig.layout.solvers,
+                &rig.bones,
+            ),
+            selected: rig.pose_members(pose)?,
+            active: rig.active_bones(pose)?,
+            rig,
+        })
+    }
+
+    /// Solve at the supplied local pose with caller-owned reusable storage.
+    /// Skin changes require a new binding.
+    pub fn evaluate_into(
+        &self,
+        locals: &[BoneLocal],
+        channels: &RigPoseChannels,
+        worlds: &mut Vec<BoneWorld>,
+        scratch: &mut Vec<BoneLocal>,
+    ) -> Result<(), Status> {
+        if !channels.skins.is_empty() {
+            return Err(Status::error("INVALID_RIG_SKIN", "Expected setup skins"));
+        }
+        let input = RigPoseInput {
+            locals: Some(locals),
+            channels: Some(channels),
+            ..Default::default()
+        };
+        self.rig.solve(
+            input,
+            Some(self),
+            worlds,
+            scratch,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
 }
