@@ -110,3 +110,39 @@ compilation, the initial pose and validation are outside timing.
 
 Per-trial measurements are in `target/zipzi-rust-bench/results.json`.
 Use `--output FILE` to redirect them or `--no-build` to reuse both probes.
+
+## CPU multi-instance comparison
+
+```sh
+uv run --locked python crates/zipzi-rust/bench/multi.py --spine-root /path/to/spine-runtimes
+```
+
+Run from the workspace root with the same toolchain as the comparison above.
+The script builds a standalone Rust timing driver and links a small C++ bridge
+to the external static library. None of this bridge is linked into zipzi-rust.
+Use `--native /absolute/path/model.zipzi` for extra Rust-only cases using the
+first motion. The defaults are `--counts 1 16 64 256 1024 --threads 4 --frames 96`.
+Results, including individual frame times in ns, go to
+`target/zipzi-rust-bench/multi.json`. Use `--no-build` to reuse built probes.
+
+Each batch shares one model and motion. Actors have independent clocks,
+poses and output storage. Phases are evenly distributed around the loop and
+shift by a quarter of one interval between trials. Each frame advances all
+actors by 1/60 s. The same driver runs a serial loop or partitions actors
+evenly among persistent workers, including the calling thread. Parallel
+timings include both frame barriers. The OS assigns CPU cores.
+
+- `rust` samples a raw RigClip at the current loop time.
+- `direct` calls Animation::apply directly and outputs XY only, skipping events.
+- `xy` uses AnimationState and outputs XY only.
+- `commands` uses AnimationState and one SkeletonRenderer per actor, retaining
+  all command chains, including CPU clipping and batching.
+
+After 12 warmup frames, each of four balanced trials times individual whole
+batches. P50 and nearest-rank P95 pool all measured frames. Loading, actor and
+thread creation, validation, GPU work and display are excluded. The driver
+first runs the paired single-clip validation. After each timed trial it checks
+each Rust actor's clock and bone matrices against a fresh sequential reference
+and compares every Spine actor's final XY set one-to-one with Rust. The XY
+paths skip clipping, so use the fixed paired clips. Native cases only check
+Rust playback. This benchmark measures throughput for one motion at a time.
