@@ -14,3 +14,4 @@ zipzi-project.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+zipzi-sdk.workspace = true

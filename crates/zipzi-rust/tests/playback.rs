@@ -62,6 +62,62 @@ fn native_roundtrip_and_independent_players() {
 }
 
 #[test]
+fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
+    let source = reach();
+    let mut motion = source
+        .document()
+        .skeletal_motion_by_name("reach")
+        .unwrap()
+        .clone();
+    motion.looping = true;
+    motion.fps = 30.;
+    let id = motion.id.clone();
+    let mut draft = source.document().builder();
+    draft.replace_motion(motion).unwrap();
+    let snapshot =
+        zipzi_sdk::Snapshot::new(draft.freeze().unwrap().state, source.resources().clone())
+            .unwrap();
+    let model = Model::new(snapshot.document().clone(), snapshot.resources().clone());
+    assert_eq!(model.document().content_id(), snapshot.content_id());
+    assert!(!model.resources().is_empty());
+    assert!(model.resources().shares_image_table(snapshot.resources()));
+    drop(snapshot);
+    drop(source);
+
+    let clip = model.compile_rig(&id).unwrap();
+    let mut actor = clip.player();
+    let mut clock = MotionPreview::new(model.document());
+    clock.set_motion_fades_enabled(false);
+    clock.schedule_motion(&id, 0.).unwrap();
+    let mut saw_tail = false;
+    let mut saw_restart = false;
+    for tick in 0..130 {
+        let state = clock
+            .advance(if tick == 0 { 0. } else { 1. / 60. })
+            .unwrap();
+        let position = &state.motion_positions[0];
+        let frame = actor
+            .sample(position.local_time.min(clip.duration()))
+            .unwrap();
+        let draw = frame.draws().next();
+        if position.local_time > clip.duration() {
+            // The final attachment key hides the tile until the loop restarts.
+            assert!(draw.is_none());
+            saw_tail = true;
+        }
+        if position.loop_index > 0 && position.local_time < 0.1 {
+            assert!(draw.is_some());
+            saw_restart = true;
+        }
+        let reference = clock.evaluate_drawables().unwrap();
+        if let Some(draw) = draw {
+            assert_eq!(draw.positions, reference.drawables[draw.mesh].positions);
+        }
+    }
+    assert!(saw_tail && saw_restart);
+}
+
+#[test]
 fn live_output_and_recycling_match_reference() {
     let model = Model::import_spine(&fixture().join("dating/timed-tracks.json")).unwrap();
     let id = &model

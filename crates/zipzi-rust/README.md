@@ -16,6 +16,33 @@ cargo run --locked --release -p zipzi-rust --example play -- fixtures/spine_comp
 cargo test --locked --release -p zipzi-rust
 ```
 
+## Playback from an SDK snapshot
+
+An application using `zipzi-sdk` can share a published snapshot's document and
+resource versions with a compiled player. Both handles come from the same
+snapshot. The player keeps that version alive after the session changes.
+
+```rust
+let snapshot = session.snapshot();
+let model = Model::new(snapshot.document().clone(), snapshot.resources().clone());
+let clip = model.compile_rig(motion_id)?;
+let mut actor = clip.player();
+```
+
+The [SDK example](examples/sdk_playback.rs) opens a project once and uses
+the existing animation clock for a single motion with fades disabled.
+Pass its local time to `actor.sample(position.local_time.min(clip.duration()))`
+to hold the last pose during the authored loop tail. A host with a clock
+already running can reuse its positions. The example reports unsupported
+clips at setup and keeps one playback path for the whole run.
+
+```sh
+cargo run --locked --release -p zipzi-rust --example sdk_playback -- /path/to/model.zipzi
+```
+
+`zipzi-sdk` is a development dependency for this example and its tests.
+The SDK and Editor keep their existing playback behavior.
+
 ## Playback
 
 ```rust

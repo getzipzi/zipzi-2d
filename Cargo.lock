@@ -11025,6 +11025,7 @@ dependencies = [
  "zipzi-animation",
  "zipzi-core",
  "zipzi-project",
+ "zipzi-sdk",
 ]
 
 [[package]]
