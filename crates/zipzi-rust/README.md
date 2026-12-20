@@ -1,8 +1,8 @@
 # zipzi-rust
 
-Experimental playback for an immutable Zipzi document. CPU playback is the default. A model owns the
+Experimental CPU playback for an immutable Zipzi document. A model owns the
 resource leases. Clone a model or a compiled clip to share it and give each
-character its own player. An opt-in wgpu experiment includes an offscreen renderer.
+character its own player. The caller provides a renderer.
 
 ## Try it
 
@@ -71,7 +71,8 @@ mutating its player again.
 `Frame::positions()` is a contiguous model-space XY stream, Y up.
 `Frame::draws()` yields visible meshes back to front with positions, UVs,
 local indices and materials. Mesh and texture numbers index `mesh_order()`
-and `asset_order()`. Static slices are borrowed. The CPU player leaves drawing to the host.
+and `asset_order()`. Static slices are borrowed. There is no GPU upload,
+batch merging or rasterization in this package.
 
 ## Reproduce the CPU comparison
 
@@ -109,72 +110,3 @@ compilation, the initial pose and validation are outside timing.
 
 Per-trial measurements are in `target/zipzi-rust-bench/results.json`.
 Use `--output FILE` to redirect them or `--no-build` to reuse both probes.
-
-## GPU experiment
-
-The `gpu` feature adds wgpu 29 and a batch for one compiled skeletal clip.
-Curves, constraints, draw order and attachment selection run on the CPU. Each
-actor can sample a different time. The batch retains immutable bind vertices
-and all influences, including meshes with more than four weights per vertex.
-Unparented points use an extra identity matrix.
-
-| `gpu::Skinning` | Dynamic geometry upload per actor | Renderer input |
-|---|---|---|
-| `Cpu` | 8 bytes per vertex slot | XY buffer filled by the CPU player |
-| `Compute` | 24 bytes per bone including identity | XY buffer filled by one compute dispatch per batch |
-| `Vertex` | Same matrix palette | Vertex shader applies the weights while drawing |
-
-Use `gpu::Batch::new(device, &clip, capacity)` once and call
-`batch.encode(queue, encoder, &times, mode)` with a nonempty slice of clip-local
-times. Use the same device and queue throughout. Submit the frame before
-reusing this batch. Discard the frame if encoding fails. Each invocation
-writes to queue staging memory. CPU and compute output is GPU resident at
-`batch.positions()`. Its vertex stride spans all reachable attachments and
-distinct sequence geometries. The compute dispatch also processes hidden
-slots. Draw only parts listed by `batch.draws(actor)`. Each part's position
-range starts relative to `actor * batch.stride()`. The vertex path skips the
-intermediate write. Import `gpu::VERTEX_WGSL` into your vertex shader, bind
-`batch.vertex_buffers()` as read-only storage at group 0 bindings 0 to 2 and
-set `bones_per_actor` to `batch.bone_stride()`. See
-[the grid renderer](examples/gpu/grid.rs) for a working integration.
-`batch.readback` is a blocking diagnostic for CPU and compute modes only.
-
-### Test and benchmark
-
-Run on a real GPU with compute and vertex storage support. These commands
-cover the bundled fixture, a native project and the shared Spine exports.
-
-```sh
-cargo test --release --locked -p zipzi-rust --features gpu
-cargo run --release --locked -p zipzi-rust --features gpu --example gpu -- fixtures/spine_compat/dating/sequence.json - 1,16
-cargo run --release --locked -p zipzi-rust --features gpu --example gpu -- /path/to/model.zipzi - 4,64,256 target/grid.png
-uv run --locked python crates/zipzi-rust/bench/gpu.py --spine-root /path/to/spine-runtimes --native /path/to/model.zipzi
-```
-
-Arguments are the file, motion name or ID (`-` selects the first), comma-separated
-actor counts, and an optional **new** PNG path. The PNG uses vertex skinning
-for the first actor count. Timings go to stdout as JSON. The Python harness
-runs three repetitions by default, rotates the actor counts and summarizes
-the median of all segment averages in `target/zipzi-rust-bench/gpu.json`.
-
-The experiment compares three paths in zipzi-rust. The Spine examples provide
-input assets only. All paths render the same textured 1280 × 720 grid on the
-GPU. The example renders double-sided triangles with premultiplied normal,
-additive, multiply and screen blending. It splits successive actors at any
-draw-list change. Matching actors share one instanced draw per layer. Tile
-clipping keeps actors disjoint. The grid does not model overlapping characters,
-editor effects or an application compositor.
-
-- Validation compares visible compute vertices against independent CPU samples
-  over the first second plus endpoints and two subframes. The distance limit
-  is 0.001 model units plus 0.00001 times distance from the origin.
-- Both GPU methods are compared against the CPU-skinned grid for one image per
-  actor count. The check rejects empty output or more than 1% of covered
-  pixels plus two pixels differing by over three levels in any RGBA8 channel.
-  This tests the skinning paths with a common renderer.
-- Each method warms up for eight frames. Twelve trials cycle through all six
-  execution orders twice. A trial submits eight frames, waits for GPU completion
-  and divides elapsed wall time by eight. This measures throughput. The
-  `submit_us` field omits the final wait and can include queue backpressure.
-  Geometry byte counts exclude material updates. Loading, pipeline creation,
-  readback, validation, PNG encoding and display presentation are excluded.
