@@ -118,6 +118,7 @@ pub(super) struct SampleMap<'a> {
     old: &'a BlendShapeKeyTable,
     table: &'a BlendShapeKeyTable,
     old_slots: Vec<Option<usize>>,
+    inserted: Vec<&'a BindingSample>,
 }
 
 impl<'a> SampleMap<'a> {
@@ -128,15 +129,20 @@ impl<'a> SampleMap<'a> {
             .enumerate()
             .map(|(i, sample)| (sample.id.as_str(), i))
             .collect();
-        let old_slots = table
-            .samples
-            .iter()
-            .map(|sample| by_id.get(sample.id.as_str()).copied())
-            .collect();
+        let mut old_slots = Vec::with_capacity(table.samples.len());
+        let mut inserted = Vec::new();
+        for sample in &table.samples {
+            let slot = by_id.get(sample.id.as_str()).copied();
+            if slot.is_none() {
+                inserted.push(sample);
+            }
+            old_slots.push(slot);
+        }
         Self {
             old,
             table,
             old_slots,
+            inserted,
         }
     }
 
@@ -162,7 +168,7 @@ impl<'a> SampleMap<'a> {
             .ok_or_else(|| Status::error("MISSING_SAMPLE", &self.table.base_sample_id))?;
         let mut masks = (0..self.old.samples.len())
             .filter(|i| *i != self.old.base_key_idx)
-            .map(|i| deltas::pack(&binding.keyforms, i).colors);
+            .map(|i| deltas::color_mask(&binding.keyforms, i));
         if let Some(first) = masks.next() {
             if masks.any(|mask| mask != first) {
                 return Err(Status::error(
@@ -180,22 +186,60 @@ impl<'a> SampleMap<'a> {
         width: usize,
         offset: Option<&DeltaVector>,
         control: &ConversionControl,
+    ) -> Result<BlendShapeBinding, Status> {
+        let keyforms = match offset {
+            Some(offset) => self.rebase(binding, width, offset, control)?,
+            None => {
+                let mut inserted = Vec::with_capacity(self.inserted.len());
+                for sample in &self.inserted {
+                    control.check()?;
+                    let delta = if self.old.samples.is_empty() {
+                        DeltaVector::zero(width)
+                    } else {
+                        deltas::sample(self.old, &binding.keyforms, sample.value, width)?
+                    };
+                    if delta.values.iter().any(|v| !v.is_finite()) {
+                        return Err(Status::error("NON_FINITE", &binding.id));
+                    }
+                    inserted.push((sample.id.clone(), delta));
+                }
+                deltas::merge_samples(
+                    &binding.keyforms,
+                    deltas::unpack(binding.target_kind, inserted),
+                    &self.old_slots,
+                    control,
+                )?
+            }
+        };
+        Ok(BlendShapeBinding {
+            id: binding.id.clone(),
+            target_id: binding.target_id.clone(),
+            target_kind: binding.target_kind,
+            key_table_id: binding.key_table_id.clone(),
+            constraint_ids: binding.constraint_ids.clone(),
+            constraint_mix: binding.constraint_mix,
+            keyforms,
+        })
+    }
+
+    // A base change can move or remove a sample, but never creates one.
+    fn rebase(
+        &self,
+        binding: &BlendShapeBinding,
+        width: usize,
+        offset: &DeltaVector,
+        control: &ConversionControl,
     ) -> Result<DeltaKeyforms, Status> {
         let mut forms = Vec::with_capacity(self.table.samples.len());
         for (sample, &slot) in self.table.samples.iter().zip(&self.old_slots) {
             control.checkpoint()?;
-            let mut delta = match slot {
-                Some(i) => self.previous_delta(binding, width, i),
-                None if self.old.samples.is_empty() => DeltaVector::zero(width),
-                None => deltas::sample(self.old, &binding.keyforms, sample.value)?,
-            };
-            if let Some(offset) = offset {
-                for (x, d) in delta.values.iter_mut().zip(&offset.values) {
-                    *x -= d;
-                }
-                if offset.colors != 0 {
-                    delta.colors = offset.colors;
-                }
+            let i = slot.ok_or_else(|| Status::error("MISSING_SAMPLE", &sample.id))?;
+            let mut delta = self.previous_delta(binding, width, i);
+            for (x, d) in delta.values.iter_mut().zip(&offset.values) {
+                *x -= d;
+            }
+            if offset.colors != 0 {
+                delta.colors = offset.colors;
             }
             if sample.id == self.table.base_sample_id {
                 delta.values.fill(0.);
@@ -205,10 +249,6 @@ impl<'a> SampleMap<'a> {
             }
             forms.push((sample.id.clone(), delta));
         }
-        let mut result = deltas::unpack(binding.target_kind, forms);
-        if offset.is_none() {
-            deltas::retain_existing(&binding.keyforms, &mut result, &self.old_slots);
-        }
-        Ok(result)
+        Ok(deltas::unpack(binding.target_kind, forms))
     }
 }

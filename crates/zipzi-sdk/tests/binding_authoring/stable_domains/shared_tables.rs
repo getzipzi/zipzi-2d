@@ -37,6 +37,63 @@ fn shared_blend_move_across_base_keeps_each_form_with_its_sample() {
 }
 
 #[test]
+fn inserting_then_removing_a_sample_restores_sparse_channels_and_the_inactive_base() {
+    let mut s = shared();
+    let mut binding = s
+        .snapshot()
+        .document()
+        .blend_binding(&id(1702))
+        .unwrap()
+        .clone();
+    let DeltaKeyforms::Mesh(forms) = &mut binding.keyforms else {
+        panic!()
+    };
+    forms[0].opacity = Some(0.);
+    forms[1].positions.fill(Vec2::new(7., -3.));
+    forms[1].screen = Some([0.75; 3]);
+    forms[2].multiply = Some([0.5; 3]);
+    s.edit("sparse channels", |e| e.replace_blend_binding(binding))
+        .unwrap();
+    let before = s.snapshot().document().clone();
+    let apply_table = |s: &mut AuthoringSession, operation| {
+        apply(
+            s,
+            E::Blend(B::Table {
+                id: id(1701),
+                operation,
+            }),
+        )
+    };
+    apply_table(
+        &mut s,
+        BO::Insert {
+            sample: BindingSample {
+                id: id(1704),
+                value: 0.5,
+            },
+        },
+    );
+    let inserted = s.snapshot().document();
+    let DeltaKeyforms::Mesh(forms) = &inserted.blend_binding(&id(1702)).unwrap().keyforms else {
+        panic!()
+    };
+    assert_eq!(forms[2].multiply, Some([0.25; 3]));
+    assert_eq!(forms[2].screen, None);
+    assert_eq!(forms[2].positions[0], Vec2::new(4., 0.));
+    apply_table(
+        &mut s,
+        BO::Delete {
+            sample_id: id(1704),
+            replacement_base: None,
+        },
+    );
+    let restored = roundtrip(&s);
+    for n in [1702, 1703] {
+        assert_eq!(restored.blend_binding(&id(n)), before.blend_binding(&id(n)));
+    }
+}
+
+#[test]
 fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     let mut s = shared();
     let initial = s.snapshot().document().clone();

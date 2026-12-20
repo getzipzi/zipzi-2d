@@ -314,7 +314,6 @@ impl Model<'_> {
                     if check_locks {
                         self.authoring_unlocked(&b.id)?;
                     }
-                    let mut next = b.clone();
                     let n = self.delta_width(b.target_kind, &b.target_id)?;
                     let offset = if rebase {
                         Some(samples.rebase_offset(b, n)?)
@@ -340,7 +339,7 @@ impl Model<'_> {
                         }
                         self.rebase_target(&mut writes, b, offset, control, check_locks)?;
                     }
-                    next.keyforms = samples.remap(b, n, offset.as_ref(), control)?;
+                    let next = samples.remap(b, n, offset.as_ref(), control)?;
                     affected.extend([b.id.clone(), b.target_id.clone()]);
                     writes.bindings.push(next);
                 }
