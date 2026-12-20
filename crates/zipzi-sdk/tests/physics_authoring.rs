@@ -311,6 +311,15 @@ fn node_insertion_and_joint_replacement_do_not_retarget_output_by_index() {
     )
     .unwrap_err();
     assert_eq!(error.code.as_str(), "PHYSICS_NODE_IN_USE");
+    let invalid = prepare(
+        &s,
+        PhysicsEdit::Delete {
+            ids: vec![node.clone()],
+            node_replacements: BTreeMap::from([(node.clone(), id())]),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(invalid.code.as_str(), "PHYSICS_NODE_UNAVAILABLE");
     assert_eq!(
         s.snapshot()
             .document()

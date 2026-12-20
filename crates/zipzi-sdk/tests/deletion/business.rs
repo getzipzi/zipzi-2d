@@ -492,7 +492,67 @@ fn parameter_physics_cleanup_and_invalid_chain_choices_honor_channel_locks() {
     assert_eq!(s.snapshot().content_id(), before.content_id());
 }
 #[test]
-fn physics_node_replacement_preserves_output_and_rejects_deleted_or_root_destinations() {
+fn deleting_a_node_and_its_output_needs_no_replacement_and_undo_restores_both() {
+    let mut s = fixture();
+    physics(&mut s);
+    let before = s.snapshot().document().clone();
+    let group = &before.physics().as_ref().unwrap().data.settings[0];
+    let target = |kind, id: &str| {
+        DeletionTarget::Record(DeletionObject {
+            kind,
+            id: id.to_owned(),
+            owner_id: None,
+        })
+    };
+    let mut request = roots(vec![target(
+        DeletionKind::PhysicsNode,
+        &group.vertices[1].id,
+    )]);
+    let (cascade, _) = analyze(&s, &request).unwrap();
+    assert!(cascade.decisions.is_empty());
+    assert!(cascade
+        .removed
+        .iter()
+        .any(|r| r.object.kind == DeletionKind::PhysicsOutput
+            && r.object.id == group.outputs[0].id
+            && r.reason == DeletionReason::Dependency));
+
+    // A retained output must point to a surviving node in the same group.
+    request
+        .physics_node_replacements
+        .insert(group.vertices[1].id.clone(), id(999));
+    let (report, _) = analyze(&s, &request).unwrap();
+    assert!(report
+        .decisions
+        .iter()
+        .any(|d| d.reason == DeletionDecisionReason::PhysicsNodeReplacementRequired));
+    assert!(prepare_deletion(&s, &request).is_err());
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+
+    request
+        .roots
+        .push(target(DeletionKind::PhysicsOutput, &group.outputs[0].id));
+    let (review, _) = analyze(&s, &request).unwrap();
+    assert!(review.decisions.is_empty());
+    let (outcome, prepared) = prepare_deletion(&s, &request).unwrap();
+    assert_eq!(outcome.report, review);
+    s.publish(prepared).unwrap();
+    let asset = s.snapshot().document().physics().as_ref().unwrap();
+    assert_eq!(asset.data.meta.output_count, 0);
+    assert_eq!(asset.data.meta.vertex_count, 2);
+    let remaining = &asset.data.settings[0];
+    assert_eq!(remaining.inputs, group.inputs);
+    assert!(remaining.outputs.is_empty());
+    assert_eq!(
+        remaining.vertices,
+        [group.vertices[0].clone(), group.vertices[2].clone()]
+    );
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+}
+
+#[test]
+fn physics_node_replacement_preserves_output_and_rejects_deleted_destinations() {
     let mut s = fixture();
     physics(&mut s);
     let group = &s
