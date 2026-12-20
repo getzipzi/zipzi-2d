@@ -1,3 +1,4 @@
+mod samples;
 use crate::evaluation::EvaluationModel;
 use crate::function::MixMode;
 
@@ -22,101 +23,11 @@ pub(super) fn evaluate(
 ) -> Status {
     let layout = &prepared.layout;
     let asset_slots = &layout.assets;
-    // Identical grids normally share a selector. A call can change coordinates
-    // for just one mesh, so keep overrides outside the interned selection.
     state.frame.local_appearance.clear();
-    let mut deforms = std::collections::HashMap::new();
-    let mut offsets = std::collections::HashMap::<&str, [Option<f32>; 7]>::new();
-    let mut coordinates = std::collections::HashMap::new();
-    let mut absolute = std::collections::HashMap::<&str, [Option<f32>; 7]>::new();
-    let mut positions = std::collections::HashMap::new();
-    let mut orders = std::collections::HashMap::new();
-    if let Some(model) = doc.character_calls() {
-        use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
-        let is_mesh = |a: &crate::function::Application| {
-            if !state.exclusions.includes(a) {
-                return false;
-            }
-            matches!(a.target, Target::MeshDomain { .. })
-                || a.target.mesh_absolute().is_some()
-                || a.mesh_appearance().is_some()
-                || a.mesh_deform().is_some()
-        };
-        if model.function_applications(CHARACTER_INSTANCE).any(is_mesh) {
-            let args = state
-                .frame
-                .parameters
-                .iter()
-                .map(|v| (v.id.clone(), v.value))
-                .collect();
-            let samples = match model.sample_calls_with_controls(
-                CHARACTER_INSTANCE,
-                &args,
-                controls,
-                is_mesh,
-            ) {
-                Ok(s) => s,
-                Err(e) => return e,
-            };
-            for (a, sample) in samples {
-                use crate::function::{Column, FunctionDef, PropertyKey as K};
-                if let Some(key) = a.target.mesh_absolute() {
-                    if sample.value == SampleValue::Inactive {
-                        continue;
-                    }
-                    if let K::MeshAppearance { mesh, channel } = key {
-                        absolute.entry(mesh).or_default()[*channel as usize] = sample.scalar();
-                        continue;
-                    }
-                    let Some(sel) = sample.selection else {
-                        continue;
-                    };
-                    let program = model.function_program().unwrap();
-                    let (_, _, port) = match program.output_source(CHARACTER_INSTANCE, &a.output_id)
-                    {
-                        Ok(route) => route,
-                        Err(e) => return e,
-                    };
-                    let Some(FunctionDef::Table(t)) = program.definition(&sample.definition) else {
-                        unreachable!()
-                    };
-                    match (key, &t.outputs[port]) {
-                        (K::MeshGeometry { mesh }, Column::Positions { values, .. }) => {
-                            positions.insert(mesh, (values, sel));
-                        }
-                        (K::MeshOrder { mesh }, Column::OptionalOrder { values }) => {
-                            orders.insert(mesh, (values, sel));
-                        }
-                        _ => unreachable!(),
-                    }
-                    continue;
-                }
-                if let (Some((mesh, channel)), Some(value)) = (a.mesh_appearance(), sample.scalar())
-                {
-                    offsets.entry(mesh).or_default()[channel as usize] = Some(value);
-                }
-                if let (Some(mesh), SampleValue::Shape) = (a.mesh_deform(), &sample.value) {
-                    let program = model.function_program().unwrap();
-                    let (_, _, port) = match program.output_source(CHARACTER_INSTANCE, &a.output_id)
-                    {
-                        Ok(route) => route,
-                        Err(e) => return e,
-                    };
-                    if let (Some(FunctionDef::Table(grid)), Some(sel)) =
-                        (program.definition(&sample.definition), sample.selection)
-                    {
-                        deforms.insert(mesh, (&a.id, grid, port, sel));
-                    }
-                    continue;
-                }
-                if let (Target::MeshDomain { mesh_id }, SampleValue::Shape) =
-                    (&a.target, sample.value)
-                {
-                    coordinates.insert(mesh_id, sample.selection);
-                }
-            }
-        }
-    }
+    let samples = match samples::MeshSamples::collect(doc, controls, state) {
+        Ok(samples) => samples,
+        Err(error) => return error,
+    };
     for (mesh_index, id) in doc.mesh_order().iter().enumerate() {
         let mesh = doc.get_mesh(id).unwrap();
         state.frame.drawables[mesh_index].renderable = layout.scene.drawing_slots.contains_key(id);
@@ -177,15 +88,15 @@ pub(super) fn evaluate(
         let b = doc
             .mesh_rows(id)
             .filter(|_| state.exclusions.includes_shape(id));
+        let coordinates = samples.coordinates.get(id.as_str());
         let selection = layout.mesh_selections[mesh_index]
             .filter(|_| b.is_some())
             .map(|slot| {
                 coordinates
-                    .get(id)
                     .and_then(|s| s.as_deref())
                     .unwrap_or(&state.selections[slot])
             });
-        if coordinates.get(id).is_some_and(Option::is_none) {
+        if coordinates.is_some_and(Option::is_none) {
             d.visible = false;
         }
         if let Some(sel) = selection {
@@ -205,8 +116,10 @@ pub(super) fn evaluate(
         }
         if d.visible || state.include_hidden_geometry {
             let sel_ref = selection.unwrap_or(default_selection());
-            let (geometry, geometry_selection) =
-                positions.get(id).map_or((None, sel_ref), |(values, sel)| {
+            let (geometry, geometry_selection) = samples
+                .positions
+                .get(id.as_str())
+                .map_or((None, sel_ref), |(values, sel)| {
                     (Some(values), sel.as_ref())
                 });
             let blended = blend_positions(
@@ -256,7 +169,7 @@ pub(super) fn evaluate(
                 }
             }
 
-            if let Some(values) = absolute.get(id.as_str()) {
+            if let Some(values) = samples.absolute.get(id.as_str()) {
                 for (ch, value) in crate::document::MeshAppearanceChannel::ALL
                     .into_iter()
                     .zip(values)
@@ -267,7 +180,7 @@ pub(super) fn evaluate(
                 }
             }
             if slot_order.is_none() {
-                if let Some((values, sel)) = orders.get(id) {
+                if let Some((values, sel)) = samples.orders.get(id.as_str()) {
                     let base = mesh.draw_order.unwrap_or(mesh_index as f32);
                     order = sel
                         .indices
@@ -277,27 +190,14 @@ pub(super) fn evaluate(
                         .sum();
                 }
             }
-            if let Some((application, grid, port, sel)) = deforms.get(id.as_str()) {
-                if sel.enabled {
-                    if let Err(e) =
-                        apply_deform(mesh, grid.offsets(port).unwrap(), sel, &mut d.positions)
-                    {
-                        return e;
-                    }
-                    for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
-                        if let Some(t) = trace.as_deref_mut() {
-                            let samples = crate::function::GridLayout::new(&grid.axes)
-                                .coordinates_at(index)
-                                .map(|(_, s)| s.id.clone())
-                                .collect::<Vec<_>>();
-                            if let Err(e) = t.form("parameter_deform", application, &samples, w) {
-                                return e;
-                            }
-                        }
-                    }
-                    if let Some(t) = trace.as_deref_mut() {
-                        t.stage("parameter_deform", &d.positions);
-                    }
+            if let Some(deform) = samples.deforms.get(id.as_str()) {
+                if let Err(error) = deform.apply(
+                    mesh,
+                    &layout.geometry[mesh_index],
+                    &mut d.positions,
+                    trace.as_deref_mut(),
+                ) {
+                    return error;
                 }
             }
             if let Some(t) = functions.as_deref_mut() {
@@ -306,14 +206,17 @@ pub(super) fn evaluate(
                     let from_group = sel_ref.enabled
                         && !sel_ref.indices.is_empty()
                         && b.is_some_and(|r| r.columns.components[i].is_some());
-                    let from_private = absolute.get(id.as_str()).is_some_and(|v| v[i].is_some());
+                    let from_private = samples
+                        .absolute
+                        .get(id.as_str())
+                        .is_some_and(|v| v[i].is_some());
                     (from_group || from_private).then(|| ch.get(appearance))
                 });
                 if channels.iter().any(Option::is_some) {
                     t.mesh_scalars.insert(id.clone(), channels);
                 }
             }
-            let character_offsets = offsets.get(id.as_str());
+            let character_offsets = samples.offsets.get(id.as_str());
             let motion_offsets = motion.and_then(|m| m.get(id));
             if character_offsets.is_some() || motion_offsets.is_some() {
                 let stages = match appearance::mesh_offsets(
@@ -443,28 +346,22 @@ pub(super) fn evaluate(
 }
 
 pub(super) fn apply_deform(
-    mesh: &crate::Mesh,
+    mesh_id: &str,
+    vertices: &std::collections::HashMap<crate::VertexId, usize>,
     rows: &[std::sync::Arc<Vec<crate::skeleton::MeshVertexOffset>>],
     sel: &super::selection::Selection,
     positions: &mut [Vec2],
 ) -> Result<(), Status> {
-    let vertices = mesh
-        .vertex_ids
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(i, v)| (v, i))
-        .collect::<std::collections::HashMap<_, _>>();
     for (&index, &w) in sel.indices.iter().zip(&sel.weights) {
         for o in rows[index].iter() {
             let slot = vertices
                 .get(&o.vertex_id)
-                .ok_or_else(|| Status::error("MISSING_VERTEX", &mesh.id))?;
+                .ok_or_else(|| Status::error("MISSING_VERTEX", mesh_id))?;
             let p = &mut positions[*slot];
             p.x = MixMode::Additive.apply(p.x, o.offset.x, w);
             p.y = MixMode::Additive.apply(p.y, o.offset.y, w);
             if !p.x.is_finite() || !p.y.is_finite() {
-                return Err(Status::error("INVALID_DEFORM_OFFSET", &mesh.id));
+                return Err(Status::error("INVALID_DEFORM_OFFSET", mesh_id));
             }
         }
     }

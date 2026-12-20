@@ -232,7 +232,9 @@ pub fn authoring_mesh_positions(
                 }
             }
             if let Some((values, sel)) = offset {
-                meshes::apply_deform(m, values, &sel, &mut positions)?;
+                // Inspection can run without a prepared renderer or rig.
+                let slots = prepared::index_vertices(m);
+                meshes::apply_deform(id, &slots, values, &sel, &mut positions)?;
             }
         }
     }
