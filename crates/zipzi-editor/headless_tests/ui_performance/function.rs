@@ -554,15 +554,18 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
 }
 
 fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
+    happy_fixture_at_48(
+        cx,
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
+    )
+}
+
+fn happy_fixture_at_48(cx: &mut TestAppContext, fixture: &[u8]) -> crate::headless_tests::Harness {
     use zipzi_editor_core::{AnimationPreviewMode, MotionSelection};
     const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("demo.zipzi");
-    std::fs::write(
-        &path,
-        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
-    )
-    .unwrap();
+    std::fs::write(&path, fixture).unwrap();
     let doc = Document::open(&path).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
@@ -3352,6 +3355,72 @@ fn connections_jump_to_blink_and_preserve_parent_view(cx: &mut TestAppContext) {
         assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
         assert_eq!(e.function_view_state(), Some(&before));
         assert!(w.try_find("function-sample-blink").is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn connections_toggle_call_and_local_outputs_independently(cx: &mut TestAppContext) {
+    use zipzi_editor_core::TimelineRowId;
+    let h = happy_fixture_at_48(
+        cx,
+        include_bytes!("../../../../fixtures/function/controls/joy-v53.zipzi"),
+    );
+    h.in_window(cx, |w, cx| {
+        let before = h.editor(cx).function_view_state().unwrap().clone();
+        let projection = h.editor(cx).timeline_projection().unwrap();
+        let model = h.document(cx).skeletal_document();
+        let outputs = model
+            .function_applications(&projection.clip_id)
+            .map(|app| format!("flow-node-{}", app.id))
+            .collect::<Vec<_>>();
+        assert_eq!(outputs.len(), 2);
+        let local = projection
+            .rows
+            .iter()
+            .find_map(|row| match &row.id {
+                TimelineRowId::Channel(id) => Some(format!("flow-node-{id:?}")),
+                _ => None,
+            })
+            .unwrap();
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+        w.find("flow-node-blink");
+        for id in &outputs {
+            w.find(id.clone());
+        }
+        let initial_x = w.find("flow-node-blink").bounds().left();
+        for frame in [3., 48.] {
+            h.view.update(cx, |v, cx| {
+                let id = v.editor.active_id().unwrap();
+                v.editor.seek_timeline(id, frame / 30.).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            assert_eq!(w.find("flow-node-blink").bounds().left(), initial_x);
+            w.find(outputs[0].clone());
+        }
+        assert!(w.try_find(local.clone()).is_none());
+        w.click("flow-local", cx);
+        w.render_frame(cx);
+        w.find(local.clone());
+        w.find(outputs[0].clone());
+        w.click("flow-node-blink", cx);
+        w.render_frame(cx);
+        for id in &outputs {
+            assert!(w.try_find(id.clone()).is_none());
+        }
+        w.find(local.clone());
+        w.click("flow-open-blink", cx);
+        w.render_frame(cx);
+        w.click("function-back", cx);
+        w.render_frame(cx);
+        w.find(local);
+        assert!(w.try_find(outputs[0].clone()).is_none());
+        w.click("flow-back", cx);
+        w.render_frame(cx);
+        let mut restored = h.editor(cx).function_view_state().unwrap().clone();
+        restored.connection_branches = None;
+        assert_eq!(before, restored);
     });
 }
 

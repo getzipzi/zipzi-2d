@@ -1,13 +1,16 @@
 //! Connections are projected from real call ports and active applications.
 //! Local edits use a checked draft. Explicit source jumps use the editor's return stack.
+mod branches;
+mod motion;
 use super::*;
+pub(super) use motion::MotionGraph;
 use std::collections::{BTreeSet, HashSet};
 use zipzi_core::{
     function::{Argument, CHARACTER_INSTANCE, Composite, FunctionDef},
     state::DocumentState,
 };
 use zipzi_editor_core::{
-    EditTarget, Editor, FunctionChannels, ObjectKind as K, ObjectRef, PanelKind, ParameterTimeline,
+    EditTarget, FunctionChannels, ObjectKind as K, ObjectRef, PanelKind, ParameterTimeline,
 };
 
 #[derive(Clone)]
@@ -45,7 +48,42 @@ impl Node {
         self
     }
 }
-type Path = Vec<Node>;
+// The two sides are adjacency lists, not pairs. One call can accept many
+// inputs and write many targets without duplicating either side.
+struct Branch {
+    kind: Kind,
+    inputs: Vec<Node>,
+    node: Node,
+    outputs: Vec<Node>,
+}
+
+enum Kind {
+    Call(Option<motion::Clock>),
+    Local,
+    Shapes,
+    Entry,
+}
+
+impl Branch {
+    fn call(node: Node) -> Self {
+        Self {
+            kind: Kind::Call(None),
+            inputs: vec![],
+            node,
+            outputs: vec![],
+        }
+    }
+
+    fn key(&self) -> String {
+        let kind = match self.kind {
+            Kind::Call(_) => "call",
+            Kind::Local => "local",
+            Kind::Shapes => "shapes",
+            Kind::Entry => "entry",
+        };
+        format!("{kind}:{}", self.node.key)
+    }
+}
 
 fn number(v: f32) -> String {
     let s = format!("{v:.4}");
@@ -85,7 +123,7 @@ fn inputs(body: &Composite, call: &str) -> BTreeSet<String> {
     roots
 }
 
-fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
+fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Branch> {
     use zipzi_core::document::ExpressionBlend as Blend;
     let axis = &view.context.axis.id;
     let mut raw = HashMap::new();
@@ -132,8 +170,7 @@ fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
                 .map(|t| t.name.clone())
                 .or_else(|| mapped.as_ref().map(|m| m.name.clone()))
                 .unwrap_or_else(|| t!("timeline.flow_driver").into_owned());
-            let mut node = Node::new(call, label, detail)
-                .inspect(ObjectRef::new(K::Parameter, &item.parameter));
+            let mut node = Node::new(call, label, "");
             if template.is_some() {
                 node.open = Some(Open::Call(call.clone()))
             } else if mapped.is_some() {
@@ -143,7 +180,14 @@ fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
             if let Some(weight) = item.weight_source.as_ref().and_then(|s| s.path.first()) {
                 read.extend(inputs(body, weight));
             }
-            edges.push((read, item.parameter.clone(), node, item.before, item.after));
+            edges.push((
+                read,
+                item.parameter.clone(),
+                node,
+                item.before,
+                item.after,
+                detail,
+            ));
         }
     }
     let input = |id: &str| {
@@ -178,27 +222,29 @@ fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
             after.insert(out.clone());
         }
     }
-    let mut paths: Vec<Path> = Vec::new();
-    for (read, out, node, lo, hi) in edges {
+    let mut branches: Vec<Branch> = vec![];
+    let mut calls = HashMap::new();
+    for (read, out, node, lo, hi, detail) in edges {
         if !before.contains(&out) && !read.iter().any(|k| after.contains(k)) {
             continue;
         }
-        let end = parameter(model, &out, format!("{} → {}", number(lo), number(hi)));
-        if read.is_empty() {
-            paths.push(vec![node, end]);
-            continue;
-        }
+        let index = *calls.entry(node.key.clone()).or_insert_with(|| {
+            branches.push(Branch::call(node));
+            branches.len() - 1
+        });
+        let branch = &mut branches[index];
         for from in read {
-            if let Some(line) = paths
-                .iter_mut()
-                .find(|p| p.last().is_some_and(|n| n.key == from))
-            {
-                line.extend([node.clone(), end.clone()]);
-            } else {
-                paths.push(vec![input(&from), node.clone(), end.clone()]);
+            if !branch.inputs.iter().any(|n| n.key == from) {
+                branch.inputs.push(input(&from));
             }
         }
+        branch.outputs.push(parameter(
+            model,
+            &out,
+            format!("{detail}   ·   {} → {}", number(lo), number(hi)),
+        ));
     }
+    let mut shapes = HashMap::new();
     for binding in model.binding_order() {
         let Some(grid) = model.mesh_shape(binding) else {
             continue;
@@ -206,249 +252,247 @@ fn character(model: &DocumentState, view: &ParameterTimeline) -> Vec<Path> {
         let Some(mesh) = model.binding(binding).and_then(|b| model.mesh(&b.mesh_id)) else {
             continue;
         };
-        for from in grid
+        let sources: BTreeSet<_> = grid
             .call
             .arguments
             .values()
             .filter_map(Argument::input)
             .filter(|id| after.contains(*id))
-        {
-            let node = Node::new(
-                &mesh.id,
-                &mesh.name,
-                t!("timeline.trace_shape").into_owned(),
-            )
-            .inspect(ObjectRef::new(K::Mesh, &mesh.id));
-            if let Some(path) = paths
-                .iter_mut()
-                .find(|p| p.last().is_some_and(|n| n.key == from))
-            {
-                path.push(node);
-            } else {
-                paths.push(vec![input(from), node]);
-            }
+            .collect();
+        if sources.is_empty() {
+            continue;
         }
-    }
-    if paths.is_empty() {
-        paths.push(vec![input(axis)])
-    }
-    paths
-}
-
-fn motion(e: &Editor, model: &DocumentState, p: &TimelineProjection, time: f32) -> Vec<Path> {
-    let Some(document) = e.active_id() else {
-        return vec![];
-    };
-    let at = time.min(p.duration as f32);
-    let Some(target) = e.inspection_context_token() else {
-        return vec![];
-    };
-    let address = calls::Address {
-        parameter_source: None,
-        document,
-        target,
-        revision: model.content_id(),
-        view: p.context.clone().into(),
-        at,
-    };
-    let title = e.current_function_name().unwrap_or_default();
-    let start = Node::new(
-        &p.clip_id,
-        title,
-        format!(
-            "{} {}",
-            axis::frame_label(at, p.fps),
-            t!("timeline.frames_label")
-        ),
-    )
-    .inspect(ObjectRef::new(K::Motion, &p.clip_id));
-    let mut paths = vec![];
-    let mut nodes = std::collections::BTreeMap::new();
-    for (call, name, caption) in calls::samples(model, &address) {
-        nodes.insert(
-            call.clone(),
-            Node::new(&call, name, caption).jump(Open::Motion(call)),
-        );
-    }
-    if let Ok(samples) = model.sample_motion_calls(&p.clip_id, at) {
-        for (app, sample) in samples {
-            let Some(call) = sample.path.first() else {
-                continue;
-            };
-            let Some(edge) = model.function_calls(&p.clip_id).find(|c| c.id == *call) else {
-                continue;
-            };
-            let mut node = nodes.get(call).cloned().unwrap_or_else(|| {
-                Node::new(
-                    call,
-                    calls::motion_name(model, &edge.function_id),
-                    t!("timeline.flow_driver").into_owned(),
-                )
-                .jump(Open::Call(call.clone()))
+        let index = *shapes.entry(sources.clone()).or_insert_with(|| {
+            branches.push(Branch {
+                kind: Kind::Shapes,
+                inputs: sources.iter().map(|id| input(id)).collect(),
+                node: Node::new(binding, t!("timeline.trace_shape").into_owned(), ""),
+                outputs: vec![],
             });
-            let mut path = vec![start.clone()];
-            if let Some(ch) = p.call_output_channel(&app.target) {
-                let mut end = Node::new(
-                    &app.id,
-                    &ch.name,
-                    sample.scalar().map(number).unwrap_or_default(),
-                );
-                if let Some(o) = ch.id.object() {
-                    node.object = Some(o.clone());
-                    end.object = Some(o);
-                }
-                path.extend([node, end]);
-            } else {
-                path.push(node);
-            }
-            paths.push(path);
-        }
+            branches.len() - 1
+        });
+        branches[index]
+            .outputs
+            .push(Node::new(&mesh.id, &mesh.name, "").inspect(ObjectRef::new(K::Mesh, &mesh.id)));
     }
-    for node in nodes.into_values() {
-        if !paths
-            .iter()
-            .any(|line| line.get(1).is_some_and(|n| n.key == node.key))
+    if branches.is_empty() {
+        branches.push(Branch::call(input(axis)));
+    }
+    // A parameter may be the result of one call and an input to the
+    // next. Keep one primary address and scope each subsequent port.
+    let mut seen = HashSet::new();
+    for branch in &mut branches {
+        let key = branch.key();
+        for node in branch
+            .inputs
+            .iter_mut()
+            .chain(&mut branch.outputs)
+            .chain(std::iter::once(&mut branch.node))
         {
-            paths.push(vec![start.clone(), node]);
+            if !seen.insert(node.key.clone()) {
+                node.key = format!("{key}:{}", node.key);
+            }
+            if matches!(&node.open, Some(Open::Axis(id)) if id == axis) {
+                node.open = None;
+            }
         }
     }
-    // The unfiltered rows contain one channel row per keyed target. The
-    // channel catalog also includes every property available for authoring.
-    for row in p.rows.iter() {
-        let TimelineRowId::Channel(id) = &row.id else {
-            continue;
-        };
-        let Some(ch) = p.channel(id) else {
-            continue;
-        };
-        let mut end = Node::new(format!("{id:?}"), &ch.name, "");
-        if let Some(object) = id.object() {
-            end = end.inspect(object);
-        }
-        paths.push(vec![start.clone(), end]);
-    }
-    paths
+    branches
 }
 
-fn project(e: &Editor, channels: &FunctionChannels, time: f32) -> Vec<Path> {
-    let Some(doc) = e.document() else {
+fn expression(model: &DocumentState, id: &str) -> Vec<Branch> {
+    use zipzi_core::document::{ExpressionBlend as Blend, ExpressionTarget};
+    let Some(asset) = model.expression(id) else {
         return vec![];
     };
-    let model = doc.skeletal_document();
-    match channels {
-        FunctionChannels::Motion(p) => motion(e, &model, p, time),
-        FunctionChannels::Character(v) => character(&model, v),
-        FunctionChannels::Expression(id) => {
-            let Some(asset) = model.expression(id) else {
-                return vec![];
-            };
-            asset
-                .entries
-                .iter()
-                .filter_map(|row| {
-                    use zipzi_core::document::{ExpressionBlend as Blend, ExpressionTarget};
-                    let target = match &row.target {
-                        ExpressionTarget::Resolved { parameter_id } => {
-                            parameter(&model, parameter_id, String::new())
-                        }
-                        ExpressionTarget::Unresolved { runtime_id } => Node::new(
-                            &row.id,
-                            runtime_id,
-                            t!("timeline.source_missing").into_owned(),
-                        ),
-                        _ => Node::new(
-                            &row.id,
-                            t!("authoring.unconfigured").into_owned(),
-                            String::new(),
-                        ),
-                    };
-                    let op = match row.blend.unwrap_or(Blend::Add) {
-                        Blend::Add => "+",
-                        Blend::Multiply => "×",
-                        Blend::Overwrite => "=",
-                    };
-                    let value = if let Some(link) = model
-                        .expression_calls(id)
-                        .find(|l| l.outputs.contains_key(&row.id))
-                    {
-                        format!("{} · {}", link.function, link.outputs[&row.id])
-                    } else if model.expression_curve(id, &row.id).is_some() {
-                        "ƒ(t)".into()
-                    } else {
-                        number(row.value)
-                    };
-                    Some(vec![
-                        Node::new(id, &asset.name, t!("editor.expressions").into_owned())
-                            .inspect(ObjectRef::new(K::Expression, id)),
-                        Node::new(
-                            &row.id,
-                            t!("timeline.flow_driver").into_owned(),
-                            format!("{op} {value}"),
-                        )
-                        .inspect(ObjectRef::new(K::ExpressionEntry, &row.id)),
-                        target,
-                    ])
-                })
-                .collect()
-        }
-        FunctionChannels::Definition(v) => {
-            let Some(program) = model.function_program() else {
-                return vec![];
-            };
-            let Some(FunctionDef::Composite(body)) = program.definition(&v.definition) else {
-                return vec![];
-            };
-            let mut paths = vec![];
-            for call in &body.calls {
-                let mut path = vec![];
-                let sources = inputs(body, &call.id);
-                let mut labels = Vec::new();
-                for input in &body.inputs {
-                    if sources.contains(&input.id) {
-                        labels.push(format!("{}  {}", input.name, number(v.values[&input.id])))
-                    }
-                }
-                for value in call.arguments.values() {
-                    if let Argument::Constant { value, .. } = value {
-                        labels.push(number(*value))
-                    }
-                }
-                if !labels.is_empty() {
-                    path.push(Node::new(
-                        "input",
-                        t!("timeline.flow_source").into_owned(),
-                        labels.join(" · "),
-                    ))
-                }
-                let node = if matches!(
-                    program.definition(&call.function_id),
-                    Some(FunctionDef::Composite(_))
-                ) {
-                    Node::new(
-                        &call.id,
-                        calls::motion_name(&model, &call.function_id),
-                        t!("timeline.flow_driver").into_owned(),
-                    )
-                    .jump(Open::Call(call.id.clone()))
-                } else {
-                    Node::new(
-                        &call.id,
-                        t!("timeline.flow_mapping").into_owned(),
-                        String::new(),
-                    )
-                };
-                path.push(node);
-                for output in body.outputs.iter().filter(|o| o.call_id == call.id) {
-                    let mut line = path.clone();
-                    line.push(Node::new(&output.id, &output.id, &output.output_id));
-                    paths.push(line)
-                }
-                if !body.outputs.iter().any(|o| o.call_id == call.id) {
-                    paths.push(path)
-                }
+    let mut branches = vec![];
+    let mut calls = HashMap::new();
+    for row in &asset.entries {
+        let mut target = match &row.target {
+            ExpressionTarget::Resolved { parameter_id } => {
+                parameter(model, parameter_id, String::new())
             }
-            paths
+            ExpressionTarget::Unresolved { runtime_id } => Node::new(
+                &row.id,
+                runtime_id,
+                t!("timeline.source_missing").into_owned(),
+            ),
+            _ => Node::new(&row.id, t!("authoring.unconfigured").into_owned(), ""),
+        };
+        let op = match row.blend.unwrap_or(Blend::Add) {
+            Blend::Add => "+",
+            Blend::Multiply => "×",
+            Blend::Overwrite => "=",
+        };
+        let entry = ObjectRef::new(K::ExpressionEntry, &row.id);
+        if let Some(link) = model
+            .expression_calls(id)
+            .find(|l| l.outputs.contains_key(&row.id))
+        {
+            let index = *calls.entry(&link.id).or_insert_with(|| {
+                let name = calls::motion_name(model, &link.function);
+                branches.push(Branch::call(Node::new(&link.id, name, "")));
+                branches.len() - 1
+            });
+            let port = &link.outputs[&row.id];
+            let label = model
+                .function_catalog()
+                .get(&link.function)
+                .and_then(|f| f.output_names.get(port))
+                .unwrap_or(port);
+            target.detail = format!("{op} {label}  {}", target.detail);
+            branches[index].outputs.push(target.inspect(entry));
+        } else {
+            let value = if model.expression_curve(id, &row.id).is_some() {
+                "ƒ(t)".into()
+            } else {
+                number(row.value)
+            };
+            branches.push(Branch {
+                kind: Kind::Entry,
+                inputs: vec![],
+                node: Node::new(
+                    &row.id,
+                    t!("timeline.flow_driver").into_owned(),
+                    format!("{op} {value}"),
+                )
+                .inspect(entry),
+                outputs: vec![target],
+            });
         }
+    }
+    branches
+}
+
+fn definition(model: &DocumentState, v: &zipzi_editor_core::DefinitionView) -> Vec<Branch> {
+    let Some(program) = model.function_program() else {
+        return vec![];
+    };
+    let Some(FunctionDef::Composite(body)) = program.definition(&v.definition) else {
+        return vec![];
+    };
+    let template = model.function_catalog().get(&v.definition);
+    let mut branches = vec![];
+    for (i, call) in body.calls.iter().enumerate() {
+        let (name, open) = match program.definition(&call.function_id) {
+            Some(FunctionDef::Composite(_)) => (
+                calls::motion_name(model, &call.function_id),
+                Some(Open::Call(call.id.clone())),
+            ),
+            Some(FunctionDef::ScalarOp(op)) => (scalar::label(*op), None),
+            _ => (t!("timeline.flow_mapping").into_owned(), None),
+        };
+        let mut node = Node::new(&call.id, format!("#{} {name}", i + 1), "");
+        node.open = open;
+        let mut branch = Branch::call(node);
+        for (port, arg) in &call.arguments {
+            let source = match arg {
+                Argument::Constant { value, .. } => number(*value),
+                Argument::Input(id) => {
+                    let name = body
+                        .inputs
+                        .iter()
+                        .find(|a| a.id == *id)
+                        .map_or(id, |a| &a.name);
+                    format!("{name}  {}", number(v.values[id]))
+                }
+                Argument::Output { call_id, output_id } => {
+                    let Some(index) = body.calls.iter().position(|c| c.id == *call_id) else {
+                        continue;
+                    };
+                    let name = model
+                        .function_catalog()
+                        .get(&body.calls[index].function_id)
+                        .and_then(|f| f.output_names.get(output_id))
+                        .unwrap_or(output_id);
+                    format!("#{} · {name}", index + 1)
+                }
+            };
+            branch
+                .inputs
+                .push(Node::new(format!("{}-{port}", call.id), source, port));
+        }
+        for output in body.outputs.iter().filter(|o| o.call_id == call.id) {
+            let name = template
+                .and_then(|f| f.output_names.get(&output.id))
+                .unwrap_or(&output.id);
+            branch
+                .outputs
+                .push(Node::new(&output.id, name, &output.output_id));
+        }
+        branches.push(branch);
+    }
+    branches
+}
+
+struct Actions {
+    host: WeakEntity<EditorView>,
+    doc: DocumentId,
+    token: zipzi_editor_core::InspectionContextToken,
+    revision: u64,
+    result: bool,
+}
+
+impl Actions {
+    fn inspect(&self, object: ObjectRef) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {
+        let Self {
+            doc,
+            token,
+            revision,
+            ..
+        } = *self;
+        let host = self.host.clone();
+        move |_, w, cx| {
+            let _ = host.update(cx, |o, cx| {
+                if o.editor.inspection_context_token() != Some(token)
+                    || !o
+                        .editor
+                        .document()
+                        .is_some_and(|d| d.model_generation() == revision)
+                {
+                    return;
+                }
+                let result = o.inspect_panel_object(doc, &object, PanelKind::FunctionEditor, w, cx);
+                o.complete_edit(result, cx);
+            });
+        }
+    }
+
+    fn open(&self, key: &str, open: Open) -> Button {
+        let Self {
+            doc,
+            token,
+            revision,
+            result,
+            ..
+        } = *self;
+        let host = self.host.clone();
+        Button::new(SharedString::from(format!("flow-open-{key}")))
+            .xsmall()
+            .ghost()
+            .label("↗")
+            .tooltip(t!("timeline.open_source"))
+            .disabled(result && !matches!(open, Open::Axis(_)))
+            .on_click(move |_, w, cx| {
+                let _ = host.update(cx, |o, cx| {
+                    if o.editor.inspection_context_token() != Some(token)
+                        || !o.prepare_property_inputs(doc, w, cx)
+                        || !o
+                            .editor
+                            .document()
+                            .is_some_and(|d| d.model_generation() == revision)
+                    {
+                        return;
+                    }
+                    let r = match &open {
+                        Open::Axis(id) => o.editor.follow_character_axis(doc, id),
+                        Open::Motion(id) => o.editor.enter_function(doc, id),
+                        Open::Call(id) => o.editor.open_definition_call(doc, id),
+                        Open::Mapped(id) => o.editor.enter_mapped_motion(doc, id),
+                    };
+                    o.complete_edit(r, cx);
+                });
+            })
     }
 }
 
@@ -473,7 +517,7 @@ impl FunctionEditor {
     }
 
     pub(super) fn connections(
-        &self,
+        &mut self,
         channels: &FunctionChannels,
         time: f32,
         cx: &Context<Self>,
@@ -508,9 +552,9 @@ impl FunctionEditor {
                 true,
             ));
         }
+        let model = document.skeletal_document();
         if let FunctionChannels::Definition(v) = channels {
             let (view, at) = calls::PortView::definition(v);
-            let model = document.skeletal_document();
             let address = calls::Address {
                 parameter_source: None,
                 document: doc,
@@ -521,146 +565,146 @@ impl FunctionEditor {
             };
             root = root.children(self.flow_wiring(&model, address, cx));
         }
-        let paths = project(e, channels, time);
-        if paths.is_empty() {
-            return root
-                .child(t!("timeline.no_dependencies").into_owned())
-                .into_any_element();
-        }
-        let expanded = self.view.expand_connections;
-        if paths.len() > 1 {
-            root = root.child(
-                div().child(
-                    compact::header_button(Button::new("flow-expand"))
-                        .label(format!(
-                            "{} · {}",
-                            if expanded {
-                                t!("timeline.flow_less")
-                            } else {
-                                t!("timeline.flow_all")
-                            },
-                            paths.len()
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.change_view(|v| v.expand_connections = !v.expand_connections, cx)
-                        })),
-                ),
-            );
-        }
-        for (i, path) in paths.into_iter().enumerate() {
-            if i > 0 && !expanded {
-                break;
-            }
-            let mut line = div()
-                .id(("flow-line", i))
-                .flex()
-                .items_center()
-                .gap_1()
-                .w_full()
-                .flex_shrink_0()
-                .overflow_x_scroll()
-                .py_1();
-            for (j, node) in path.into_iter().enumerate() {
-                if j > 0 {
-                    line = line.child(div().text_color(cx.theme().muted_foreground).child("→"))
+        let actions = Actions {
+            host: self.owner.clone(),
+            doc,
+            token,
+            revision,
+            result: e.edit_target() == EditTarget::Result,
+        };
+        let projected;
+        let (branches, source, motion) = match channels {
+            FunctionChannels::Motion(p) => {
+                if self
+                    .motion_graph
+                    .as_ref()
+                    .is_none_or(|g| !g.matches(&model, p))
+                {
+                    self.motion_graph = Some(MotionGraph::new(&model, p));
                 }
-                let host = self.owner.clone();
-                let active = node.object.is_some() && node.object == inspected;
-                let id = SharedString::from(format!("flow-node-{}", node.key));
-                let mut card = div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .flex_shrink_0()
-                    .border_1()
-                    .border_color(if active {
-                        cx.theme().primary
-                    } else {
-                        cx.theme().border
-                    })
-                    .bg(cx.theme().primary.opacity(if active { 0.12 } else { 0.04 }));
-                let text = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .id(id)
-                    .test_support()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(node.label))
-                    .child(
-                        div()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(node.detail),
-                    )
-                    .when_some(node.object, |d, object| {
-                        d.cursor_pointer().on_click(move |_, w, cx| {
-                            let _ = host.update(cx, |o, cx| {
-                                if o.editor.inspection_context_token() != Some(token)
-                                    || !o
-                                        .editor
-                                        .document()
-                                        .is_some_and(|d| d.model_generation() == revision)
-                                {
-                                    return;
-                                }
-                                let result = o.inspect_panel_object(
-                                    doc,
-                                    &object,
-                                    PanelKind::FunctionEditor,
-                                    w,
-                                    cx,
-                                );
-                                o.complete_edit(result, cx);
-                            });
-                        })
-                    });
-                card = card.child(text);
-                if let Some(open) = node.open.filter(|open|!matches!((open,channels),(Open::Axis(id),FunctionChannels::Character(v)) if *id==v.context.axis.id)) {
-                    let host = self.owner.clone();
-                    let id = SharedString::from(format!("flow-open-{}", node.key));
-                    let result = e.edit_target() == EditTarget::Result;
-                    card = card.child(
-                        Button::new(id)
-                            .xsmall()
-                            .ghost()
-                            .label("↗")
-                            .tooltip(t!("timeline.open_source"))
-                            .disabled(result && !matches!(open, Open::Axis(_)))
-                            .on_click(move |_, w, cx| {
-                                let _ = host.update(cx, |o, cx| {
-                                    if o.editor.inspection_context_token() != Some(token)
-                                        || !o.prepare_property_inputs(doc, w, cx)
-                                        || !o
-                                            .editor
-                                            .document()
-                                            .is_some_and(|d| d.model_generation() == revision)
-                                    {
-                                        return;
-                                    }
-                                    let r = match &open {
-                                        Open::Axis(id) => o.editor.follow_character_axis(doc, id),
-                                        Open::Motion(id) => o.editor.enter_function(doc, id),
-                                        Open::Call(id) => o.editor.open_definition_call(doc, id),
-                                        Open::Mapped(id) => o.editor.enter_mapped_motion(doc, id),
-                                    };
-                                    o.complete_edit(r, cx);
-                                });
-                            }),
-                    );
-                }
-                line = line.child(card);
+                let at = time.min(p.duration as f32);
+                let frame = Node::new(
+                    &p.clip_id,
+                    format!(
+                        "{} {}",
+                        axis::frame_label(at, p.fps),
+                        t!("timeline.frames_label")
+                    ),
+                    "",
+                )
+                .inspect(ObjectRef::new(K::Motion, &p.clip_id));
+                (
+                    &self.motion_graph.as_ref().unwrap().branches,
+                    Some(frame),
+                    Some((p.as_ref(), at)),
+                )
             }
-            root = root.child(line);
-        }
-        root.into_any_element()
+            FunctionChannels::Character(v) => {
+                projected = character(&model, v);
+                (&projected, None, None)
+            }
+            FunctionChannels::Expression(id) => {
+                projected = expression(&model, id);
+                let source = Node::new(id, t!("editor.expressions").into_owned(), "")
+                    .inspect(ObjectRef::new(K::Expression, id));
+                (&projected, Some(source), None)
+            }
+            FunctionChannels::Definition(v) => {
+                projected = definition(&model, v);
+                (&projected, None, None)
+            }
+        };
+        let graph = branches::Graph {
+            branches,
+            source,
+            motion,
+            inspected: inspected.as_ref(),
+            actions,
+        };
+        root.child(self.connection_graph(graph, &model, cx))
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Editor, K, TimelineProjection, motion};
+    use super::{K, MotionGraph, TimelineProjection};
+    use zipzi_editor_core::Editor;
+
+    #[test]
+    fn motion_connections_sample_sequence_and_attachment_at_local_time() -> anyhow::Result<()> {
+        use zipzi_core::function::{FunctionArgument, FunctionEdit, FunctionValue};
+        use zipzi_editor_core::{AnimationPreviewMode, Document};
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/spine_compat/dating/sequence.json");
+        let (doc, _) = Document::import_spine(&path)?;
+        let mut editor = Editor::from_document(doc);
+        let id = editor.active_id().unwrap();
+        let parent = editor.create_timeline_motion(id)?;
+        editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+        let doc = editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let owner = model.motion_source(&parent).unwrap();
+        let mut edits = vec![];
+        for (call, source) in [("tiles", "seq"), ("visibility", "hide"), ("unbound", "seq")] {
+            let clip = &model.skeletal_motion_by_name(source).unwrap().id;
+            let child = model.motion_source(clip).unwrap();
+            edits.push(FunctionEdit::AddCall {
+                owner: owner.function_id.clone(),
+                id: call.into(),
+                function: child.function_id.clone(),
+                arguments: vec![FunctionArgument {
+                    port: child.time.id.clone(),
+                    value: FunctionValue::Input {
+                        input: owner.time.id.clone(),
+                    },
+                }],
+            });
+            if call != "unbound" {
+                edits.push(FunctionEdit::ApplyPreset {
+                    owner: owner.function_id.clone(),
+                    call: call.into(),
+                    source_instance: Some(clip.clone()),
+                    presets: None,
+                });
+            }
+        }
+        let plan = doc.plan_functions(edits)?;
+        editor.execute_function(id, &plan)?;
+        let doc = editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let p = TimelineProjection::new(doc, &parent)?;
+        let graph = MotionGraph::new(&model, &p);
+        assert_eq!(graph.branches.len(), 3);
+        let branches = &graph.branches;
+        assert_eq!(branches[0].node.label, branches[2].node.label);
+        assert_ne!(branches[0].key(), branches[2].key());
+        assert!(branches[2].outputs.is_empty());
+        assert_eq!(
+            branches[0].outputs[0].object.as_ref().unwrap().kind,
+            K::Mesh
+        );
+        assert_eq!(
+            branches[1].outputs[0].object.as_ref().unwrap().kind,
+            K::Slot
+        );
+        for (time, expected) in [(0., ["#0", "tile"]), (0.5, ["#1", "∅"])] {
+            let samples = model.sample_motion_calls(&parent, time).unwrap();
+            assert_eq!(samples.len(), 2);
+            for (branch, expected) in branches.iter().zip(expected) {
+                let (app, sample) = samples
+                    .iter()
+                    .find(|(a, _)| a.id == branch.outputs[0].key)
+                    .unwrap();
+                assert_eq!(
+                    super::motion::readout(&model, app, sample).as_deref(),
+                    Some(expected)
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn motion_connections_include_keyed_channels_alongside_calls() {
@@ -682,29 +726,31 @@ mod tests {
             .unwrap();
         let doc = editor.document().unwrap();
         let model = doc.skeletal_document();
-        let paths = |clip| {
+        let graph = |clip| {
             let projection = TimelineProjection::new(doc, clip).unwrap();
-            motion(&editor, &model, &projection, 0.)
+            MotionGraph::new(&model, &projection).branches
         };
-        assert!(paths(&empty).is_empty());
-        let blink = paths("54000000-0000-4000-8000-000000000003");
-        assert_eq!(blink.len(), 2);
-        assert!(blink.iter().all(|path| path.len() == 2));
-        let idle = paths("440fc326-bb8d-4cb9-a885-becc3f56bca9");
-        assert_eq!(idle.len(), 2);
-        assert!(idle.iter().all(|path| path[1].key == "blink"));
-        let happy = paths("30000000-0000-4000-8000-000000000099");
-        assert_eq!(happy.len(), 3);
-        assert_eq!(
-            happy.iter().filter(|path| path[1].key == "blink").count(),
-            2
+        assert!(graph(&empty).is_empty());
+        let blink = graph("54000000-0000-4000-8000-000000000003");
+        assert_eq!(blink.len(), 1);
+        assert!(matches!(blink[0].kind, super::Kind::Local));
+        assert_eq!(blink[0].outputs.len(), 2);
+        let idle = graph("440fc326-bb8d-4cb9-a885-becc3f56bca9");
+        assert_eq!(idle.len(), 1);
+        assert_eq!(idle[0].node.key, "blink");
+        assert_eq!(idle[0].outputs.len(), 2);
+        let happy = graph("30000000-0000-4000-8000-000000000099");
+        assert_eq!(happy.len(), 2);
+        assert_eq!(happy[0].node.key, "blink");
+        assert_eq!(happy[0].outputs.len(), 2);
+        assert_ne!(happy[0].outputs[0].key, happy[0].outputs[1].key);
+        assert!(matches!(happy[1].kind, super::Kind::Local));
+        assert_eq!(happy[1].outputs.len(), 1);
+        assert!(
+            happy[1].outputs[0]
+                .object
+                .as_ref()
+                .is_some_and(|o| o.kind == K::Parameter)
         );
-        assert!(happy.iter().any(|path| {
-            path.len() == 2
-                && path[1]
-                    .object
-                    .as_ref()
-                    .is_some_and(|o| o.kind == K::Parameter)
-        }));
     }
 }

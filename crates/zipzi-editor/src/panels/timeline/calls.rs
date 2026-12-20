@@ -722,20 +722,6 @@ impl Lane {
     }
 }
 
-pub(super) fn samples(model: &DocumentState, address: &Address) -> Vec<(String, String, String)> {
-    lanes(model, address)
-        .into_iter()
-        .map(|lane| {
-            let caption = format!(
-                "{}  {} {}",
-                t!("timeline.call_sample"),
-                axis::frame_label(lane.value, lane.fps),
-                t!("timeline.frames_label")
-            );
-            (lane.call, lane.name, caption)
-        })
-        .collect()
-}
 fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
     let Some(program) = model.function_program() else {
         return vec![];
