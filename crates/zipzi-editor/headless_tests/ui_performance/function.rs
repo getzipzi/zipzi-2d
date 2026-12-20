@@ -1995,6 +1995,16 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.input("3.25", cx);
         w.press("enter", cx);
         w.render_frame(cx);
+        let sample = |w: &mut gpui_kit::Window| {
+            w.within("function-sample-blink")
+                .find_by_label("Blink · Source frame")
+        };
+        assert_eq!(sample(w).value(), Some("3.2"));
+        w.click("function-sample-blink", cx);
+        w.render_frame(cx);
+        assert_eq!(sample(w).value(), Some("3.25"));
+        w.press("escape", cx);
+        w.render_frame(cx);
         w.double_click("function-label-blink", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;

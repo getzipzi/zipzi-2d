@@ -1,7 +1,7 @@
 //! One hosted draft per scalar gesture. Text commits only on Enter or blur.
 use super::*;
 use crate::ui::slide_number_input::{
-    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
+    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions, format_one_decimal,
 };
 use zipzi_core::function::FunctionEdit;
 use zipzi_editor_core::{CurveCandidate, TimelineBinding};
@@ -155,6 +155,7 @@ impl RenderOnce for DriverNumber {
                     cx.new(|cx| InputState::new(w, cx).default_value(self.value.to_string()));
                 let number = cx.new(|cx| {
                     SlideNumberInput::new(input.clone(), self.label.clone(), options, w, cx)
+                        .readout_format(format_one_decimal)
                         .xsmall()
                         .snap_to_step()
                 });

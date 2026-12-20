@@ -339,6 +339,7 @@ impl SlideNumberInput {
         self
     }
 
+    /// Format the resting and sliding readout without changing the editable text.
     pub fn readout_format(mut self, format: fn(f64) -> String) -> Self {
         self.readout_format = Some(format);
         self
@@ -415,7 +416,7 @@ impl SlideNumberInput {
         }
     }
 
-    /// Fine-step text fields (such as proof tolerances) must also show fine changes at rest.
+    /// Don't shorten custom readouts again or hide fine-step edits in text fields.
     fn full_precision(&self) -> bool {
         self.readout_format.is_some() || (self.write_text_on_release && self.options.step < 0.1)
     }
@@ -448,7 +449,7 @@ impl SlideNumberInput {
             // the text already on screen is identical.
             let repaint = self.label != label
                 || self.options.disabled != options.disabled
-                || (self.is_sliding()
+                || ((self.is_sliding() || self.readout_format.is_some())
                     && self.sliding_text(self.options.value) != self.sliding_text(options.value));
             // Caller feedback may be rounded or scaled. The pointer gesture
             // owns its accumulator and snap anchor: rebasing either here would
@@ -743,7 +744,14 @@ impl Render for SlideNumberInput {
                 let input = NumberTextInput {
                     full_precision: self.full_precision(),
                     input: self.input.clone(),
-                    preview_text: self.preview_text.clone(),
+                    preview_text: self.preview_text.clone().or_else(|| {
+                        if editing && !disabled {
+                            return None;
+                        }
+                        let format = self.readout_format?;
+                        let text = format(self.options.value);
+                        (self.input.read(cx).value().as_ref() != text).then(|| text.into())
+                    }),
                     id: ("input", self.input.entity_id()).into(),
                     label: self.label.clone(),
                     suffix: self.suffix.clone(),

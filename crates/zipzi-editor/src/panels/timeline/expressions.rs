@@ -4,7 +4,7 @@ mod links;
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
 use crate::ui::object_reference;
 use crate::ui::slide_number_input::{
-    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
+    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions, format_one_decimal,
 };
 use zipzi_core::document::ExpressionTarget;
 use zipzi_editor_core::property::animation_entry::VALUE;
@@ -468,6 +468,7 @@ impl FunctionEditor {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
                 let number = cx.new(|cx| {
                     SlideNumberInput::new(input.clone(), label.clone(), options, window, cx)
+                        .readout_format(format_one_decimal)
                 });
                 let entry = object.clone();
                 let events =

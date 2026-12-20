@@ -2,7 +2,7 @@
 use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
 use crate::ui::slide_number_input::{
-    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
+    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions, format_one_decimal,
 };
 use zipzi_editor_core::{TimelineBinding, TimelineCandidateIdentity};
 
@@ -85,7 +85,7 @@ impl FunctionEditor {
             let number = cx.new(|cx| {
                 SlideNumberInput::new(input.clone(), label.clone(), options, w, cx)
                     .xsmall()
-                    .readout_format(|v| axis::frame_label(v as f32, 1.))
+                    .readout_format(format_one_decimal)
             });
             let id = lane.call.clone();
             let events = cx.subscribe_in(&input, w, move |this, source, event, w, cx| {

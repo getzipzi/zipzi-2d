@@ -241,6 +241,42 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             0.
         );
     })?;
+    // A call that follows time has no curve of its own. The parent playhead
+    // must still cross the entire row, including the text at its left edge.
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("function-menu-blink", cx);
+        w.render_frame(cx);
+        w.click("time-source-blink-0", cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+        w.render_frame(cx);
+    })?;
+    let mut follow = |frame: u32| -> anyhow::Result<_> {
+        h.cx.update_window(h.window, |_, _, cx| {
+            h.view.update(cx, |v, cx| {
+                let id = v.editor.active_id().unwrap();
+                v.editor.seek_timeline(id, frame as f32 / 30.).unwrap();
+                v.editor
+                    .update_timeline_view(id, |s| s.time_range = (0., 2.))
+                    .unwrap();
+                v.redraw(cx);
+            });
+        })?;
+        let shot = h.capture()?;
+        save(&shot, directory, &format!("Happy-follow-{frame}.png"))?;
+        h.element_image(&shot, "function-plot-blink")
+    };
+    let early = follow(3)?;
+    let late = follow(45)?;
+    assert_eq!(early.dimensions(), late.dimensions());
+    for frame in [3, 45] {
+        let x = early.width() * frame / 60;
+        anyhow::ensure!(
+            (x - 2..=x + 2).any(|col| (1..early.height() - 1)
+                .all(|y| early.get_pixel(col, y) != late.get_pixel(col, y))),
+            "Missing playhead on the follow-time row at frame {frame}"
+        );
+    }
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/function/controls/joy-v53.zipzi");
     let document = Document::open(&file)?;

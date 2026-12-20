@@ -510,8 +510,9 @@ impl FunctionEditor {
         }
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let b = bounds.clone();
-        let scale = super::ports::scale(address.axis().domain);
-        let seconds = call.is_some() && self.seconds;
+        let local_scale = call
+            .is_none()
+            .then(|| super::ports::scale(address.axis().domain));
         let cursor = address.at;
         let mut row = div()
             .flex_1()
@@ -523,8 +524,10 @@ impl FunctionEditor {
                 canvas(
                     move |rect, _, _| b.set(rect),
                     move |bounds, _, w, cx| {
-                        drawing::paint_grid(bounds, range, scale, seconds, w, cx);
-                        drawing::paint_head(bounds, range, cursor, None, cx.theme().primary, w);
+                        if let Some(scale) = local_scale {
+                            drawing::paint_grid(bounds, range, scale, false, w, cx);
+                            drawing::paint_head(bounds, range, cursor, None, cx.theme().primary, w);
+                        }
                     },
                 )
                 .absolute()

@@ -707,24 +707,51 @@ impl Render for FunctionEditor {
             .on_prepaint(move |bounds, _, _| viewport.set(bounds))
             .overflow_hidden();
         if visible > 0. {
-            body = body.child(
-                div()
-                    .flex_shrink_0()
-                    .relative()
-                    .h(px(visible))
-                    .w_full()
-                    .overflow_hidden()
-                    .on_scroll(cx.listener(Self::wheel))
-                    .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
+            let rows = div()
+                .absolute()
+                .top(px(-scroll))
+                .w_full()
+                .h(px(channels.height))
+                .children(channels.rows);
+            let block = div()
+                .flex_shrink_0()
+                .relative()
+                .h(px(visible))
+                .w_full()
+                .overflow_hidden()
+                .on_scroll(cx.listener(Self::wheel))
+                .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan));
+            body = body.child(if let Some((projection, _)) = &motion {
+                // All motion calls share the parent clock, including rows without a curve.
+                let ruler = self.ruler.clone();
+                let plot = move |mut bounds: Bounds<Pixels>, _: &mut Window, _: &mut App| {
+                    let ruler = ruler.get();
+                    bounds.origin.x = ruler.left();
+                    bounds.size.width = ruler.size.width;
+                    bounds
+                };
+                let range = state.time_range;
+                let fps = projection.fps;
+                let seconds = self.seconds;
+                block
                     .child(
-                        div()
-                            .absolute()
-                            .top(px(-scroll))
-                            .w_full()
-                            .h(px(channels.height))
-                            .children(channels.rows),
-                    ),
-            );
+                        canvas(plot.clone(), move |_, bounds, w, cx| {
+                            drawing::paint_grid(bounds, range, fps, seconds, w, cx);
+                        })
+                        .absolute()
+                        .size_full(),
+                    )
+                    .child(rows)
+                    .child(
+                        canvas(plot, move |_, bounds, w, cx| {
+                            drawing::paint_head(bounds, range, time, None, cx.theme().primary, w);
+                        })
+                        .absolute()
+                        .size_full(),
+                    )
+            } else {
+                block.child(rows)
+            });
         }
         if let Some((projection, duration)) = motion {
             body = body.child(
