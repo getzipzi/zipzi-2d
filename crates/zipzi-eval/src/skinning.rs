@@ -27,21 +27,21 @@ struct VertexBinding {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PreparedSkinning {
+pub struct PreparedSkinning {
     /// Source vertex slots and exclusive influence ends, in geometry vertex order.
     vertices: Vec<VertexBinding>,
     influences: Vec<Influence>,
 }
 
 impl PreparedSkinning {
-    pub(super) fn bone_indices(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn bone_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.influences
             .iter()
             .filter(|i| i.weight != 0.)
             .map(|i| i.bone)
     }
 
-    pub(super) fn new(
+    pub fn new(
         name: &str,
         ids: &[crate::VertexId],
         skinning: &MeshSkinning,
@@ -102,7 +102,7 @@ impl PreparedSkinning {
 
     /// Use the packed bind points when the mesh still owns the admitted skinning
     /// and neither a shape keyform nor a deform channel displaced these points.
-    pub(super) fn apply_bind_points(&self, worlds: &[BoneWorld], positions: &mut [Vec2]) {
+    pub fn apply_bind_points(&self, worlds: &[BoneWorld], positions: &mut [Vec2]) {
         let mut start = 0;
         for (point, vertex) in positions.iter_mut().zip(&self.vertices) {
             *point = skin_vertex(
@@ -114,7 +114,7 @@ impl PreparedSkinning {
         }
     }
 
-    pub(super) fn apply(
+    pub fn apply(
         &self,
         skinning: &MeshSkinning,
         worlds: &[BoneWorld],

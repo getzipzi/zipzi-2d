@@ -188,7 +188,7 @@ impl Slider {
                 scale,
                 ..
             } => {
-                let input = s.property(driver, *property, *local, &[0.; 6]);
+                let input = s.kinematics.property(driver, *property, *local, &[0.; 6]);
                 let t = to + (input - from) * scale;
                 (
                     input,
@@ -272,8 +272,8 @@ impl Slider {
                     if !active[i] {
                         continue;
                     }
-                    let setup = ch.value(s.tree.setup()[i]);
-                    let current = ch.value(s.locals[i]);
+                    let setup = ch.value(s.kinematics.tree.setup()[i]);
+                    let current = ch.value(s.kinematics.locals[i]);
                     let target = ch.compose(setup, value);
                     let v = if additive {
                         current + (target - setup) * mix
@@ -292,7 +292,7 @@ impl Slider {
                         base + (target - base) * mix
                     };
                     observe(Some(current), value, v)?;
-                    ch.set(&mut s.locals[i], v);
+                    ch.set(&mut s.kinematics.locals[i], v);
                     if !touched.contains(&i) {
                         touched.push(i);
                     }
@@ -372,8 +372,8 @@ impl Slider {
             }
         }
         for i in touched {
-            s.update(i);
-            s.descendants(i);
+            s.kinematics.update(i);
+            s.kinematics.descendants(i);
         }
         Ok(())
     }

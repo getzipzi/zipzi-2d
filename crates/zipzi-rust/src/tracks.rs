@@ -1,27 +1,33 @@
-//! Resolve names and expand Spine's cubic interiors once, at load time.
-//! The clip is sampled at arbitrary times, including subframes and reverse seeks.
-use std::collections::HashMap;
-use zipzi_core::{
-    curve::sample_scalar_edge,
+//! Indexed skeletal curves support arbitrary subframes and reverse seeks.
+use std::collections::{BTreeMap, HashMap};
+use zipzi_api_derive::BinaryWire;
+use zipzi_contract::{
     document::MotionPoint,
-    skeleton::{
-        BoneChannel, BoneLocal, Channel, ConstraintChannel, RigPoseChannels, ScalarCurve,
-        SkeletalChannels, Skeleton, SlotColorChannel,
-    },
+    skeleton::{BoneChannel, BoneLocal, ConstraintChannel},
+};
+#[cfg(feature = "authoring")]
+use zipzi_core::{
+    skeleton::{Channel, ScalarCurve, SkeletalChannels, Skeleton, SlotColorChannel},
     Status,
 };
+use zipzi_eval::curve::sample_scalar_edge;
 
+pub(crate) type Channels = HashMap<String, BTreeMap<ConstraintChannel, f32>>;
+
+#[derive(BinaryWire)]
 struct Segment {
     end: MotionPoint,
     stepped: bool,
-    interior: Box<[MotionPoint]>,
+    interior: Vec<MotionPoint>,
 }
+#[derive(BinaryWire)]
 struct Curve {
     initial: MotionPoint,
-    segments: Box<[Segment]>,
+    segments: Vec<Segment>,
 }
 
 impl Curve {
+    #[cfg(feature = "authoring")]
     fn compile(source: &ScalarCurve) -> Self {
         let mut start = source.initial;
         let segments = source
@@ -75,19 +81,27 @@ impl Curve {
     }
 }
 
+#[derive(BinaryWire)]
 enum Target {
     Local(usize, BoneChannel),
     Color(usize, usize),
     Constraint(String, ConstraintChannel),
 }
 
+#[derive(BinaryWire)]
 pub(crate) struct Tracks {
-    curves: Vec<(Target, Curve)>,
-    setup: Vec<BoneLocal>,
+    curves: Vec<Track>,
     colors: Vec<[f32; 7]>,
 }
 
+#[derive(BinaryWire)]
+struct Track {
+    target: Target,
+    curve: Curve,
+}
+
 impl Tracks {
+    #[cfg(feature = "authoring")]
     pub fn compile(
         rig: &Skeleton,
         data: &SkeletalChannels,
@@ -111,9 +125,11 @@ impl Tracks {
                     SlotColorChannel::from_channel(c).ok_or_else(missing)? as usize,
                 ),
             };
-            curves.push((target, Curve::compile(&track.curve)));
+            curves.push(Track {
+                target,
+                curve: Curve::compile(&track.curve),
+            });
         }
-        let setup = rig.bones.iter().map(|b| b.setup).collect();
         let colors = rig
             .slots
             .iter()
@@ -123,28 +139,26 @@ impl Tracks {
                 [r, g, b, a, x, y, z]
             })
             .collect();
-        Ok(Self {
-            curves,
-            setup,
-            colors,
-        })
+        Ok(Self { curves, colors })
     }
 
     pub fn sample(
         &self,
         time: f32,
+        setup: &[BoneLocal],
         locals: &mut Vec<BoneLocal>,
         colors: &mut Vec<[f32; 7]>,
-        channels: &mut RigPoseChannels,
+        channels: &mut Channels,
     ) {
-        locals.clone_from(&self.setup);
+        locals.clear();
+        locals.extend_from_slice(setup);
         colors.clone_from(&self.colors);
-        for (target, curve) in &self.curves {
+        for Track { target, curve } in &self.curves {
             let value = curve.sample(time);
             match *target {
                 Target::Local(i, c) => {
                     if let Some(v) = value {
-                        c.set(&mut locals[i], c.compose(c.value(self.setup[i]), v));
+                        c.set(&mut locals[i], c.compose(c.value(setup[i]), v));
                     }
                 }
                 Target::Color(slot, i) => {
@@ -155,20 +169,38 @@ impl Tracks {
                 Target::Constraint(ref id, c) => {
                     // Reuse the key and map node while a channel stays active.
                     if let Some(v) = value {
-                        if let Some(values) = channels.constraints.get_mut(id) {
+                        if let Some(values) = channels.get_mut(id) {
                             values.insert(c, v);
                         } else {
-                            channels
-                                .constraints
-                                .entry(id.clone())
-                                .or_default()
-                                .insert(c, v);
+                            channels.entry(id.clone()).or_default().insert(c, v);
                         }
-                    } else if let Some(values) = channels.constraints.get_mut(id) {
+                    } else if let Some(values) = channels.get_mut(id) {
                         values.remove(&c);
                     }
                 }
             }
         }
+    }
+}
+
+impl Tracks {
+    pub fn validate(&self, bones: usize) -> Result<usize, crate::Status> {
+        for Track { target, curve } in &self.curves {
+            let valid = match target {
+                Target::Local(i, _) => *i < bones,
+                Target::Color(i, ch) => *i < self.colors.len() && *ch < 7,
+                Target::Constraint(_, _) => true,
+            };
+            if !valid
+                || !curve.segments.is_sorted_by(|a, b| a.end.time <= b.end.time)
+                || curve
+                    .segments
+                    .first()
+                    .is_some_and(|s| s.end.time < curve.initial.time)
+            {
+                return Err(crate::wire::invalid("Invalid curve target or key order"));
+            }
+        }
+        Ok(self.colors.len())
     }
 }

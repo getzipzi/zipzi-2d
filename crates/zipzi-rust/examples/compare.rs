@@ -55,6 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .ok_or("missing motion")?;
     let count = args[4].parse::<usize>()?;
     let clip = model.compile_rig(&motion.id)?;
+    // Exercise the same serialized data that an embedded player loads.
+    let clip = zipzi_rust::RigClip::from_bytes(&clip.to_bytes()?)?;
     let frames = ((clip.duration() * 60.).ceil() as usize)
         .saturating_sub(1)
         .min(60);

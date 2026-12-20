@@ -3,6 +3,7 @@
     "cubism-matrix-zipzi",
     "zipzi-animation",
     "zipzi-core",
+    "zipzi-eval",
     "zipzi-contract",
     "zipzi-live2d",
     "zipzi-moc3",

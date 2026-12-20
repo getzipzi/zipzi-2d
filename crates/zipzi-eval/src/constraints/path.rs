@@ -118,7 +118,7 @@ impl EvaluatedPath {
         c.at(t)
     }
 }
-pub(super) fn apply(
+pub fn apply(
     s: &mut Pose<'_>,
     bones: &[usize],
     points: &[V],

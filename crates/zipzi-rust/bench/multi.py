@@ -21,7 +21,7 @@ def build_driver(spine):
     # dependency enters the library. Use Cargo's actual artifact paths.
     build(spine)
     messages = capture(
-        "cargo", "build", "--release", "--locked", "--lib", "-p", "zipzi-rust",
+        "cargo", "build", "--release", "--locked", "--features", "authoring", "--lib", "-p", "zipzi-rust",
         "--message-format=json-render-diagnostics",
     )
     paths = set()

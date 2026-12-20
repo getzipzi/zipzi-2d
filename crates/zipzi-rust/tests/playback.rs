@@ -61,6 +61,7 @@ fn native_roundtrip_and_independent_players() {
     assert!(model.compile_rig("missing").is_err());
 }
 
+#[cfg(feature = "sdk")]
 #[test]
 fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
     let source = reach();
@@ -115,6 +116,31 @@ fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
         }
     }
     assert!(saw_tail && saw_restart);
+    let game = zipzi_rust::RigClip::from_bytes(&clip.to_bytes().unwrap()).unwrap();
+    let period = f64::from(game.playback_period());
+    assert!(game.looping() && period > 1.);
+    let mut actor = game.player();
+    for cycle in [0., 1., 15.] {
+        let start = cycle * period;
+        assert!(actor
+            .sample_playback(start + 1.01)
+            .unwrap()
+            .draws()
+            .next()
+            .is_none());
+        assert!(actor
+            .sample_playback(start + period)
+            .unwrap()
+            .draws()
+            .next()
+            .is_none());
+        assert!(actor
+            .sample_playback(start + period + 0.01)
+            .unwrap()
+            .draws()
+            .next()
+            .is_some());
+    }
 }
 
 #[test]
@@ -228,6 +254,7 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
         let d = m.document();
         let rig = d.prepared_rig().unwrap().unwrap();
         let clip = m.compile_rig(&d.motion_order()[0]).unwrap();
+        let clip = zipzi_rust::RigClip::from_bytes(&clip.to_bytes().unwrap()).unwrap();
         let mut player = clip.player();
         let mut locals = rig.bone_tree().setup().to_vec();
         for t in [0.25, 0.75, 0., 0.5, 1.] {
@@ -241,5 +268,37 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
             player.sample(t).unwrap();
             assert_eq!(player.worlds(), expected);
         }
+    }
+}
+
+#[test]
+fn binary_clip_outlives_the_project_and_preserves_events_and_draws() {
+    use zipzi_rust::RigClip;
+    let (bytes, expected) = {
+        let model = reach();
+        let motion = model.document().skeletal_motion_by_name("reach").unwrap();
+        let clip = model.compile_rig(&motion.id).unwrap();
+        let mut player = clip.player();
+        let mut expected = Vec::new();
+        for frame in 0..=60 {
+            let pose = player.sample(frame as f32 / 60.).unwrap();
+            expected.push((pose.positions().to_vec(), player.worlds().to_vec()));
+        }
+        (clip.to_bytes().unwrap(), expected)
+    };
+    let clip = RigClip::from_bytes(&bytes).unwrap();
+    assert_eq!(clip.to_bytes().unwrap(), bytes);
+    assert_eq!(clip.events_between(None, 0.5)[0].value, "tap");
+    assert!(clip.events_between(Some(0.5), 1.).is_empty());
+    let mut actor = clip.player();
+    for (frame, (positions, bones)) in expected.iter().enumerate().rev() {
+        let sampled = actor.sample(frame as f32 / 60.).unwrap();
+        assert_eq!(sampled.positions(), positions);
+        for draw in sampled.draws() {
+            assert!(draw.texture < clip.texture_ids().len());
+            assert!(draw.mesh < clip.mesh_ids().len());
+            assert_eq!(draw.uvs.len(), draw.positions.len());
+        }
+        assert_eq!(actor.worlds(), bones);
     }
 }

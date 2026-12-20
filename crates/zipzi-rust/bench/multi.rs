@@ -192,6 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     .ok_or("no motion")?;
     let clip = model.compile_rig(&motion.id)?;
+    let clip = RigClip::from_bytes(&clip.to_bytes()?)?;
     let duration = clip.duration();
     assert!(duration > 0.);
     let source = (!native).then(|| Source::new(&args[1], &args[2], &args[3], duration));

@@ -1,42 +1,62 @@
-use super::{
+use crate::{
     geometry::{Frame, Geometry, Output},
-    tracks::Tracks,
-    Model, Status,
+    rig::{Plan, Rig},
+    tracks::{Channels, Tracks},
+    BoneWorld, MotionEvent, Status,
 };
-use std::{collections::HashMap, sync::Arc};
-use zipzi_core::{
-    document::MotionEvent,
-    skeleton::{
-        BoneLocal, BoneWorld, ConstraintKind, PlaybackRig, PreparedRig, RigPoseChannels,
-        RigPoseInput, SkeletalChannels, SlotSelection,
+use std::sync::Arc;
+use zipzi_api_derive::BinaryWire;
+use zipzi_contract::skeleton::BoneLocal;
+#[cfg(feature = "authoring")]
+use {
+    crate::{rig::Bindings, Model},
+    std::collections::HashMap,
+    zipzi_core::{
+        skeleton::{
+            ConstraintKind, PreparedRig, RigPoseChannels, RigPoseInput, SkeletalChannels,
+            SlotSelection,
+        },
+        DrawableFrame, FrameEvaluator, PreviewValues,
     },
-    DrawableFrame, FrameEvaluator, PreviewValues,
 };
 
+#[cfg(feature = "authoring")]
 pub(crate) fn unsupported(what: &str) -> Status {
     Status::error(
         "UNSUPPORTED_RIG_CLIP",
-        format!("Use Model::player() for {what}"),
+        format!("Cannot compile a standalone clip with {what}"),
     )
 }
 
-/// Compile once per motion. Clones and new instances share curves and mesh data.
+/// Immutable single-motion program. Clones and actors share all static data.
 #[derive(Clone)]
 pub struct RigClip(Arc<Program>);
 struct Program {
-    model: Model,
+    data: Data,
+    rig: Rig,
+}
+#[derive(BinaryWire)]
+pub(crate) struct Data {
+    id: String,
+    period: f32,
+    looping: bool,
+    textures: Vec<String>,
+    meshes: Vec<String>,
     duration: f32,
     events: Vec<MotionEvent>,
     tracks: Tracks,
     geometry: Geometry,
     layouts: Vec<Layout>,
+    rig: Plan,
 }
+#[derive(BinaryWire)]
 struct Layout {
     time: f32,
     meshes: Vec<usize>,
-    pose: PlaybackRig,
+    paths: Vec<Option<usize>>,
 }
 
+#[cfg(feature = "authoring")]
 fn slots(data: &SkeletalChannels, time: f32) -> Vec<SlotSelection<'_>> {
     data.attachments
         .iter()
@@ -52,10 +72,12 @@ fn slots(data: &SkeletalChannels, time: f32) -> Vec<SlotSelection<'_>> {
 
 /// Only discrete attachment and priority keys can change this subset's order.
 /// Ask the existing solver at those boundaries, retaining no sampled vertices.
+#[cfg(feature = "authoring")]
 fn layouts(
     model: &Model,
     data: &SkeletalChannels,
-    rig: Arc<PreparedRig>,
+    rig: &PreparedRig,
+    bindings: &mut Bindings,
     duration: f32,
 ) -> Result<Vec<Layout>, Status> {
     let doc = model.document();
@@ -110,14 +132,15 @@ fn layouts(
         result.push(Layout {
             time,
             meshes,
-            pose: PlaybackRig::bind(rig.clone(), &selection)?,
+            paths: bindings.select(rig, &selection)?,
         });
     }
     Ok(result)
 }
 
+#[cfg(feature = "authoring")]
 impl RigClip {
-    pub(crate) fn compile(model: Model, id: &str) -> Result<Self, Status> {
+    pub(crate) fn compile(model: &Model, id: &str) -> Result<Self, Status> {
         let doc = model.document();
         let motion = doc
             .motion(id)
@@ -173,25 +196,52 @@ impl RigClip {
             .collect();
         let mut events = motion.events.to_vec();
         events.sort_by(|a, b| a.time.total_cmp(&b.time));
-        let program = Program {
+        let mut bindings = Bindings::new(rig, prepared, &bones)?;
+        let layouts = layouts(model, data, prepared, &mut bindings, motion.duration)?;
+        let program = Data {
+            id: motion.id.clone(),
+            period: motion.playback_period(),
+            looping: motion.looping,
+            textures: doc.asset_order().to_vec(),
+            meshes: doc.mesh_order().to_vec(),
+            rig: bindings.finish(),
             duration: motion.duration,
             events,
             tracks: Tracks::compile(rig, data, &bones)?,
             geometry: Geometry::compile(doc, rig, data, &bones)?,
-            layouts: layouts(&model, data, Arc::new(prepared.clone()), motion.duration)?,
-            model,
+            layouts,
         };
-        Ok(Self(Arc::new(program)))
+        Self::from_data(program)
     }
-    pub fn model(&self) -> &Model {
-        &self.0.model
+}
+impl RigClip {
+    pub(crate) fn data(&self) -> &Data {
+        &self.0.data
+    }
+    pub fn motion_id(&self) -> &str {
+        &self.0.data.id
+    }
+    pub fn texture_ids(&self) -> &[String] {
+        &self.0.data.textures
+    }
+    pub fn mesh_ids(&self) -> &[String] {
+        &self.0.data.meshes
+    }
+    pub fn bones(&self) -> &[zipzi_contract::skeleton::Bone] {
+        &self.0.data.rig.bones
+    }
+    pub fn playback_period(&self) -> f32 {
+        self.0.data.period
+    }
+    pub fn looping(&self) -> bool {
+        self.0.data.looping
     }
     pub fn duration(&self) -> f32 {
-        self.0.duration
+        self.0.data.duration
     }
     /// Events in (previous, through]. None includes events at time zero.
     pub fn events_between(&self, previous: Option<f32>, through: f32) -> &[MotionEvent] {
-        let events = &self.0.events;
+        let events = &self.0.data.events;
         let start = previous.map_or(0, |t| events.partition_point(|e| e.time <= t));
         let end = events.partition_point(|e| e.time <= through);
         &events[start.min(end)..end]
@@ -217,7 +267,7 @@ pub struct RigPlayer {
     time: f32,
     locals: Vec<BoneLocal>,
     colors: Vec<[f32; 7]>,
-    channels: RigPoseChannels,
+    channels: Channels,
     worlds: Vec<BoneWorld>,
     scratch: Vec<BoneLocal>,
     output: Output,
@@ -262,14 +312,22 @@ impl RigPlayer {
 
     /// Seek to clip-local seconds, including both endpoints.
     pub fn sample(&mut self, time: f32) -> Result<Frame<'_>, Status> {
-        let p = &self.clip.0;
+        let p = &self.clip.0.data;
+        let rig = &self.clip.0.rig;
         if !(0. ..=p.duration).contains(&time) {
             return Err(Status::error("INVALID_TIME", "Outside clip"));
         }
-        p.tracks
-            .sample(time, &mut self.locals, &mut self.colors, &mut self.channels);
+        p.tracks.sample(
+            time,
+            rig.tree.setup(),
+            &mut self.locals,
+            &mut self.colors,
+            &mut self.channels,
+        );
         let layout = &p.layouts[p.layouts.partition_point(|l| l.time <= time) - 1];
-        layout.pose.evaluate_into(
+        rig.evaluate_into(
+            &p.rig,
+            &layout.paths,
             &self.locals,
             &self.channels,
             &mut self.worlds,
@@ -287,5 +345,77 @@ impl RigPlayer {
             geometry: &p.geometry,
             output: &self.output,
         })
+    }
+}
+impl RigClip {
+    pub(crate) fn from_data(data: Data) -> Result<Self, Status> {
+        use crate::wire::invalid;
+        if data.duration < 0.
+            || data.period < data.duration
+            || data.layouts.first().is_none_or(|l| l.time != 0.)
+            || !data.layouts.is_sorted_by(|a, b| a.time < b.time)
+            || !data.events.is_sorted_by(|a, b| a.time <= b.time)
+        {
+            return Err(invalid("Invalid timeline"));
+        }
+        let bones = data.rig.bones.len();
+        let slots = data.tracks.validate(bones)?;
+        data.geometry
+            .validate(data.meshes.len(), data.textures.len(), bones, slots)?;
+        let mut seen = vec![None; data.meshes.len()];
+        for (index, layout) in data.layouts.iter().enumerate() {
+            if layout.time > data.duration
+                || layout
+                    .meshes
+                    .iter()
+                    .any(|&i| i >= seen.len() || seen[i].replace(index) == Some(index))
+            {
+                return Err(invalid("Invalid draw order"));
+            }
+            data.rig.validate_layout(&layout.paths)?;
+        }
+        let rig = data.rig.prepare()?;
+        Ok(Self(Arc::new(Program { data, rig })))
+    }
+}
+
+impl RigPlayer {
+    /// Sample absolute seconds since the start of this motion. Uses the authored
+    /// loop and holds the last pose for its extra frame. No delta accumulation.
+    pub fn sample_playback(&mut self, elapsed: f64) -> Result<Frame<'_>, Status> {
+        if !elapsed.is_finite() || elapsed < 0. {
+            return Err(Status::error(
+                "INVALID_TIME",
+                "Expected finite nonnegative seconds",
+            ));
+        }
+        let period = f64::from(self.clip.playback_period());
+        let local = if self.clip.looping() && period > 0. && elapsed > period {
+            let remainder = elapsed % period;
+            if remainder == 0. {
+                period
+            } else {
+                remainder
+            }
+        } else {
+            elapsed
+        };
+        self.sample(local.min(self.clip.duration() as f64) as f32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loader_rejects_invalid_draw_indices_before_sampling() {
+        let mut clip = RigClip::from_bytes(include_bytes!("../tests/data/reach.zzr")).unwrap();
+        for order in [vec![1], vec![0, 0]] {
+            Arc::get_mut(&mut clip.0).unwrap().data.layouts[0].meshes = order;
+            let bytes = clip.to_bytes().unwrap();
+            let error = RigClip::from_bytes(&bytes).err().unwrap();
+            assert_eq!(error.code, "INVALID_RUNTIME_CLIP");
+        }
     }
 }

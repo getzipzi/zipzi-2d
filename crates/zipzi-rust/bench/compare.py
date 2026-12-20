@@ -38,7 +38,7 @@ def build(spine):
         subprocess.run(args, cwd=ROOT, check=True)
 
     lib = spine / "spine-cpp"
-    run("cargo", "build", "--locked", "--release", "-p", "zipzi-rust", "--example", "compare")
+    run("cargo", "build", "--locked", "--release", "--features", "authoring", "-p", "zipzi-rust", "--example", "compare")
     run("cmake", "-S", lib, "-B", OUT / "build", "-DCMAKE_BUILD_TYPE=Release")
     run("cmake", "--build", OUT / "build", "--target", "spine-cpp", "-j", "4")
     run(

@@ -10,6 +10,7 @@ after adding or removing a member. All owned crates live directly under `crates/
 | Crate | Responsibility |
 | --- | --- |
 | `zipzi-contract` | Shared authoring contract metadata and value types |
+| `zipzi-eval` | Shared skeletal transforms, constraint math, curve sampling and skinning |
 | `zipzi-core` | Immutable authoring state/builders, model rules, deformation and evaluation |
 | `zipzi-live2d` | Live2D motion, expression, pose and physics formats |
 | `zipzi-animation` | Animation evaluation |
@@ -26,7 +27,7 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-render-d3d11` | Native Direct3D 11 rendering |
 | `zipzi-sdk` | Snapshot/Draft authoring, sole publication, soft history and project context |
 | [`zipzi-runtime`](crates/zipzi-runtime/README.md) | UI-independent hosted sessions, operations, jobs and events |
-| [`zipzi-rust`](crates/zipzi-rust/README.md) | Experimental CPU playback and compiled skeletal clips |
+| [`zipzi-rust`](crates/zipzi-rust/README.md) | Standalone CPU game playback and optional offline skeletal clip compiler |
 | `zipzi-observe` | Immutable inspection and GPU capture |
 | `zipzi-observe-backend` | Optional observation GPU platform dependency selection |
 | [`zipzi-python`](crates/zipzi-python/README.md) | Independent typed Python client and optional Runtime-native adapter |

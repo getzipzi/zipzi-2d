@@ -16,7 +16,7 @@ impl BoneWorld {
             .flatten()
     }
 
-    pub(crate) fn matches_authoring_pose(self, expected: Self) -> bool {
+    pub fn matches_authoring_pose(self, expected: Self) -> bool {
         fn matches(actual: [f64; 2], expected: [f64; 2]) -> bool {
             let distance = (actual[0] - expected[0]).hypot(actual[1] - expected[1]);
             distance <= 2e-6 * expected[0].hypot(expected[1]).max(1.)
@@ -28,7 +28,7 @@ impl BoneWorld {
 
     /// Re-express a world matrix using a new parent and the original angle and
     /// reflection branches. Evaluate forward again after quantization to f32.
-    pub(crate) fn setup_under(
+    pub fn setup_under(
         self,
         parent: Option<BoneWorld>,
         inherit: Inherit,

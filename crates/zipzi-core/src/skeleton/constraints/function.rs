@@ -164,7 +164,7 @@ impl Step {
             let value = match source {
                 SolverSource::LocalRotation { .. } => {
                     let i = self.reads[port];
-                    active[i].then_some(s.locals[i].rotation)
+                    active[i].then_some(s.kinematics.locals[i].rotation)
                 }
                 SolverSource::Parameter { parameter } => Some(
                     s.driven
@@ -207,7 +207,7 @@ impl Step {
         };
         let mut writes = Vec::new();
         for (((&i, id), out), value) in bones.iter().zip(&c.bones).zip(outputs).zip(values) {
-            let before = s.locals[i].rotation;
+            let before = s.kinematics.locals[i].rotation;
             let mut after = before;
             if let Some(v) = value {
                 after += v * out.weight;
@@ -229,11 +229,11 @@ impl Step {
             }
         }
         for &(i, v) in &writes {
-            s.locals[i].rotation = v;
+            s.kinematics.locals[i].rotation = v;
         }
         for &(i, _) in &writes {
-            s.update(i);
-            s.descendants(i);
+            s.kinematics.update(i);
+            s.kinematics.descendants(i);
         }
         if let (Some(t), Some(record)) = (trace, record) {
             t.bone_count += outputs.len() + inputs.len();

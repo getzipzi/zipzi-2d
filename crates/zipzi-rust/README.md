@@ -1,105 +1,115 @@
 # zipzi-rust
 
-Experimental CPU playback for an immutable Zipzi document. A model owns the
-resource leases. Clone a model or a compiled clip to share it and give each
-character its own player. The caller provides a renderer.
+CPU skeletal animation playback for games. Export each motion once, then load
+it without a Zipzi project, SDK session, renderer or editor. The default build
+uses the skeletal math in `zipzi-eval`, shared data types in `zipzi-contract`
+and the compile-time `zipzi-api-derive` macros. It has no dependency on
+`zipzi-core`, `zipzi-project`, `zipzi-animation` or `zipzi-sdk`.
 
-## Try it
+## Export a motion offline
 
-Run from the workspace root. The example evaluates one second without a window.
-It selects the first motion if the ID is omitted and uses the live player for
-features outside the compiled subset. An empty timeline shows the setup pose.
+Run from the workspace root. Give the exporter a new directory in an existing
+parent. Select the motion by ID or unique name. Omit it for the first motion.
+Spine JSON and binary exports require their matching atlas and images.
 
 ```sh
-cargo run --locked --release -p zipzi-rust --example play -- /absolute/path/to/model.zipzi
-cargo run --locked --release -p zipzi-rust --example play -- fixtures/spine_compat/dating/sequence.json
-cargo test --locked --release -p zipzi-rust
+cargo run --locked --release -p zipzi-rust --features authoring --bin zipzi-bake -- /path/to/model.zipzi /tmp/hero-idle idle
+cargo run --locked --release -p zipzi-rust --example game -- /tmp/hero-idle/clip.zzr
 ```
 
-## Playback from an SDK snapshot
+Ship `clip.zzr` and its numbered PNG files. The binary holds curves, skeleton,
+mesh bindings, material data, discrete layouts and events. A version and schema
+signature guard the format. Keep the exporter and player in sync and rebuild
+clips when the schema changes. Keep the original project as the editable source.
 
-An application using `zipzi-sdk` can share a published snapshot's document and
-resource versions with a compiled player. Both handles come from the same
-snapshot. The player keeps that version alive after the session changes.
+## Embed in a Rust game
+
+Add the path dependency to the game's Cargo.toml. Build the exporter in a
+separate invocation so Cargo keeps authoring features out of the game.
+
+```toml
+[dependencies]
+zipzi-rust = { path = "../zipzi/crates/zipzi-rust", default-features = false }
+```
+
+Load a clip once and create one player per character. The [headless game
+example](examples/game.rs) runs two characters for 120 frames.
+
+```rust
+use zipzi_rust::{RigClip, Status};
+
+fn play(bytes: &[u8]) -> Result<(), Status> {
+    let clip = RigClip::from_bytes(bytes)?;
+    let mut actor = clip.player();
+    for tick in 0..120 {
+        let frame = actor.sample_playback(tick as f64 / 60.)?;
+        for draw in frame.draws() {
+            // Submit draw.positions, draw.uvs, draw.indices and draw state here.
+            let texture = format!("{}.png", draw.texture);
+            println!("{texture}  {} triangles", draw.indices.len() / 3);
+        }
+    }
+    Ok(())
+}
+```
+
+- Load textures once. `draw.texture` selects the numbered PNG and indexes
+  `clip.texture_ids()`. `draw.mesh` indexes `clip.mesh_ids()`. Draws run back to
+  front with local triangle indices, tint, blend mode and sampling flags.
+  Positions are model-space XY with Y up. The host handles texture upload,
+  batching and rendering. Consume the borrowed frame before mutating the
+  player. `actor.worlds()` exposes the latest transforms in `clip.bones()` order.
+- `sample_playback(elapsed)` takes absolute seconds from the game clock.
+  It follows the motion's loop flag and period, including the authored hold
+  at the end. Non-looping motions hold the final pose. `sample(t)` accepts
+  local seconds in `[0, duration]`. `advance(dt)` stops at the end and
+  `advance_looping(dt)` wraps at the raw duration. Times must be finite and
+  nonnegative.
+- Read raw events with `clip.events_between(previous, through)` for the
+  interval `(previous, through]`. Pass `None` to include time zero and split
+  intervals at each wrap. Sampling does not dispatch events automatically.
+- Cloning a clip shares static data. Each player owns its clock, pose and
+  reusable vertex buffers. Sampling solves FK, IK, transform and path
+  constraints, tint, sequences and skinning at the requested time. Path
+  constraints can allocate temporary arrays. No per-frame vertex cache is
+  stored.
+
+## Supported content and optional tools
+
+The standalone player supports one skeletal motion per clip with setup skins.
+Use separate players for independent characters. Mixing, fades, parameter
+inputs, Functions, physics, expressions, warps, deforms, masks and polygon
+clipping are outside this playback subset. Unsupported rig features fail
+export with `UNSUPPORTED_RIG_CLIP`. The compiler limits the product of layout
+count and combined bone, slot and mesh count to two million.
+
+Enable `authoring` only in tools that open projects or import Spine.
+`Model::open` needs absolute paths and a workspace for live resource leases.
+Check `model.diagnostics()` for resource issues. `model.player()` uses full
+live preview. `model.compile_rig(id)` returns an independent clip.
+`clip.to_bytes()` serializes the clip. Keep the model separately if you need
+its document or textures. The former `RigClip::model()` accessor is removed.
+
+Enable `sdk` for the [snapshot example](examples/sdk_playback.rs). It also
+enables `authoring`. An SDK host can reuse the existing animation clock for
+a single motion with fades disabled. The SDK and Editor retain their
+existing playback behavior.
 
 ```rust
 let snapshot = session.snapshot();
 let model = Model::new(snapshot.document().clone(), snapshot.resources().clone());
 let clip = model.compile_rig(motion_id)?;
 let mut actor = clip.player();
+let frame = actor.sample(position.local_time.min(clip.duration()))?;
 ```
-
-The [SDK example](examples/sdk_playback.rs) opens a project once and uses
-the existing animation clock for a single motion with fades disabled.
-Pass its local time to `actor.sample(position.local_time.min(clip.duration()))`
-to hold the last pose during the authored loop tail. A host with a clock
-already running can reuse its positions. The example reports unsupported
-clips at setup and keeps one playback path for the whole run.
 
 ```sh
-cargo run --locked --release -p zipzi-rust --example sdk_playback -- /path/to/model.zipzi
+cargo run --locked --release -p zipzi-rust --features authoring --example play -- /path/to/model.zipzi
+cargo run --locked --release -p zipzi-rust --features sdk --example sdk_playback -- /path/to/model.zipzi
+cargo tree --locked -p zipzi-rust --no-default-features
+cargo test --locked --release -p zipzi-rust --no-default-features --all-targets
+cargo test --locked --release -p zipzi-rust --all-features --all-targets
 ```
-
-`zipzi-sdk` is a development dependency for this example and its tests.
-The SDK and Editor keep their existing playback behavior.
-
-## Playback
-
-```rust
-use std::path::Path;
-use zipzi_rust::Model;
-
-fn tick(path: &Path, workspace: &Path, id: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let model = Model::open(path, workspace)?;
-    let clip = model.compile_rig(id)?;
-    let mut actor = clip.player();
-    let frame = actor.advance_looping(1.0 / 60.0)?;
-    for draw in frame.draws() {
-        let asset_id = &model.document().asset_order()[draw.texture];
-        // Submit positions, UVs, indices, sampling flags, blend and tint to a renderer.
-        println!("{asset_id}  {} triangles", draw.indices.len() / 3);
-    }
-    Ok(())
-}
-```
-
-Use absolute paths and keep the workspace available while a model is live.
-Check `model.diagnostics()` for resource issues. For an existing snapshot use
-`Model::new(document, resources)`. `Model::import_spine` takes a Spine JSON or
-binary export with its atlas and images alongside it.
-
-- **Compiled clip**. Compile once per motion ID. The player samples a single
-  raw skeletal timeline with setup skins. `sample(t)` accepts local seconds
-  including both endpoints. `advance(dt)` holds at the end and
-  `advance_looping(dt)` wraps at the raw duration. The live player handles
-  native fades and the extra held frame for authored loops. Negative deltas
-  and non-finite times fail.
-  Use `clip.events_between(previous, through)` for raw events in an interval
-  `(previous, through]`. Pass `None` to include time zero. Split intervals
-  spanning a loop at each wrap.
-- **Live player**. Use `let mut actor = model.player();` then
-  `actor.playback_mut().schedule_motion(id, 0.)?;` and `actor.advance(0.)?;`.
-  Subsequent `advance(dt)` and `seek(t)` return a borrowed `DrawableFrame`
-  including model opacity. Use the live clock for mixing, parameter inputs,
-  native Functions, physics, expressions, warps, deforms, masks or clipping.
-  `compile_rig` signals unsupported features with `UNSUPPORTED_RIG_CLIP`.
-  Other errors should be reported to the caller.
-
-Compiled clips share indexed curves, attachment and draw-order layouts,
-prebound skeletons, mesh influences, UVs and indices. Each sample evaluates
-the curves, FK, IK, transform and path constraints, tint, sequence frames and
-skinning at the requested time. Only discrete layout changes require a new
-binding. Compilation limits the product of layout count and combined
-bone/slot/mesh count to two million. There is no sampled pose or vertex cache.
-Player storage is reused, though some constraints still allocate temporary
-arrays. `worlds()` exposes the latest solved bones. Consume each frame before
-mutating its player again.
-
-`Frame::positions()` is a contiguous model-space XY stream, Y up.
-`Frame::draws()` yields visible meshes back to front with positions, UVs,
-local indices and materials. Mesh and texture numbers index `mesh_order()`
-and `asset_order()`. Static slices are borrowed. There is no GPU upload,
-batch merging or rasterization in this package.
 
 ## Reproduce the CPU comparison
 
@@ -117,7 +127,7 @@ example exports. They cover 340 distinct time steps at 60 Hz. The first
 second is truncated before the end of short non-looping motions. Loading,
 compilation, the initial pose and validation are outside timing.
 
-1. The Rust probe checks each compiled frame against Zipzi MotionPreview,
+1. The Rust probe reloads the binary clip and checks every frame against Zipzi MotionPreview,
    including order, texture, UVs, indices, material and vertex positions.
    The harness matches Spine positions one to one as unordered points
    (tolerance 0.05 model units). It also requires both Spine vertex sets

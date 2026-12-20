@@ -1,16 +1,22 @@
-//! Keep UVs, index buffers and material state in the shared model. A frame
-//! contains just a packed XY stream and the currently visible draw records.
-use crate::{DocumentState, Status, Vec2};
-use std::{collections::HashMap, ops::Range};
-use zipzi_core::{
-    curve::sequence_frame,
-    evaluation::EvaluationModel,
-    skeleton::{skin_vertex, BoneWorld, SequenceKey, SkeletalChannels, Skeleton},
-    Appearance, BlendMode, SpaceParentId,
+//! Static mesh buffers are shared. Only XY and current draw state are per actor.
+use crate::{Appearance, BlendMode, BoneWorld, Status, Vec2};
+use std::ops::Range;
+use zipzi_api_derive::BinaryWire;
+use zipzi_contract::skeleton::SequenceKey;
+use zipzi_eval::{curve::sequence_frame, skin_vertex};
+#[cfg(feature = "authoring")]
+use {
+    crate::DocumentState,
+    std::collections::HashMap,
+    zipzi_core::{
+        evaluation::EvaluationModel,
+        skeleton::{SkeletalChannels, Skeleton},
+        SpaceParentId,
+    },
 };
 
 /// A resolved draw in back-to-front order. Positions are model-space, Y up.
-/// Mesh and texture numbers index DocumentState::mesh_order and asset_order.
+/// Mesh and texture numbers index RigClip::mesh_ids() and RigClip::texture_ids().
 #[derive(Debug)]
 pub struct Draw<'a> {
     pub mesh: usize,
@@ -57,18 +63,21 @@ impl<'a> Frame<'a> {
     }
 }
 
+#[derive(BinaryWire)]
 struct Image {
     texture: usize,
     uvs: Vec<Vec2>,
     replacement: Option<Vec<Vec2>>,
 }
 
+#[derive(BinaryWire)]
 struct Influence {
     bone: usize,
     local: Vec2,
     weight: f32,
 }
 
+#[derive(BinaryWire)]
 enum Binding {
     Model,
     Rigid(usize),
@@ -78,6 +87,7 @@ enum Binding {
     },
 }
 
+#[derive(BinaryWire)]
 struct Mesh {
     slot: Option<usize>,
     images: Vec<Image>,
@@ -100,6 +110,7 @@ struct Command {
     dark: [f32; 3],
 }
 
+#[derive(BinaryWire)]
 pub(crate) struct Geometry {
     meshes: Vec<Mesh>,
 }
@@ -111,6 +122,7 @@ pub(crate) struct Output {
 }
 
 impl Geometry {
+    #[cfg(feature = "authoring")]
     pub fn compile(
         doc: &DocumentState,
         rig: &Skeleton,
@@ -291,6 +303,49 @@ impl Geometry {
             .any(|p| !p.x.is_finite() || !p.y.is_finite())
         {
             return Err(Status::error("INVALID_BONE_POSE", "Non-finite vertex"));
+        }
+        Ok(())
+    }
+}
+
+impl Geometry {
+    pub fn validate(
+        &self,
+        meshes: usize,
+        textures: usize,
+        bones: usize,
+        slots: usize,
+    ) -> Result<(), Status> {
+        use crate::wire::invalid;
+        if self.meshes.len() != meshes {
+            return Err(invalid("Mesh table mismatch"));
+        }
+        for m in &self.meshes {
+            let n = m.base.len();
+            if m.slot.is_some_and(|s| s >= slots)
+                || m.setup >= m.images.len()
+                || m.indices.len() % 3 != 0
+                || m.indices.iter().any(|&i| i as usize >= n)
+                || m.images.iter().any(|img| {
+                    img.texture >= textures
+                        || img.uvs.len() != n
+                        || img.replacement.as_ref().is_some_and(|v| v.len() != n)
+                })
+                || !m.keys.is_sorted_by(|a, b| a.time <= b.time)
+            {
+                return Err(invalid("Invalid mesh or texture binding"));
+            }
+            match &m.binding {
+                Binding::Model => {}
+                Binding::Rigid(i) if *i < bones => {}
+                Binding::Weighted { ends, influences }
+                    if ends.len() == n
+                        && ends.last().copied().unwrap_or(0) == influences.len()
+                        && ends.first().is_none_or(|v| *v > 0)
+                        && ends.windows(2).all(|p| p[0] < p[1])
+                        && influences.iter().all(|w| w.bone < bones && w.weight >= 0.) => {}
+                _ => return Err(invalid("Invalid skin binding")),
+            }
         }
         Ok(())
     }

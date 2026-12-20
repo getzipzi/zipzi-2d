@@ -349,10 +349,7 @@ fn cardano_bezier(a: f32, b: f32, c: f32, d: f32) -> f32 {
     ((sd - q2).cbrt() - (sd + q2).cbrt() - ba / 3.0).clamp(0.0, 1.0)
 }
 
-/// Interpolate along one forward edge of the skeletal playback polyline.
-pub fn sample_scalar_edge(left: MotionPoint, right: MotionPoint, time: f32) -> f32 {
-    left.value + (right.value - left.value) * ((time - left.time) / (right.time - left.time))
-}
+pub use zipzi_eval::curve::{sample_scalar_edge, sequence_frame};
 
 /// Sample a stored skeletal scalar curve, using the caller's baseline before its first key.
 pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) -> f32 {
@@ -377,44 +374,6 @@ pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) ->
         left = right;
     }
     segment.end.value
-}
-
-/// Resolve a discrete sequence without starting another player.
-pub fn sequence_frame(
-    count: usize,
-    keys: &[crate::skeleton::SequenceKey],
-    time: f32,
-) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
-    let i = keys.partition_point(|k| k.time <= time).checked_sub(1)?;
-    let k = &keys[i];
-    use crate::skeleton::SequenceMode::*;
-    let steps = if k.mode == Hold || k.delay == 0. {
-        0
-    } else {
-        ((time - k.time) / k.delay + 0.00001).floor() as usize
-    };
-    let n = k.index.saturating_add(steps);
-    Some(match k.mode {
-        Hold | Once => n.min(count - 1),
-        OnceReverse => count - 1 - n.min(count - 1),
-        Loop => n % count,
-        LoopReverse => count - 1 - n % count,
-        Pingpong | PingpongReverse if count == 1 => 0,
-        Pingpong | PingpongReverse => {
-            let period = 2 * (count - 1);
-            let pos = (n % period
-                + if k.mode == PingpongReverse {
-                    count - 1
-                } else {
-                    0
-                })
-                % period;
-            pos.min(period - pos)
-        }
-    })
 }
 
 #[cfg(test)]

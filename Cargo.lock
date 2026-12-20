@@ -10717,6 +10717,7 @@ dependencies = [
  "uuid",
  "zipzi-api-derive",
  "zipzi-contract",
+ "zipzi-eval",
 ]
 
 [[package]]
@@ -10804,6 +10805,14 @@ dependencies = [
  "zipzi-render-d3d11",
  "zipzi-render-metal",
  "zipzi-render-wgpu",
+]
+
+[[package]]
+name = "zipzi-eval"
+version = "0.9.0-alpha.1"
+dependencies = [
+ "serde",
+ "zipzi-contract",
 ]
 
 [[package]]
@@ -11023,7 +11032,10 @@ version = "0.9.0-alpha.1"
 dependencies = [
  "tempfile",
  "zipzi-animation",
+ "zipzi-api-derive",
+ "zipzi-contract",
  "zipzi-core",
+ "zipzi-eval",
  "zipzi-project",
  "zipzi-sdk",
 ]
