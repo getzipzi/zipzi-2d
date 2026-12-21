@@ -20,7 +20,9 @@
 默认构建和工具构建分两次执行。包读写变更另用[导出与游戏示例](../../../crates/zipzi-rust/README.md)从源文件完整走一次。工具和游戏分别构建后，从不含源工程的目录加载。
 
 ```sh
-cargo tree --locked -p zipzi-rust --no-default-features
+cargo tree --locked -p zipzi-rust --no-default-features -e normal
+cargo tree --locked -p zipzi-render -e normal
+cargo test --locked -p zipzi-rust --all-features --test game --test playback --test shared_kernel
 cargo test --locked --release -p zipzi-rust --no-default-features --all-targets
 cargo test --locked --release -p zipzi-rust --all-features --all-targets
 cargo test --locked -p zipzi-eval --lib
@@ -41,6 +43,8 @@ cargo test --locked -p zipzi-core --test blendshape_glue_tests --test offscreen_
 cargo test --locked -p zipzi-core --lib state::frame_payload::tests
 cargo test --locked -p zipzi-sdk --test authoring candidate_snapshot::
 cargo test --locked -p zipzi-sdk --test authoring project_io::function_properties::
+./tools/test-editor.sh fast function_playback::viewport_
+./tools/test-editor.sh ui headless_tests::ui_performance::playback
 ./tools/test-editor.sh fast function_playback
 ./tools/test-editor.sh ui headless_tests::ui_performance
 uv run --locked python tools/test_tools.py -p test_animation_trace_report.py
@@ -76,6 +80,23 @@ uv run --locked python crates/zipzi-rust/bench/multi.py --spine-root "$SPINE_ROO
 - **性能回退**时分别检查绑定、求解、几何、输出和资源成本。优先撤下有问题的优化，保留已通过验收的共享语义。若两者不能分开，回退整个迁移单元及关联调用方。避免在生产路径加入旧实现开关。
 - **包或依赖边界失败**时将导出器、播放器和测试包作为一组回退，重新从未改动的源工程构建。不得静默忽略不支持的通道、丢弃依赖或借助完整预览掩盖失败。
 - **完成标准**为三种入口对已承诺的播放能力共享实现，原有功能与性能检查逐项通过，剩余限制有明确的诊断和样例，独立构建无需作者工具。同步更新 [仓库职责](../../../MONOREPO.md)、[Core](../../../crates/zipzi-core/README.md)、[Animation](../../../crates/zipzi-animation/README.md)、[SDK](../../../crates/zipzi-sdk/README.md)、[Render](../../../crates/zipzi-render/README.md) 与 [游戏接入说明](../../../crates/zipzi-rust/README.md)，保留可复跑的比较记录。
+
+## 完成判定
+
+在[验证记录](results.md)中按阶段 0 至 8 的任务与退出条件逐项登记。阶段 2 拆到 2A 至 2E，阶段 6 拆到 6A 至 6D。每项注明实现位置、调用方、参考输入、命令、结果和未覆盖范围。已有证据能定位到对应版本和用例时直接引用。
+
+1. **代码已迁移。** 从 Editor、SDK 和游戏实际入口追到共享实现。列出删除的重复逻辑和仍由各入口承担的职责。检查默认游戏和 Render 的正常依赖树。仅有新接口、示例或测试调用，仍有独立执行循环或静默回退时，该项保持实施中。
+2. **行为已验证。** 对每项能力按[功能一致性](parity.md)核对独立参考、快照与游戏包，补正例、拒绝或失败恢复用例。按源摘要逐条核对原有 223 条成功动作，保留合法空帧。仅两条共享代码路径相等不能证明行为正确。
+3. **成本已验证。** 按[同机规则](performance.md#同机比较和处理规则)对照起点和上个验收版本，记录逐例耗时、分配和复用。外部 Spine 对照另列。涉及编辑、批量或设备的改动补对应场景。噪声无法判定时保留原始结果并复测。
+4. **整体验收。** 对同一候选提交复核各阶段退出条件，重跑受后续改动影响的检查。阶段 4 只确认整模交付。计划内能力缺失、回归、必测项缺测或未判定时，整份计划保持实施中。阶段 8 允许单列的平台缺测仍标为未验证，限定支持范围。可选实验只有在采用时才需提供相应证据。
+
+涉及工作区或依赖边界变动时另执行以下检查。检查通过后仍需运行上面的功能与性能用例。
+
+```sh
+uv run --locked python tools/workspace/cargo_domain.py --check
+env -u ZIPZI_DEV_SESSION_DIR cargo check --locked --workspace
+git diff --check
+```
 
 ## 每次验收记录
 

@@ -1,6 +1,6 @@
 # 计划索引
 
-- **[Editor、SDK 与游戏共享的高性能播放内核](shared-playback-kernel.md)**（待评审）。统一准备与执行逻辑，按完整模型导出 `.zzr`。[架构](shared-playback-kernel/architecture.md) · [模型包](shared-playback-kernel/model-package.md) · [阶段 0 至 4](shared-playback-kernel/migration.md) · [阶段 5 至 8](shared-playback-kernel/integration.md) · [功能验收](shared-playback-kernel/parity.md) · [性能验收](shared-playback-kernel/performance.md)
+- **[Editor、SDK 与游戏共享的高性能播放内核](shared-playback-kernel.md)**（实施中）。已接入整模导出和紧凑播放，下一步统一骨架绑定与执行。[剩余工作](shared-playback-kernel.md#后续实施顺序) · [架构](shared-playback-kernel/architecture.md) · [模型包](shared-playback-kernel/model-package.md) · [阶段 0 至 4](shared-playback-kernel/migration.md) · [阶段 5 至 8](shared-playback-kernel/integration.md) · [功能验收](shared-playback-kernel/parity.md) · [性能验收](shared-playback-kernel/performance.md)
 - **[Assets Panel 管理工程资产与引用](assets-panel.md)**（待评审）。统一动作、表情、函数、参数物理和姿势的管理入口。参数与约束保留独立面板。迁入原有列表操作后移除三个旧面板和 Function Editor 常驻「打开」。[样例对照](assets-panel.md#代码和样例核对) · [交付顺序与验收](assets-panel.md#交付顺序与验收)
 - **[在父 Motion 中局部修正子函数输出的参数](motion-parameter-corrections.md)**（已验证求值，待评审）。保留共享子动作，在父级时间轴上为一次调用增加局部修正。[工程实测](motion-parameter-corrections.md#工程实测) · [实现顺序与验收](motion-parameter-corrections.md#实现顺序与验收)
 - **[Parameter 名称、关键点与相关参数过滤](parameter-key-markers.md)**（关联查询与图例已实施）。三处共用同一份选区关联结果。各类键统一用菱形，当前值沿用原来的圆形滑块。[约束示例](parameter-key-markers.md#名称关键点和过滤器用同一条规则) · [属性覆盖表](parameter-key-markers.md#属性覆盖表)

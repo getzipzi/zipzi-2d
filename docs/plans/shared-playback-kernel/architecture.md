@@ -11,9 +11,15 @@
 | Core 的 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [FrameEvaluator](../../../crates/zipzi-core/src/evaluation/evaluator.rs) | 缓存不可变布局、拓扑和选择表，复用工作区，输出带对象身份的完整帧 | 沿用已有准备与失效逻辑。把逐帧所需的索引、数值和求解步骤提取到共享执行层 |
 | Animation 的 [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs)、[MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../crates/zipzi-animation/src/motion_editing_preview.rs) | 绑定轨道，处理混合、事件、表情、物理、原始动作编辑和回拖 | 保留宿主操作和观察接口。下移时间、采样、混合、状态步进规则 |
 | [zipzi-eval](../../../crates/zipzi-eval/src/lib.rs) | 两条路径已经共用骨骼变换、IK、Transform、Path 的数学计算、部分曲线及蒙皮运算 | 在这里逐步统一执行数据与算法，保持无工程、文档和会话依赖 |
-| [zipzi-rust](../../../crates/zipzi-rust/README.md) 原单动作代码迁至 [CompiledModel](../../../crates/zipzi-eval/src/model.rs)、[绑定](../../../crates/zipzi-eval/src/model/prepare.rs)、[实例](../../../crates/zipzi-eval/src/model/instance.rs) 和 [输出](../../../crates/zipzi-eval/src/model/output.rs) | 预绑定单动作、预计算附件布局、复用每实例缓冲、借用可见输出 | 保留紧凑布局和加载优势，逐项移除独立的通道绑定、约束调度和几何执行代码 |
+| [zipzi-rust](../../../crates/zipzi-rust/README.md) | 原单动作代码已迁至 Eval 的 [CompiledModel](../../../crates/zipzi-eval/src/model.rs)、[绑定](../../../crates/zipzi-eval/src/model/prepare.rs)、[实例](../../../crates/zipzi-eval/src/model/instance.rs) 和 [输出](../../../crates/zipzi-eval/src/model/output.rs) | 保持游戏入口独立，在 Core、Animation 与 Eval 之间消除剩余重复逻辑 |
 
 `Model::player()` 通过 `authoring` 调用完整预览。[SDK 示例](../../../crates/zipzi-rust/examples/sdk_playback.rs) 从冻结快照直接取得 `CompiledModel`。独立游戏从整模包取得同类型计划。`instance()` 提供局部采样和单动作时钟，`timeline()` 管理激活、混合、回拖与事件。
+
+## 共享执行与按需观察
+
+以下是迁移后的目标。完整帧和紧凑帧保留不同的存储和生命周期。同一输入的激活、混合、约束顺序、变形和事件由 Eval 决定。完整预览可以在对应步骤采集来源、约束轨迹、隐藏几何与拾取数据。紧凑播放只保留渲染所需的依赖及宿主请求的结果。切换观察需求不能再次积分、派发事件或改变可见几何。
+
+同一冻结来源的 Core 和 Animation 应能直接使用已准备的静态块和动作绑定。编辑筛选、候选值和手动覆盖作为输入传递。独立游戏进程从逻辑记录重新准备等价布局，按稳定 ID 对照。跨进程不比较内存地址或要求索引顺序相同。
 
 ## 数据流
 
@@ -24,7 +30,7 @@ DocumentState + 资源版本 → Core 提取模型表 + Animation 提取动作�
                                       ↓                            ↓
 SDK / Editor 直接准备 ─────────→ Eval.prepare ←── ModelInput ←── 游戏预检与解码
                                       ↓
-                          Arc<CompiledModel> + Instance
+                          CompiledModel + Instance / Timeline
                                       ↓
                            Eval 执行 + 独占 Workspace
                            ├─ RenderFrameView → 宿主或 Render
@@ -45,13 +51,15 @@ SDK / Editor 直接准备 ─────────→ Eval.prepare ←── 
 
 ## 旧结构如何退出
 
+下表第一列沿用 `7229bacec` 的名称，便于核对迁移前的实现。游戏端的单动作结构已经删除。当前要合并的是 Core、Animation 与 Eval 之间的重复执行逻辑，具体入口见[阶段 2](migration.md#阶段-2-迁移骨架准备与变形)。
+
 | 起点 | 迁入 Eval 的部分 | 留在原层的部分 | 验收阶段 |
 | --- | --- | --- | --- |
 | [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs) | 拓扑、网格布局、选择表和绘制依赖 | 持有共享布局与编辑器信息，复用未失效块 | 2、6、7 |
-| [PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 与 Rust `Rig` | 同一骨骼、槽、皮肤、求解和蒙皮计划 | Core 暴露观察与编辑查询，Rust 删除独立求解器 | 2、3、5 |
+| [PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 与 Rust `Rig` | 同一骨骼、槽、皮肤、求解和蒙皮计划 | Core 暴露观察与编辑查询，游戏直接使用 Eval 的求解器 | 2、3、5 |
 | [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs) 与 Rust `Tracks` | `MotionPlan` 的目标绑定、曲线、稀疏区间、时间和采样 | Animation 管理操作、预览策略及来源，移除独立目标表 | 1、2、5 |
 | `FrameEvaluator` 与 Rust `Geometry` | 按请求计算姿态、几何、裁剪与合成输入 | Core 按需补齐完整帧和追踪，游戏借用紧凑输出 | 3、6、7 |
-| `RigClip`、`RigPlayer` | 模型、动作目录、实例和工作区 | 阶段 4 同步替换游戏 API、工具与调用方，删除单动作包路径 | 4 |
+| `RigClip`、`RigPlayer` | 模型、动作目录、实例和工作区 | 游戏 API、工具与调用方已切换，后续复验整模交付 | 4 |
 
 Core 可以独立准备模型的静态部分。Eval 提供分块准备入口，整体 `prepare` 按依赖调用这些步骤。Animation 复用已准备的静态块，只补充动作和调用绑定。游戏解码后从空缓存调用相同步骤。SDK 缓存命中时禁止再建整套槽位表。用计数器检查每个新布局只准备一次，清空缓存后结果与复用时相同。
 

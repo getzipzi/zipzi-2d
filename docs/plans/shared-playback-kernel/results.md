@@ -2,6 +2,8 @@
 
 [返回总览](../shared-playback-kernel.md) · [运行示例](../../../crates/zipzi-rust/README.md) · [验收方法](verification.md)
 
+以下记录来自不同实施批次，保留当时的样本、构建方式与测量范围。总览以 `a45caf90d` 定位后续工作。未标明候选提交的历史数字只作参考，后续按[完成判定](verification.md#完成判定)逐项复核。
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。
@@ -131,7 +133,7 @@ cargo run --locked --release -p zipzi-rust --features sdk --example sdk_cost
 
 ## GPUI 播放窗口
 
-[动画工作线程](../../../crates/zipzi-editor/src/animation.rs)根据[播放请求](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs)选择输出。单动作、无筛选、无画布选区、无指针拾取、无隔离或需显示的控件，且绘制顺序面板关闭时，可直接提交紧凑帧。手动输入、编辑候选、表情、姿势、额外偏移通道或需物理观察的结果帧保留完整求值。暂停时重新捕获画布，已提交的纹理与几何由队列持有。整模编译返回 `UNSUPPORTED_PLAYBACK_MODEL` 时，视口继续用完整求值，其他编译或采样错误沿用现有失败处理。游戏导出仍会拒绝不支持的模型。
+[动画工作线程](../../../crates/zipzi-editor/src/animation.rs)根据[播放请求](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs)选择输出。单动作、无筛选、无画布选区、无指针拾取、无隔离或需显示的控件，且绘制顺序面板关闭时，可直接提交紧凑帧。手动输入、编辑候选、表情、姿势、额外偏移通道或需物理观察的结果帧保留完整求值。暂停时重新捕获画布，已提交的纹理与几何由队列持有。整模编译返回 `UNSUPPORTED_PLAYBACK_MODEL` 时，视口继续用完整求值，其他编译或采样错误沿用现有失败处理。游戏导出仍会拒绝不支持的模型。该视口回退是[阶段 7 待移除的分支](integration.md#视口求值与错误处理)。
 
 [按钮测试](../../../crates/zipzi-editor/headless_tests/ui_performance/playback.rs)实际点击播放和暂停，检查连续三次时钟更新和已显示时间。暂停后完整帧恢复拾取。四个工程在两种模式下对照参数、播放位置、事件和诊断。排队帧在后续采样后仍有效。wgpu 另验证销毁原实例后，保留帧中的隐藏遮罩和嵌套离屏组像素不变。
 
