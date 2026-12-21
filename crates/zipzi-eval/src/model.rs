@@ -2,7 +2,6 @@
 use super::*;
 use crate::{
     constraints::{self, ConstraintWrites},
-    curve::ScalarTargets,
     deformation::BoundDeform,
     skin::SkinLayout,
     skinning::PreparedSkinning,
@@ -20,7 +19,9 @@ pub use controls::ControlInput;
 mod instance;
 mod prepare;
 mod solver;
+mod topology;
 pub use instance::{Activation, Layer, PlaybackEvent, Timeline, TimelineSnapshot};
+pub use topology::PreparedSkeleton;
 pub use zipzi_contract::function::MixMode;
 mod output;
 pub use instance::{Instance, InstanceSnapshot};
@@ -115,13 +116,16 @@ struct Program {
 }
 // Mesh order determines attachment indices. Motion content, including
 // Slider outputs and ordered function bindings, stays outside this block.
-struct Topology {
-    slot_indices: HashMap<String, usize>,
-    bind_worlds: Vec<BoneWorld>,
-    tree: BoneTree,
-    lengths: Vec<f32>,
-    slots: Vec<SlotBinding>,
-    skin: SkinLayout,
+#[derive(Clone, Debug)]
+pub struct Topology {
+    constraint_indices: Arc<HashMap<String, usize>>,
+    pub slot_indices: Arc<HashMap<String, usize>>,
+    pub mesh_members: Arc<[Option<(usize, usize)>]>,
+    pub bind_worlds: Vec<BoneWorld>,
+    pub tree: BoneTree,
+    pub lengths: Vec<f32>,
+    pub slots: Vec<SlotBinding>,
+    pub skin: Arc<SkinLayout>,
     setup: Vec<usize>,
     colors: Vec<[f32; 7]>,
 }
@@ -132,13 +136,15 @@ struct Step {
     bones: Vec<usize>,
     skins: Vec<usize>,
 }
-struct SlotBinding {
-    bone: usize,
-    setup: Option<usize>,
-    choices: HashMap<String, usize>,
-    members: Vec<Attachment>,
+#[derive(Clone, Debug)]
+pub struct SlotBinding {
+    pub bone: usize,
+    pub setup: Option<usize>,
+    pub choices: Arc<HashMap<String, usize>>,
+    pub members: Arc<[Attachment]>,
 }
-enum Attachment {
+#[derive(Debug)]
+pub enum Attachment {
     Mesh(usize),
     Control {
         skin: Option<PreparedSkinning>,
@@ -154,7 +160,7 @@ struct Geometry {
     slot: Option<usize>,
     images: Vec<usize>,
     parent: Option<usize>,
-    skin: Option<Box<PreparedSkinning>>,
+    skin: Option<Arc<PreparedSkinning>>,
     deform: Option<Box<BoundDeform>>,
 }
 struct Track {

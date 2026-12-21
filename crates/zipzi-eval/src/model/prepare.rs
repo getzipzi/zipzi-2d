@@ -20,6 +20,14 @@ impl ModelInput {
     /// Shared buffers are admitted only after checking their complete inputs.
     /// Every published model receives a fresh handle generation.
     pub fn prepare_reusing(self, prior: Option<&CompiledModel>) -> Result<CompiledModel, Status> {
+        self.prepare_with_skeleton(prior, None)
+    }
+
+    pub fn prepare_with_skeleton(
+        self,
+        prior: Option<&CompiledModel>,
+        prepared: Option<&PreparedSkeleton>,
+    ) -> Result<CompiledModel, Status> {
         let Self {
             mut controls,
             namespace,
@@ -30,7 +38,6 @@ impl ModelInput {
             motions,
             registrations,
         } = self;
-        let bones = ids(rig.bones.iter().map(|v| v.id.as_str()))?;
         let assets = ids(textures.iter().map(String::as_str))?;
         let motion_ids = ids(motions.iter().map(|m| m.id.as_str()))?;
         ids(registrations.iter().map(|r| r.1.id.as_str()))?;
@@ -40,7 +47,6 @@ impl ModelInput {
             }
         }
         let mesh_ids = ids(meshes.iter().map(|m| m.mesh.id.as_str()))?;
-        ids(rig.constraints.iter().map(|v| v.id.as_str()))?;
         let previous_topology = prior.map(|m| &m.0).filter(|p| {
             p.namespace == namespace
                 && p.rig == rig
@@ -49,99 +55,28 @@ impl ModelInput {
                     .map(|g| &g.data.mesh.id)
                     .eq(meshes.iter().map(|m| &m.mesh.id))
         });
+        let prepared = prepared.filter(|p| p.accepts(&rig, &meshes));
         let topology = if let Some(previous) = previous_topology {
             previous.topology.clone()
+        } else if let Some(binding) = prepared {
+            binding.topology.clone()
         } else {
-            let tree = BoneTree::runtime(&rig.bones)?;
-            let mut slot_indices = HashMap::new();
-            for (i, s) in rig.slots.iter().enumerate() {
-                if slot_indices.insert(s.id.clone(), i).is_some() {
-                    return Err(invalid(&s.id));
-                }
-            }
-            let mut placeholders = HashMap::new();
-            let mut members = HashMap::new();
-            let mut slots = vec![];
-            let mut colors = vec![];
-            for (i, s) in rig.slots.iter().enumerate() {
-                let bone = *bones
-                    .get(s.bone_id.as_str())
-                    .ok_or_else(|| invalid(&s.id))?;
-                let mut choices = HashMap::new();
-                for c in &s.placeholders {
-                    let k = placeholders.len();
-                    if placeholders.insert(c.id.clone(), (i, k)).is_some() {
-                        return Err(invalid(&c.id));
-                    }
-                    choices.insert(c.id.clone(), k);
-                }
-                let setup = s
-                    .setup_placeholder_id
-                    .as_ref()
-                    .map(|id| choices.get(id).copied().ok_or_else(|| invalid(id)))
-                    .transpose()?;
-                let mut attachments = vec![];
-                for (j, m) in s.members.iter().enumerate() {
-                    let id = m.target_id();
-                    if members.insert(id, (i, j)).is_some() {
-                        return Err(invalid(id));
-                    }
-                    attachments.push(if let Some(shape) = m.control() {
-                        let skin = shape
-                            .skinning
-                            .as_ref()
-                            .map(|w| PreparedSkinning::new(id, &shape.vertex_ids, w, &bones))
-                            .transpose()?;
-                        if skin.is_some() && shape.vertices.len() != shape.vertex_ids.len() {
-                            return Err(invalid(id));
-                        }
-                        let end = match &shape.kind {
-                            ControlKind::Clipping {
-                                end_slot: Some(end),
-                                ..
-                            } => Some(*slot_indices.get(end).ok_or_else(|| invalid(end))?),
-                            _ => None,
-                        };
-                        Attachment::Control { skin, end }
-                    } else {
-                        let index = *mesh_ids.get(id).ok_or_else(|| invalid(id))?;
-                        Attachment::Mesh(index)
-                    });
-                }
-                let [r, g, b, a] = s.color;
-                let [x, y, z] = s.dark_color.unwrap_or_default();
-                colors.push([r, g, b, a, x, y, z]);
-                slots.push(SlotBinding {
-                    bone,
-                    setup,
-                    choices,
-                    members: attachments,
-                });
-            }
-            let skin =
-                SkinLayout::prepare(&rig, &tree, &bones, &slot_indices, &placeholders, &members)?;
-            let setup = skin.layers(None, &[])?;
-
-            let lengths = rig.bones.iter().map(|b| b.length).collect();
-            Arc::new(Topology {
-                bind_worlds: tree.evaluate(tree.setup())?,
-                tree,
-                lengths,
-                slots,
-                skin,
-                setup,
-                colors,
-                slot_indices,
-            })
+            Arc::new(Topology::build(
+                &rig,
+                BoneTree::runtime(&rig.bones)?,
+                meshes.len(),
+                |id| mesh_ids.get(id).copied(),
+            )?)
         };
         let tree = &topology.tree;
+        let bones = tree.indices();
         let slot_indices = &topology.slot_indices;
         let mut steps = vec![];
         for c in &rig.constraints {
             let mut solver = None;
             let mut slider = None;
             let (target, bones) = if matches!(c.kind, ConstraintKind::Function { .. }) {
-                let plan = solver::Rotations::bind(&rig, c, &bones, &mut controls)?;
+                let plan = solver::Rotations::bind(&rig, c, bones, &mut controls)?;
                 let driven = c.bones.iter().map(|id| bones[id.as_str()]).collect();
                 solver = Some(Box::new(plan));
                 (0, driven)
@@ -193,7 +128,7 @@ impl ModelInput {
                                         && matches!(dest.kind, ConstraintKind::Slider { .. })
                                 }) =>
                         {
-                            return Err(invalid(&t.target))
+                            return Err(invalid(&t.target));
                         }
                         _ => {}
                     }
@@ -204,7 +139,7 @@ impl ModelInput {
                 slider = Some(m);
                 (driver, touched)
             } else {
-                constraints::bind_constraint(c, tree, &bones, slot_indices)?
+                constraints::bind_constraint(c, tree, bones, slot_indices)?
             };
             let skins = rig
                 .skins
@@ -287,15 +222,8 @@ impl ModelInput {
         let mut geometry = vec![];
         let texture = |id: &str| assets.get(id).copied().ok_or_else(|| invalid(id));
         if compatible.is_none() {
-            let mut owners = vec![None; meshes.len()];
-            for (index, slot) in topology.slots.iter().enumerate() {
-                for member in &slot.members {
-                    if let Attachment::Mesh(mesh) = member {
-                        owners[*mesh] = Some(index);
-                    }
-                }
-            }
-            for (mut data, slot) in meshes.into_iter().zip(owners) {
+            for (i, mut data) in meshes.into_iter().enumerate() {
+                let slot = topology.mesh_members[i].map(|(s, _)| s);
                 let m = &data.mesh;
                 let n = m.vertex_ids.len();
                 if m.base_positions.len() != n {
@@ -330,11 +258,16 @@ impl ModelInput {
                     }
                     None => None,
                 };
-                let skin = m
-                    .skinning
-                    .as_ref()
-                    .map(|w| PreparedSkinning::new(&m.id, &m.vertex_ids, w, &bones))
-                    .transpose()?;
+                let skin = match (&m.skinning, prepared.and_then(|p| p.skin_for(i, m))) {
+                    (_, Some(plan)) => Some(plan),
+                    (Some(w), None) => Some(Arc::new(PreparedSkinning::new(
+                        &m.id,
+                        &m.vertex_ids,
+                        w,
+                        bones,
+                    )?)),
+                    (None, None) => None,
+                };
                 let deform = motions
                     .iter()
                     .any(|v| v.channels.deforms.contains_key(&m.id))
@@ -351,7 +284,7 @@ impl ModelInput {
                     slot,
                     images,
                     parent,
-                    skin: skin.map(Box::new),
+                    skin,
                     deform: deform.map(Box::new),
                 });
             }
@@ -424,7 +357,6 @@ impl ModelInput {
             motions: vec![],
             rest: MotionPlan::empty(rest),
         };
-        let binding = ScalarTargets::new(Some(&program.rig));
         let mut budget = 256usize << 20;
         let previous: HashMap<_, _> = reusable
             .into_iter()
@@ -439,20 +371,10 @@ impl ModelInput {
                     .ok_or_else(|| invalid("Model layout exceeds 256 MiB"))?;
                 plans.push(old.clone());
             } else {
-                plans.push(Arc::new(program.bind(
-                    m,
-                    &binding,
-                    &program.topology.slot_indices,
-                    &mut budget,
-                )?));
+                plans.push(Arc::new(program.bind(m, &mut budget)?));
             }
         }
-        program.rest = program.bind(
-            program.rest.input.clone(),
-            &binding,
-            &program.topology.slot_indices,
-            &mut budget,
-        )?;
+        program.rest = program.bind(program.rest.input.clone(), &mut budget)?;
         program.motions = plans;
         Ok(CompiledModel(Arc::new(program)))
     }
@@ -477,13 +399,8 @@ fn sorted<K>(keys: &[K], time: impl Fn(&K) -> f32) -> bool {
     keys.iter().all(|k| time(k).is_finite()) && keys.is_sorted_by(|a, b| time(a) <= time(b))
 }
 impl Program {
-    fn bind(
-        &self,
-        m: MotionInput,
-        targets: &ScalarTargets,
-        slots: &HashMap<String, usize>,
-        budget: &mut usize,
-    ) -> Result<MotionPlan, Status> {
+    fn bind(&self, m: MotionInput, budget: &mut usize) -> Result<MotionPlan, Status> {
+        let slots = &self.topology.slot_indices;
         let initial_budget = *budget;
         if !m.duration.is_finite()
             || m.duration < 0.
@@ -538,7 +455,7 @@ impl Program {
                 start = seg.end;
             }
             tracks.push(Track {
-                target: targets.resolve(t.channel, &t.target)?,
+                target: self.topology.scalar_target(t.channel, &t.target)?,
                 channel: t.channel,
                 initial: t.curve.initial,
                 segments,
@@ -632,15 +549,10 @@ impl Program {
         let mut sources = HashSet::new();
         for (i, g) in self.meshes.iter().enumerate() {
             let mesh = &g.data.mesh;
-            let source = g
-                .slot
-                .and_then(|s| {
-                    self.rig.slots[s]
-                        .members
-                        .iter()
-                        .find(|m| m.target_id() == mesh.id)
-                })
-                .map_or(mesh.id.as_str(), |m| m.deform_source());
+            let source = self.topology.mesh_members[i]
+                .map_or(mesh.id.as_str(), |(slot, member)| {
+                    self.rig.slots[slot].members[member].deform_source()
+                });
             if let Some(track) = data.sequences.get(source) {
                 if !sorted(&track.keys, |k| k.time) {
                     return Err(invalid(source));
@@ -706,14 +618,11 @@ impl Program {
         for &(slot, key) in overrides {
             choices[slot] = key;
         }
-        let mut layout = Layout::default();
-        layout.selected = self
-            .topology
-            .slots
-            .iter()
-            .zip(choices)
-            .map(|(slot, key)| self.topology.skin.resolve(slot.bone, key, skins))
-            .collect();
+        self.topology.resolve(&mut choices, skins);
+        let mut layout = Layout {
+            selected: choices,
+            ..Default::default()
+        };
         if self.controls.as_ref().is_some_and(|c| c.dynamic_order) {
             layout.priorities.clone_from(&d.orders);
         }

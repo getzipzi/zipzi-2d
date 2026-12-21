@@ -208,12 +208,10 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
     let route = row.route.as_ref().unwrap();
     assert_eq!(route.solver_position, Some(1));
     assert!((row.after.unwrap() - 10.).abs() < 1e-5);
-    assert!(
-        route
-            .solver_inputs
-            .iter()
-            .any(|(label, v)| label.contains("Head") && v.is_some_and(|d| (d - 15.).abs() < 1e-5))
-    );
+    assert!(route
+        .solver_inputs
+        .iter()
+        .any(|(label, v)| label.contains("Head") && v.is_some_and(|d| (d - 15.).abs() < 1e-5)));
     e.open_function_source(id, route)?;
     assert_eq!(e.edit_target(), EditTarget::Setup);
     assert_eq!(e.active_inspection().unwrap().object().unwrap().id, key);
@@ -337,7 +335,27 @@ fn check_viewport(name: &str, compact: bool) {
         .evaluate(&req, |_, _| true)
         .unwrap();
     e.configure_playback_capture(&mut req);
-    assert!(!req.capture_pose);
+    assert!(!req.capture_pose && !req.capture_meshes);
+    // Check compilation independently. A full viewport frame alone cannot
+    // distinguish authoring observations from a rejected character output.
+    let playback = req.source.playback(
+        req.motion.as_ref().unwrap(),
+        req.identity.preview_mode,
+        req.motion_fades,
+    );
+    if compact {
+        playback.unwrap();
+    } else {
+        let error = playback
+            .err()
+            .expect("update viewport expectation when supported");
+        let status = error.downcast_ref::<zipzi_core::Status>().unwrap();
+        assert_eq!(status.code, "UNSUPPORTED_PLAYBACK_MODEL");
+        assert!(
+            status.message.starts_with("character output "),
+            "{status:?}"
+        );
+    }
     let result = AnimationEvaluator::default()
         .evaluate_viewport(&req, |_, _| true)
         .unwrap();

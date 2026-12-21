@@ -49,7 +49,7 @@ impl Solver {
         c: &RigConstraint,
         rig: &Skeleton,
         tree: &BoneTree,
-        ids: &HashMap<&str, usize>,
+        ids: &HashMap<String, usize>,
         slots: &HashMap<String, usize>,
         program: Option<&(std::sync::Arc<crate::function::FunctionProgram>, f32)>,
         functions: Option<&std::sync::Arc<crate::function::FunctionProgram>>,
@@ -158,22 +158,15 @@ impl Solver {
         } else {
             self.target
         };
-        (matches!(
-            self.data.kind,
-            ConstraintKind::Slider {
-                source: SliderSource::Manual,
-                ..
-            }
-        ) || self.function.is_some()
-            || active[source])
-            && (!self.data.skin_required
-                || self.skins.iter().any(|v| {
-                    (pose.skin_id.is_none()
-                        && pose.channels.is_none_or(|c| c.skins.is_empty())
-                        && rig.setup_skins().contains(v))
-                        || Some(v.as_str()) == pose.skin_id
-                        || pose.channels.is_some_and(|ch| ch.skins.contains(v))
-                }))
+        math::active(&self.data, source, active, || {
+            self.skins.iter().any(|v| {
+                (pose.skin_id.is_none()
+                    && pose.channels.is_none_or(|c| c.skins.is_empty())
+                    && rig.setup_skins().contains(v))
+                    || Some(v.as_str()) == pose.skin_id
+                    || pose.channels.is_some_and(|ch| ch.skins.contains(v))
+            })
+        })
     }
 
     fn ik_mix(&self, tree: &BoneTree, values: &Values<'_>) -> Option<f64> {

@@ -19,7 +19,7 @@ impl Step {
     pub(super) fn bind(
         c: &RigConstraint,
         rig: &Skeleton,
-        ids: &HashMap<&str, usize>,
+        ids: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {

@@ -25,7 +25,7 @@ impl Slider {
     pub(super) fn bind(
         data: &mut RigConstraint,
         rig: &Skeleton,
-        ids: &HashMap<&str, usize>,
+        ids: &HashMap<String, usize>,
         slots: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         duration: f32,

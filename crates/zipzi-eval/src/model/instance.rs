@@ -593,29 +593,29 @@ impl Workspace {
             h.offsets.resize(p.steps.len(), None);
         }
         for (i, (c, step)) in p.rig.constraints.iter().zip(&p.steps).enumerate() {
-            if let Some(plan) = &step.solver {
-                if !c.skin_required || step.skins.iter().any(|s| layers.contains(s)) {
-                    plan.apply(
-                        &mut pose,
-                        active,
-                        self.output
-                            .controls
-                            .as_ref()
-                            .map_or(&[], |v| v.parameters.as_slice()),
-                        self.rotations.get_or_insert_with(Default::default),
-                    )?;
-                }
-                continue;
-            }
             let b = if matches!(c.kind, ConstraintKind::Path { .. }) {
                 p.topology.slots[step.target].bone
             } else {
                 step.target
             };
-            if !active[b] || c.skin_required && !step.skins.iter().any(|s| layers.contains(s)) {
+            if !constraints::active(c, b, active, || {
+                step.skins.iter().any(|s| layers.contains(s))
+            }) {
                 if let Some(h) = history.as_deref_mut() {
                     h.springs.skip_constraint(&c.id);
                 }
+                continue;
+            }
+            if let Some(plan) = &step.solver {
+                plan.apply(
+                    &mut pose,
+                    active,
+                    self.output
+                        .controls
+                        .as_ref()
+                        .map_or(&[], |v| v.parameters.as_slice()),
+                    self.rotations.get_or_insert_with(Default::default),
+                )?;
                 continue;
             }
             let values = Values {

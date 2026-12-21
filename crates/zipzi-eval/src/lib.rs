@@ -158,6 +158,7 @@ fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneW
 /// Parent indices and FK traversal compiled once from stable IDs.
 #[derive(Clone, Debug)]
 pub struct BoneTree {
+    indices: std::sync::Arc<HashMap<String, usize>>,
     parents: Vec<Option<usize>>,
     traversal: Vec<usize>,
     subtrees: Vec<std::ops::Range<usize>>,
@@ -179,7 +180,7 @@ impl BoneTree {
     fn runtime(bones: &[Bone]) -> Result<Self, Status> {
         let mut indices = HashMap::with_capacity(bones.len());
         for (i, bone) in bones.iter().enumerate() {
-            if bone.id.is_empty() || indices.insert(bone.id.as_str(), i).is_some() {
+            if bone.id.is_empty() || indices.insert(bone.id.clone(), i).is_some() {
                 return Err(Status::error("INVALID_BONE_ID", &bone.id));
             }
             // Some exported rigs place the tip on the negative local X axis.
@@ -227,6 +228,7 @@ impl BoneTree {
             subtrees[i] = start + 1..start + sizes[i];
         }
         Ok(Self {
+            indices: std::sync::Arc::new(indices),
             subtrees,
             parents,
             traversal,
@@ -234,6 +236,10 @@ impl BoneTree {
             setup: bones.iter().map(|b| b.setup).collect(),
             setup_axes: bones.iter().map(|b| Self::local_axes(b.setup)).collect(),
         })
+    }
+
+    pub fn indices(&self) -> &std::sync::Arc<HashMap<String, usize>> {
+        &self.indices
     }
 
     pub fn parent(&self, bone: usize) -> Option<usize> {

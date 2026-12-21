@@ -34,7 +34,7 @@ impl Rotations {
     pub fn bind(
         rig: &Skeleton,
         c: &RigConstraint,
-        bones: &HashMap<&str, usize>,
+        bones: &HashMap<String, usize>,
         controls: &mut ControlInput,
     ) -> Result<Self, Status> {
         constraints::validate_rotation_step(c, rig)?;

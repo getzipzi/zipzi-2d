@@ -69,7 +69,7 @@ pub(super) struct EvaluationLayout {
     pub(super) selections: Vec<Vec<SelectionAxis>>,
     pub(super) mesh_selections: Vec<Option<usize>>,
     pub(super) scene_selections: HashMap<String, usize>,
-    pub(super) bone_slots: HashMap<String, usize>,
+    pub(super) bone_slots: Arc<HashMap<String, usize>>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     /// Active delta applications in authoring order. Only IDs and weight
@@ -160,11 +160,14 @@ impl PreparedEvaluation {
                     .copied()
             })
             .collect();
-        let bone_slots: HashMap<_, _> = doc
+        let rig = doc
             .rig()
-            .into_iter()
-            .flat_map(|rig| rig.bones.iter().enumerate().map(|(i, b)| (b.id.clone(), i)))
-            .collect();
+            .map(|rig| crate::skeleton::PreparedRig::new(doc, rig).map(Arc::new))
+            .transpose()?;
+        let bone_slots = rig
+            .as_ref()
+            .map(|r| r.bone_tree().indices().clone())
+            .unwrap_or_default();
         let parents = |part: &str, parent: Option<&crate::SpaceParentId>| {
             let space = match parent {
                 None => SpaceParent::Model,
@@ -364,10 +367,6 @@ impl PreparedEvaluation {
                 .or_default()
                 .push((id.clone(), slot));
         }
-        let rig = doc
-            .rig()
-            .map(|rig| crate::skeleton::PreparedRig::new(doc, rig, &meshes).map(Arc::new))
-            .transpose()?;
         let layout = EvaluationLayout {
             scene: doc.scene_projection(),
             glue_vertices: doc

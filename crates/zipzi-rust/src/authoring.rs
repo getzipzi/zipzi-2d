@@ -119,12 +119,12 @@ impl Model {
     }
 
     pub fn compile(&self, options: &BuildOptions) -> Result<CompiledModel, Status> {
-        self.input(options)?.0.prepare()
+        zipzi_animation::playback::prepare_model(self.document(), self.input(options)?.0, None)
     }
 
     pub fn bake(&self, options: &BuildOptions) -> Result<Package, Status> {
         let (input, sources) = self.input(options)?;
-        input.clone().prepare()?;
+        zipzi_animation::playback::prepare_model(self.document(), input.clone(), None)?;
         let mut payloads = vec![];
         let mut resources = vec![];
         let mut by_hash = BTreeMap::new();

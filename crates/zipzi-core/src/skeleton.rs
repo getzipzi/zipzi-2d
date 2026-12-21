@@ -16,5 +16,4 @@ pub use rig::{
 };
 
 pub(crate) use rig::RigWorkspace;
-use zipzi_eval::skinning;
 pub use zipzi_eval::{ik_bend_positive, skin_vertex, BoneRotationBasis, BoneTree, BoneWorld};

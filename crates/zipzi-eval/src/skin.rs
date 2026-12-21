@@ -14,7 +14,7 @@ impl SkinLayout {
     pub fn prepare(
         rig: &Skeleton,
         bones: &BoneTree,
-        bone_indices: &HashMap<&str, usize>,
+        bone_indices: &HashMap<String, usize>,
         slot_indices: &HashMap<String, usize>,
         placeholders: &HashMap<String, (usize, usize)>,
         member_indices: &HashMap<&str, (usize, usize)>,

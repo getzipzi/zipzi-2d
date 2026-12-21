@@ -45,7 +45,7 @@ impl PreparedSkinning {
         name: &str,
         ids: &[crate::VertexId],
         skinning: &MeshSkinning,
-        bones: &HashMap<&str, usize>,
+        bones: &HashMap<String, usize>,
     ) -> Result<Self, Status> {
         let invalid = |why: &str| Status::error("INVALID_SKINNING", format!("{name}: {why}"));
         let mut sources: HashMap<_, _> = skinning

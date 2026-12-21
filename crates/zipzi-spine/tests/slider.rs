@@ -345,3 +345,38 @@ fn slider_call_writes_later_time_and_mix_only_once() {
     s["constraints"][0] = json!({"type":"slider","name":"face","animation":"drive","bone":"driver","property":"x","scale":-2});
     assert_eq!(x(&load(&s)), 15.);
 }
+
+#[test]
+fn slider_without_driver_ignores_an_inactive_first_bone() {
+    for driven in [false, true] {
+        for required in [false, true] {
+            let mut s = source();
+            s["bones"][0]["skin"] = json!(true);
+            let c = &mut s["constraints"][0];
+            c["time"] = json!(0.5);
+            c["skin"] = json!(required);
+            if driven {
+                c["bone"] = json!("root");
+                c["property"] = json!("x");
+            }
+            let doc = load(&s);
+            let rig = doc.rig().unwrap();
+            assert!(rig.skin_required.contains(&rig.bones[0].id));
+            assert!(!rig.skin_required.contains(&rig.bones[2].id));
+            let expected = if driven || required { 0. } else { 15. };
+            assert_eq!(x(&doc), expected);
+            let model = zipzi_animation::playback::model_input(&doc)
+                .unwrap()
+                .prepare()
+                .unwrap();
+            let mut instance = model.instance();
+            instance.sample(0.).unwrap();
+            let worlds = instance.worlds();
+            assert_eq!(
+                worlds[2].origin[0], expected,
+                "driven {driven}, required {required}"
+            );
+            assert_eq!(worlds[3].origin[0], expected + 2.);
+        }
+    }
+}

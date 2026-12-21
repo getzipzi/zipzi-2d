@@ -7,6 +7,17 @@ pub fn editor_time(time: f32) -> f64 {
     zipzi_eval::time::canonical_tick(time).map_or_else(|| f64::from(time), |i| f64::from(i) / 60.)
 }
 
+/// Share only tables that still match the logical input. Export may have
+/// remapped the document IDs to stable names, requiring a new binding.
+pub fn prepare_model(
+    doc: &DocumentState,
+    input: ModelInput,
+    prior: Option<&CompiledModel>,
+) -> Result<CompiledModel, Status> {
+    let rig = doc.prepared_rig().map_err(Clone::clone)?;
+    input.prepare_with_skeleton(prior, rig.map(|r| r.binding()))
+}
+
 pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
     use zipzi_core::evaluation::EvaluationModel;
     let rig = doc.rig().cloned().unwrap_or_default();

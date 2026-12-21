@@ -57,6 +57,7 @@ name = "inventory"
 required-features = ["authoring"]
 
 [dev-dependencies]
+zipzi-eval = { workspace = true, features = ["bench-instrumentation"] }
 serde_json.workspace = true
 
 [[example]]

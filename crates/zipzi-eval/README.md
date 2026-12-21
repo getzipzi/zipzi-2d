@@ -11,6 +11,11 @@ the caller. See the [game example](../zipzi-rust/README.md) for a consumer.
 - Clone a `CompiledModel` to share its immutable tables. Handles belong to one
   generation. Re-resolve stable IDs after preparing a replacement, even when
   the replacement shares every geometric buffer.
+- [PreparedSkeleton](src/model/topology.rs) binds the bone tree, constraint
+  IDs, slots, skins, mesh membership and weighted vertices before motion
+  binding. Full preview and SDK compilation can share these tables in either
+  request order. Mesh skinning also requires the same bind source and vertex
+  order. A decoded package builds its own tables from the logical input.
 - `prepare_reusing` checks the namespace, skeleton and ordered mesh IDs before
   reusing the bone tree, slot bindings and skins. Mesh identity matters because
   a slot member can hold an index into the mesh table. Changes to bind positions

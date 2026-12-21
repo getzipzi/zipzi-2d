@@ -49,8 +49,12 @@ impl Snapshot {
     pub fn compile_playback(&self) -> Result<zipzi_animation::playback::CompiledModel, Status> {
         self.playback
             .get_or_init(|| {
-                zipzi_animation::playback::model_input(&self.document)?
-                    .prepare_reusing(self.base_playback.upgrade().as_ref())
+                let input = zipzi_animation::playback::model_input(&self.document)?;
+                zipzi_animation::playback::prepare_model(
+                    &self.document,
+                    input,
+                    self.base_playback.upgrade().as_ref(),
+                )
             })
             .clone()
     }

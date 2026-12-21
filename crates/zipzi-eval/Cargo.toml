@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Shared CPU skeletal evaluation without Zipzi project or document state"
 
+[features]
+bench-instrumentation = []
+
 [dependencies]
 zipzi-contract.workspace = true
 serde.workspace = true

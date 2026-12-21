@@ -16,4 +16,7 @@ The focused gate compares incremental form updates against full validation and e
 
 ## Shared playback
 
-The drawing preparation projects groups, mesh indices and slot membership for shared playback. Rig preparation uses the skin layout, constraint binding, geometry validation and skeletal physics in `zipzi-eval`. Core retains document validation and full frame observation.
+Drawing preparation projects groups and mesh indices. A frozen `PreparedRig`
+holds the [Eval skeleton binding](../zipzi-eval/src/model/topology.rs) consumed
+by the SDK. Core validates part ownership, keeps the ordered authoring
+solvers, and projects full frames, selection and observation data.

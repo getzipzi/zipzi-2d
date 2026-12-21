@@ -1,7 +1,26 @@
-//! Math kernels for a validated, indexed pose. Callers resolve targets and
-//! determine active constraints in their own playback or authoring plan.
+//! Shared activation and math for a validated, indexed pose.
 use super::*;
 use std::collections::BTreeMap;
+/// A manual slider reads time from channels. Like an ordered function it
+/// has no source bone, even if the bound target field contains index zero.
+#[inline]
+pub fn active(
+    constraint: &RigConstraint,
+    source: usize,
+    active_bones: &[bool],
+    skin_matches: impl FnOnce() -> bool,
+) -> bool {
+    let enabled = match constraint.kind {
+        ConstraintKind::Slider {
+            source: SliderSource::Manual,
+            ..
+        }
+        | ConstraintKind::Function { .. } => true,
+        _ => active_bones[source],
+    };
+    enabled && (!constraint.skin_required || skin_matches())
+}
+
 pub type V = [f64; 2];
 pub fn len(v: V) -> f64 {
     v[0].hypot(v[1])
@@ -551,7 +570,7 @@ pub fn terminal_path<T>(
 pub fn bind_constraint(
     c: &RigConstraint,
     tree: &BoneTree,
-    ids: &HashMap<&str, usize>,
+    ids: &HashMap<String, usize>,
     slots: &HashMap<String, usize>,
 ) -> Result<(usize, Vec<usize>), Status> {
     let index = |id: &str| {

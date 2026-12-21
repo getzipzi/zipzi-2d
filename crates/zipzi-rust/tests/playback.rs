@@ -839,9 +839,17 @@ fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_c
             .collect(),
         ..Default::default()
     });
-    let original = input.clone().prepare().unwrap();
+    let binding = source.document().prepared_rig().unwrap().unwrap().binding();
+    let original = input
+        .clone()
+        .prepare_with_skeleton(None, Some(binding))
+        .unwrap();
+    assert!(binding.shares_topology(&original));
     input.meshes.swap(0, 1);
-    let model = input.prepare_reusing(Some(&original)).unwrap();
+    let model = input
+        .prepare_with_skeleton(Some(&original), Some(binding))
+        .unwrap();
+    assert!(!binding.shares_topology(&model));
     assert!(!original.shares_topology(&model));
     let mut prior = original.instance();
     prior
@@ -863,6 +871,92 @@ fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_c
     assert_eq!(whole.positions.len(), 4);
     assert!(whole.positions.iter().all(|p| p.x >= 2. && p.x <= 4.));
     assert!(whole.positions.iter().any(|p| p.x == 2.));
+}
+
+#[test]
+fn changed_parent_or_weighted_vertex_order_cannot_use_stale_indices() {
+    let source = playback_fixture("weighted");
+    let doc = source.document();
+    let binding = doc.prepared_rig().unwrap().unwrap().binding();
+    let input = zipzi_animation::playback::model_input(doc).unwrap();
+    let old = input
+        .clone()
+        .prepare_with_skeleton(None, Some(binding))
+        .unwrap();
+    let mut unchanged = old.instance();
+    unchanged
+        .select(old.motion_by_name("idle").unwrap())
+        .unwrap();
+    let expected = unchanged.sample(0.5).unwrap().positions().to_vec();
+    for parent_edit in [false, true] {
+        let mut edited = input.clone();
+        if parent_edit {
+            edited.rig.bones[1].parent_id = None;
+        } else {
+            edited.meshes[0].mesh.vertex_ids.swap(0, 1);
+        }
+        let cold = edited.clone().prepare().unwrap();
+        let model = edited
+            .prepare_with_skeleton(Some(&old), Some(binding))
+            .unwrap();
+        assert_eq!(binding.shares_topology(&model), !parent_edit);
+        assert_eq!(binding.shared_mesh_bindings(&model), 0);
+        let mut a = model.instance();
+        let mut b = cold.instance();
+        for (h, m) in [(&mut a, &model), (&mut b, &cold)] {
+            h.select(m.motion_by_name("idle").unwrap()).unwrap();
+        }
+        for t in [0., 0.5, 1., 0.25] {
+            assert_eq!(
+                a.sample(t).unwrap().positions(),
+                b.sample(t).unwrap().positions()
+            );
+            assert_eq!(a.worlds(), b.worlds());
+        }
+        assert_eq!(unchanged.sample(0.5).unwrap().positions(), expected);
+    }
+}
+
+#[cfg(feature = "sdk")]
+#[test]
+fn full_and_compact_frames_share_one_static_binding_in_either_order() {
+    use zipzi_eval::model::Topology;
+    for full_first in [true, false] {
+        let source = playback_fixture("weighted");
+        let snapshot =
+            zipzi_sdk::Snapshot::new(source.document().clone(), source.resources().clone())
+                .unwrap();
+        let source = Model::from_snapshot(&snapshot);
+        let doc = source.document();
+        let id = &doc.skeletal_motion_by_name("idle").unwrap().id;
+        let preview = || {
+            let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
+            preview.sample(Some(id), 0.5).unwrap();
+            preview.evaluate_drawables().unwrap().drawables[0]
+                .positions
+                .to_vec()
+        };
+        let start = Topology::build_count();
+        let before = full_first.then(preview);
+        let model = snapshot.compile_playback().unwrap();
+        let full = before.unwrap_or_else(preview);
+        let binding = doc.prepared_rig().unwrap().unwrap().binding();
+        assert!(binding.shares_topology(&model));
+        assert_eq!(binding.shared_mesh_bindings(&model), 1);
+        let mut first = model.instance();
+        let mut second = model.instance();
+        for actor in [&mut first, &mut second] {
+            actor.select(model.motion(id).unwrap()).unwrap();
+            assert_eq!(actor.sample(0.5).unwrap().positions(), full);
+        }
+        assert_eq!(Topology::build_count() - start, 1);
+        let loaded =
+            GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes).unwrap();
+        assert!(!binding.shares_topology(&loaded.model));
+        let mut game = loaded.model.instance();
+        game.select(loaded.model.motion(id).unwrap()).unwrap();
+        assert_eq!(game.sample(0.5).unwrap().positions(), full);
+    }
 }
 
 #[test]

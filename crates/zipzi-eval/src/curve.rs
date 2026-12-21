@@ -38,8 +38,7 @@ pub fn sequence_frame(count: usize, keys: &[skeleton::SequenceKey], time: f32) -
     })
 }
 
-use skeleton::{Channel, ScalarCurve, Skeleton};
-use std::collections::HashMap;
+use skeleton::ScalarCurve;
 /// Sample a stored skeletal scalar curve, using the caller's baseline before its first key.
 pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) -> f32 {
     sample_scalar(curve.initial, &curve.segments, time).unwrap_or(before_first)
@@ -94,45 +93,6 @@ pub fn sample_scalar<S: ScalarInterval>(
 
 pub fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
-}
-
-pub struct ScalarTargets<'a> {
-    bones: HashMap<&'a str, usize>,
-    slots: HashMap<&'a str, usize>,
-    constraints: HashMap<&'a str, usize>,
-}
-impl<'a> ScalarTargets<'a> {
-    pub fn new(rig: Option<&'a Skeleton>) -> Self {
-        Self {
-            bones: rig
-                .into_iter()
-                .flat_map(|r| &r.bones)
-                .enumerate()
-                .map(|(i, b)| (b.id.as_str(), i))
-                .collect(),
-            slots: rig
-                .into_iter()
-                .flat_map(|r| &r.slots)
-                .enumerate()
-                .map(|(i, s)| (s.id.as_str(), i))
-                .collect(),
-            constraints: rig
-                .into_iter()
-                .flat_map(|r| &r.constraints)
-                .enumerate()
-                .map(|(i, c)| (c.id.as_str(), i))
-                .collect(),
-        }
-    }
-    pub fn resolve(&self, channel: Channel, target: &str) -> Result<usize, crate::Status> {
-        match channel {
-            Channel::Bone(_) => self.bones.get(target),
-            Channel::Constraint(_) => self.constraints.get(target),
-            _ => self.slots.get(target),
-        }
-        .copied()
-        .ok_or_else(|| crate::Status::error("INVALID_SKELETAL_CLIP", target))
-    }
 }
 
 /// Compact interval, with the Spine control polygon sampled at preparation.

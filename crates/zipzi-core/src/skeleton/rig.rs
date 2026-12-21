@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use zipzi_eval::model::{Attachment, PreparedSkeleton, Topology};
 
 use super::{BoneConstraintEffect, BoneLocal, BonePhysicsOffset, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
@@ -102,78 +103,6 @@ pub struct SlotSelection<'a> {
     pub placeholder_id: Option<&'a str>,
 }
 
-#[derive(Debug, Clone)]
-struct SlotPlan {
-    members: Vec<MemberPlan>,
-    id: String,
-    bone: usize,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct SlotSetup {
-    draw_order: i32,
-    color: [f32; 4],
-    dark_color: [f32; 3],
-    placeholder: Option<usize>,
-}
-
-#[derive(Debug, Clone)]
-struct MemberPlan {
-    id: String,
-    timeline: String,
-    mesh: Option<usize>,
-    control: Option<super::ControlShape>,
-    skinning: Option<super::skinning::PreparedSkinning>,
-}
-
-#[derive(Clone, Debug)]
-struct MeshSkinningPlan {
-    bind_source: std::sync::Weak<super::MeshSkinning>,
-    skinning: super::skinning::PreparedSkinning,
-    deform_source: Option<String>,
-}
-
-impl SlotSetup {
-    fn new(
-        slot: &super::Slot,
-        index: usize,
-        placeholders: &HashMap<String, (usize, usize)>,
-    ) -> Result<Self, Status> {
-        if !slot.color.iter().all(|v| (0.0..=1.0).contains(v)) {
-            return Err(Status::error(
-                "INVALID_RIG",
-                format!("Invalid slot color: {}", slot.id),
-            ));
-        }
-        let dark_color = slot.dark_color.unwrap_or([0.0; 3]);
-        if !dark_color.iter().all(|v| (0.0..=1.0).contains(v)) {
-            return Err(Status::error(
-                "INVALID_RIG",
-                format!("Invalid slot dark color: {}", slot.id),
-            ));
-        }
-        let placeholder = slot
-            .setup_placeholder_id
-            .as_ref()
-            .map(|id| {
-                placeholders
-                    .get(id)
-                    .filter(|(owner, _)| *owner == index)
-                    .map(|(_, key)| *key)
-                    .ok_or_else(|| {
-                        Status::error("INVALID_RIG", format!("Invalid setup placeholder: {id}"))
-                    })
-            })
-            .transpose()?;
-        Ok(Self {
-            draw_order: slot.draw_order,
-            color: slot.color,
-            dark_color,
-            placeholder,
-        })
-    }
-}
-
 /// Local geometry supplied by the active image sequence and imported deform track.
 pub struct RigidMeshGeometry<'a> {
     positions: Option<&'a [Vec2]>,
@@ -235,28 +164,25 @@ impl<'a> RigidMeshGeometry<'a> {
 #[derive(Debug, Clone)]
 pub struct PreparedRig {
     layout: Arc<RigLayout>,
-    slot_setup: Arc<[SlotSetup]>,
-    lengths: Vec<f32>,
-    bones: BoneTree,
+    binding: PreparedSkeleton,
     setup_worlds: Vec<BoneWorld>,
-    bind_worlds: Vec<BoneWorld>,
 }
 
 #[derive(Debug)]
 struct RigLayout {
     solvers: Vec<super::constraints::Solver>,
-    mesh_skinning: Vec<Option<MeshSkinningPlan>>,
-    mesh_members: Vec<Option<(usize, usize)>>,
-    slot_indices: HashMap<String, usize>,
-    slots: Vec<SlotPlan>,
     has_clipping: bool,
-    placeholders: HashMap<String, (usize, usize)>,
-    skin: zipzi_eval::skin::SkinLayout,
 }
 
 impl PreparedRig {
+    pub fn binding(&self) -> &PreparedSkeleton {
+        &self.binding
+    }
+    fn topology(&self) -> &Topology {
+        self.binding.topology()
+    }
     pub fn bone_tree(&self) -> &BoneTree {
-        &self.bones
+        &self.topology().tree
     }
 
     /// Setup-pose matrices in the author order of the rig bones.
@@ -266,11 +192,11 @@ impl PreparedRig {
 
     /// Unconstrained reference matrices in the author order of the rig bones.
     pub fn bind_worlds(&self) -> &[BoneWorld] {
-        &self.bind_worlds
+        &self.topology().bind_worlds
     }
 
     pub(super) fn setup_skins(&self) -> &[String] {
-        self.layout.skin.setup()
+        self.topology().skin.setup()
     }
 
     /// The caller has verified that bone identities, order and other rig inputs
@@ -279,38 +205,18 @@ impl PreparedRig {
         &self,
         edits: impl IntoIterator<Item = (usize, &'a super::Bone)>,
     ) -> Result<Self, Status> {
-        let mut bones = self.bones.clone();
-        let mut lengths = self.lengths.clone();
-        for (slot, bone) in edits {
-            if !bone.setup.is_finite() || !bone.length.is_finite() {
-                return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
-            }
-            bones.set_setup(slot, bone.setup);
-            lengths[slot] = bone.length;
-        }
-        let bind_worlds = bones.evaluate(bones.setup())?;
-        Self::from_setup(
-            self.layout.clone(),
-            self.slot_setup.clone(),
-            bones,
-            lengths,
-            bind_worlds,
-        )
+        Self::from_setup(self.layout.clone(), self.binding.with_setup_edits(edits)?)
     }
 
     pub(crate) fn with_slot_setup<'a>(
         &self,
         edits: impl IntoIterator<Item = &'a super::Slot>,
     ) -> Result<Self, Status> {
-        let mut next = self.clone();
-        let setup = Arc::make_mut(&mut next.slot_setup);
-        let mut selection_changed = false;
-        for slot in edits {
-            let i = self.layout.slot_indices[&slot.id];
-            let value = SlotSetup::new(slot, i, &self.layout.placeholders)?;
-            selection_changed |= value.placeholder != setup[i].placeholder;
-            setup[i] = value;
-        }
+        let (binding, selection_changed) = self.binding.with_slot_setup(edits)?;
+        let mut next = Self {
+            binding,
+            ..self.clone()
+        };
         // A path constraint can follow a different member at setup.
         if selection_changed && !self.layout.solvers.is_empty() {
             next.setup_worlds = next.pose_worlds(RigPoseInput::default())?;
@@ -318,11 +224,7 @@ impl PreparedRig {
         Ok(next)
     }
 
-    pub(crate) fn new(
-        doc: &impl EvaluationModel,
-        rig: &Skeleton,
-        mesh_indices: &HashMap<String, usize>,
-    ) -> Result<Self, Status> {
+    pub(crate) fn new(doc: &impl EvaluationModel, rig: &Skeleton) -> Result<Self, Status> {
         let invalid =
             |detail: &str, id: &str| Status::error("INVALID_RIG", format!("{detail}: {id}"));
         for bone in &rig.bones {
@@ -336,16 +238,17 @@ impl PreparedRig {
                 }
             }
         }
-        let bones = BoneTree::prepare(&rig.bones)?;
-        let bind_worlds = bones.evaluate(bones.setup())?;
-        let bone_indices: HashMap<_, _> = rig
-            .bones
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.id.as_str(), i))
-            .collect();
-        let mut mesh_skinning = vec![None; mesh_indices.len()];
-        for (slot, id) in doc.mesh_order().iter().enumerate() {
+        let binding = PreparedSkeleton::new(
+            rig,
+            doc.mesh_order()
+                .iter()
+                .map(|id| doc.get_mesh(id).expect("ordered Mesh")),
+        )?;
+        let topology = binding.topology();
+        let bones = &topology.tree;
+        let slot_indices = &topology.slot_indices;
+        let bone_indices = bones.indices();
+        for id in doc.mesh_order() {
             let mesh = doc.get_mesh(id).expect("ordered Mesh");
             if let Some(binding) = &mesh.skinning {
                 if mesh.parent_id.is_some()
@@ -362,37 +265,7 @@ impl PreparedRig {
                         id,
                     ));
                 }
-                mesh_skinning[slot] = Some(MeshSkinningPlan {
-                    bind_source: Arc::downgrade(binding),
-                    skinning: super::skinning::PreparedSkinning::new(
-                        &mesh.id,
-                        &mesh.vertex_ids,
-                        binding,
-                        &bone_indices,
-                    )?,
-                    deform_source: None,
-                });
             }
-        }
-        let mut slot_indices = HashMap::new();
-        let mut placeholders = HashMap::new();
-        let mut slots = Vec::with_capacity(rig.slots.len());
-        let mut slot_setup = Vec::with_capacity(rig.slots.len());
-        for (i, slot) in rig.slots.iter().enumerate() {
-            slot_indices.insert(slot.id.clone(), i);
-            let &bone = bone_indices
-                .get(slot.bone_id.as_str())
-                .ok_or_else(|| invalid("Unknown slot bone", &slot.bone_id))?;
-            for placeholder in &slot.placeholders {
-                let index = placeholders.len();
-                placeholders.insert(placeholder.id.clone(), (i, index));
-            }
-            slot_setup.push(SlotSetup::new(slot, i, &placeholders)?);
-            slots.push(SlotPlan {
-                members: Vec::with_capacity(slot.members.len()),
-                id: slot.id.clone(),
-                bone,
-            });
         }
         let grouped_meshes = doc.draw_order_groups().map(|groups| {
             groups
@@ -405,19 +278,14 @@ impl PreparedRig {
                 })
                 .collect::<HashMap<_, _>>()
         });
-        let mut member_indices = HashMap::new();
         let mut has_clipping = false;
         let source_deform_targets: HashSet<_> = doc
             .skeletal_motions()
             .flat_map(|motion| motion.channels.source_deforms.keys().map(String::as_str))
             .collect();
-        let mut mesh_members = vec![None; mesh_indices.len()];
         for (slot, owner) in rig.slots.iter().enumerate() {
-            for (local_index, member) in owner.members.iter().enumerate() {
+            for member in &owner.members {
                 let id = member.target_id();
-                if member_indices.insert(id, (slot, local_index)).is_some() {
-                    return Err(invalid("Duplicate slot member", id));
-                }
                 if let Some(ctrl) = member.control() {
                     if ctrl
                         .vertices
@@ -443,34 +311,7 @@ impl PreparedRig {
                             return Err(invalid("Invalid path", id));
                         }
                     }
-                    if let super::ControlKind::Clipping { end_slot, .. } = &ctrl.kind {
-                        has_clipping = true;
-                        if end_slot
-                            .as_ref()
-                            .is_some_and(|end| !slot_indices.contains_key(end))
-                        {
-                            return Err(invalid("Unknown clipping end slot", id));
-                        }
-                    }
-                    let skinning = ctrl
-                        .skinning
-                        .as_ref()
-                        .map(|v| {
-                            super::skinning::PreparedSkinning::new(
-                                id,
-                                &ctrl.vertex_ids,
-                                v,
-                                &bone_indices,
-                            )
-                        })
-                        .transpose()?;
-                    slots[slot].members.push(MemberPlan {
-                        id: id.to_owned(),
-                        timeline: id.to_owned(),
-                        mesh: None,
-                        control: Some(ctrl.clone()),
-                        skinning,
-                    });
+                    has_clipping |= matches!(ctrl.kind, super::ControlKind::Clipping { .. });
                     continue;
                 }
                 let mesh = doc
@@ -501,13 +342,8 @@ impl PreparedRig {
                 }
                 let uses_slot_space = mesh.parent() == rig.slots[slot].bone_id;
                 let timeline = member.deform_source();
-                let mesh_slot = *mesh_indices
-                    .get(id)
-                    .ok_or_else(|| invalid("Missing mesh in document order", id))?;
-                mesh_members[mesh_slot] = Some((slot, local_index));
-                if let Some(plan) = &mut mesh_skinning[mesh_slot] {
-                    plan.deform_source = Some(timeline.to_owned());
-                } else if (mesh.has_frame_positions() || source_deform_targets.contains(timeline))
+                if mesh.skinning.is_none()
+                    && (mesh.has_frame_positions() || source_deform_targets.contains(timeline))
                     && !uses_slot_space
                 {
                     return Err(invalid(
@@ -515,23 +351,8 @@ impl PreparedRig {
                         id,
                     ));
                 }
-                slots[slot].members.push(MemberPlan {
-                    timeline: timeline.to_owned(),
-                    id: id.to_owned(),
-                    mesh: Some(mesh_slot),
-                    control: None,
-                    skinning: None,
-                });
             }
         }
-        let skin = zipzi_eval::skin::SkinLayout::prepare(
-            rig,
-            &bones,
-            &bone_indices,
-            &slot_indices,
-            &placeholders,
-            &member_indices,
-        )?;
         super::animation::validate_clips(doc, Some(rig))?;
         // The projection is validated before the library and stage roots exist.
         // Bind ordered calls on the complete document, sharing one program.
@@ -584,47 +405,33 @@ impl PreparedRig {
                 super::constraints::Solver::compile(
                     c,
                     rig,
-                    &bones,
-                    &bone_indices,
-                    &slot_indices,
+                    bones,
+                    bone_indices,
+                    slot_indices,
                     slider_programs.get(&c.target),
                     functions.as_ref(),
                     doc,
                 )
             })
             .collect::<Result<_, _>>()?;
-        let layout = Arc::new(RigLayout {
-            solvers,
-            skin,
-            mesh_skinning,
-            mesh_members,
-            slot_indices,
-            slots,
-            has_clipping,
-            placeholders,
-        });
-        let lengths = rig.bones.iter().map(|b| b.length).collect();
-        Self::from_setup(layout, slot_setup.into(), bones, lengths, bind_worlds)
+        Self::from_setup(
+            Arc::new(RigLayout {
+                solvers,
+                has_clipping,
+            }),
+            binding,
+        )
     }
 
-    fn from_setup(
-        layout: Arc<RigLayout>,
-        slot_setup: Arc<[SlotSetup]>,
-        bones: BoneTree,
-        lengths: Vec<f32>,
-        bind_worlds: Vec<BoneWorld>,
-    ) -> Result<Self, Status> {
+    fn from_setup(layout: Arc<RigLayout>, binding: PreparedSkeleton) -> Result<Self, Status> {
         let setup_worlds = if layout.solvers.is_empty() {
-            bind_worlds.clone()
+            binding.topology().bind_worlds.clone()
         } else {
             Vec::new()
         };
         let mut prepared = Self {
             layout,
-            slot_setup,
-            lengths,
-            bones,
-            bind_worlds,
+            binding,
             setup_worlds,
         };
         if !prepared.layout.solvers.is_empty() {
@@ -639,7 +446,7 @@ impl PreparedRig {
         skin_id: Option<&str>,
         slots: &[SlotSelection<'_>],
     ) -> Result<Vec<Option<usize>>, Status> {
-        let mut result = Vec::with_capacity(self.layout.slots.len());
+        let mut result = Vec::with_capacity(self.topology().slots.len());
         self.select(skin_id, &[], None, slots, &mut result, None)?;
         Ok(result)
     }
@@ -667,9 +474,9 @@ impl PreparedRig {
         selected: &mut Vec<Option<usize>>,
         choices: Option<&mut Vec<Option<usize>>>,
     ) -> Result<(), Status> {
-        let skins = self.layout.skin.layers(skin_id, layers)?;
+        let skins = self.topology().skin.layers(skin_id, layers)?;
         selected.clear();
-        selected.extend(self.slot_setup.iter().map(|s| s.placeholder));
+        selected.extend(self.topology().slots.iter().map(|s| s.setup));
         let lower = driven
             .into_iter()
             .flat_map(|d| &d.slots)
@@ -679,18 +486,17 @@ impl PreparedRig {
             });
         for selection in lower.chain(slots.iter().copied()) {
             let &slot = self
-                .layout
+                .topology()
                 .slot_indices
                 .get(selection.slot_id)
                 .ok_or_else(|| Status::error("MISSING_RIG_SLOT", selection.slot_id))?;
             selected[slot] = selection
                 .placeholder_id
                 .map(|id| {
-                    self.layout
-                        .placeholders
+                    self.topology().slots[slot]
+                        .choices
                         .get(id)
-                        .filter(|(s, _)| *s == slot)
-                        .map(|(_, p)| *p)
+                        .copied()
                         .ok_or_else(|| Status::error("INVALID_RIG_PLACEHOLDER", id))
                 })
                 .transpose()?;
@@ -698,10 +504,7 @@ impl PreparedRig {
         if let Some(choices) = choices {
             choices.clone_from(selected);
         }
-        for (i, key) in selected.iter_mut().enumerate() {
-            let bone = self.layout.slots[i].bone;
-            *key = self.layout.skin.resolve(bone, *key, &skins);
-        }
+        self.topology().resolve(selected, &skins);
         Ok(())
     }
 
@@ -723,9 +526,9 @@ impl PreparedRig {
     pub fn active_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
         let layers = pose.channels.map_or(&[][..], |c| c.skins.as_slice());
         Ok(self
-            .layout
+            .topology()
             .skin
-            .active(&self.layout.skin.layers(pose.skin_id, layers)?))
+            .active(&self.topology().skin.layers(pose.skin_id, layers)?))
     }
     /// Bones directly controlled by a mixed-in constraint in this pose.
     pub fn constrained_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
@@ -765,7 +568,7 @@ impl PreparedRig {
         pose: RigPoseInput<'_>,
         resolved: Option<&RigPoseChannels>,
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
-        let mut effects = vec![BoneConstraintEffect::default(); self.lengths.len()];
+        let mut effects = vec![BoneConstraintEffect::default(); self.topology().lengths.len()];
         if !self.layout.solvers.is_empty() {
             let selected = self.pose_members(pose)?;
             let active = self.active_bones(pose)?;
@@ -784,18 +587,18 @@ impl PreparedRig {
     }
 
     pub(super) fn member_timeline(&self, slot: usize, member: usize) -> &str {
-        &self.layout.slots[slot].members[member].timeline
+        self.binding.rig().slots[slot].members[member].deform_source()
     }
     pub(super) fn slot_colors(&self, slot: usize) -> ([f32; 4], [f32; 3]) {
-        let setup = &self.slot_setup[slot];
-        (setup.color, setup.dark_color)
+        let setup = &self.binding.rig().slots[slot];
+        (setup.color, setup.dark_color.unwrap_or_default())
     }
     pub(super) fn member_id(&self, slot: usize, member: usize) -> &str {
-        &self.layout.slots[slot].members[member].id
+        self.binding.rig().slots[slot].members[member].target_id()
     }
     pub(super) fn has_path(&self, slot: usize, member: Option<usize>) -> bool {
         member
-            .and_then(|i| self.layout.slots[slot].members[i].control.as_ref())
+            .and_then(|i| self.binding.rig().slots[slot].members[i].control())
             .is_some_and(|shape| matches!(shape.kind, super::ControlKind::Path { .. }))
     }
 
@@ -803,9 +606,9 @@ impl PreparedRig {
     pub(crate) fn setup_world_inputs(&self, bone: usize) -> Result<Vec<bool>, Status> {
         // An earlier bone-driven slider may enable a later zero-mix slider.
         if self.layout.solvers.iter().any(|s| s.writes_controls()) {
-            return Ok(vec![true; self.lengths.len()]);
+            return Ok(vec![true; self.topology().lengths.len()]);
         }
-        let mut needed = vec![false; self.lengths.len()];
+        let mut needed = vec![false; self.topology().lengths.len()];
         self.mark_ancestors(bone, &mut needed);
         if !self.layout.solvers.is_empty() {
             let pose = RigPoseInput::default();
@@ -825,7 +628,7 @@ impl PreparedRig {
                 break;
             }
             needed[i] = true;
-            next = self.bones.parent(i);
+            next = self.topology().tree.parent(i);
         }
     }
 
@@ -837,7 +640,7 @@ impl PreparedRig {
     ) {
         self.mark_ancestors(self.slot_bone(slot), needed);
         if let Some(skinning) =
-            selected[slot].and_then(|i| self.layout.slots[slot].members[i].skinning.as_ref())
+            selected[slot].and_then(|i| self.topology().slots[slot].members[i].skinning())
         {
             for bone in skinning.bone_indices() {
                 self.mark_ancestors(bone, needed);
@@ -846,7 +649,7 @@ impl PreparedRig {
     }
 
     pub(super) fn slot_bone(&self, slot: usize) -> usize {
-        self.layout.slots[slot].bone
+        self.topology().slots[slot].bone
     }
     pub(super) fn path_input(
         &self,
@@ -858,7 +661,7 @@ impl PreparedRig {
         let bone = self.slot_bone(slot);
         let mut bone_worlds = HashMap::from([(bone, worlds[bone])]);
         if let Some(weights) =
-            selected[slot].and_then(|i| self.layout.slots[slot].members[i].skinning.as_ref())
+            selected[slot].and_then(|i| self.topology().slots[slot].members[i].skinning())
         {
             for bone in weights.bone_indices() {
                 bone_worlds.entry(bone).or_insert(worlds[bone]);
@@ -905,16 +708,16 @@ impl PreparedRig {
         let Some(i) = selected[target] else {
             return Ok(None);
         };
-        let a = &self.layout.slots[target].members[i];
-        let Some(shape) = &a.control else {
+        let a = &self.binding.rig().slots[target].members[i];
+        let Some(shape) = a.control() else {
             return Ok(None);
         };
-        let slot = worlds[self.layout.slots[target].bone];
+        let slot = worlds[self.topology().slots[target].bone];
         let mut points = shape.vertices.clone();
         let offsets = channels
-            .and_then(|c| c.source_deforms.get(&a.timeline))
+            .and_then(|c| c.source_deforms.get(a.deform_source()))
             .map(Vec::as_slice);
-        let points = if let Some(skinning) = &a.skinning {
+        let points = if let Some(skinning) = self.topology().slots[target].members[i].skinning() {
             skinning.apply(
                 shape.skinning.as_ref().expect("prepared control skinning"),
                 worlds,
@@ -925,7 +728,7 @@ impl PreparedRig {
             points.iter().map(|p| [p.x.into(), p.y.into()]).collect()
         } else {
             if offsets.is_some_and(|v| v.len() != points.len() * 2) {
-                return Err(Status::error("INVALID_DEFORM", &a.id));
+                return Err(Status::error("INVALID_DEFORM", a.target_id()));
             }
             points
                 .iter()
@@ -976,17 +779,16 @@ impl PreparedRig {
                     continue;
                 }
             };
-            let plan = &self.layout.slots[slot];
-            let selected = frame.slot_members[slot].map(|i| &plan.members[i]);
-            let selected = selected.filter(|_| active[plan.bone]);
-            let starts_clip = selected.is_some_and(|member| {
-                member
-                    .control
-                    .as_ref()
+            let plan = &self.topology().slots[slot];
+            let selected = frame.slot_members[slot].filter(|_| active[plan.bone]);
+            let starts_clip = selected.is_some_and(|i| {
+                self.binding.rig().slots[slot].members[i]
+                    .control()
                     .is_some_and(|shape| matches!(shape.kind, Clipping { .. }))
             });
             if let Some((clip, _)) = &mut current {
-                if let Some(mesh) = selected.and_then(|member| member.mesh) {
+                if let Some(Attachment::Mesh(mesh)) = selected.map(|i| &plan.members[i]) {
+                    let mesh = *mesh;
                     clip.drawables.push(mesh);
                 }
             }
@@ -1017,7 +819,10 @@ impl PreparedRig {
                     .iter()
                     .any(|p| !p.x.is_finite() || !p.y.is_finite())
                 {
-                    return Err(Status::error("INVALID_BONE_POSE", &plan.id));
+                    return Err(Status::error(
+                        "INVALID_BONE_POSE",
+                        &self.binding.rig().slots[slot].id,
+                    ));
                 }
                 current = Some((
                     PolygonClip {
@@ -1026,7 +831,7 @@ impl PreparedRig {
                         inverse: *inverse,
                         drawables: Vec::new(),
                     },
-                    end_slot.as_ref().map(|id| self.layout.slot_indices[id]),
+                    end_slot.as_ref().map(|id| self.topology().slot_indices[id]),
                 ));
             }
         }
@@ -1091,8 +896,8 @@ impl PreparedRig {
         mut paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
-        let base = input.locals.unwrap_or(self.bones.setup());
-        self.bones.evaluate_into(base, worlds)?;
+        let base = input.locals.unwrap_or(self.topology().tree.setup());
+        self.topology().tree.evaluate_into(base, worlds)?;
         if !self.layout.solvers.is_empty() {
             locals.clear();
             locals.extend_from_slice(base);
@@ -1102,8 +907,8 @@ impl PreparedRig {
                 pending: Default::default(),
                 kinematics: zipzi_eval::constraints::Pose {
                     terminal_path: false,
-                    tree: &self.bones,
-                    lengths: &self.lengths,
+                    tree: &self.topology().tree,
+                    lengths: &self.topology().lengths,
                     authored_locals: base,
                     locals,
                     worlds,
@@ -1262,8 +1067,8 @@ impl PreparedRig {
     }
     /// Resolve linked timeline identity once. Unslotted meshes use their own ID.
     pub(crate) fn mesh_timeline(&self, index: usize) -> Option<&str> {
-        let (slot, member) = self.layout.mesh_members[index]?;
-        Some(&self.layout.slots[slot].members[member].timeline)
+        let (slot, member) = self.topology().mesh_members[index]?;
+        Some(self.member_timeline(slot, member))
     }
 
     pub fn evaluate_mesh_geometry(
@@ -1288,7 +1093,7 @@ impl PreparedRig {
         positions: &mut [Vec2],
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
-        let Some(plan) = &self.layout.mesh_skinning[slot] else {
+        let Some(plan) = self.binding.mesh_skinning(slot) else {
             return Ok(());
         };
         let offsets = |id: &str| {
@@ -1301,24 +1106,23 @@ impl PreparedRig {
             .as_ref()
             .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?;
         let offsets = [
-            plan.deform_source
-                .as_ref()
+            self.mesh_timeline(slot)
                 .and_then(|id| channels?.source_deforms.get(id))
                 .map(Vec::as_slice),
             offsets(&mesh.id),
         ];
-        if plan.bind_source.as_ptr() == Arc::as_ptr(binding)
+        if self.binding.same_binding(slot, binding)
             && offsets.iter().all(Option::is_none)
             && positions == mesh.base_positions.as_slice()
         {
-            plan.skinning.apply_bind_points(worlds, positions);
+            plan.apply_bind_points(worlds, positions);
         } else {
-            plan.skinning.apply(
+            plan.apply(
                 binding,
                 worlds,
                 positions,
                 offsets,
-                Some((&mesh.base_positions, &self.bind_worlds)),
+                Some((&mesh.base_positions, &self.topology().bind_worlds)),
             )?;
         }
         if positions
@@ -1331,11 +1135,12 @@ impl PreparedRig {
     }
 
     pub(crate) fn mesh_is_active(&self, mesh: usize, selected: &[Option<usize>]) -> bool {
-        self.layout.mesh_members[mesh].is_none_or(|(slot, member)| selected[slot] == Some(member))
+        self.topology().mesh_members[mesh]
+            .is_none_or(|(slot, member)| selected[slot] == Some(member))
     }
 
     pub(crate) fn mesh_slot(&self, mesh: usize) -> Option<usize> {
-        self.layout.mesh_members[mesh].map(|(slot, _)| slot)
+        self.topology().mesh_members[mesh].map(|(slot, _)| slot)
     }
 
     pub(crate) fn sample_slot_orders(
@@ -1345,7 +1150,7 @@ impl PreparedRig {
         out: &mut Vec<i32>,
     ) -> Result<(), Status> {
         out.clear();
-        out.extend(self.slot_setup.iter().map(|slot| slot.draw_order));
+        out.extend(self.binding.rig().slots.iter().map(|slot| slot.draw_order));
         for orders in [
             driven.map(|d| &d.slot_order),
             channels.map(|c| &c.draw_order),
@@ -1355,7 +1160,7 @@ impl PreparedRig {
         {
             for (id, value) in orders {
                 let slot = self
-                    .layout
+                    .topology()
                     .slot_indices
                     .get(id)
                     .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
@@ -1382,9 +1187,12 @@ impl PreparedRig {
             Some(&mut scratch.placeholders),
         )?;
         frame.slot_members.clone_from(&scratch.selected);
-        for (slot_index, slot) in self.layout.slots.iter().enumerate() {
-            for plan in &slot.members {
-                let Some(mesh) = plan.mesh else { continue };
+        for (slot_index, slot) in self.topology().slots.iter().enumerate() {
+            for plan in slot.members.iter() {
+                let Attachment::Mesh(mesh) = *plan else {
+                    continue;
+                };
+                let slot = &self.binding.rig().slots[slot_index];
                 let d = &mut frame.drawables[mesh];
                 let active = self.mesh_is_active(mesh, &scratch.selected);
                 d.enabled &= active;
@@ -1401,7 +1209,7 @@ impl PreparedRig {
                 }
                 let color = channels
                     .and_then(|ch| ch.colors.get(&slot.id))
-                    .unwrap_or(&self.slot_setup[slot_index].color);
+                    .unwrap_or(&slot.color);
                 d.opacity *= color[3];
                 d.visible &= d.opacity != 0.;
                 for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {
@@ -1410,7 +1218,7 @@ impl PreparedRig {
                 d.dark_color = channels
                     .and_then(|ch| ch.dark_colors.get(&slot.id))
                     .copied()
-                    .unwrap_or(self.slot_setup[slot_index].dark_color);
+                    .unwrap_or(slot.dark_color.unwrap_or_default());
                 if d.enabled || include_hidden {
                     if d.positions
                         .iter()

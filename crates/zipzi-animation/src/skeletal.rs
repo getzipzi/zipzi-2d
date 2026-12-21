@@ -248,8 +248,14 @@ impl SkeletalClip {
             None if calls => Default::default(),
             None => return Err(Status::error("MISSING_CLIP", &motion.id)),
         };
-        let binding = zipzi_eval::curve::ScalarTargets::new(rig);
-        let index = |channel, target: &String| binding.resolve(channel, target);
+        let prepared = document.prepared_rig().map_err(Clone::clone)?;
+        let index = |channel, target: &String| {
+            prepared
+                .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", target))?
+                .binding()
+                .topology()
+                .scalar_target(channel, target)
+        };
         let targets = clip
             .scalars
             .iter()
