@@ -175,7 +175,7 @@ impl Expression {
             let plan = crate::function::Plan::bind_reusing(
                 &script,
                 parameters,
-                &[],
+                &HashMap::new(),
                 &HashMap::new(),
                 old,
             )?;
@@ -233,7 +233,7 @@ impl ControlPlan {
         mut input: ControlInput,
         geometry: &[MeshInput],
         motions: &[MotionInput],
-        bones: &[Bone],
+        bones: &HashMap<String, usize>,
         prior: Option<&Self>,
     ) -> Result<Option<Box<Self>>, Status> {
         if !input.pose_fade.is_finite()

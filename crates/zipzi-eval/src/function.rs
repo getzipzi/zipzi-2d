@@ -337,7 +337,7 @@ impl Plan {
     pub fn bind(
         script: &Script,
         params: &HashMap<String, usize>,
-        bones: &[zipzi_contract::skeleton::Bone],
+        bones: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
     ) -> Result<Self, Status> {
         Self::bind_reusing(script, params, bones, meshes, None)
@@ -347,7 +347,7 @@ impl Plan {
     pub fn bind_reusing(
         script: &Script,
         params: &HashMap<String, usize>,
-        bones: &[zipzi_contract::skeleton::Bone],
+        bones: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
         prior: Option<(&Script, &Self)>,
     ) -> Result<Self, Status> {
@@ -503,10 +503,7 @@ impl Plan {
                             *params.get(parameter).ok_or_else(|| missing(parameter))?,
                         ),
                         PropertyKey::Bone { bone, channel } => Destination::Bone(
-                            bones
-                                .iter()
-                                .position(|v| v.id == *bone)
-                                .ok_or_else(|| missing(bone))?,
+                            *bones.get(bone).ok_or_else(|| missing(bone))?,
                             *channel,
                         ),
                         PropertyKey::MeshAppearance { mesh, channel } => Destination::Mesh(
@@ -696,7 +693,7 @@ mod tests {
     #[test]
     fn table_axes_interpolate_in_declaration_order_and_clear_inactive_ports() {
         let script = program(Source::Constant(0.25));
-        let plan = Plan::bind(&script, &HashMap::new(), &[], &HashMap::new()).unwrap();
+        let plan = Plan::bind(&script, &HashMap::new(), &HashMap::new(), &HashMap::new()).unwrap();
         let mut ports = vec![];
         let mut selection = crate::grid::Selection::default();
         for (t, expected) in [(0.5, Some(1.)), (1.25, None), (0., Some(0.5))] {
@@ -719,8 +716,9 @@ mod tests {
     }
     #[test]
     fn invalid_port_reference_and_truncated_table_fail_before_execution() {
-        let reject =
-            |s: &Script| assert!(Plan::bind(s, &HashMap::new(), &[], &HashMap::new()).is_err());
+        let reject = |s: &Script| {
+            assert!(Plan::bind(s, &HashMap::new(), &HashMap::new(), &HashMap::new()).is_err())
+        };
         reject(&program(Source::Output("cell".into())));
         let mut script = program(Source::Time);
         let Statement::Read(Port {

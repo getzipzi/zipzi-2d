@@ -87,14 +87,13 @@ impl Scene {
     pub fn prepare(
         input: &ControlInput,
         geometry: &[MeshInput],
-        bones: &[Bone],
+        rig: &HashMap<String, usize>,
         params: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
         parts: &HashMap<String, usize>,
         motions: &[MotionInput],
     ) -> Result<Self, Status> {
         let transforms = index(input.transforms.iter().map(|t| &t.id))?;
-        let rig = index(bones.iter().map(|b| &b.id))?;
         let mut parents = vec![];
         for (i, t) in input.transforms.iter().enumerate() {
             let mut p = Parent {
@@ -107,7 +106,7 @@ impl Scene {
                 transform: None,
             };
             match &t.parent_id {
-                Some(SpaceParentId::Bone(id)) => p.bone = Some(find(&rig, id)?),
+                Some(SpaceParentId::Bone(id)) => p.bone = Some(find(rig, id)?),
                 Some(SpaceParentId::Transform(id)) => {
                     let parent = find(&transforms, id)?;
                     if parent >= i {
@@ -171,7 +170,7 @@ impl Scene {
                 return Err(invalid(id));
             }
             match &b.track {
-                SceneTrack::Bone { .. } => bases.push((find(&rig, id)?, slot)),
+                SceneTrack::Bone { .. } => bases.push((find(rig, id)?, slot)),
                 SceneTrack::Part { .. } => {
                     find(parts, id)?;
                 }

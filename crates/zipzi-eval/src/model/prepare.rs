@@ -170,7 +170,7 @@ impl ModelInput {
             controls,
             &meshes,
             &motions,
-            &rig.bones,
+            bones,
             prior
                 .filter(|p| p.namespace() == namespace)
                 .and_then(|p| p.0.controls.as_deref()),

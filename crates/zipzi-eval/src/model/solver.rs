@@ -110,7 +110,7 @@ impl Rotations {
                     depend(src)?;
                 }
             }
-            let plan = Plan::bind(&script, &slots, &rig.bones, &HashMap::new())?;
+            let plan = Plan::bind(&script, &slots, bones, &HashMap::new())?;
             let bone = bone(id)?;
             if out.weight != 0. {
                 exports.push(Export {
