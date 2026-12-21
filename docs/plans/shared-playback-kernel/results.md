@@ -107,6 +107,14 @@ Weighted SDK 冷编译及单键编辑的首轮 P95 比值分别为 1.103、1.101
 - [同机配对](measurements/6b-effects.json)七例相对起点 P50 比值为 0.871 至 1.026，P95 为 0.876 至 1.026。相对 `e8121d05b` 为 0.995 至 1.027、0.986 至 1.033。SDK 冷编译 P95 初次反序为 1.133，扩至 9 对每组 400 次后正反序为 0.993、1.027，同版为 1.103。编辑 P95 为 1.008、0.992，600 步回放 P50 为 0.984、0.993。
 - [Spine C++ 对照](measurements/6b-spine.json)在 Apple M4 上用 `compare.py --no-build --count 100` 跑 8 轮，复用 `b06b747d0` 的 C++ 探针与配对所用的同一 Rust 二进制。七例逐帧顶点位置检查通过。按各例的 P50 耗时比取中位数，含 CPU 裁剪和组批的 Spine 路径为 Zipzi 的 2.10 倍，Spine 只输出 XY 为 1.46 倍。Tank 只输出 XY 为 7.05 µs，Zipzi 为 10.80 µs。测量不含 GPU、加载与呈现，不能据此推断整帧加速。
 
+## 阶段 6B 端口观察与依赖
+
+`de9442b45`。[函数编译](../../../crates/zipzi-eval/src/function.rs)从实际读取的输出追溯复合调用的参数，不再提前展开全部输入。每个激活层保留已算出的端口切片，[实例](../../../crates/zipzi-eval/src/model/instance.rs)和时间线的 `motion_ports(layer)` 借用最近发布帧的数据。仅可观察实际参与执行的数值端口，完整预览还负责编辑来源与诊断。
+
+- [双调用](../../../crates/zipzi-rust/tests/shared_kernel.rs)从同一子动作同时读取父时钟和固定 0.25 秒。每次读取核对 6 个端口、独立公式、原工程调用采样、最终参数与事件。在两个动作的同刻事件中只交付父事件。重复观察及复制不改变位置，隐藏推进保留旧观察，恢复显示和释放后各自更新。相同测试组验证本地权重形变和裁剪控制点，半权重将裁剪右界从 0.5 移至 0.25，后续槽右界保持 5。
+- [增量样例](../../../crates/zipzi-eval/src/model/controls/reuse.rs)接入只被未选端口使用的输入，逐帧对照冷编译并确认该输入不产生读取。沿用上一批，另跑 `cargo test --locked -p zipzi-sdk --test authoring -- function_timeline:: function_properties::`。324 项通过，8 项默认跳过。80 份输入中，原先成功的 223 条动作摘要一致。源变化 2 份、原有导入失败 3 份。
+- [配对计时](measurements/6b-ports.json)七例相对起点 P50 为 0.866 至 1.029，分段 P95 为 0.811 至 1.021。相对 `4e4adbde9` 为 0.985 至 1.015、0.951 至 1.023。SDK 编辑 P95 反序 1.363，扩大到每组 400 次后 1.106，正序 1.046。9 对每组 1,000 次后编辑 P95 正反序分别为 1.007 和 0.993，冷编译为 0.993 和 1.060，600 步重放为 1.006 和 1.002。冷编译与编辑 P50 均为 1.000。
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。
