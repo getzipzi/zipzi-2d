@@ -80,6 +80,9 @@ pub(super) fn merge(
         };
         if required.contains(slot.id.as_str())
             || required.contains(mesh_id.as_str())
+            // Sequence ownership moved from SlotMember to Mesh. Preserve
+            // the slot even for a setup-only sequence without a track.
+            || draft.mesh(mesh_id).is_some_and(|mesh| mesh.sequence.is_some())
             || skin_bones.contains(slot.bone_id.as_str())
             || slot.dark_color.is_some_and(|dark| dark != [0.; 3])
             || !setup_entries.contains(&(slot.id.as_str(), setup.as_str(), mesh_id.as_str()))
