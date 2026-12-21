@@ -322,6 +322,16 @@ pub fn lower<'a>(
                 use playback::Track;
                 let track = match (&app.target, def) {
                     (
+                        Target::Property {
+                            key: PropertyKey::WarpPoints { deformer },
+                            ..
+                        },
+                        FunctionDef::Timeline(Timeline::Warp(keys)),
+                    ) => Track::Warp {
+                        deformer: deformer.clone(),
+                        keys: keys.clone(),
+                    },
+                    (
                         Target::Timeline {
                             channel: TimelineTarget::DrawOrder,
                         },
@@ -398,6 +408,14 @@ pub fn lower<'a>(
             }
         }
         let target = match &app.target {
+            Target::ModelEffect { runtime_id } => {
+                l.script.statements.push(Statement::Effect {
+                    id: app.id.clone(),
+                    source,
+                    runtime_id: runtime_id.clone(),
+                });
+                continue;
+            }
             Target::Property { key, .. } => key.clone(),
             Target::Expression {
                 parameter: zipzi_contract::document::ExpressionTarget::Resolved { parameter_id },
@@ -454,7 +472,7 @@ pub(crate) fn demand<'a>(
                 require(source);
                 require(weight);
             }
-            Statement::Sample { source, .. } => require(source),
+            Statement::Effect { source, .. } | Statement::Sample { source, .. } => require(source),
             Statement::Read(port) if requested => port.inputs.iter().for_each(require),
             _ => continue,
         }
@@ -486,11 +504,14 @@ struct Read {
 }
 enum Action {
     Read(Arc<Read>),
+    Effect(Slot, usize),
     Write(Slot, Slot, Destination),
     Sample(Slot, Box<crate::model::calls::Bound>),
 }
 enum Destination {
     Parameter(usize),
+    Part(usize),
+    Scene(Option<(Slot, f32)>),
     Bone(usize, zipzi_contract::skeleton::BoneChannel),
     Constraint(usize, zipzi_contract::skeleton::ConstraintChannel),
     Color(usize, zipzi_contract::skeleton::SlotColorChannel),
@@ -552,6 +573,9 @@ impl Plan {
             .collect();
         let mut ports = HashMap::new();
         let mut actions = vec![];
+        // Discrete reflections use the mapped time of their leaf, even
+        // through pass-through ports in a nested composite.
+        let mut first_keys: Vec<Option<(Slot, f32)>> = Vec::new();
         if script.statements.len() > 200_000 {
             return Err(missing("Program size"));
         }
@@ -572,12 +596,32 @@ impl Plan {
                 _ => Err(missing("constant")),
             };
             actions.push(match step {
+                Statement::Effect {
+                    id,
+                    source,
+                    runtime_id,
+                } => {
+                    if bindings.is_none_or(|b| b.character) {
+                        return Err(unsupported(id));
+                    }
+                    let i = match runtime_id.as_str() {
+                        "EyeBlink" => 0,
+                        "LipSync" => 1,
+                        _ => return Err(unsupported(format!("{id} effect {runtime_id}"))),
+                    };
+                    Action::Effect(slot(source)?, i)
+                }
                 Statement::Sample { id, source, track } => {
                     let bindings = bindings.ok_or_else(|| unsupported(format!("track {id}")))?;
                     Action::Sample(slot(source)?, Box::new(bindings.bind(id, track)?))
                 }
                 Statement::Read(p) => {
                     let args = p.inputs.iter().map(slot).collect::<Result<Vec<_>, _>>()?;
+                    first_keys.push(match (&p.op, args.as_slice()) {
+                        (Operator::Curve { initial, .. }, [clock]) => Some((*clock, initial.time)),
+                        (Operator::Pass, [Slot::Result(i)]) => first_keys[*i],
+                        _ => None,
+                    });
                     if let Some(&(old, read)) = previous.get(p.id.as_str()) {
                         if old == p && read.args == args {
                             if ports.insert(p.id.as_str(), ports.len()).is_some() {
@@ -728,6 +772,37 @@ impl Plan {
                             }
                             Destination::Color(i, *channel)
                         }
+                        PropertyKey::PartOpacity { part }
+                            if bindings.is_some_and(|b| !b.character) =>
+                        {
+                            Destination::Part(
+                                *bindings
+                                    .unwrap()
+                                    .parts
+                                    .get(part)
+                                    .ok_or_else(|| missing(part))?,
+                            )
+                        }
+                        key if key.scene_scalar().is_some()
+                            && bindings.is_some_and(|b| !b.character) =>
+                        {
+                            let b = bindings.unwrap();
+                            let target = key.object().ok_or_else(|| missing(id))?;
+                            let valid = match key {
+                                PropertyKey::PartOrder { .. } => b.parts.contains_key(target),
+                                PropertyKey::GlueIntensity { .. } => {
+                                    b.input.glue.iter().any(|v| v.id == target)
+                                }
+                                _ => b.input.transforms.iter().any(|v| v.id == target),
+                            };
+                            if !valid {
+                                return Err(missing(target));
+                            }
+                            Destination::Scene(match slot(source)? {
+                                Slot::Result(i) if key.is_reflection() => first_keys[i],
+                                _ => None,
+                            })
+                        }
                         PropertyKey::ModelOpacity => Destination::Opacity,
                         _ => return Err(unsupported(id)),
                     };
@@ -764,7 +839,7 @@ impl Plan {
         weight: f32,
         parameters: &[zipzi_contract::model::Parameter],
         values: &mut [f32],
-        mut motion: Option<&mut crate::parameters::MotionMix<'_>>,
+        motion: Option<MixMode>,
         scratch: &mut Vec<Option<f32>>,
         selection: &mut crate::grid::Selection,
         rig: &mut RigWrites,
@@ -782,9 +857,14 @@ impl Plan {
             }
             let read = |slot: Slot| slot.read(time, values, scratch);
             match (step, action) {
+                (Statement::Effect { .. }, Action::Effect(src, group)) => {
+                    if let Some(x) = read(*src) {
+                        rig.steps.effects[*group] = Some(x);
+                    }
+                }
                 (Statement::Sample { track, .. }, Action::Sample(src, binding)) => {
                     if let Some(x) = read(*src) {
-                        binding.sample(track, x, &mut rig.steps)?;
+                        binding.sample(i, track, x, &mut rig.steps)?;
                     }
                 }
                 (Statement::Read(p), Action::Read(op)) => {
@@ -876,7 +956,32 @@ impl Plan {
                         return Err(missing(id));
                     }
                     let w = w * weight;
-                    let mode = motion.as_ref().map_or(*mode, |layer| layer.mode);
+                    let mode = motion.unwrap_or(*mode);
+                    use crate::model::calls::Control;
+                    if motion.is_some() {
+                        // Effects from any requested port apply to this entire layer.
+                        // Record the other controls until that set is complete.
+                        let target = match *dest {
+                            Destination::Parameter(j) => Some(Control::Parameter(j)),
+                            Destination::Part(j) => Some(Control::Part(j)),
+                            Destination::Mesh(j, ch) => Some(Control::Mesh(j, ch)),
+                            Destination::Scene(start) => {
+                                if start.is_some_and(|(key, t)| read(key).is_none_or(|x| x < t)) {
+                                    continue;
+                                }
+                                Some(Control::Scene)
+                            }
+                            Destination::Opacity => {
+                                *opacity = x;
+                                continue;
+                            }
+                            _ => None,
+                        };
+                        if let Some(target) = target {
+                            rig.steps.controls.push((i, target, x, w));
+                            continue;
+                        }
+                    }
                     if selected.is_some() || motion.is_some() {
                         use zipzi_contract::skeleton::Channel;
                         let target = match *dest {
@@ -898,10 +1003,6 @@ impl Plan {
                     }
                     match *dest {
                         Destination::Parameter(i) => {
-                            if let Some(layer) = motion.as_deref_mut() {
-                                values[i] = layer.write(&parameters[i], i, values[i], x, w);
-                                continue;
-                            }
                             let next = mode.apply(values[i], x, w);
                             if !next.is_finite() {
                                 return Err(missing(id));
@@ -922,6 +1023,7 @@ impl Plan {
                             }
                             rig.colors.push((i, c, x));
                         }
+                        Destination::Scene(_) | Destination::Part(_) => return Err(missing(id)),
                         Destination::Opacity => *opacity = mode.apply(*opacity, x, w),
                         Destination::Mesh(i, c) => {
                             let y = mode.apply(c.get(meshes[i]), x, w);

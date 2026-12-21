@@ -335,6 +335,8 @@ impl ControlPlan {
                     &meshes,
                     Some(&calls::Bindings {
                         character: id == "character",
+                        parts: &parts,
+                        input: &input,
                         targets,
                         topology,
                         rig,
@@ -741,6 +743,37 @@ impl Values {
                     _ => {}
                 }
             }
+            if let Some(code) = c.calls.get(&m.id) {
+                if self.layer_calls.len() <= layer {
+                    self.layer_calls.resize_with(layer + 1, Default::default);
+                }
+                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
+                code.execute(
+                    &c.input.functions[&m.id],
+                    l.time,
+                    l.weight,
+                    &c.input.parameters,
+                    &mut self.parameters,
+                    Some(l.mode),
+                    &mut self.ports,
+                    &mut self.port_selection,
+                    &mut self.motion,
+                    &mut self.meshes,
+                    &mut self.model,
+                    None,
+                )?;
+                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
+            }
+            use calls::Control;
+            let calls = self.layer_calls.get(layer);
+            if let Some(writes) = calls {
+                for (i, value) in writes.effects.iter().enumerate() {
+                    if !c.effects[i].is_empty() && value.is_some() {
+                        effects[i] = *value;
+                        host_effects[i] = None;
+                    }
+                }
+            }
             let has_effects = effects.iter().any(Option::is_some);
             self.keyed.clear();
             if has_effects {
@@ -756,6 +789,14 @@ impl Values {
                 effects,
                 keyed: &mut self.keyed,
             };
+            let offset = l
+                .mode
+                .for_delta(zipzi_contract::function::Contribution::Offset);
+            let mut mesh_offset = |i: usize, ch: MeshAppearanceChannel, v: f32, w: f32| {
+                let setup = ch.get(p.meshes[i].appearance);
+                let before = ch.get(self.meshes[i]) - setup;
+                ch.set(&mut self.meshes[i], setup + offset.apply(before, v, w));
+            };
             for (t, b) in m.scalar_tracks.iter().zip(&plan.curves) {
                 let weight = inputs
                     .fades
@@ -768,6 +809,9 @@ impl Values {
                 match b.target {
                     Target::Scene => {
                         let key = t.target.property().unwrap();
+                        if key.is_reflection() && l.time < t.initial.time {
+                            continue;
+                        }
                         let id = key.object().ok_or_else(|| invalid(&t.id))?;
                         self.scene
                             .changes
@@ -789,43 +833,67 @@ impl Values {
                             motion.baseline.as_deref_mut(),
                         );
                     }
-                    Target::Mesh(i, ch) => {
-                        let base = ch.get(self.meshes[i]);
-                        ch.set(&mut self.meshes[i], base + v * weight);
-                    }
+                    Target::Mesh(i, ch) => mesh_offset(i, ch, v, weight),
                     _ => {}
                 }
             }
-            for (id, track) in &m.channels.warps {
-                if let Some(points) = WarpKey::sample(&track.keys, l.time) {
-                    let changes = &mut self.scene.changes.entry(id.clone()).or_default().warp;
+            let mut warp = |id: &str, keys: &[WarpKey], time| {
+                if let Some(points) = WarpKey::sample(keys, time) {
+                    let changes = &mut self.scene.changes.entry(id.into()).or_default().warp;
                     changes.resize(points.len(), Vec2::default());
                     for (v, d) in changes.iter_mut().zip(points) {
-                        v.x = l.mode.apply(v.x, d.x, l.weight);
-                        v.y = l.mode.apply(v.y, d.y, l.weight);
+                        v.x = offset.apply(v.x, d.x, l.weight);
+                        v.y = offset.apply(v.y, d.y, l.weight);
                     }
                 }
+            };
+            for (id, track) in &m.channels.warps {
+                warp(id, &track.keys, l.time);
             }
-            if let Some(code) = c.calls.get(&m.id) {
-                if self.layer_calls.len() <= layer {
-                    self.layer_calls.resize_with(layer + 1, Default::default);
+            let writes = calls.map_or(&[][..], |v| v.controls.as_slice());
+            use zipzi_contract::function::playback::{Statement, Track};
+            for &(step, target, time, _) in writes {
+                if matches!(target, Control::Warp) {
+                    let Statement::Sample { track, .. } =
+                        &c.input.functions[&m.id].statements[step]
+                    else {
+                        unreachable!()
+                    };
+                    let Track::Warp { deformer, keys } = track.as_ref() else {
+                        unreachable!()
+                    };
+                    warp(deformer, keys, time);
                 }
-                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
-                code.execute(
-                    &c.input.functions[&m.id],
-                    l.time,
-                    l.weight,
-                    &c.input.parameters,
-                    &mut self.parameters,
-                    Some(&mut motion),
-                    &mut self.ports,
-                    &mut self.port_selection,
-                    &mut self.motion,
-                    &mut self.meshes,
-                    &mut self.model,
-                    None,
-                )?;
-                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
+            }
+            for &(step, target, v, w) in writes {
+                match target {
+                    Control::Parameter(i) => {
+                        self.parameters[i] =
+                            motion.write(&c.input.parameters[i], i, self.parameters[i], v, w)
+                    }
+                    Control::Mesh(i, ch) => mesh_offset(i, ch, v, w),
+                    Control::Part(i) if !has_effects => Self::write_part(
+                        &mut self.parameters,
+                        &mut self.parts,
+                        c,
+                        i,
+                        v,
+                        motion.baseline.as_deref_mut(),
+                    ),
+                    Control::Scene => {
+                        let Statement::Write { target: key, .. } =
+                            &c.input.functions[&m.id].statements[step]
+                        else {
+                            unreachable!()
+                        };
+                        self.scene
+                            .changes
+                            .entry(key.object().unwrap().into())
+                            .or_default()
+                            .mix(key, v, w, l.mode);
+                    }
+                    _ => {}
+                }
             }
             if has_effects {
                 motion.write_unkeyed(&c.input.parameters, &mut self.parameters, l.weight);
@@ -839,6 +907,18 @@ impl Values {
                             c,
                             i,
                             sample(t, b),
+                            motion.baseline.as_deref_mut(),
+                        );
+                    }
+                }
+                for &(_, target, v, _) in writes {
+                    if let Control::Part(i) = target {
+                        Self::write_part(
+                            &mut self.parameters,
+                            &mut self.parts,
+                            c,
+                            i,
+                            v,
                             motion.baseline.as_deref_mut(),
                         );
                     }

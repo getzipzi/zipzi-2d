@@ -137,16 +137,7 @@ impl Scene {
                 let w = input.transforms[find(&transforms, id)?]
                     .warp()
                     .ok_or_else(|| invalid(id))?;
-                if track.keys.iter().any(|k| {
-                    k.rows != w.rows
-                        || k.columns != w.columns
-                        || k.offsets.len() != w.points.len()
-                        || !k.time.is_finite()
-                        || !crate::geometry::validate_positions(&k.offsets).is_ok()
-                }) || track.keys.windows(2).any(|k| k[0].time >= k[1].time)
-                {
-                    return Err(invalid(id));
-                }
+                calls::validate_warp(id, w, &track.keys)?;
             }
         }
         let mesh_parents = geometry

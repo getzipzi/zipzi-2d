@@ -50,6 +50,11 @@ pub struct Port {
 #[derive(Clone, PartialEq, BinaryWire)]
 pub enum Statement {
     Read(Port),
+    Effect {
+        id: String,
+        source: Source,
+        runtime_id: String,
+    },
     Sample {
         id: String,
         source: Source,
@@ -67,6 +72,10 @@ pub enum Statement {
 /// and integer values across the game package boundary.
 #[derive(Clone, PartialEq, BinaryWire)]
 pub enum Track {
+    Warp {
+        deformer: String,
+        keys: crate::SharedVec<crate::skeleton::WarpKey>,
+    },
     DrawOrder {
         keys: crate::SharedVec<crate::skeleton::DrawOrderKey>,
     },

@@ -515,6 +515,38 @@ fn effects_document() -> DocumentState {
 }
 
 #[test]
+fn scoped_motion_isolates_model_effect_calls_and_resolves_linked_ports() {
+    let doc = effects_document();
+    let mut edit = doc.builder();
+    let mut parent = doc.motion(&id(9)).unwrap().clone();
+    parent.tracks.clear();
+    parent.id = id(22);
+    parent.name = "Parent".into();
+    edit.create_authored_motion(parent).unwrap();
+    let doc = bind_child(&edit.freeze().unwrap().state, &id(22), &id(9), 0.5);
+    let snap = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+    let isolated = snap.compile_motion_playback(&id(9)).unwrap();
+    assert_eq!(isolated.motions().count(), 1);
+    assert!(isolated.motion(&id(22)).is_err());
+    let mut edited = MotionEditingPreview::new(&doc);
+    let expected = edited.sample(Some(&id(22)), 0.25).unwrap();
+    let all = snap.compile_playback().unwrap();
+    let selected = snap.compile_motion_playback(&id(22)).unwrap();
+    let package = Model::from_snapshot(&snap)
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap();
+    for model in [&all, &selected, &game.model] {
+        let mut actor = model.instance();
+        actor.select(model.motion(&id(22)).unwrap()).unwrap();
+        actor.sample_editing(0.25).unwrap();
+        for param in doc.parameter_order() {
+            assert_eq!(actor.parameter(param), Some(expected.parameters[param]));
+        }
+    }
+}
+
+#[test]
 fn model_effects_on_unkeyed_parameter_match_editing() {
     let document = effects_document();
     let model = zipzi_animation::playback::model_input(&document)
@@ -551,7 +583,10 @@ fn model_effects_respect_fade_in() {
 }
 
 fn session() -> AuthoringSession {
-    let state = DocumentState::from_owned(OwnedDocument {
+    session_with_artwork(|_| {})
+}
+fn session_with_artwork(setup: impl FnOnce(&mut OwnedDocument)) -> AuthoringSession {
+    let mut artwork = OwnedDocument {
         id: id(1),
         parts: vec![Part {
             id: id(2),
@@ -576,8 +611,9 @@ fn session() -> AuthoringSession {
             content: AssetContent::Empty,
         }],
         ..Default::default()
-    })
-    .unwrap();
+    };
+    setup(&mut artwork);
+    let state = DocumentState::from_owned(artwork).unwrap();
     AuthoringSession::new(Snapshot::new(state, ResourceView::default()).unwrap())
 }
 
@@ -1040,6 +1076,134 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
                 (point.x - expected.x).abs() < 1e-5 && (point.y - expected.y).abs() < 1e-5,
                 "time {time}, shape {shape}, expected {expected:?}, got {point:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn nested_scene_uses_child_time_for_reflection_and_warp() {
+    use zipzi_core::{
+        document::{MeshAppearanceChannel, MotionTrackTarget},
+        function::{PropertyKey as Key, RotationChannel},
+        skeleton::{SkeletalChannels, SkeletalKeyTrack, SkeletalMotion, WarpKey},
+        RotationPose, RotationTransform, Transform, TransformData, WarpTransform,
+    };
+    let mut s = session_with_artwork(|a| {
+        a.transforms = vec![
+            Transform {
+                id: id(20),
+                runtime_id: "rotation".into(),
+                name: "rotation".into(),
+                part_id: Some(id(2).into()),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: RotationPose {
+                        scale: 1.,
+                        ..Default::default()
+                    },
+                }),
+                ..Default::default()
+            },
+            Transform {
+                id: id(21),
+                runtime_id: "warp".into(),
+                name: "warp".into(),
+                part_id: Some(id(2).into()),
+                parent_id: Some(id(20).into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 2,
+                    columns: 2,
+                    quad: false,
+                    points: (0..=2)
+                        .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 / 2., y as f32 / 2.)))
+                        .collect(),
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        ];
+        a.meshes[0].parent_id = Some(id(21).into());
+    });
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let snap = s.snapshot();
+    let mut builder = snap.document().builder();
+    let mut child = track_document(false, 0., MixMode::Override, 1.)
+        .motion(&id(9))
+        .unwrap()
+        .clone();
+    let mut parent = child.clone();
+    parent.tracks.clear();
+    parent.id = id(10);
+    parent.name = "parent".into();
+    let mut reflect = child.tracks[0].clone();
+    reflect.segments = Default::default();
+    reflect.target = MotionTrackTarget::Property {
+        key: Key::Rotation {
+            deformer: id(20),
+            channel: RotationChannel::ReflectX,
+        },
+    };
+    reflect.initial.time = 0.5;
+    reflect.initial.value = 1.;
+    let mut mesh = reflect.clone();
+    mesh.id = id(40);
+    mesh.initial.id = id(41);
+    mesh.initial.time = 0.;
+    mesh.initial.value = -0.25;
+    mesh.target = MotionTrackTarget::Property {
+        key: Key::MeshAppearance {
+            mesh: id(3),
+            channel: MeshAppearanceChannel::Opacity,
+        },
+    };
+    child.tracks = vec![reflect, mesh].into();
+    let mut channels = SkeletalChannels::default();
+    channels.warps.insert(
+        id(21),
+        SkeletalKeyTrack {
+            id: id(30),
+            keys: [0., 1.]
+                .map(|time| WarpKey {
+                    id: id(31 + time as u32),
+                    time,
+                    rows: 2,
+                    columns: 2,
+                    offsets: vec![Vec2::new(time, 0.); 9].into(),
+                    bezier: None,
+                })
+                .to_vec()
+                .into(),
+        },
+    );
+    child.skeletal = Some(SkeletalMotion {
+        binding_name: "scene".into(),
+        channels: Arc::new(channels),
+    });
+    builder.create_authored_motion(child).unwrap();
+    builder.create_authored_motion(parent).unwrap();
+    let base = builder.freeze().unwrap().state;
+    for (child_time, x) in [(0.25, 0.25), (0.5, -0.5)] {
+        let doc = bind_child(&base, &id(10), &id(9), child_time);
+        let mut preview = MotionEditingPreview::new(&doc);
+        preview.sample(Some(&id(10)), 0.75).unwrap();
+        let frame = preview.evaluate_drawables().unwrap();
+        let expected = &frame.drawables[0];
+        assert_eq!(expected.positions[0].x, x);
+        assert_eq!(expected.opacity, 0.75);
+        let snapshot = Snapshot::new(doc, snap.resources().clone()).unwrap();
+        let package = Model::from_snapshot(&snapshot)
+            .bake(&Default::default())
+            .unwrap();
+        for model in [
+            snapshot.compile_motion_playback(&id(10)).unwrap(),
+            GameModel::from_bytes(&package.bytes).unwrap().model,
+        ] {
+            let mut actor = model.instance();
+            actor.select(model.motion(&id(10)).unwrap()).unwrap();
+            let output = actor.sample_editing(0.75).unwrap();
+            let draw = output.draws().next().unwrap();
+            assert_eq!(draw.positions, expected.positions.as_slice());
+            assert_eq!(draw.appearance.opacity, expected.opacity);
         }
     }
 }

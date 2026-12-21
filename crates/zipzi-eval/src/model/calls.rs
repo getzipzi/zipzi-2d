@@ -5,6 +5,8 @@ use zipzi_contract::function::{playback::Track, StepTarget, StepValue};
 
 pub(crate) struct Bindings<'a> {
     pub character: bool,
+    pub parts: &'a HashMap<String, usize>,
+    pub input: &'a ControlInput,
     pub targets: Option<&'a GeometryTargets>,
     pub topology: &'a Topology,
     pub rig: &'a Skeleton,
@@ -21,6 +23,7 @@ pub(crate) enum Offset {
 }
 
 pub(crate) enum Bound {
+    Warp,
     Source(usize, Vec<Offset>),
     Native(usize, Arc<BoundDeform>),
     DrawOrder(Vec<Vec<(usize, i32)>>),
@@ -29,9 +32,20 @@ pub(crate) enum Bound {
     Order(usize),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Control {
+    Parameter(usize),
+    Part(usize),
+    Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
+    Scene,
+    Warp,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Writes {
     pub scalars: Vec<(Channel, usize, f32)>,
+    pub controls: Vec<(usize, Control, f32, f32)>,
+    pub effects: [Option<f32>; 2],
     pub attachments: Vec<(usize, Option<usize>)>,
     pub images: Vec<(usize, usize)>,
     pub priorities: Vec<(usize, i32)>,
@@ -78,12 +92,32 @@ impl Writes {
     }
     pub fn clear(&mut self) {
         self.scalars.clear();
+        self.controls.clear();
+        self.effects = [None; 2];
         self.attachments.clear();
         self.images.clear();
         self.priorities.clear();
         self.order_written = false;
         self.offsets.values_mut().for_each(Vec::clear);
     }
+}
+
+pub(super) fn validate_warp(
+    id: &str,
+    w: &zipzi_contract::model::WarpTransform,
+    keys: &[WarpKey],
+) -> Result<(), Status> {
+    if keys.iter().any(|k| {
+        k.rows != w.rows
+            || k.columns != w.columns
+            || k.offsets.len() != w.points.len()
+            || !k.time.is_finite()
+            || !crate::geometry::validate_positions(&k.offsets).is_ok()
+    }) || keys.windows(2).any(|k| k[0].time >= k[1].time)
+    {
+        return Err(invalid(id));
+    }
+    Ok(())
 }
 
 impl Bindings<'_> {
@@ -124,6 +158,17 @@ impl Bindings<'_> {
                 .ok_or_else(|| invalid(id))
         };
         match track {
+            Track::Warp { deformer, keys } if !self.character => {
+                let warp = self
+                    .input
+                    .transforms
+                    .iter()
+                    .find(|t| t.id == *deformer)
+                    .and_then(|t| t.warp())
+                    .ok_or_else(|| invalid(deformer))?;
+                validate_warp(deformer, warp, keys)?;
+                Ok(Bound::Warp)
+            }
             Track::Source { .. } | Track::Native { .. } if !self.character => self
                 .targets
                 .ok_or_else(|| invalid(id))?
@@ -148,9 +193,10 @@ impl Bindings<'_> {
                 }
                 Ok(Bound::DrawOrder(rows))
             }
-            Track::Source { .. } | Track::Native { .. } | Track::DrawOrder { .. } => {
-                Err(invalid(id))
-            }
+            Track::Warp { .. }
+            | Track::Source { .. }
+            | Track::Native { .. }
+            | Track::DrawOrder { .. } => Err(invalid(id)),
             Track::Steps { target, track } => {
                 if !self.character {
                     return Err(invalid(id));
@@ -221,8 +267,15 @@ impl Bindings<'_> {
 }
 
 impl Bound {
-    pub fn sample(&self, track: &Track, x: f32, out: &mut Writes) -> Result<(), Status> {
+    pub fn sample(
+        &self,
+        index: usize,
+        track: &Track,
+        x: f32,
+        out: &mut Writes,
+    ) -> Result<(), Status> {
         match (track, self) {
+            (Track::Warp { .. }, Self::Warp) => out.controls.push((index, Control::Warp, x, 1.)),
             (Track::Source { keys, .. }, Self::Source(n, targets)) => {
                 if keys.first().is_some_and(|key| x >= key.time) {
                     let (&first, rest) = targets.split_first().expect("bound source has a target");
