@@ -28,20 +28,13 @@ pub struct ProjectLoadStats {
 }
 impl crate::codec::DecodedState {
     // Admission tests measure this same path, including the stage graph check.
-    pub(super) fn freeze(self) -> Result<(DocumentState, Vec<crate::ResourceDiagnostic>)> {
+    pub(super) fn freeze(self) -> Result<DocumentState> {
         let document = match self.functions {
             Some((data, stages)) => DocumentState::from_function_data(self.model, data)?
                 .restore_native_stages(&stages)?,
             None => DocumentState::from_owned(self.model)?,
         };
-        let mut diagnostics = Vec::new();
-        if let Some(migration) = self.migration {
-            if document.contains_id(&migration.retired_rig_id) {
-                return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
-            }
-            diagnostics = migration.diagnostics;
-        }
-        Ok((document, diagnostics))
+        Ok(document)
     }
 }
 
@@ -135,10 +128,9 @@ impl ProjectIo {
             };
         }
         let resources = ResourceView::default().with_images(loaded.images.into_values());
-        let mut diagnostics = loaded.diagnostics;
+        let diagnostics = loaded.diagnostics;
         let document_version = decoded.version;
-        let (document, migration_diagnostics) = decoded.freeze()?;
-        diagnostics.extend(migration_diagnostics);
+        let document = decoded.freeze()?;
         let resources = resources.for_state(&document)?;
         check(&mut keep_going)?;
         Ok(LoadedProject {

@@ -186,56 +186,6 @@ fn shared_stages_fit_the_decode_and_freeze_budgets() {
 }
 
 #[test]
-fn legacy_skeletal_event_migration_fits_the_decode_and_freeze_budgets() {
-    use zipzi_core::skeleton::{Bone, Skeleton};
-    use zipzi_core::Part;
-
-    let mut wire: Value = serde_json::from_slice(&motions(1, 1, 2)).unwrap();
-    wire["format_version"] = json!(27);
-    legacy_layout::group_v38_fields(&mut wire);
-    let document = &mut wire["document"];
-    document["parts"] = json!([Part {
-        id: id(10),
-        runtime_id: "actor".into(),
-        ..Default::default()
-    }]);
-    let motion = &mut document["animation_assets"]["motions"][0];
-    let ordinary_events: Vec<_> = (0..512)
-        .map(|i| {
-            json!({"id":id(1000 + i),"time":0.5,"value":format!("pulse{}", i / 2),"extensions":{}})
-        })
-        .collect();
-    motion["events"] = json!(ordinary_events);
-    let legacy_events: Vec<_> = (0..256)
-        .map(|i| json!({"time":0.5,"name":format!("pulse{i}"),"int":i,"float":0.,"string":""}))
-        .collect();
-    let mut rig = json!(Skeleton {
-        bones: vec![Bone {
-            id: id(11),
-            name: "root".into(),
-            parent_id: None,
-            length: 1.,
-            inherit: Default::default(),
-            setup: Default::default(),
-        }],
-        ..Default::default()
-    });
-    rig["id"] = json!(id(12));
-    rig["part_id"] = json!(id(10));
-    rig["clips"]["legacy"] = json!({
-        "motion_id": motion["id"],
-        "scalars": [],
-        "attachments": [],
-        "events": legacy_events,
-    });
-    document["rig"] = rig;
-    let bytes = serde_json::to_vec(&wire).unwrap();
-    let decoded = decode_state(std::str::from_utf8(&bytes).unwrap()).unwrap();
-    assert_eq!(decoded.migration.unwrap().diagnostics.len(), 256);
-    calibrate("v27 ambiguous skeletal events", &bytes, None);
-}
-
-#[test]
 fn decode_estimate_covers_numeric_strings_and_metadata_at_multiple_sizes() {
     calibrate("empty", &geometry(0, 0, 0), None);
     // Include both sides of Vec growth boundaries, not only exact capacities.
@@ -289,7 +239,7 @@ fn decode_estimate_covers_motion_tracks_and_keys_at_multiple_sizes() {
         let bytes = motions(clips, tracks, keys);
         calibrate(&format!("motions_{clips}_{tracks}_{keys}"), &bytes, None);
         let mut legacy: Value = serde_json::from_slice(&bytes).unwrap();
-        legacy_layout::group_v38_fields(&mut legacy);
+        legacy_layout::group_v24_fields(&mut legacy);
         legacy["format_version"] = 22.into();
         for clip in legacy["document"]["animation_assets"]["motions"]
             .as_array_mut()
@@ -325,7 +275,7 @@ fn decode_estimate_covers_dense_bezier_motions() {
     let current = serde_json::to_vec(&document).unwrap();
     let estimate = document_decode_workspace(&current, &mut || true).unwrap();
     calibrate("typed_bezier_8193", &current, None);
-    legacy_layout::group_v38_fields(&mut document);
+    legacy_layout::group_v24_fields(&mut document);
     document["format_version"] = 23.into();
     let previous = serde_json::to_vec(&document).unwrap();
     let previous_estimate = document_decode_workspace(&previous, &mut || true).unwrap();
@@ -477,7 +427,14 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     // The typed legacy layout only applies to accepted versions. Files with a
     // newer header cannot claim its discount by embedding legacy track arrays.
     for version in [
+        25,
+        38,
+        39,
         40,
+        41,
+        42,
+        43,
+        46,
         49,
         50,
         51,
@@ -491,10 +448,10 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     }
 
     let mut misplaced = document.clone();
-    legacy_layout::group_v38_fields(&mut misplaced);
+    legacy_layout::group_v24_fields(&mut misplaced);
     assert_eq!(estimate(&misplaced), generic_estimate(&misplaced));
     calibrate(
-        "v39_grouped_motions",
+        "v48_grouped_motions",
         &serde_json::to_vec(&misplaced).unwrap(),
         Some("UNSUPPORTED_VERSION"),
     );

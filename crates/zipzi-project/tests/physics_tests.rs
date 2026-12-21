@@ -90,7 +90,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
             })
         })
     };
-    support::legacy_layout::group_v38_fields(&mut json);
+    support::legacy_layout::group_v24_fields(&mut json);
     for version in [22, 23, 24] {
         json["format_version"] = version.into();
         let legacy = load_native(&replace_project_json(&native, &json)).unwrap();

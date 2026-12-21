@@ -156,8 +156,7 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         "curve"
     );
     let mut old = wire;
-    support::legacy_layout::split_motion_tracks(&mut old);
-    old["format_version"] = 42.into();
+    old["format_version"] = 47.into();
     let upgraded = roundtrip(&load_native(&replace_project_json(&bytes, &old)).unwrap());
     assert_eq!(
         upgraded.expression(EXPRESSION).unwrap().source_scene(),

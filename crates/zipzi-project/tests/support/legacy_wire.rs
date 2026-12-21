@@ -15,11 +15,6 @@ mod sequence;
 mod types;
 #[path = "v48/view.rs"]
 mod view;
-mod legacy_skeleton {
-    // The v48 fixture writer never emits the removed v34 rig field.
-    pub type LegacyRig = serde_json::Value;
-}
-const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
 
 pub fn v48(bytes: &[u8]) -> Value {
     let dir = tempfile::tempdir().unwrap();

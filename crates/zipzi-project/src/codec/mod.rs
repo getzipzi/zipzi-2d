@@ -1,6 +1,3 @@
-/// Highest version that stores the original binding and motion records.
-/// Advancing the writer must not widen the legacy decoder's accepted range.
-pub(crate) const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
 /// The entire Function feature uses a single native layout. Versions 49–52
 /// were used by unrelated experiments and remain unsupported.
 pub const CURRENT_DOCUMENT_VERSION: u64 = 53;
@@ -10,7 +7,6 @@ mod functions;
 pub(crate) use functions::encode as encode_functions;
 mod legacy_layout;
 pub(crate) mod legacy_motion;
-mod legacy_skeleton;
 mod motion_tracks;
 mod types;
 mod v22;

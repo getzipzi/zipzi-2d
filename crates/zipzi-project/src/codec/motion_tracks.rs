@@ -1,4 +1,4 @@
-//! Native v43 stores every authored track in one tagged array. Playback and
+//! Native v47 and v48 store every authored track in one tagged array. Playback and
 //! authoring keep their typed payloads, including allocated tracks without keys.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -98,7 +98,7 @@ impl From<&MotionClip> for MotionWire {
                     TrackWire::PhysicsReset(TargetTrack::new(id, t))
                 }
                 MotionTrackView::Sequence(id, t) => TrackWire::Sequence(TargetTrack::new(id, t)),
-                MotionTrackView::Warp(..) => unreachable!("v43 has no Warp key type"),
+                MotionTrackView::Warp(..) => unreachable!("v48 has no Warp key type"),
                 MotionTrackView::MeshDeform(id, t) => {
                     TrackWire::MeshDeform(TargetTrack::new(id, t))
                 }
@@ -187,7 +187,7 @@ pub(super) fn decode_expression(
     payload: ExpressionPayload,
     version: u64,
 ) -> Result<ExpressionAsset, Status> {
-    if version < 43 {
+    if version <= 24 {
         return ExpressionAsset::decode_payload(payload, |id, scene| {
             serde_json::from_value::<super::legacy_motion::Clip>(scene)
                 .map(Into::into)

@@ -231,7 +231,6 @@ pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     Ok(DecodedState {
         model,
         images: doc.assets,
-        migration: None,
         functions: Some((functions, stages)),
         version: root.format_version,
     })

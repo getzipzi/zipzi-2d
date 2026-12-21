@@ -11,10 +11,7 @@ use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
 
 use crate::resources::is_valid_asset_path;
 
-use super::{
-    legacy_skeleton::{self, LegacyMigration, LegacyRig},
-    types::*,
-};
+use super::types::*;
 
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
@@ -26,19 +23,14 @@ pub(crate) struct DecodedState {
     )>,
     pub model: OwnedDocument,
     pub images: Vec<zipzi_core::ImageAsset>,
-    pub migration: Option<LegacyMigration>,
 }
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     let decoded = match version {
         super::CURRENT_DOCUMENT_VERSION => super::functions::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
-        23..=38 => super::legacy_layout::decode::<super::legacy_motion::Clip>(text),
-        39 | 41..=42 => decode_wire(
-            serde_json::from_str::<ProjectWire<DocumentWire<super::legacy_motion::Clip>>>(text)
-                .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
-        ),
-        43..=super::LAST_LEGACY_DOCUMENT_VERSION => decode_wire(
+        23 | 24 => super::legacy_layout::decode::<super::legacy_motion::Clip>(text),
+        47 | 48 => decode_wire(
             serde_json::from_str::<ProjectWire>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),
@@ -47,7 +39,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
             "Unsupported project document version",
         )),
     }?;
-    if version <= super::LAST_LEGACY_DOCUMENT_VERSION
+    if version != super::CURRENT_DOCUMENT_VERSION
         && (decoded.model.editor_state.breath_preset.is_some()
             || decoded.model.editor_state.blink_timing.is_some())
     {
@@ -67,48 +59,14 @@ pub(super) fn decode_wire<
     wire: ProjectWire<DocumentWire<M, G, B>>,
 ) -> Result<DecodedState, Status> {
     let version = wire.format_version;
-    let legacy_rig = match &wire.document.rig {
-        Present::Present(_) if version >= 35 => {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Document v35 does not accept the legacy rig field",
-            ));
-        }
-        Present::Present(rig) => rig.as_ref(),
-        Present::Absent => None,
-    };
-    if version < 38
-        && (wire
-            .document
-            .skeletal
-            .slots
-            .iter()
-            .any(|s| !s.members.is_empty())
-            || legacy_rig
-                .is_some_and(|rig| rig.skeleton.slots.iter().any(|s| !s.members.is_empty())))
-    {
+    let grouped = version <= 24;
+    if grouped && wire.document.skeletal != Default::default() {
         return Err(Status::error(
             "INVALID_PROJECT",
-            "Slot members require document v38",
-        ));
-    }
-    if version < 25 && legacy_rig.is_some() {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Skeletal data requires document v25",
-        ));
-    }
-    if version < 35 && wire.document.skeletal != Default::default() {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Native skeletal records require document v35",
+            "Unexpected skeletal records",
         ));
     }
     let (doc, display_info) = super::decode::admit_wire(wire)?;
-    let mut rig = match doc.rig {
-        Present::Present(value) => value,
-        Present::Absent => None,
-    };
     let mut input = OwnedDocument {
         id: doc.id,
         skeletal: zipzi_core::skeleton::SkeletalRecords {
@@ -157,10 +115,10 @@ pub(super) fn decode_wire<
     };
     for m in doc.meshes {
         let m = m.into();
-        if version < 33 && m.skinning.is_some() {
+        if grouped && m.skinning.is_some() {
             return Err(Status::error(
                 "INVALID_PROJECT",
-                "Mesh skinning requires document v33",
+                "Unexpected mesh skinning in grouped document",
             ));
         }
         input
@@ -186,22 +144,18 @@ pub(super) fn decode_wire<
             }
         }
     }
-    if version < 48 {
-        let slots = rig
-            .as_ref()
-            .map_or(&input.skeletal.slots, |rig| &rig.skeleton.slots);
-        let has_dark_slot = slots.iter().any(|slot| slot.dark_color.is_some());
+    if version == 47 {
+        let has_dark_slot = input
+            .skeletal
+            .slots
+            .iter()
+            .any(|slot| slot.dark_color.is_some());
         let has_dark_track = input
             .motions
             .iter()
             .chain(input.expressions.iter().filter_map(|e| e.source_scene()))
             .filter_map(|motion| motion.skeletal.as_ref())
             .flat_map(|s| &s.channels.scalars)
-            .chain(
-                rig.iter()
-                    .flat_map(|r| r.clips.values())
-                    .flat_map(|c| &c.scalars),
-            )
             .any(|track| {
                 matches!(
                     track.channel,
@@ -217,193 +171,34 @@ pub(super) fn decode_wire<
             ));
         }
     }
-    if version < 47
-        && input
-            .editor_state
-            .objects
-            .values()
-            .any(|state| state.display_color.is_some())
-    {
-        return Err(Status::error(
-            "INVALID_EDITOR_STATE",
-            "Object display colors require document v47",
-        ));
-    }
-    if version < 43 {
-        let slots = rig
-            .as_ref()
-            .map_or(&input.skeletal.slots, |rig| &rig.skeleton.slots);
-        if slots
-            .iter()
-            .any(|slot| input.editor_state.objects.contains_key(&slot.id))
-        {
-            return Err(Status::error(
-                "INVALID_EDITOR_STATE",
-                "Slot editor state requires document v43",
-            ));
-        }
-    }
-    if version < 44 {
-        let bone_ids: std::collections::HashSet<_> = input
-            .skeletal
-            .bones
-            .iter()
-            .map(|r| r.bone.id.as_str())
-            .chain(
-                rig.iter()
-                    .flat_map(|r| r.skeleton.bones.iter().map(|b| b.id.as_str())),
-            )
-            .collect();
-        if !input.hierarchy_order.skeleton.is_empty()
+    if grouped
+        && (!input.hierarchy_order.skeleton.is_empty()
+            || !input.hierarchy_order.mesh_bone_owners.is_empty()
             || input
-                .hierarchy_order
-                .organization
+                .editor_state
+                .objects
+                .values()
+                .any(|s| s.display_color.is_some())
+            || input
+                .motions
                 .iter()
-                .chain(&input.hierarchy_order.deformation)
-                .any(|id| bone_ids.contains(id.as_str()))
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Skeletal sibling ranks require document v44",
-            ));
-        }
-    }
-    if version < 37 {
-        let slots = match &mut rig {
-            Some(rig) => &mut rig.skeleton.slots,
-            None => &mut input.skeletal.slots,
-        };
-        for (rank, slot) in slots.iter_mut().enumerate() {
-            slot.draw_order = rank as i32;
-        }
-        let slot_count = slots.len();
-        let legacy = rig
-            .iter()
-            .flat_map(|rig| rig.clips.values())
-            .flat_map(|clip| &clip.draw_order);
-        let keys = input
-            .motions
-            .iter()
-            .filter_map(|clip| clip.skeletal.as_ref())
-            .flat_map(|s| s.channels.draw_order.keys.iter());
-        if keys
-            .chain(legacy)
-            .any(|k| !k.values.is_empty() && k.values.len() != slot_count)
-        {
-            return Err(Status::error(
-                "INVALID_DRAW_ORDER",
-                "Incomplete legacy slot permutation",
-            ));
-        }
-    }
-    if version < 28
-        && input.motions.iter().any(|motion| {
-            motion.skeletal.is_some() || motion.events.iter().any(|event| event.skeletal.is_some())
-        })
+                .chain(input.expressions.iter().filter_map(|e| e.source_scene()))
+                .any(|m| m.skeletal.is_some() || m.events.iter().any(|e| e.skeletal.is_some())))
     {
         return Err(Status::error(
             "INVALID_PROJECT",
-            "Motion-owned skeletal channels require document v28",
+            "Unexpected skeletal or display data in grouped document",
         ));
     }
-    if version >= 28 && rig.as_ref().is_some_and(|rig| !rig.clips.is_empty()) {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Skeletal channels must belong to a motion in document v28",
-        ));
-    }
-    let motions = input
+    for motion in input
         .motions
         .iter()
-        .filter_map(|clip| clip.skeletal.as_ref());
-    if version < 42 {
-        let has_mesh_orders = |motion: &zipzi_core::skeleton::SkeletalMotion| {
-            motion
-                .channels
-                .draw_order
-                .keys
-                .iter()
-                .any(|k| !k.mesh_values.is_empty())
-        };
-        if !input.hierarchy_order.mesh_bone_owners.is_empty()
-            || motions.clone().any(has_mesh_orders)
-            || rig
-                .iter()
-                .flat_map(|rig| rig.clips.values())
-                .flat_map(|clip| &clip.draw_order)
-                .any(|key| !key.mesh_values.is_empty())
-            || input
-                .expressions
-                .iter()
-                .filter_map(|e| e.source_scene())
-                .any(|scene| scene.skeletal.as_ref().is_some_and(has_mesh_orders))
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                "Mesh draw-order targets and bone-tree owners require document v42",
-            ));
-        }
-    }
-    if version < 41 && contains_spine_bezier(&input, rig.as_ref()) {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Spine Bezier controls require document v41",
-        ));
-    }
-    if version < 38
-        && motions
-            .clone()
-            .any(|m| !m.channels.source_deforms.is_empty())
+        .filter_map(|clip| clip.skeletal.as_ref())
     {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Geometry source deforms require document v38",
-        ));
-    }
-    if version < 33 {
-        let keys = motions
-            .clone()
-            .flat_map(|motion| motion.channels.deforms.values())
-            .flat_map(|track| track.keys.iter());
-        let legacy_keys = rig
-            .iter()
-            .flat_map(|rig| rig.clips.values())
-            .flat_map(|clip| clip.deforms.values())
-            .flatten();
-        for key in keys.chain(legacy_keys) {
-            if key.influence_offsets.is_some() {
-                return Err(Status::error(
-                    "INVALID_PROJECT",
-                    "Influence-addressed Mesh deform keys require document v33",
-                ));
-            }
-            if version < 32 && key.vertex_offsets.is_some() {
-                return Err(Status::error(
-                    "INVALID_PROJECT",
-                    "Vertex-addressed Mesh deform keys require document v32",
-                ));
-            }
-        }
-    }
-    for motion in motions {
-        if version < 32 && rig.is_none() {
-            return Err(Status::error(
-                "MISSING_RIG",
-                "Skeletal motion requires a skeleton",
-            ));
-        }
-        let missing_id = match version {
-            29 => motion
-                .channels
-                .scalar_and_attachment_ids()
-                .any(str::is_empty),
-            30.. => motion.channels.timeline_ids().any(str::is_empty),
-            _ => false,
-        };
-        if missing_id {
+        if motion.channels.timeline_ids().any(str::is_empty) {
             return Err(Status::error(
                 "INVALID_PROJECT",
-                format!("Skeletal timeline IDs are required in document v{version}"),
+                "Skeletal timeline IDs are required",
             ));
         }
     }
@@ -412,16 +207,11 @@ pub(super) fn decode_wire<
             .transforms
             .push(super::decode::transform_from_wire(t, version)?);
     }
-    let bones: std::collections::HashSet<_> = rig
+    let bones: std::collections::HashSet<_> = input
+        .skeletal
+        .bones
         .iter()
-        .flat_map(|rig| rig.skeleton.bones.iter().map(|b| b.id.as_str()))
-        .chain(
-            input
-                .skeletal
-                .bones
-                .iter()
-                .map(|record| record.bone.id.as_str()),
-        )
+        .map(|record| record.bone.id.as_str())
         .collect();
     for parent in input
         .meshes
@@ -479,19 +269,11 @@ pub(super) fn decode_wire<
 
     for sb in doc.scene_bindings {
         let axes = sb.axes.into_iter().map(BindingAxis::from).collect();
-        let bone = rig
-            .as_ref()
-            .is_some_and(|rig| rig.skeleton.bone(&sb.target_id).is_some())
-            || input
-                .skeletal
-                .bones
-                .iter()
-                .any(|record| record.bone.id == sb.target_id);
-        if (bone && version < 31)
-            || sb
-                .keyforms
-                .iter()
-                .any(|form| form.bone_local.is_some() != bone)
+        let bone = bones.contains(sb.target_id.as_str());
+        if sb
+            .keyforms
+            .iter()
+            .any(|form| form.bone_local.is_some() != bone)
         {
             return Err(Status::error(
                 "INVALID_PROJECT",
@@ -758,58 +540,12 @@ pub(super) fn decode_wire<
         });
     }
 
-    let migration = rig
-        .map(|rig| legacy_skeleton::migrate(rig, &mut input))
-        .transpose()?;
     Ok(DecodedState {
         version,
         functions: None,
         model: input,
         images: doc.assets,
-        migration,
     })
-}
-
-fn contains_spine_bezier(input: &OwnedDocument, rig: Option<&LegacyRig>) -> bool {
-    let legacy = rig.iter().flat_map(|rig| rig.clips.values());
-    let mut legacy_curves = legacy
-        .clone()
-        .flat_map(|clip| clip.scalars.iter().map(|t| &t.curve))
-        .chain(legacy.flat_map(|clip| {
-            clip.deforms
-                .values()
-                .flatten()
-                .filter_map(|key| key.interpolation.as_ref())
-        }));
-    let has_controls = |curve: &zipzi_core::skeleton::ScalarCurve| {
-        curve.segments.iter().any(|s| s.spine_bezier.is_some())
-    };
-    let has_motion_controls = |motion: &zipzi_core::skeleton::SkeletalMotion| {
-        let channels = &motion.channels;
-        channels
-            .scalars
-            .iter()
-            .map(|t| &t.curve)
-            .chain(
-                channels
-                    .deforms
-                    .values()
-                    .chain(channels.source_deforms.values())
-                    .flat_map(|t| t.keys.iter().filter_map(|k| k.interpolation.as_ref())),
-            )
-            .any(has_controls)
-    };
-    input
-        .motions
-        .iter()
-        .filter_map(|clip| clip.skeletal.as_ref())
-        .any(has_motion_controls)
-        || legacy_curves.any(has_controls)
-        || input
-            .expressions
-            .iter()
-            .filter_map(|expression| expression.source_scene())
-            .any(|scene| scene.skeletal.as_ref().is_some_and(has_motion_controls))
 }
 
 pub(super) fn asset_records(images: &[zipzi_core::ImageAsset]) -> Result<Vec<AssetRecord>, Status> {

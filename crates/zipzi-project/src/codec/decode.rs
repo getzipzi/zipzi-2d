@@ -132,17 +132,6 @@ pub(super) fn document_version(text: &str) -> Result<u64, Status> {
 pub(super) fn admit_wire<M, G, B>(
     mut root: ProjectWire<DocumentWire<M, G, B>>,
 ) -> Result<(DocumentWire<M, G, B>, zipzi_core::document::DisplayInfo), Status> {
-    if root
-        .document
-        .extra
-        .remove("attachments")
-        .is_some_and(|records| !records.as_array().is_some_and(Vec::is_empty))
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            UNSUPPORTED_SKELETAL_ATTACHMENTS,
-        ));
-    }
     if !root.extra.is_empty() || !root.document.extra.is_empty() {
         return Err(Status::error(
             "UNSUPPORTED_VERSION",

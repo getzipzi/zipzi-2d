@@ -516,18 +516,18 @@ fn test_project_v4_blendshape_glue_roundtrip() {
         0.5
     );
 
-    let mut v38 = legacy.clone();
-    crate::support::legacy_layout::group_v38_fields(&mut v38);
-    v38["format_version"] = 38.into();
-    v38["document"]["meshes"][0]["ignored_extension"] = true.into();
-    let migrated = resaved_native(&replace_project_json(&encoded, &v38));
+    let mut v24 = legacy.clone();
+    crate::support::legacy_layout::group_v24_fields(&mut v24);
+    v24["format_version"] = 24.into();
+    v24["document"]["meshes"][0]["ignored_extension"] = true.into();
+    let migrated = resaved_native(&replace_project_json(&encoded, &v24));
     assert_eq!(project_json(&migrated), wire);
     assert_eq!(
         load_native(&migrated).unwrap().blend_binding(&id(25)),
         doc.blend_binding(&id(25))
     );
 
-    let mut mismatched = v38.clone();
+    let mut mismatched = v24.clone();
     mismatched["document"]["blend_bindings"][0]["keyforms"]["type"] = "mesh".into();
     assert!(load_native(&replace_project_json(&encoded, &mismatched)).is_err());
 
@@ -537,7 +537,7 @@ fn test_project_v4_blendshape_glue_roundtrip() {
         ("/document/blend_bindings/0", "keyforms"),
     ] {
         let mut mixed = legacy.clone();
-        mixed.pointer_mut(parent).unwrap()[field] = v38.pointer(parent).unwrap()[field].clone();
+        mixed.pointer_mut(parent).unwrap()[field] = v24.pointer(parent).unwrap()[field].clone();
         assert!(
             load_native(&replace_project_json(&encoded, &mixed)).is_err(),
             "{field}"

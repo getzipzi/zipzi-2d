@@ -4,7 +4,7 @@ Loads and saves native projects, captures immutable image resources and publishe
 
 ## Native project container
 
-The editable project is a single `.zipzi` ZIP file. On this branch, Save and Save As write document v53. Supported historical documents open without changing the original, with the v25–37 exception for legacy skeletal attachments. [Native format, compatibility and atomic publication](FORMAT.md)
+The editable project is a single `.zipzi` ZIP file. On this branch, Save and Save As write document v53. Released alpha documents (v22, v23, v24, v47 and v48) open without changing the original. [Native format, compatibility and atomic publication](FORMAT.md)
 
 ## Import artwork
 

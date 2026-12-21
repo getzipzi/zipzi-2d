@@ -280,7 +280,7 @@ fn matches_content_hash(clip: &MotionClip) -> bool {
 }
 
 /// Native event fields used for motion3 provenance and workspace estimation.
-/// Keep the pre-v28 serialization of these fields when reading migrated events.
+/// Keep the event fingerprint stable across all supported releases.
 struct Motion3SourceEvents<'a>(&'a MotionClip);
 
 impl serde::Serialize for Motion3SourceEvents<'_> {

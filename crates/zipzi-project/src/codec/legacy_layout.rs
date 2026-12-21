@@ -1,4 +1,4 @@
-//! Read the grouped document layout used through v38. Borrow unchanged JSON
+//! Read the grouped document layout used in v22–24. Borrow unchanged JSON
 //! fields so geometry and motions still decode directly into their typed records.
 use std::collections::BTreeMap;
 

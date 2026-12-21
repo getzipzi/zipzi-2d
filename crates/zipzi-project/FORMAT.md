@@ -21,9 +21,10 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, and 53.
-The v25–37 exception for legacy skeletal attachments still applies. Opening
-a historical file leaves it unchanged and allows immediate editing. Save
+`zipzi-project` and document versions 22, 23, 24, 47, 48 and 53.
+Alpha releases from 0.1.0-alpha.9 through 0.5.0-alpha.1 wrote v22.
+The 0.6, 0.7, 0.8 and 0.9 alphas wrote v23, v24, v47 and v48 respectively.
+Opening a historical file leaves it unchanged and allows immediate editing. Save
 and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
@@ -93,15 +94,15 @@ and imported motion3 provenance. Frame stepping defaults to Off.
 MotionSync references and captured settings files survive native save and runtime package publication. New Spine imports store the two Bézier controls for each curved
 channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
-The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
-The v39–v48 reader handles the flattened layouts, including typed BlendShape
+The v22–v24 reader handles grouped Mesh `properties` and `animation_assets`.
+The v47–v48 reader handles the flattened layouts, including typed BlendShape
 `keyforms`. The v53 writer stores these samples in the corresponding functions.
 
-Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
+The flat layout persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.
 Bone Tree order is stored in `hierarchy_order.skeleton` and leaves Slot draw priorities intact.
 
-Document v43 supports Slot visibility and locks in `editor_state.objects`.
+The flat layout supports Slot visibility and locks in `editor_state.objects`.
 It stores all motion tracks in one `tracks` array. Each record has a
 `kind` and a stable `id`. Target-keyed records carry the target ID directly.
 Curves retain their relative execution order. `track_order` retains the explicit
@@ -113,30 +114,21 @@ IDs, interpolation, event order and opaque-source fingerprints when resaved.
 A Mesh can use a Bone as its geometry parent.
 A Slot stores switchable Mesh references and control shapes in its `members` array.
 Skin entries resolve a Slot and placeholder to the geometry's `target_id`.
-Projects with legacy skeletal attachment records (v25–v37) are rejected on open.
 Imported packed deforms and native Mesh edits retain
 their individual tracks when they target the same Mesh.
 
 Slots store their numeric setup draw order. Stepped keys store priorities by Slot ID in
-`values` and by independent Mesh ID in `mesh_values` (v42). Each key replaces both
+`values` and by independent Mesh ID in `mesh_values`. Each key replaces both
 override maps. A Mesh with no override uses its ordinary evaluated priority.
 For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its Bone
-in the tree while its geometry stays in model space. Opening v36 or earlier converts setup indices and keyed
-permutations to the same priorities. Mesh and Transform records
+in the tree while its geometry stays in model space. Mesh and Transform records
 use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
 or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
-Opening v22–v35 reads the historical Mesh `deformer_id` and Transform `parent_id`.
+Opening v22–v24 reads the historical Mesh `deformer_id` and Transform `parent_id`.
 Meshes and control shapes own their skinning bindings. Native Mesh keys address each bone influence
-by its stable ID. v32 introduced Mesh-local deform keys addressed by vertex ID.
-v31 introduced ordinary parameter grids for bone-local poses.
-v30 stores stable IDs for every skeletal timeline and key,
-including draw order, sequences, deforms, and physics resets. Older documents
-receive missing IDs on open. v28 introduced skeletal tracks and event payloads
-in the owning motion. Versions 25 through 27 migrate skeletal clips from the
-rig in the Project decoder before Core validates the current document records.
-Events with a unique time/name match keep the ordinary key ID and acquire the
-skeletal payload. Ambiguous occurrences retain their original delivery paths
-and order. Load diagnostics identify the affected motion.
+by its stable ID. Mesh-local deform keys address vertices by ID.
+Skeletal timelines and keys have stable IDs. Motions own skeletal tracks
+and event payloads.
 Mesh and Warp parents retain the Transform or Bone identity encoded on disk.
 Per-mesh texture addressing was introduced in v24.
 Meshes without an override retain the legacy sampler behavior. The compatibility gate is

@@ -45,29 +45,11 @@ const SKELETAL_SCALAR_SLOT_ALLOWANCE: usize = 96;
 const FREEZE_FIXED_ALLOWANCE: usize = 16 << 10;
 
 pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -> usize {
-    let migration_bytes = document.migration.as_ref().map_or(0, |migration| {
-        let header_bytes = migration.retired_rig_id.capacity().saturating_add(
-            migration
-                .diagnostics
-                .capacity()
-                .saturating_mul(size_of::<crate::ResourceDiagnostic>()),
-        );
-        migration
-            .diagnostics
-            .iter()
-            .fold(header_bytes, |bytes, diagnostic| {
-                bytes
-                    .saturating_add(diagnostic.asset_id.capacity())
-                    .saturating_add(diagnostic.code.capacity())
-                    .saturating_add(diagnostic.message.capacity())
-            })
-    });
     document
         .model
         .estimated_bytes()
         .saturating_mul(3)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
-        .saturating_add(migration_bytes)
 }
 
 #[cfg(test)]
@@ -389,10 +371,8 @@ pub(super) fn document_decode_workspace(
     }
     // Only discount motion data reached through the typed path for its version.
     let typed_motions = match version {
-        Some(23..=38) => !flat_motions && !function_graph,
-        Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => {
-            !grouped_assets && !function_graph
-        }
+        Some(23 | 24) => !flat_motions && !function_graph,
+        Some(47 | 48) => !grouped_assets && !function_graph,
         Some(crate::codec::CURRENT_DOCUMENT_VERSION) => {
             !grouped_assets && !flat_motions && function_graph
         }
@@ -401,10 +381,7 @@ pub(super) fn document_decode_workspace(
     Ok(if typed_motions && workspace != usize::MAX {
         let skeletal_savings = if matches!(
             version,
-            Some(
-                43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION
-                    | crate::codec::CURRENT_DOCUMENT_VERSION
-            )
+            Some(47 | 48 | crate::codec::CURRENT_DOCUMENT_VERSION)
         ) {
             skeletal_savings
         } else {

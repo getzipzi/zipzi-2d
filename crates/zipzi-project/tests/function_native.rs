@@ -154,14 +154,9 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
     let input = dir.path().join("historical.zipzi");
     let copy = dir.path().join("upgraded.zipzi");
     let io = ProjectIo::new(dir.path(), ResourceStore::default());
-    for version in (22..=39).chain(41..=48) {
-        let seed: &[u8] = if version <= 35 { oldest } else { BLINK };
+    for version in [22, 23, 24, 47, 48] {
+        let seed: &[u8] = if version <= 24 { oldest } else { BLINK };
         let mut wire = project_json(seed);
-        match version {
-            36..=38 => legacy_layout::group_v38_fields(&mut wire),
-            39 | 41 | 42 => legacy_layout::split_motion_tracks(&mut wire),
-            _ => {}
-        }
         wire["format_version"] = version.into();
         let original = replace_project_json(seed, &wire);
         std::fs::write(&input, &original).unwrap();

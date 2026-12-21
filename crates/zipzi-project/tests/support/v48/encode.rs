@@ -314,9 +314,8 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
 
     let project = ProjectWire {
         format: "zipzi-project".into(),
-        format_version: super::LAST_LEGACY_DOCUMENT_VERSION,
+        format_version: 48,
         document: DocumentWire {
-            rig: Present::Absent,
             skeletal: {
                 let mut rest = document.skeletal();
                 let mut meshes: Vec<_> = document

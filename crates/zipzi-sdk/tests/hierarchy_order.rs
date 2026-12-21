@@ -187,11 +187,11 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
         display: None,
         skin_required: false,
     });
-    // v43 could rank some scene objects but could not include bones in those ranks.
+    // Only the first mesh has an explicit rank in this alpha project.
     owned.hierarchy_order.organization = vec![a.clone()];
     let bytes = archive::native_bytes(&DocumentState::from_owned(owned)?);
     let mut legacy = legacy_wire::v48(&bytes);
-    legacy["format_version"] = 43.into();
+    legacy["format_version"] = 47.into();
     let state = archive::load_native(&archive::replace_project_json(&bytes, &legacy))?;
     let rows = |state: &DocumentState| {
         state
@@ -221,9 +221,13 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
     assert_eq!(rows(session.snapshot().document()), swapped);
     let bytes = archive::native_bytes(session.snapshot().document());
     assert_eq!(rows(&archive::load_native(&bytes)?), swapped);
-    let mut invalid = legacy_wire::v48(&bytes);
-    invalid["format_version"] = 43.into();
-    assert!(archive::load_native(&archive::replace_project_json(&bytes, &invalid)).is_err());
+    let flat = legacy_wire::v48(&bytes);
+    assert_eq!(
+        rows(&archive::load_native(&archive::replace_project_json(
+            &bytes, &flat
+        ))?),
+        swapped
+    );
     session.undo(session.version())?;
     assert_eq!(rows(session.snapshot().document()), initial);
     let mut draft = session.begin_draft();
