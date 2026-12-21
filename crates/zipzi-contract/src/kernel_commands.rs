@@ -578,6 +578,12 @@ pub enum Command {
     PutMesh {
         value: Mesh,
     },
+    /// Partially update a mesh's scalar and metadata fields (such as enabled, draw_order,
+    /// part_id, appearance or masks) without querying or rewriting its geometry or skinning.
+    PatchMesh {
+        id: String,
+        patch: MeshPatch,
+    },
     /// Edit the mesh image sequence and remap authored Hold keys atomically.
     /// Requires mesh_sequences_v1. Applies to independent meshes and slot members.
     EditMeshSequence {

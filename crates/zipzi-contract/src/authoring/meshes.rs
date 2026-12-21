@@ -45,6 +45,45 @@ crate::api_record! {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[derive(zipzi_api_derive::BinaryWire, zipzi_api_derive::ApiShape)]
+/// Partial replacement of a mesh's scalar and metadata properties without querying
+/// or rewriting its vertex geometry, skinning weights or image sequence.
+/// Omitted or None fields preserve their current values; supplied values are validated
+/// as replacements.
+pub struct MeshPatch {
+    /// Human-readable display name; use the stable ID for identity because names can change.
+    /// None preserves the current value.
+    pub name: Option<String>,
+    /// Organizational Part owner ID; an empty string moves the mesh to the root/unassigned
+    /// container. None preserves the current value.
+    pub part_id: Option<String>,
+    /// Drawing-order coordinate. None preserves the current value; use CommandPutMesh if
+    /// clearing draw_order back to None is required.
+    pub draw_order: Option<f32>,
+    /// Whether this mesh participates in evaluation. None preserves the current value.
+    pub enabled: Option<bool>,
+    /// Whether both triangle faces contribute to drawing. None preserves the current value.
+    pub double_sided: Option<bool>,
+    /// Whether to invert the combined clipping mask for this drawable. None preserves
+    /// the current value.
+    pub inverted_mask: Option<bool>,
+    /// Replaces the compositing mode, clearing any imported extended blend code.
+    /// None preserves both the mode and the imported code.
+    pub blend_mode: Option<BlendMode>,
+    /// Opacity and multiply/screen color factors. None preserves the current value.
+    pub appearance: Option<Appearance>,
+    /// Material UV addressing: true repeats, false clamps to the edge. None preserves
+    /// the current value.
+    pub texture_repeat: Option<bool>,
+    /// Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value.
+    pub masks: Option<Vec<String>>,
+    /// Image-asset ID used by this mesh; an empty string leaves the texture unassigned.
+    /// None preserves the current value.
+    pub texture_asset_id: Option<String>,
+}
+
 /// Replace a mesh's ordered frames in one edit. Previous indices always refer
 /// to the original table, even when the same image occurs more than once.
 #[derive(Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape)]

@@ -507,15 +507,38 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Snapshot: ...
     # END GENERATED Session.query overloads
+    def _call_read[T](
+        self,
+        source: v.QuerySource | None,
+        build: Callable[[v.QuerySource], v.Operation],
+        project: Callable[[Any], T],
+    ) -> T:
+        if source is not None:
+            return self.runtime._call(build(source), project)
+
+        def steps() -> Generator[Callable[[], Any], Any, T]:
+            for attempt in range(2):
+                resolved = yield lambda: self.source
+                try:
+                    return (yield lambda: self.runtime._call(build(resolved), project))
+                except SdkFailure as error:
+                    if attempt == 0 and error.code == "STALE_SOURCE":
+                        continue
+                    raise
+            raise AssertionError("unreachable")
+
+        return _run_steps(steps())
+
     def query(self, query: v.Query, *, source: v.QuerySource | None = None) -> Snapshot:
         """Read a typed response without changing content or history.
 
         Object and collection queries support snapshot.records(values.Mesh) for typed
         payloads. Summary returns counts; capabilities returns permission reasons.
         Metadata returns document roots for read/modify/write using from_wire.
-        Pass the original source for dependent reads and subsequent pages."""
-        return self.runtime._call(
-            v.OperationQuery(source=source or self.source, input=query), Snapshot.read
+        Pass the original source for dependent reads and subsequent pages. When source
+        is omitted, a transient STALE_SOURCE from a concurrent publication retries once."""
+        return self._call_read(
+            source, lambda src: v.OperationQuery(source=src, input=query), Snapshot.read
         )
 
     def undo(self, *, expected: v.Version | None = None) -> WireMap:
@@ -609,8 +632,9 @@ class Session:
 
         Wait, then read job.blob() in chunks. The result includes the captured source.
         Sampling does not publish or change history. See docs/recipes.py."""
-        return self.runtime._call(
-            v.OperationSample(source=source or self.source, input=input),
+        return self._call_read(
+            source,
+            lambda src: v.OperationSample(source=src, input=input),
             lambda id: Job(self.runtime, id, _freeze),
         )
 
@@ -627,8 +651,9 @@ class Session:
         PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
         For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
         the decoded (header, png) pair for zipzi.inspection.pick_bones."""
-        return self.runtime._call(
-            v.OperationObserve(source=source or self.source, input=input, view=view),
+        return self._call_read(
+            source,
+            lambda src: v.OperationObserve(source=src, input=input, view=view),
             lambda id: Job(self.runtime, id, _freeze),
         )
 
@@ -641,9 +666,10 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Job[v.RenderPlan]:
         """Inspect a frozen render with render_plan_v1, including blocking and advisory issues."""
-        return self.runtime._call(
-            v.OperationPlanRender(
-                source=source or self.source, scene=scene, render=render, output=output
+        return self._call_read(
+            source,
+            lambda src: v.OperationPlanRender(
+                source=src, scene=scene, render=render, output=output
             ),
             lambda id: Job(self.runtime, id, lambda result: v.RenderPlan.from_wire(result["plan"])),
         )
@@ -672,9 +698,10 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Job[WireMap]:
         """Use render_preview_v1 to render one frame as a PNG Job blob at fitted or original scale."""
-        return self.runtime._call(
-            v.OperationPreviewRender(
-                source=source or self.source, scene=scene, render=render,
+        return self._call_read(
+            source,
+            lambda src: v.OperationPreviewRender(
+                source=src, scene=scene, render=render,
                 output=output, frame=frame, view=view,
             ),
             lambda id: Job(self.runtime, id, _freeze),

@@ -909,10 +909,10 @@ class Lifecycle(AnimationCases, ObservationCases):
                 job.wait()
             row = session.query(v.QueryMeshSummaries(offset=0, limit=1)).value['records'][0]['value']
             mesh, asset = row['id'], row['texture_asset_id']['object_id']
-            bones = tuple(str(uuid4()) for _ in range(8))
+            bones = tuple(str(uuid4()) for _ in range(32))
             rgba = bytes([255, 20, 30, 255]) * 16
             with session.draft('Rig and outpaint dense layer') as draft:
-                draft.apply(v.CommandRectangleGrid(mesh=mesh, columns=39, rows=39))
+                draft.apply(v.CommandRectangleGrid(mesh=mesh, columns=52, rows=52))
                 for i, bone in enumerate(bones):
                     draft.apply(v.CommandCreateBone(
                         part_id=v.PartId(value=row['part_id']),
@@ -3754,6 +3754,106 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(failure.exception.code, 'UNSAVED_CHANGES')
             reattached.close(discard_modified=True)
             self.assertFalse(runtime.sessions.list())
+
+    def test_patch_mesh_and_rectangle_grid_geometry_y_down_uvs(self):
+        from zipzi.docs import recipes
+
+        geo = recipes.rectangle_grid_geometry((-10.0, -20.0, 30.0, 40.0), columns=2, rows=3)
+        self.assertEqual(len(geo.vertex_ids), 12)
+        self.assertEqual(len(geo.triangles), 12)
+        # Bottom-left has v=1 and top-right has v=0.
+        self.assertEqual((geo.positions[0], geo.uvs[0]), (v.Vec2(x=-10.0, y=-20.0), v.Vec2(x=0.0, y=1.0)))
+        self.assertEqual((geo.positions[-1], geo.uvs[-1]), (v.Vec2(x=30.0, y=40.0), v.Vec2(x=1.0, y=0.0)))
+        with self.assertRaises(ValueError):
+            recipes.rectangle_grid_geometry((0.0, 0.0, 0.0, 1.0))
+        for columns in (0, True, 1.5, 32768):
+            with self.assertRaises(ValueError):
+                recipes.rectangle_grid_geometry((0.0, 0.0, 1.0, 1.0), columns=columns)
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            part_id, asset_id, mesh_id = str(uuid4()), str(uuid4()), str(uuid4())
+            with session.draft('Create and patch mesh') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part_id, runtime_id=part_id, name='Plants',
+                        parent_id='', enabled=True, draw_order=0.0,
+                    )),
+                    v.CommandCreateAsset(id=asset_id, name='leaf'),
+                    v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                        id=mesh_id, name='Leaf', texture_asset_id=asset_id, geometry=geo,
+                    )),
+                )
+            original, = session.query(
+                v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+            ).records(v.Mesh)
+            with session.draft('Patch mesh metadata') as draft:
+                draft.apply(v.CommandPutMesh(value=replace(original, raw_blend_mode=16)))
+                draft.apply(v.CommandPatchMesh(
+                    id=mesh_id,
+                    patch=v.MeshPatch(
+                        name='LeafPatched',
+                        part_id=part_id,
+                        draw_order=12.5,
+                        enabled=False,
+                        double_sided=True,
+                    ),
+                ))
+            mesh, = session.query(
+                v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+            ).records(v.Mesh)
+            self.assertEqual(mesh.name, 'LeafPatched')
+            self.assertEqual(mesh.part_id, part_id)
+            self.assertEqual(mesh.draw_order, 12.5)
+            self.assertFalse(mesh.enabled)
+            self.assertTrue(mesh.double_sided)
+            self.assertEqual(mesh.vertex_ids, geo.vertex_ids)
+            self.assertEqual(mesh.raw_blend_mode, 16)
+            with session.draft('Change blend and subdivide a quad') as draft:
+                draft.apply(v.CommandPatchMesh(id=mesh_id, patch=v.MeshPatch(blend_mode=v.BlendMode.ADDITIVE)))
+                quad_id = str(uuid4())
+                draft.apply(v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                    id=quad_id, name='Quad', texture_asset_id=asset_id,
+                    geometry=recipes.rectangle_grid_geometry((0.0, 0.0, 1.0, 1.0)),
+                )))
+                draft.apply(v.CommandRectangleGrid(mesh=quad_id, columns=2, rows=2))
+            mesh, quad = session.query(v.QueryObjects(addresses=tuple(
+                v.ObjectAddress(kind=v.ObjectKind.MESH, id=key) for key in (mesh_id, quad_id)
+            ))).records(v.Mesh)
+            self.assertIsNone(mesh.raw_blend_mode)
+            self.assertEqual(mesh.blend_mode, v.BlendMode.ADDITIVE)
+            self.assertEqual(len(quad.vertex_ids), 9)
+
+    def test_unpinned_read_retries_transient_stale_source_once(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            stale = session.source
+            with session.draft('Advance revision') as draft:
+                draft.apply(create())
+            # Explicit stale source MUST still fail with STALE_SOURCE.
+            with self.assertRaises(zipzi.SdkFailure) as pinned:
+                session.query(v.QuerySummary(), source=stale)
+            self.assertEqual(pinned.exception.code, 'STALE_SOURCE')
+
+            # Unpinned read (source=None) retries once if a concurrent publication invalidates the first source.
+            original_call = runtime._call
+            calls = {'query': 0}
+
+            def racing_call(operation, *args, **kwargs):
+                if isinstance(operation, v.OperationQuery):
+                    calls['query'] += 1
+                    if calls['query'] == 1:
+                        session.undo()  # Invalidate the captured source before dispatch.
+                return original_call(operation, *args, **kwargs)
+
+            runtime._call = racing_call
+            try:
+                snap = session.query(v.QuerySummary())
+            finally:
+                runtime._call = original_call
+            self.assertEqual(calls['query'], 2)
+            self.assertEqual(snap.source, session.source)
+            self.assertEqual(snap.value['parameters'], 0)
 
     def test_async_mutation_save_open_and_captured_pixels(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory(prefix='zipzi-project-') as directory:

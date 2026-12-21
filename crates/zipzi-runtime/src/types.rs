@@ -73,6 +73,9 @@ impl std::fmt::Display for DraftOperationError {
 
 impl std::error::Error for DraftOperationError {}
 
+/// Default byte limit for a single synchronous query response (fits within MAX_FRAME).
+pub const DEFAULT_QUERY_RESULT_BYTES: usize = 8 << 20;
+
 /// Task slots and actual temporary/result storage, not document-size multipliers.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RuntimeLimits {
@@ -101,7 +104,8 @@ impl Default for RuntimeLimits {
             // 1 GiB of admitted workspace just to reopen their saved document.
             task_bytes: 2 * 1024 * 1024 * 1024,
             result_bytes: 64 * 1024 * 1024,
-            observation_texture_rgba_bytes: 64 << 20,
+            observation_texture_rgba_bytes:
+                zipzi_contract::observation::DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES,
         }
     }
 }

@@ -3712,6 +3712,33 @@
           "rust_name": "PutMesh"
         },
         {
+          "doc": "Partially update a mesh's scalar and metadata fields (such as enabled, draw_order,\npart_id, appearance or masks) without querying or rewriting its geometry or skinning.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "patch",
+              "rust_name": "patch",
+              "shape": {
+                "kind": "ref",
+                "name": "MeshPatch"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "patch_mesh",
+          "rust_name": "PatchMesh"
+        },
+        {
           "doc": "Edit the mesh image sequence and remap authored Hold keys atomically.\nRequires mesh_sequences_v1. Applies to independent meshes and slot members.",
           "fields": [
             {
@@ -13337,7 +13364,7 @@
       "tuple": false
     },
     "Mesh": {
-      "doc": "Authored drawable mesh with stable vertex identities, geometry and resource references.",
+      "doc": "Authored drawable mesh with stable vertex identities, geometry and resource references.\nNote that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,\nwhereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and\n`triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling\nor rewriting vertex geometry and skinning weights.",
       "fields": [
         {
           "doc": "Stable document object ID used by references; it is distinct from the exported runtime_id.",
@@ -14450,6 +14477,163 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::MeshMeshing",
+      "transparent": false,
+      "tuple": false
+    },
+    "MeshPatch": {
+      "doc": "Partial replacement of a mesh's scalar and metadata properties without querying\nor rewriting its vertex geometry, skinning weights or image sequence.\nOmitted or None fields preserve their current values; supplied values are validated\nas replacements.",
+      "fields": [
+        {
+          "default": null,
+          "doc": "Human-readable display name; use the stable ID for identity because names can change.\nNone preserves the current value.",
+          "name": "name",
+          "rust_name": "name",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Organizational Part owner ID; an empty string moves the mesh to the root/unassigned\ncontainer. None preserves the current value.",
+          "name": "part_id",
+          "rust_name": "part_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Drawing-order coordinate. None preserves the current value; use CommandPutMesh if\nclearing draw_order back to None is required.",
+          "name": "draw_order",
+          "rust_name": "draw_order",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Whether this mesh participates in evaluation. None preserves the current value.",
+          "name": "enabled",
+          "rust_name": "enabled",
+          "shape": {
+            "item": {
+              "kind": "bool"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Whether both triangle faces contribute to drawing. None preserves the current value.",
+          "name": "double_sided",
+          "rust_name": "double_sided",
+          "shape": {
+            "item": {
+              "kind": "bool"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Whether to invert the combined clipping mask for this drawable. None preserves\nthe current value.",
+          "name": "inverted_mask",
+          "rust_name": "inverted_mask",
+          "shape": {
+            "item": {
+              "kind": "bool"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Replaces the compositing mode, clearing any imported extended blend code.\nNone preserves both the mode and the imported code.",
+          "name": "blend_mode",
+          "rust_name": "blend_mode",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "BlendMode"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Opacity and multiply/screen color factors. None preserves the current value.",
+          "name": "appearance",
+          "rust_name": "appearance",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Appearance"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Material UV addressing: true repeats, false clamps to the edge. None preserves\nthe current value.",
+          "name": "texture_repeat",
+          "rust_name": "texture_repeat",
+          "shape": {
+            "item": {
+              "kind": "bool"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value.",
+          "name": "masks",
+          "rust_name": "masks",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "string"
+              },
+              "kind": "sequence"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Image-asset ID used by this mesh; an empty string leaves the texture unassigned.\nNone preserves the current value.",
+          "name": "texture_asset_id",
+          "rust_name": "texture_asset_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::authoring::MeshPatch",
       "transparent": false,
       "tuple": false
     },

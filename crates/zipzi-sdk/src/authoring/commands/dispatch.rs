@@ -83,6 +83,10 @@ impl Commands<'_> {
                     this.replace_mesh(value)?;
                     None
                 }
+                Command::PatchMesh { id, patch } => {
+                    this.patch_mesh(&id, patch)?;
+                    None
+                }
                 Command::SetMeshSkinning { mesh, binding } => {
                     this.set_mesh_skinning(&mesh, binding)?;
                     None

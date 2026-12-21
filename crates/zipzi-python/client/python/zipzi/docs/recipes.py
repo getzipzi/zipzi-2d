@@ -162,6 +162,60 @@ def open_or_attach(
     return _run_steps(steps())
 
 
+def rectangle_grid_geometry(
+    bounds: tuple[float, float, float, float],
+    *,
+    columns: int = 1,
+    rows: int = 1,
+) -> v.MeshGeometry:
+    """Build a subdivided quad grid in Zipzi's native Y-down UV convention.
+
+    bounds is (min_x, min_y, max_x, max_y) in authoring space. UVs follow Zipzi's
+    Y-down convention: u=0 at min_x to u=1 at max_x, and v=1 at min_y (bottom) to
+    v=0 at max_y (top).
+    """
+    x0, y0, x1, y1 = bounds
+    if any(type(n) is not int or n < 1 for n in (columns, rows)):
+        raise ValueError("columns and rows must be positive integers")
+    if (columns + 1) * (rows + 1) > 65_536:
+        raise ValueError("grid cannot exceed 65536 vertices")
+    if not all(math.isfinite(val) for val in bounds) or x1 <= x0 or y1 <= y0:
+        raise ValueError("bounds must be finite (min_x, min_y, max_x, max_y) with max > min")
+    vertex_ids: list[int] = []
+    positions: list[v.Vec2] = []
+    uvs: list[v.Vec2] = []
+    triangles: list[tuple[int, int, int]] = []
+    stride = columns + 1
+    for row in range(rows + 1):
+        vf = row / rows
+        y = y0 + vf * (y1 - y0)
+        for col in range(columns + 1):
+            uf = col / columns
+            x = x0 + uf * (x1 - x0)
+            vertex_ids.append(row * stride + col)
+            positions.append(v.Vec2(x=x, y=y))
+            uvs.append(v.Vec2(x=uf, y=1.0 - vf))
+    for row in range(rows):
+        for col in range(columns):
+            a = row * stride + col
+            b = a + 1
+            c = a + stride + 1
+            d = a + stride
+            triangles.append((a, b, c))
+            triangles.append((a, c, d))
+    if columns == rows == 1:
+        # CommandRectangleGrid expects corners in perimeter order, starting at bottom left.
+        positions[2], positions[3] = positions[3], positions[2]
+        uvs[2], uvs[3] = uvs[3], uvs[2]
+        triangles = [(0, 1, 2), (0, 2, 3)]
+    return v.MeshGeometry(
+        vertex_ids=tuple(vertex_ids),
+        positions=tuple(positions),
+        uvs=tuple(uvs),
+        triangles=tuple(triangles),
+    )
+
+
 def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
                       geometry: v.MeshGeometry) -> str:
     """Create a Mesh under a Part, Bone or Slot and return its published identity.

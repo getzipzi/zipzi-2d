@@ -35,7 +35,7 @@ impl Default for ProtocolLimits {
             reconnect_grace: Duration::from_secs(30),
             result_ttl: Duration::from_secs(300),
             results_per_client: 1024,
-            result_bytes_per_client: 8 << 20,
+            result_bytes_per_client: 16 << 20,
             result_bytes_total: 64 << 20,
         }
     }

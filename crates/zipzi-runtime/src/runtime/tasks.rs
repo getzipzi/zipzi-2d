@@ -602,13 +602,18 @@ impl Runtime {
                     textures,
                     ..
                 } => {
+                    let hint = if effective_max_rgba_bytes >= textures.len() as u64 * 4 {
+                        "Use FitBudget to downsample."
+                    } else {
+                        "Allow at least four RGBA bytes per texture."
+                    };
                     let largest = textures.iter().max_by_key(|t| {
                         u64::from(t.source_size.width) * u64::from(t.source_size.height)
                     });
                     return Err(error(
                         "RESOURCE_LIMIT",
                         &format!(
-                            "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. Query ObservationTextures for per-asset sizes.",
+                            "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. {hint} Query ObservationTextures for per-asset sizes.",
                             largest.map_or("(none)", |t| t.asset_id.as_str())
                         ),
                     ));

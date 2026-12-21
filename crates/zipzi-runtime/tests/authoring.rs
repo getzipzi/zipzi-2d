@@ -36,7 +36,10 @@ fn quad() -> MeshGeometry {
     MeshGeometry {
         vertex_ids: vec![0, 1, 2, 3],
         positions: points.clone(),
-        uvs: points,
+        uvs: points
+            .into_iter()
+            .map(|p| Vec2::new(p.x, 1. - p.y))
+            .collect(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
         meshing: None,
     }
@@ -298,7 +301,7 @@ fn selected_mesh_queries_keep_constraints_and_frozen_candidate_sources() {
     let draft = rt.begin_draft(client, version).unwrap();
     let mut geometry = quad();
     geometry.meshing = Some(MeshMeshing {
-        boundary: vec![0, 1, 2, 3],
+        boundary: vec![0, 3, 2, 1],
         constraints: vec![MeshConstraint {
             endpoints: [0, 2],
             kind: MeshConstraintKind::User,
@@ -347,7 +350,7 @@ fn manual_mesh_constraint_only_publication_has_history_and_no_geometry_change() 
     let draft = rt.begin_draft(client, version).unwrap();
     let mut geometry = quad();
     geometry.meshing = Some(MeshMeshing {
-        boundary: vec![0, 1, 2, 3],
+        boundary: vec![0, 3, 2, 1],
         constraints: vec![],
     });
     let (draft, _) = rt.commands(client, draft, vec![mesh(geometry)]).unwrap();
@@ -524,7 +527,11 @@ fn typed_parameter_queries_check_counts_bytes_and_exact_source() {
         "MISSING_OBJECT"
     );
     let (large, _) = rt
-        .commands(client, draft, vec![patch_parameter("x".repeat(1 << 20))])
+        .commands(
+            client,
+            draft,
+            vec![patch_parameter("x".repeat(DEFAULT_QUERY_RESULT_BYTES))],
+        )
         .unwrap();
     assert_eq!(
         rt.query(client, source, select(vec![id(4)]))
@@ -785,5 +792,180 @@ fn baseline_preview_retains_the_last_valid_candidate_and_transfers_all_shapes() 
             .history
             .undo_steps,
         2
+    );
+}
+
+#[test]
+fn patch_mesh_updates_metadata_without_touching_geometry_or_sequence() {
+    let mut rt = Runtime::default();
+    let client = rt.register_client().unwrap();
+    let session = rt
+        .create_session(client, &id(1), Default::default())
+        .unwrap();
+    let version = rt.subscribe(client, session).unwrap().cursor;
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![
+                Command::CreatePart {
+                    value: zipzi_core::Part {
+                        id: id(20),
+                        runtime_id: id(20),
+                        name: "Part A".into(),
+                        ..Default::default()
+                    },
+                },
+                Command::CreateAsset {
+                    id: id(22),
+                    name: "tex".into(),
+                },
+                Command::ReplaceImage {
+                    id: id(22),
+                    input: zipzi_contract::kernel_commands::ImageInput::Rgba {
+                        width: 1,
+                        height: 1,
+                        bytes: vec![255, 0, 0, 255],
+                    },
+                },
+                Command::CreateAsset {
+                    id: id(23),
+                    name: "tex2".into(),
+                },
+                Command::ReplaceImage {
+                    id: id(23),
+                    input: zipzi_contract::kernel_commands::ImageInput::Rgba {
+                        width: 1,
+                        height: 1,
+                        bytes: vec![0, 0, 255, 255],
+                    },
+                },
+                mesh(quad()),
+                Command::EditMeshSequence {
+                    mesh: id(2),
+                    edit: zipzi_sdk::MeshSequenceEdit {
+                        frames: vec![
+                            zipzi_sdk::MeshSequenceFrame::Image {
+                                asset: id(22),
+                                uvs: None,
+                                positions: None,
+                            },
+                            zipzi_sdk::MeshSequenceFrame::Image {
+                                asset: id(23),
+                                uvs: None,
+                                positions: None,
+                            },
+                        ],
+                        setup: Some(0),
+                        redirects: Vec::new(),
+                    },
+                },
+            ],
+        )
+        .unwrap();
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![Command::PatchMesh {
+                id: id(2),
+                patch: zipzi_sdk::MeshPatch {
+                    name: Some("Patched".into()),
+                    part_id: Some(id(20)),
+                    draw_order: Some(42.5),
+                    enabled: Some(false),
+                    double_sided: Some(true),
+                    inverted_mask: Some(true),
+                    texture_repeat: Some(false),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap();
+    let published = rt.publish(client, draft, "Patch mesh").unwrap();
+    let snapshot = rt.read_snapshot(client, session).unwrap();
+    let patched = snapshot.snapshot.document().mesh(&id(2)).unwrap();
+    assert_eq!(patched.name, "Patched");
+    assert_eq!(patched.part_id, id(20));
+    assert_eq!(patched.draw_order, Some(42.5));
+    assert!(!patched.enabled);
+    assert!(patched.double_sided);
+    assert!(patched.inverted_mask);
+    assert_eq!(patched.texture_repeat, Some(false));
+    assert_eq!(patched.vertex_ids, vec![0, 1, 2, 3]);
+    assert_eq!(patched.sequence.as_ref().unwrap().frames.len(), 2);
+
+    let draft2 = rt.begin_draft(client, published.version).unwrap();
+    let err = rt
+        .commands(
+            client,
+            draft2,
+            vec![Command::PatchMesh {
+                id: id(99),
+                patch: zipzi_sdk::MeshPatch {
+                    enabled: Some(false),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap_err();
+    assert_eq!(err.status.code, "MISSING_MESH");
+}
+
+#[test]
+fn default_budgets_admit_large_mesh_queries_and_512mib_observations() {
+    let limits = RuntimeLimits::default();
+    assert_eq!(
+        limits.observation_texture_rgba_bytes,
+        zipzi_contract::observation::DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES
+    );
+    assert_eq!(limits.observation_texture_rgba_bytes, 512 << 20);
+    assert_eq!(DEFAULT_QUERY_RESULT_BYTES, 8 << 20);
+
+    let mut rt = Runtime::default();
+    let client = rt.register_client().unwrap();
+    let session = rt
+        .create_session(client, &id(1), Default::default())
+        .unwrap();
+    let version = rt.subscribe(client, session).unwrap().cursor;
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![Command::CreateParameter {
+                spec: ParameterCreateSpec {
+                    id: Some(id(4)),
+                    name: "x".repeat(2 << 20),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 0.,
+                    runtime_id: None,
+                    kind: None,
+                    decimal_places: None,
+                    repeat: None,
+                },
+            }],
+        )
+        .unwrap();
+    let value = rt
+        .query(
+            client,
+            QuerySource::Draft(draft),
+            Query::Objects {
+                addresses: vec![ObjectAddress {
+                    kind: ObjectKind::Parameter,
+                    id: id(4),
+                }],
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        value["value"]["records"][0]["value"]["name"]
+            .as_str()
+            .unwrap()
+            .len(),
+        2 << 20
     );
 }

@@ -32,6 +32,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace)
 - [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 - [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing)
+- [zipzi.values.MeshPatch](values-meshes.md#zipzi-values-meshpatch)
 - [zipzi.values.MeshPoseDisplacement](values-meshes.md#zipzi-values-meshposedisplacement)
 - [zipzi.values.MeshSequenceEdit](values-meshes.md#zipzi-values-meshsequenceedit)
 - [zipzi.values.MeshSequenceFrame](values-meshes.md#zipzi-values-meshsequenceframe)
@@ -274,6 +275,10 @@ class Mesh(Value)
 ```
 
 Authored drawable mesh with stable vertex identities, geometry and resource references.
+Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+`triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+or rewriting vertex geometry and skinning weights.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -477,6 +482,35 @@ A canonical counterclockwise outer boundary and the internal edges retained by r
 | `constraints` | `tuple[bindings.MeshConstraint, ...]` | Required | Internal constraints sorted by their canonical endpoint pairs; excludes boundary edges. |
 
 Related: [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
+
+<a id="zipzi-values-meshpatch"></a>
+
+## zipzi.values.MeshPatch
+
+```python
+class MeshPatch(Value)
+```
+
+Partial replacement of a mesh's scalar and metadata properties without querying
+or rewriting its vertex geometry, skinning weights or image sequence.
+Omitted or None fields preserve their current values; supplied values are validated
+as replacements.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `name` | `str \| None` | `null` (`None`) | Human-readable display name; use the stable ID for identity because names can change.<br>None preserves the current value. |
+| `part_id` | `str \| None` | `null` (`None`) | Organizational Part owner ID; an empty string moves the mesh to the root/unassigned<br>container. None preserves the current value. |
+| `draw_order` | `float \| None` | `null` (`None`) | Drawing-order coordinate. None preserves the current value; use CommandPutMesh if<br>clearing draw_order back to None is required. |
+| `enabled` | `bool \| None` | `null` (`None`) | Whether this mesh participates in evaluation. None preserves the current value. |
+| `double_sided` | `bool \| None` | `null` (`None`) | Whether both triangle faces contribute to drawing. None preserves the current value. |
+| `inverted_mask` | `bool \| None` | `null` (`None`) | Whether to invert the combined clipping mask for this drawable. None preserves<br>the current value. |
+| `blend_mode` | `common.BlendMode \| None` | `null` (`None`) | Replaces the compositing mode, clearing any imported extended blend code.<br>None preserves both the mode and the imported code. |
+| `appearance` | `common.Appearance \| None` | `null` (`None`) | Opacity and multiply/screen color factors. None preserves the current value. |
+| `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. None preserves<br>the current value. |
+| `masks` | `tuple[str, ...] \| None` | `null` (`None`) | Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value. |
+| `texture_asset_id` | `str \| None` | `null` (`None`) | Image-asset ID used by this mesh; an empty string leaves the texture unassigned.<br>None preserves the current value. |
+
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
 
 <a id="zipzi-values-meshposedisplacement"></a>
 

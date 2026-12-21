@@ -1,6 +1,6 @@
 use super::*;
 use crate::manual_mesh_transfer::{ManualMeshSource, MeshTransfer};
-use crate::{ManualMeshOperation, ManualMeshOutcome, MeshCreateSpec, MeshGeometry};
+use crate::{ManualMeshOperation, ManualMeshOutcome, MeshCreateSpec, MeshGeometry, MeshPatch};
 impl Commands<'_> {
     fn mesh_transfer(
         &mut self,
@@ -256,5 +256,63 @@ impl Commands<'_> {
             let geometry = crate::rectangle_grid_geometry(source.geometry(), columns, rows)?;
             source.plan_geometry(geometry, limits, control, false)
         })
+    }
+
+    pub fn patch_mesh(&mut self, id: &str, patch: MeshPatch) -> Result<(), Status> {
+        self.run(|this| {
+            this.unlocked(id)?;
+            let mut mesh = this
+                .builder
+                .mesh(id)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_MESH", id))?;
+            patch.apply_to(&mut mesh);
+            this.unlocked(&mesh.part_id)?;
+            this.builder.replace_mesh(mesh)
+        })
+    }
+}
+
+trait MeshPatchApply {
+    fn apply_to(self, mesh: &mut Mesh);
+}
+
+impl MeshPatchApply for MeshPatch {
+    fn apply_to(self, mesh: &mut Mesh) {
+        if let Some(value) = self.name {
+            mesh.name = value;
+        }
+        if let Some(value) = self.part_id {
+            mesh.part_id = value;
+        }
+        if let Some(value) = self.draw_order {
+            mesh.draw_order = Some(value);
+        }
+        if let Some(value) = self.enabled {
+            mesh.enabled = value;
+        }
+        if let Some(value) = self.double_sided {
+            mesh.double_sided = value;
+        }
+        if let Some(value) = self.inverted_mask {
+            mesh.inverted_mask = value;
+        }
+        if let Some(value) = self.blend_mode {
+            mesh.blend_mode = value;
+            // The renderer gives an imported extended mode priority over blend_mode.
+            mesh.raw_blend_mode = None;
+        }
+        if let Some(value) = self.appearance {
+            mesh.appearance = value;
+        }
+        if let Some(value) = self.texture_repeat {
+            mesh.texture_repeat = Some(value);
+        }
+        if let Some(value) = self.masks {
+            mesh.masks = value;
+        }
+        if let Some(value) = self.texture_asset_id {
+            mesh.texture_asset_id = value.into();
+        }
     }
 }

@@ -35,7 +35,7 @@ from ._errors import (
 def local(*, observation_texture_rgba_bytes: int | None = None) -> Runtime:
     """Create an owned native host, optionally setting its observation texture budget in bytes.
 
-    The default base RGBA budget is 64 MiB. Closing the host releases its sessions without saving.
+    The default base RGBA budget is 512 MiB. Closing the host releases its sessions without saving.
     """
     from .backends.local import LocalBackend
 

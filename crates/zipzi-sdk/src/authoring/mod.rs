@@ -78,7 +78,8 @@ pub use zipzi_contract::document::{
 pub use zipzi_core::state::ReferenceOutcome;
 
 pub use zipzi_contract::authoring::{
-    GeometrySpace, MeshCreateSpec, MeshSequenceEdit, MeshSequenceFrame, MeshSequenceRedirect,
+    GeometrySpace, MeshCreateSpec, MeshPatch, MeshSequenceEdit, MeshSequenceFrame,
+    MeshSequenceRedirect,
 };
 pub use zipzi_contract::skeleton::{SequenceFrame, SequenceKey, SequenceMode};
 

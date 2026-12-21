@@ -231,9 +231,12 @@ fn observed_texture_plan_matches_render_and_result_retains_its_lease() {
     let before = rt.task_bytes();
     for policy in [ObservationTexturePolicy::default(), fit(16)] {
         let textures = texture_sources(source.snapshot.document()).unwrap();
-        let ObservationTexturePlanning::Ready { plan } =
-            plan_textures(textures, policy.clone(), 64 << 20).unwrap()
-        else {
+        let ObservationTexturePlanning::Ready { plan } = plan_textures(
+            textures,
+            policy.clone(),
+            rt.limits().observation_texture_rgba_bytes,
+        )
+        .unwrap() else {
             panic!("expected usable plan")
         };
         let job = rt

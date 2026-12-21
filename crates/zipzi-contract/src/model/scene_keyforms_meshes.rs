@@ -173,6 +173,10 @@ pub enum SceneKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Authored drawable mesh with stable vertex identities, geometry and resource references.
+/// Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+/// whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+/// `triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+/// or rewriting vertex geometry and skinning weights.
 pub struct Mesh {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,

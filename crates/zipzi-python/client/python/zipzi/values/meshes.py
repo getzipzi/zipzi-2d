@@ -160,6 +160,10 @@ class ManualVertexTarget(Value):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Mesh(Value):
     """Authored drawable mesh with stable vertex identities, geometry and resource references.
+    Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+    whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+    `triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+    or rewriting vertex geometry and skinning weights.
 
     Fields:
     id: Stable document object ID used by references; it is distinct from the exported runtime_id.
@@ -334,6 +338,46 @@ class MeshMeshing(Value):
     constraints: tuple[bindings.MeshConstraint, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshPatch(Value):
+    """Partial replacement of a mesh's scalar and metadata properties without querying
+    or rewriting its vertex geometry, skinning weights or image sequence.
+    Omitted or None fields preserve their current values; supplied values are validated
+    as replacements.
+
+    Fields:
+    name: Human-readable display name; use the stable ID for identity because names can change.
+    None preserves the current value.
+    part_id: Organizational Part owner ID; an empty string moves the mesh to the root/unassigned
+    container. None preserves the current value.
+    draw_order: Drawing-order coordinate. None preserves the current value; use CommandPutMesh if
+    clearing draw_order back to None is required.
+    enabled: Whether this mesh participates in evaluation. None preserves the current value.
+    double_sided: Whether both triangle faces contribute to drawing. None preserves the current value.
+    inverted_mask: Whether to invert the combined clipping mask for this drawable. None preserves
+    the current value.
+    blend_mode: Replaces the compositing mode, clearing any imported extended blend code.
+    None preserves both the mode and the imported code.
+    appearance: Opacity and multiply/screen color factors. None preserves the current value.
+    texture_repeat: Material UV addressing: true repeats, false clamps to the edge. None preserves
+    the current value.
+    masks: Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value.
+    texture_asset_id: Image-asset ID used by this mesh; an empty string leaves the texture unassigned.
+    None preserves the current value.
+    """
+    _type = 'MeshPatch'
+    name: str | None = None
+    part_id: str | None = None
+    draw_order: float | None = None
+    enabled: bool | None = None
+    double_sided: bool | None = None
+    inverted_mask: bool | None = None
+    blend_mode: common.BlendMode | None = None
+    appearance: common.Appearance | None = None
+    texture_repeat: bool | None = None
+    masks: tuple[str, ...] | None = None
+    texture_asset_id: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshPoseDisplacement(Value):
     """Model-space displacements applied to a single writable shape. IDs address mesh vertices.
     """
@@ -495,8 +539,8 @@ __all__ = [
     'ManualVertexTarget', 'Mesh', 'MeshAppearanceChannel', 'MeshBindTarget',
     'MeshBindTargetRigid', 'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec',
     'MeshDeformSample', 'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing',
-    'MeshPoseDisplacement', 'MeshSequenceEdit', 'MeshSequenceFrame', 'MeshSequenceFrameExisting',
-    'MeshSequenceFrameImage', 'MeshSequenceRedirect', 'MeshSkinInfluence', 'MeshSkinVertex',
-    'MeshSkinning', 'NewMeshVertex', 'VertexSeed', 'VertexSeedBase',
-    'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
+    'MeshPatch', 'MeshPoseDisplacement', 'MeshSequenceEdit', 'MeshSequenceFrame',
+    'MeshSequenceFrameExisting', 'MeshSequenceFrameImage', 'MeshSequenceRedirect', 'MeshSkinInfluence',
+    'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex', 'VertexSeed',
+    'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
 ]

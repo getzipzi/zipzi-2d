@@ -169,7 +169,7 @@ impl Runtime {
             &snapshot,
             baseline,
             query,
-            self.limits.result_bytes.min(1 << 20),
+            self.limits.result_bytes.min(DEFAULT_QUERY_RESULT_BYTES),
             self.limits.observation_texture_rgba_bytes,
         )
     }
