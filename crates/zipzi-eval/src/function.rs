@@ -2,6 +2,73 @@
 //! Every occurrence owns its arguments. Only completed ports can be read.
 use std::collections::{BTreeMap, HashMap};
 use zipzi_contract::{function::*, model::Status};
+/// Match the same chain, mapping and clock conditions as the Motion picker.
+pub fn constraint_input_unit(
+    constraint: &zipzi_contract::skeleton::RigConstraint,
+    channel: zipzi_contract::skeleton::ConstraintChannel,
+) -> Option<Unit> {
+    use zipzi_contract::skeleton::{ConstraintChannel as C, ConstraintKind as K, PathSpacing};
+    constraint
+        .setup_channels()
+        .into_iter()
+        .find(|(ch, _)| *ch == channel)?;
+    Some(match (&constraint.kind, channel) {
+        (
+            K::Path {
+                position_percent: true,
+                ..
+            },
+            C::Position,
+        )
+        | (
+            K::Path {
+                spacing: PathSpacing::Proportional | PathSpacing::Percent,
+                ..
+            },
+            C::Spacing,
+        ) => Unit::Ratio,
+        _ => channel.input_unit(),
+    })
+}
+
+pub fn check_constraint_value(ch: zipzi_contract::skeleton::ConstraintChannel, value: f32) -> bool {
+    ch.input_unit().accepts(value)
+        && ch.accepts_key_value(value)
+        && (!ch.is_discrete() || matches!(value, 0. | 1.))
+        && (ch != zipzi_contract::skeleton::ConstraintChannel::Softness || value >= 0.)
+}
+
+/// A character write changes the base pose below motion and host inputs.
+/// Absolute writes use the original base even after a prior contribution.
+pub fn character_bone(
+    channel: zipzi_contract::skeleton::BoneChannel,
+    setup: f32,
+    current: f32,
+    value: f32,
+    weight: f32,
+    mode: MixMode,
+) -> f32 {
+    if weight == 0. {
+        return current;
+    }
+    let base = if mode.for_delta(Contribution::bone(channel)) == MixMode::Override {
+        setup
+    } else {
+        current
+    };
+    channel.compose_weighted(base, value, weight)
+}
+
+pub fn character_color(setup: f32, current: f32, driven: f32, weight: f32) -> f32 {
+    if weight == 0. {
+        driven
+    } else if weight == 1. {
+        current
+    } else {
+        (current + (driven - setup) * (1. - weight)).clamp(0., 1.)
+    }
+}
+
 pub fn coordinate(domain: Domain, v: f32) -> f32 {
     match domain {
         Domain::Value { .. } => v,
@@ -261,35 +328,43 @@ pub fn lower<'a>(
     // Nested composites can supply many arguments to independent exports.
     // Keep only reads reachable from a demanded write. Unused arguments may
     // depend on inactive bones or be undefined at the current pose.
+    let demand = demand(&l.script, |_| true);
+    let mut selected = demand.iter();
+    l.script.statements.retain(|_| *selected.next().unwrap());
+    Ok(l.script)
+}
+
+/// Work backwards from requested writes. The mask preserves port indices
+/// when one bound motion is used both by a player and by a slider.
+pub(crate) fn demand<'a>(
+    script: &'a Script,
+    include: impl Fn(&PropertyKey) -> bool,
+) -> Box<[bool]> {
     let mut needed = HashSet::new();
-    let mut reads = HashSet::new();
-    for statement in l.script.statements.iter().rev() {
-        let sources: &[Source] = match statement {
-            Statement::Write { source, weight, .. } => {
-                for src in [source, weight] {
-                    if let Source::Output(id) = src {
-                        needed.insert(id.as_str());
-                    }
-                }
-                continue;
-            }
-            Statement::Read(port) if needed.contains(port.id.as_str()) => {
-                reads.insert(port.id.clone());
-                &port.inputs
-            }
-            Statement::Read(_) => continue,
-        };
-        for src in sources {
+    let mut selected = vec![false; script.statements.len()];
+    for (step, keep) in script.statements.iter().zip(&mut selected).rev() {
+        let requested = matches!(step, Statement::Read(port) if needed.contains(port.id.as_str()));
+        let mut require = |src: &'a Source| {
             if let Source::Output(id) = src {
                 needed.insert(id.as_str());
             }
+        };
+        match step {
+            Statement::Write {
+                target,
+                source,
+                weight,
+                ..
+            } if include(target) => {
+                require(source);
+                require(weight);
+            }
+            Statement::Read(port) if requested => port.inputs.iter().for_each(require),
+            _ => continue,
         }
+        *keep = true;
     }
-    l.script.statements.retain(|s| match s {
-        Statement::Read(port) => reads.contains(&port.id),
-        Statement::Write { .. } => true,
-    });
-    Ok(l.script)
+    selected.into_boxed_slice()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -320,6 +395,8 @@ enum Action {
 enum Destination {
     Parameter(usize),
     Bone(usize, zipzi_contract::skeleton::BoneChannel),
+    Constraint(usize, zipzi_contract::skeleton::ConstraintChannel),
+    Color(usize, zipzi_contract::skeleton::SlotColorChannel),
     Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
     Opacity,
 }
@@ -333,6 +410,20 @@ pub(crate) type BoneWrite = (
     f32,
     MixMode,
 );
+#[derive(Clone, Default)]
+pub(crate) struct RigWrites {
+    pub bones: Vec<BoneWrite>,
+    pub constraints: Vec<(usize, zipzi_contract::skeleton::ConstraintChannel, f32)>,
+    pub colors: Vec<(usize, zipzi_contract::skeleton::SlotColorChannel, f32)>,
+}
+impl RigWrites {
+    pub fn clear(&mut self) {
+        self.bones.clear();
+        self.constraints.clear();
+        self.colors.clear();
+    }
+}
+
 impl Plan {
     pub fn bind(
         script: &Script,
@@ -340,7 +431,7 @@ impl Plan {
         bones: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
     ) -> Result<Self, Status> {
-        Self::bind_reusing(script, params, bones, meshes, None)
+        Self::bind_reusing(script, params, bones, meshes, None, None)
     }
     /// Paths include the full call occurrence and output port. Bind inputs
     /// again after a rewire, retaining only identical operations and slots.
@@ -349,6 +440,7 @@ impl Plan {
         params: &HashMap<String, usize>,
         bones: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
+        character: Option<(&crate::model::Topology, &zipzi_contract::skeleton::Skeleton)>,
         prior: Option<(&Script, &Self)>,
     ) -> Result<Self, Status> {
         let previous: HashMap<_, _> = prior
@@ -510,6 +602,27 @@ impl Plan {
                             *meshes.get(mesh).ok_or_else(|| missing(mesh))?,
                             *channel,
                         ),
+                        PropertyKey::Constraint {
+                            constraint,
+                            channel,
+                        } => {
+                            let (topology, rig) = character.ok_or_else(|| unsupported(id))?;
+                            let i = topology.scalar_target(
+                                zipzi_contract::skeleton::Channel::Constraint(*channel),
+                                constraint,
+                            )?;
+                            constraint_input_unit(&rig.constraints[i], *channel)
+                                .ok_or_else(|| missing(id))?;
+                            Destination::Constraint(i, *channel)
+                        }
+                        PropertyKey::SlotColor { slot, channel } => {
+                            let (topology, rig) = character.ok_or_else(|| unsupported(id))?;
+                            let i = topology.scalar_target(channel.into_channel(), slot)?;
+                            if !channel.available(&rig.slots[i]) {
+                                return Err(missing(id));
+                            }
+                            Destination::Color(i, *channel)
+                        }
                         PropertyKey::ModelOpacity => Destination::Opacity,
                         _ => return Err(unsupported(id)),
                     };
@@ -518,6 +631,13 @@ impl Plan {
             });
         }
         Ok(Self { actions })
+    }
+    pub fn map_bone_targets(&mut self, mut slot: impl FnMut(usize) -> usize) {
+        for action in &mut self.actions {
+            if let Action::Write(_, _, Destination::Bone(i, _)) = action {
+                *i = slot(*i);
+            }
+        }
     }
     pub fn shared_reads(&self, other: &Self) -> usize {
         let reads = |a: &Action| match a {
@@ -542,12 +662,19 @@ impl Plan {
         mut motion: Option<&mut crate::parameters::MotionMix<'_>>,
         scratch: &mut Vec<Option<f32>>,
         selection: &mut crate::grid::Selection,
-        bones: &mut Vec<BoneWrite>,
+        rig: &mut RigWrites,
         meshes: &mut [zipzi_contract::model::Appearance],
         opacity: &mut f32,
+        selected: Option<&[bool]>,
     ) -> Result<(), Status> {
         scratch.clear();
-        for (step, action) in script.statements.iter().zip(&self.actions) {
+        for (i, (step, action)) in script.statements.iter().zip(&self.actions).enumerate() {
+            if selected.is_some_and(|mask| !mask[i]) {
+                if matches!(action, Action::Read(_)) {
+                    scratch.push(None);
+                }
+                continue;
+            }
             let read = |slot: Slot| slot.read(time, values, scratch);
             match (step, action) {
                 (Statement::Read(p), Action::Read(op)) => {
@@ -653,7 +780,19 @@ impl Plan {
                             values[i] =
                                 crate::parameters::normalize(&(&parameters[i]).into(), next).0;
                         }
-                        Destination::Bone(i, c) => bones.push((i, c, x, w, mode)),
+                        Destination::Bone(i, c) => rig.bones.push((i, c, x, w, mode)),
+                        Destination::Constraint(i, c) => {
+                            if !check_constraint_value(c, x) || w != 1. {
+                                return Err(Status::error("INVALID_CONSTRAINT_INPUT", id));
+                            }
+                            rig.constraints.push((i, c, x));
+                        }
+                        Destination::Color(i, c) => {
+                            if !Unit::Weight.accepts(x) || w != 1. {
+                                return Err(Status::error("INVALID_SLOT_COLOR", id));
+                            }
+                            rig.colors.push((i, c, x));
+                        }
                         Destination::Opacity => *opacity = mode.apply(*opacity, x, w),
                         Destination::Mesh(i, c) => {
                             let y = mode.apply(c.get(meshes[i]), x, w);
@@ -706,14 +845,78 @@ mod tests {
                 None,
                 &mut ports,
                 &mut selection,
-                &mut vec![],
+                &mut RigWrites::default(),
                 &mut [],
                 &mut 1.,
+                None,
             )
             .unwrap();
             assert_eq!(ports, [expected]);
         }
     }
+    #[test]
+    fn slider_reads_only_the_dependencies_of_requested_exports() {
+        let mut script = program(Source::Constant(0.25));
+        script.statements.push(Statement::Write {
+            id: "unused".into(),
+            target: PropertyKey::Parameter {
+                parameter: "control".into(),
+            },
+            mode: MixMode::Override,
+            source: Source::Output("cell".into()),
+            weight: Source::Constant(1.),
+        });
+        for (id, input) in [
+            ("mapped", Source::Time),
+            ("position", Source::Output("mapped".into())),
+        ] {
+            script.statements.push(Statement::Read(Port {
+                id: id.into(),
+                inputs: vec![input],
+                op: Operator::Pass,
+            }));
+        }
+        script.statements.push(Statement::Write {
+            id: "visible".into(),
+            target: PropertyKey::Bone {
+                bone: "lid".into(),
+                channel: zipzi_contract::skeleton::BoneChannel::Rotation,
+            },
+            mode: MixMode::Override,
+            source: Source::Output("position".into()),
+            weight: Source::Constant(1.),
+        });
+        let plan = Plan::bind(
+            &script,
+            &[("control".into(), 0)].into(),
+            &[("lid".into(), 0)].into(),
+            &HashMap::new(),
+        )
+        .unwrap();
+        let mask = demand(&script, |k| matches!(k, PropertyKey::Bone { .. }));
+        let mut ports = vec![];
+        let mut writes = RigWrites::default();
+        let mut values = [0.7];
+        plan.execute(
+            &script,
+            0.25,
+            1.,
+            &[],
+            &mut values,
+            None,
+            &mut ports,
+            &mut Default::default(),
+            &mut writes,
+            &mut [],
+            &mut 1.,
+            Some(&mask),
+        )
+        .unwrap();
+        assert_eq!(values, [0.7]);
+        assert_eq!(ports, [None, Some(0.25), Some(0.25)]);
+        assert_eq!(writes.bones[0].2, 0.25);
+    }
+
     #[test]
     fn invalid_port_reference_and_truncated_table_fail_before_execution() {
         let reject = |s: &Script| {

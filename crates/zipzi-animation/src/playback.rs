@@ -4,7 +4,7 @@ pub use zipzi_eval::model::*;
 
 /// Preserve exact replay ticks across the f32 editor and f64 host boundary.
 pub fn editor_time(time: f32) -> f64 {
-    zipzi_eval::time::canonical_tick(time).map_or_else(|| f64::from(time), |i| f64::from(i) / 60.)
+    zipzi_eval::time::key_time(time)
 }
 
 /// Share only tables that still match the logical input. Export may have
@@ -73,17 +73,29 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
         }
     }
     if let Some(program) = doc.function_program() {
-        let apps = program.playback_controls().collect::<Vec<_>>();
+        let mut apps = program.playback_controls().collect::<Vec<_>>();
+        for app in doc.function_applications("character") {
+            if app.target.control_id().is_some() {
+                continue;
+            }
+            if app.bone_channel().is_none()
+                && zipzi_core::function::constraint_input(app).is_none()
+                && app.slot_color().is_none()
+            {
+                return Err(unsupported(format!("character output {}", app.id)));
+            }
+            apps.push((
+                app,
+                program
+                    .character_mix(&app.output_id)
+                    .unwrap_or(MixMode::Override),
+            ));
+        }
         if !apps.is_empty() {
             controls.functions.insert(
                 "character".into(),
                 zipzi_eval::function::lower(program.graph(), "character", apps)?,
             );
-        }
-        for app in doc.function_applications("character") {
-            if !program.playback_controls().any(|(v, _)| v.id == app.id) {
-                return Err(unsupported(format!("character output {}", app.id)));
-            }
         }
     }
     let mut motions = vec![];

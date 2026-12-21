@@ -63,6 +63,7 @@ pub(super) struct Workspace {
     pub scratch: constraints::Workspace,
     pub mixed: Option<Box<layers::Mixed>>,
     pub colors: Vec<[f32; 7]>,
+    color_weights: Vec<[f32; 7]>,
     pub slider_images: HashMap<usize, usize>,
     channels: Vec<ConstraintWrites>,
     pub source: Vec<f32>,
@@ -527,7 +528,12 @@ impl Workspace {
         self.locals.clear();
         self.locals.extend_from_slice(setup);
         self.slider_images.clear();
-        if p.sliders || !plan.tracks.color_slots.is_empty() {
+        let driven = p.controls.as_ref().is_some_and(|c| c.character_colors);
+        if driven {
+            self.color_weights.clear();
+            self.color_weights.resize(p.topology.colors.len(), [0.; 7]);
+        }
+        if p.sliders || driven || !plan.tracks.color_slots.is_empty() {
             self.colors.clone_from(&p.topology.colors);
         }
         self.channels.clear();
@@ -537,8 +543,11 @@ impl Workspace {
                 Channel::Bone(c) => c.set(&mut self.locals[i], c.compose(c.value(setup[i]), v)),
                 Channel::Constraint(c) => self.channels[i].set(c, Some(v)),
                 c => {
-                    self.colors[i][SlotColorChannel::from_channel(c).unwrap() as usize] =
-                        v.clamp(0., 1.)
+                    let j = SlotColorChannel::from_channel(c).unwrap() as usize;
+                    self.colors[i][j] = v.clamp(0., 1.);
+                    if driven {
+                        self.color_weights[i][j] = 1.;
+                    }
                 }
             }
         }
@@ -605,7 +614,8 @@ impl Workspace {
                         if mix == 0. {
                             return Ok(());
                         }
-                        let motion = &p.motions[step.slider.unwrap()];
+                        let (index, selected) = step.slider.as_ref().unwrap();
+                        let motion = &p.motions[*index];
                         let duration = motion.duration() as f64;
                         let (_, mapped) =
                             crate::slider::time(&pose, b, source, &values, *looping, duration);
@@ -616,7 +626,21 @@ impl Workspace {
                         if time < 0. {
                             return Ok(());
                         }
-                        for (_, channel, j, value) in motion.tracks.samples(time, |_| true) {
+                        let nested = if let (Some(controls), Some(values), Some(mask)) =
+                            (&p.controls, &mut self.output.controls, selected)
+                        {
+                            controls.slider_bones(motion, time, values, mask)?
+                        } else {
+                            &[]
+                        };
+                        let calls = nested
+                            .iter()
+                            .map(|&(j, ch, value, ..)| (Channel::Bone(ch), j, value));
+                        let samples = motion
+                            .tracks
+                            .samples(time, |_| true)
+                            .map(|(_, channel, j, value)| (channel, j, value));
+                        for (channel, j, value) in samples.chain(calls) {
                             match channel {
                                 Channel::Bone(ch) => {
                                     if active[j] {

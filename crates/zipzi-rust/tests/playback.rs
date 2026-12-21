@@ -843,10 +843,16 @@ fn zero_one_and_many_motions_share_a_single_rig_and_reject_ambiguous_names() {
 
 #[test]
 fn mixed_programs_share_controls_physics_and_geometry_with_preview() {
-    for name in ["hair", "strands", "joy"] {
+    for name in [
+        "playback/hair",
+        "playback/strands",
+        "playback/joy",
+        "properties/turn",
+        "scalar/slider",
+    ] {
         let tmp = tempfile::tempdir().unwrap();
         let path = fixture()
-            .join(format!("../function/playback/{name}-v53.zipzi"))
+            .join(format!("../function/{name}-v53.zipzi"))
             .canonicalize()
             .unwrap();
         let source = Model::open(&path, tmp.path()).unwrap();

@@ -390,7 +390,11 @@ impl Workspace {
                 } else {
                     g.appearance
                 },
-                if p.sliders || self.mixed.is_some() || !plan.tracks.color_slots.is_empty() {
+                if p.sliders
+                    || self.mixed.is_some()
+                    || !plan.tracks.color_slots.is_empty()
+                    || (CONTROLS && p.controls.as_ref().is_some_and(|c| c.character_colors))
+                {
                     &self.colors
                 } else {
                     &p.topology.colors

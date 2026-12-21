@@ -57,6 +57,8 @@ pub(super) struct ControlPlan {
     scene: scene::Scene,
     grids: Vec<Grid>,
     pub dynamic_order: bool,
+    pub character_colors: bool,
+    character_locals: Vec<usize>,
     pub input: ControlInput,
     calls: HashMap<String, crate::function::Plan>,
     blink_members: Vec<usize>,
@@ -108,7 +110,9 @@ pub(super) struct Inputs {
 pub(super) struct Values {
     pub scene: scene::Frame,
     pub parameters: Vec<f32>,
-    pub bones: Vec<crate::function::BoneWrite>,
+    pub motion: crate::function::RigWrites,
+    pub character: crate::function::RigWrites,
+    bone_bases: Vec<BoneLocal>,
     ports: Vec<Option<f32>>,
     port_selection: crate::grid::Selection,
     pub meshes: Vec<Appearance>,
@@ -177,6 +181,7 @@ impl Expression {
                 parameters,
                 &HashMap::new(),
                 &HashMap::new(),
+                None,
                 old,
             )?;
             Some((plan, script))
@@ -233,7 +238,8 @@ impl ControlPlan {
         mut input: ControlInput,
         geometry: &[MeshInput],
         motions: &[MotionInput],
-        bones: &HashMap<String, usize>,
+        topology: &Topology,
+        rig: &Skeleton,
         prior: Option<&Self>,
     ) -> Result<Option<Box<Self>>, Status> {
         if !input.pose_fade.is_finite()
@@ -267,6 +273,7 @@ impl ControlPlan {
         {
             return Ok(None);
         }
+        let bones = topology.tree.indices();
         let parts = index(input.parts.iter().map(|v| &v.id))?;
         let parameters = index(input.parameters.iter().map(|v| &v.id))?;
         let meshes = index(geometry.iter().map(|v| &v.mesh.id))?;
@@ -312,6 +319,7 @@ impl ControlPlan {
                     &parameters,
                     bones,
                     &meshes,
+                    (id == "character").then_some((topology, rig)),
                     prior.and_then(|old| Some((old.input.functions.get(id)?, old.calls.get(id)?))),
                 )?,
             );
@@ -447,7 +455,38 @@ impl ControlPlan {
                 dst.push(find(&parameters, id)?);
             }
         }
+        // Character offsets use the interpolated grid pose as their base.
+        // Bind each write to that local slot, appending setup-only bones once.
+        let mut character_locals = Vec::new();
+        if let Some(character) = calls.get_mut("character") {
+            let mut slots = HashMap::new();
+            character.map_bone_targets(|i| {
+                *slots.entry(i).or_insert_with(|| {
+                    scene
+                        .bases
+                        .iter()
+                        .position(|&(j, _)| j == i)
+                        .unwrap_or_else(|| {
+                            character_locals.push(i);
+                            scene.bases.len() + character_locals.len() - 1
+                        })
+                })
+            });
+        }
+        let character_colors = input.functions.get("character").is_some_and(|script| {
+            script.statements.iter().any(|s| {
+                matches!(
+                    s,
+                    zipzi_contract::function::playback::Statement::Write {
+                        target: PropertyKey::SlotColor { .. },
+                        ..
+                    }
+                )
+            })
+        });
         Ok(Some(Box::new(Self {
+            character_colors,
+            character_locals,
             input,
             calls,
             scene,
@@ -526,6 +565,35 @@ impl ControlPlan {
             })
             .collect()
     }
+    /// Run nested motion calls at the slider coordinate. A slider reads
+    /// skeletal exports only and does not own a clock or an event cursor.
+    pub fn slider_bones<'a>(
+        &self,
+        motion: &MotionPlan,
+        time: f32,
+        values: &'a mut Values,
+        mask: &[bool],
+    ) -> Result<&'a [crate::function::BoneWrite], Status> {
+        let Some(plan) = self.calls.get(motion.id()) else {
+            return Ok(&[]);
+        };
+        values.motion.clear();
+        plan.execute(
+            &self.input.functions[motion.id()],
+            time,
+            1.,
+            &self.input.parameters,
+            &mut values.parameters,
+            None,
+            &mut values.ports,
+            &mut values.port_selection,
+            &mut values.motion,
+            &mut [],
+            &mut 1.,
+            Some(mask),
+        )?;
+        Ok(&values.motion.bones)
+    }
     pub fn parameter(&self, id: &str) -> Result<usize, Status> {
         find(&self.parameters, id)
     }
@@ -593,7 +661,8 @@ impl Values {
         history: Option<(f64, bool, &mut History)>,
     ) -> Result<(), Status> {
         self.scene.changes.clear();
-        self.bones.clear();
+        self.motion.clear();
+        self.character.clear();
         self.parameters.clear();
         self.parameters
             .extend(c.input.parameters.iter().map(|v| v.default_value));
@@ -724,9 +793,10 @@ impl Values {
                     Some(&mut motion),
                     &mut self.ports,
                     &mut self.port_selection,
-                    &mut self.bones,
+                    &mut self.motion,
                     &mut self.meshes,
                     &mut self.model,
+                    None,
                 )?;
             }
             if has_effects {
@@ -816,9 +886,10 @@ impl Values {
                         None,
                         &mut self.ports,
                         &mut self.port_selection,
-                        &mut self.bones,
+                        &mut self.motion,
                         &mut self.meshes,
                         &mut self.model,
+                        None,
                     )?;
                 }
                 weight += w;
@@ -883,9 +954,10 @@ impl Values {
                 None,
                 &mut self.ports,
                 &mut self.port_selection,
-                &mut self.bones,
+                &mut self.character,
                 &mut self.meshes,
                 &mut self.model,
+                None,
             )?;
         }
         if let Some(h) = state.as_deref_mut() {
@@ -1006,6 +1078,32 @@ impl Values {
             &mut self.meshes,
             &mut self.orders,
         )?;
+        if !self.character.bones.is_empty() {
+            self.scene.locals.extend(
+                c.character_locals
+                    .iter()
+                    .map(|&i| (i, p.topology.tree.setup()[i])),
+            );
+            self.bone_bases.clear();
+            self.bone_bases
+                .extend(self.scene.locals.iter().map(|&(_, local)| local));
+        }
+        for &(slot, ch, value, weight, mode) in &self.character.bones {
+            let local = &mut self.scene.locals[slot].1;
+            let base = self.bone_bases[slot];
+            let next = crate::function::character_bone(
+                ch,
+                ch.value(base),
+                ch.value(*local),
+                value,
+                weight,
+                mode,
+            );
+            if !next.is_finite() {
+                return Err(invalid("Nonfinite character bone"));
+            }
+            ch.set(local, next);
+        }
         for (i, attr) in self.meshes.iter_mut().enumerate() {
             for &part in &c.part_chain[i] {
                 attr.opacity *= state

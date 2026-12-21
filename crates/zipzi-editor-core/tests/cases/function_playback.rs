@@ -297,7 +297,7 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn check_viewport(name: &str, compact: bool) {
+fn check_viewport(name: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../fixtures/function/{name}-v53.zipzi"))
         .canonicalize()
@@ -336,47 +336,31 @@ fn check_viewport(name: &str, compact: bool) {
         .unwrap();
     e.configure_playback_capture(&mut req);
     assert!(!req.capture_pose && !req.capture_meshes);
-    // Check compilation independently. A full viewport frame alone cannot
-    // distinguish authoring observations from a rejected character output.
-    let playback = req.source.playback(
-        req.motion.as_ref().unwrap(),
-        req.identity.preview_mode,
-        req.motion_fades,
-    );
-    if compact {
-        playback.unwrap();
-    } else {
-        let error = playback
-            .err()
-            .expect("update viewport expectation when supported");
-        let status = error.downcast_ref::<zipzi_core::Status>().unwrap();
-        assert_eq!(status.code, "UNSUPPORTED_PLAYBACK_MODEL");
-        assert!(
-            status.message.starts_with("character output "),
-            "{status:?}"
-        );
-    }
+    req.source
+        .playback(
+            req.motion.as_ref().unwrap(),
+            req.identity.preview_mode,
+            req.motion_fades,
+        )
+        .unwrap();
     let result = AnimationEvaluator::default()
         .evaluate_viewport(&req, |_, _| true)
         .unwrap();
     assert_eq!(result.snapshot, reference.snapshot);
-    assert_eq!(
-        matches!(result.scene, ViewportScene::Playback { .. }),
-        compact
-    );
+    assert!(matches!(result.scene, ViewportScene::Playback { .. }));
 }
 
 #[test]
 fn viewport_scalar_slider_plays_with_controls_hidden() {
-    check_viewport("scalar/slider", false);
+    check_viewport("scalar/slider");
 }
 
 #[test]
 fn viewport_properties_turn_plays_with_controls_hidden() {
-    check_viewport("properties/turn", false);
+    check_viewport("properties/turn");
 }
 
 #[test]
 fn viewport_playback_slider_plays_with_controls_hidden() {
-    check_viewport("playback/slider", true);
+    check_viewport("playback/slider");
 }

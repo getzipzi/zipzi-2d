@@ -28,7 +28,7 @@ pub(super) struct Scene {
     bindings: HashMap<String, usize>,
     parents: Vec<Parent>,
     mesh_parents: Vec<Option<usize>>,
-    bases: Vec<(usize, usize)>,
+    pub(super) bases: Vec<(usize, usize)>,
     blend: Vec<BlendSelectionInput>,
     targets: HashMap<String, Vec<usize>>,
     seams: Vec<Option<Seam>>,

@@ -35,7 +35,24 @@ impl Workspace {
                     c.set(&mut self.locals[i], value);
                 }
             }
-            for &(i, c, v, w, mode) in &values.bones {
+            // Authored constraint keys, including zero, take precedence.
+            for &(i, ch, value) in values.character.constraints.iter().rev() {
+                if self.channels[i].get(ch).is_none() {
+                    self.channels[i].set(ch, Some(value));
+                }
+            }
+            for &(i, ch, value) in values.character.colors.iter().rev() {
+                let j = ch as usize;
+                self.colors[i][j] = crate::function::character_color(
+                    state.model.0.topology.colors[i][j],
+                    self.colors[i][j],
+                    value,
+                    self.color_weights[i][j],
+                );
+                // Only the last active character writer participates.
+                self.color_weights[i][j] = 1.;
+            }
+            for &(i, c, v, w, mode) in &values.motion.bones {
                 let current = c.value(self.locals[i]);
                 let value = c.compose(c.value(state.model.0.topology.tree.setup()[i]), v);
                 c.set(
@@ -78,6 +95,10 @@ impl Workspace {
                     let color =
                         &mut self.colors[i][SlotColorChannel::from_channel(c).unwrap() as usize];
                     *color = mix.scalar(*color, v.clamp(0., 1.));
+                    if let Some(weights) = self.color_weights.get_mut(i) {
+                        let w = &mut weights[SlotColorChannel::from_channel(c).unwrap() as usize];
+                        *w = mix.scalar(*w, 1.);
+                    }
                 }
             }
         }

@@ -2039,6 +2039,10 @@ fn slot_color_inputs_yield_only_the_animated_component() {
     let mut player = MotionPreview::new(doc);
     player.set_motion_fades_enabled(false);
     player.schedule_motion(&id(10), 0.5).unwrap();
+    let model = saved.compile_playback().unwrap();
+    let motion = model.motion(&id(10)).unwrap();
+    let mut actor = model.instance();
+    actor.select(motion).unwrap();
     for time in [0.25, 0.5, 0.25] {
         editing.sample(Some(&id(10)), time).unwrap();
         let trace = player
@@ -2075,7 +2079,26 @@ fn slot_color_inputs_yield_only_the_animated_component() {
             assert_eq!(d.multiply_color[1], 0.5);
             assert_eq!(d.opacity, 0.625);
             assert_eq!(d.dark_color[2], 0.125);
+            let frame = actor.sample(time).unwrap();
+            let draw = frame.draws().next().unwrap();
+            assert_eq!(draw.appearance.multiply[0], d.multiply_color[0]);
+            assert_eq!(draw.appearance.multiply[1], d.multiply_color[1]);
+            assert_eq!(draw.appearance.opacity, d.opacity);
+            assert_eq!(draw.dark_color, d.dark_color);
         }
+    }
+    for (weight, red) in [(0.5, 0.5), (0., 0.25), (1., 0.75)] {
+        let frame = actor
+            .sample_layers(&[zipzi_animation::playback::Layer {
+                motion,
+                time: 0.5,
+                weight,
+                mode: MixMode::Override,
+            }])
+            .unwrap();
+        let draw = frame.draws().next().unwrap();
+        assert_eq!(draw.appearance.multiply[0], red);
+        assert_eq!(draw.appearance.multiply[1], 0.5);
     }
 }
 

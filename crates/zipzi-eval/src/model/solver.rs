@@ -1,7 +1,7 @@
 //! Each output has its own dependency set so hiding one bone cannot disable
 //! independent exports. Read the incoming pose once, then publish all writes.
 use super::*;
-use crate::function::{BoneWrite, Plan};
+use crate::function::{Plan, RigWrites};
 use zipzi_contract::function::{
     playback::{Script, Source, Statement},
     PropertyKey,
@@ -27,7 +27,7 @@ pub(super) struct Scratch {
     values: Vec<f32>,
     ports: Vec<Option<f32>>,
     selection: crate::grid::Selection,
-    writes: Vec<BoneWrite>,
+    writes: RigWrites,
 }
 
 impl Rotations {
@@ -152,19 +152,20 @@ impl Rotations {
                     &mut s.writes,
                     &mut [],
                     &mut 1.,
+                    None,
                 )?;
             }
         }
-        for (i, _, v, w, _) in &mut s.writes {
+        for (i, _, v, w, _) in &mut s.writes.bones {
             *v = pose.locals[*i].rotation + *v * *w;
             if !v.is_finite() {
                 return Err(invalid("Nonfinite rotation"));
             }
         }
-        for &(i, _, v, _, _) in &s.writes {
+        for &(i, _, v, _, _) in &s.writes.bones {
             pose.locals[i].rotation = v;
         }
-        pose.propagate(s.writes.iter().map(|&(i, ..)| i));
+        pose.propagate(s.writes.bones.iter().map(|&(i, ..)| i));
         Ok(())
     }
 }

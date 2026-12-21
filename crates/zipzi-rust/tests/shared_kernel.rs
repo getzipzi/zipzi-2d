@@ -10,6 +10,54 @@ use zipzi_rust::{Activation, GameModel, MixMode, Model};
 use zipzi_sdk::{AuthoringSession, ResourceStore, ResourceView, Snapshot};
 
 #[test]
+fn character_drives_bone_and_slider_inputs_in_snapshot_and_package() {
+    use zipzi_core::evaluation::EvaluatedRigPose;
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["properties/turn", "scalar/slider"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../fixtures/function/{name}-v53.zipzi"))
+            .canonicalize()
+            .unwrap();
+        let source = Model::open(&path, tmp.path()).unwrap();
+        let doc = source.document();
+        let snap = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
+        let direct = snap.compile_playback().unwrap();
+        let game = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes).unwrap();
+        let mut actors = [direct.instance(), game.model.instance()];
+        for value in [0.5, 0., 0.75] {
+            let mut preview = MotionPreview::new(doc);
+            let mut pose = EvaluatedRigPose::default();
+            let slider = name == "scalar/slider";
+            if slider {
+                preview
+                    .set_base_parameter(&doc.parameter_order()[0], value)
+                    .unwrap();
+            }
+            preview.advance(0.).unwrap();
+            preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+            if slider {
+                assert!((pose.worlds[1].origin[0] - 10. - 10. * f64::from(value)).abs() < 1e-5);
+            } else {
+                assert_eq!(pose.locals[1].rotation, 15.);
+            }
+            for actor in &mut actors {
+                if slider {
+                    actor
+                        .set_parameter(&doc.parameter_order()[0], Some(value))
+                        .unwrap();
+                }
+                actor.sample(0.).unwrap();
+                if !slider {
+                    let amount = &doc.parameter_by_runtime_id("Amount").unwrap().id;
+                    assert_eq!(actor.parameter(amount), Some(0.5));
+                }
+                assert_eq!(actor.worlds(), pose.worlds, "{name}, input {value}");
+            }
+        }
+    }
+}
+
+#[test]
 fn adding_unrelated_motion_keeps_existing_registration_id() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("weighted.json");

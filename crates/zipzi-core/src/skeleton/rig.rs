@@ -967,11 +967,8 @@ impl PreparedRig {
                             values.dark[i - 4],
                         )
                     };
-                    *component = if weight == 0. {
-                        v
-                    } else {
-                        (*component + (v - setup) * (1. - weight)).clamp(0., 1.)
-                    };
+                    *component =
+                        zipzi_eval::function::character_color(setup, *component, v, weight);
                 }
             }
         }

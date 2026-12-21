@@ -119,7 +119,34 @@ impl ModelInput {
                 if tree.setup().is_empty() {
                     return Err(invalid(&c.id));
                 }
-                slider = Some(m);
+                if let Some(script) = controls.functions.get(&c.target) {
+                    use zipzi_contract::function::{playback::Statement, PropertyKey};
+                    for s in &script.statements {
+                        if let Statement::Write { target, .. } = s {
+                            match target {
+                                PropertyKey::Bone { bone, .. } => {
+                                    let i = *bones.get(bone).ok_or_else(|| invalid(bone))?;
+                                    if !touched.contains(&i) {
+                                        touched.push(i);
+                                    }
+                                }
+                                PropertyKey::Parameter { .. } => {}
+                                _ => {
+                                    return Err(unsupported(format!(
+                                        "slider {} output {:?}",
+                                        c.id, target
+                                    )))
+                                }
+                            }
+                        }
+                    }
+                }
+                let requested = controls.functions.get(&c.target).map(|script| {
+                    crate::function::demand(script, |k| {
+                        matches!(k, zipzi_contract::function::PropertyKey::Bone { .. })
+                    })
+                });
+                slider = Some((m, requested));
                 binding.bones = touched.into();
             }
             steps.push(Step {
@@ -137,7 +164,8 @@ impl ModelInput {
             controls,
             &meshes,
             &motions,
-            bones,
+            &topology,
+            &rig,
             prior
                 .filter(|p| p.namespace() == namespace)
                 .and_then(|p| p.0.controls.as_deref()),

@@ -572,21 +572,19 @@ fn apply_bone_outputs<'a>(
         let &i = slots
             .get(target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
-        use crate::function::{Contribution, MixMode};
+        use crate::function::MixMode;
         let setup = *bases.entry(i).or_insert(locals[i]);
         let mode = program
             .and_then(|p| p.character_mix(&application.output_id))
             .unwrap_or(MixMode::Override);
-        let base = if mode.for_delta(Contribution::bone(channel)) == MixMode::Override {
-            setup
-        } else {
-            locals[i]
-        };
-        let after = if weight == 0. {
-            channel.value(locals[i])
-        } else {
-            channel.compose_weighted(channel.value(base), value, weight)
-        };
+        let after = zipzi_eval::function::character_bone(
+            channel,
+            channel.value(setup),
+            channel.value(locals[i]),
+            value,
+            weight,
+            mode,
+        );
         if !after.is_finite() {
             return Err(Status::error("NON_FINITE", &application.id));
         }

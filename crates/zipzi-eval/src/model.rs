@@ -138,7 +138,7 @@ pub struct Topology {
 }
 struct Step {
     solver: Option<Box<solver::Rotations>>,
-    slider: Option<usize>,
+    slider: Option<(usize, Option<Box<[bool]>>)>,
     binding: constraints::Binding,
 }
 #[derive(Clone, Debug)]
