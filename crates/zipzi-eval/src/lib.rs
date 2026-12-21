@@ -366,6 +366,7 @@ impl BoneTree {
 pub mod geometry;
 
 pub mod motion;
+pub mod motion_controls;
 pub mod parameters;
 pub mod particles;
 pub mod slider;

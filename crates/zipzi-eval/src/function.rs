@@ -873,7 +873,12 @@ impl Plan {
             match (step, action) {
                 (Statement::Effect { .. }, Action::Effect(src, group)) => {
                     if let Some(x) = read(*src) {
-                        rig.steps.effects[*group] = Some(x);
+                        rig.steps.controls.push((
+                            i,
+                            crate::motion_controls::Target::Effect(*group),
+                            x,
+                            1.,
+                        ));
                     }
                 }
                 (Statement::Sample { track, .. }, Action::Sample(src, binding)) => {
@@ -971,7 +976,7 @@ impl Plan {
                     }
                     let w = w * weight;
                     let mode = motion.unwrap_or(*mode);
-                    use crate::model::calls::Control;
+                    use crate::motion_controls::Target as Control;
                     if motion.is_some() {
                         // Effects from any requested port apply to this entire layer.
                         // Record the other controls until that set is complete.
@@ -985,10 +990,7 @@ impl Plan {
                                 }
                                 Some(Control::Scene)
                             }
-                            Destination::Opacity => {
-                                *opacity = x;
-                                continue;
-                            }
+                            Destination::Opacity => Some(Control::Opacity),
                             _ => None,
                         };
                         if let Some(target) = target {

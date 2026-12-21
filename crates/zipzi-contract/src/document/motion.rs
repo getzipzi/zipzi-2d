@@ -147,6 +147,9 @@ impl MotionTrackTarget {
     }
 }
 
+/// Only the first 64 reference rows participate in motion effects.
+/// Automatic blinking uses the complete list.
+pub const MOTION_EFFECT_MEMBER_LIMIT: usize = 64;
 pub const MOTION_EFFECT_GROUPS: [&str; 2] = ["EyeBlink", "LipSync"];
 
 pub fn supported_model_motion_channel(id: &str) -> bool {
@@ -446,11 +449,14 @@ impl MeshAppearanceChannel {
             i => a.screen[i - 4],
         }
     }
-    pub fn set(self, a: &mut crate::model::Appearance, value: f32) {
+    pub fn get_mut(self, a: &mut crate::model::Appearance) -> &mut f32 {
         match self as usize {
-            0 => a.opacity = value,
-            i @ 1..=3 => a.multiply[i - 1] = value,
-            i => a.screen[i - 4] = value,
+            0 => &mut a.opacity,
+            i @ 1..=3 => &mut a.multiply[i - 1],
+            i => &mut a.screen[i - 4],
         }
+    }
+    pub fn set(self, a: &mut crate::model::Appearance, value: f32) {
+        *self.get_mut(a) = value;
     }
 }

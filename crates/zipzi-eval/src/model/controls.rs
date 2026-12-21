@@ -1,5 +1,6 @@
 //! Dense bindings for scalar motion and host input, absent on plain skeletons.
 use super::*;
+use crate::motion_controls::{self, ParameterSlot, Slots, Target};
 use zipzi_contract::model::{
     BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable, Glue, Offscreen, SceneBinding,
     Transform,
@@ -13,7 +14,6 @@ use std::collections::BTreeMap;
 use zipzi_contract::{
     document::{
         ExpressionAsset, ExpressionBlend, ExpressionTarget, MeshAppearanceChannel, MotionCurve,
-        MotionTrack,
     },
     function::{PropertyKey, ScalarMapping},
     model::{Appearance, Parameter, Part},
@@ -86,16 +86,7 @@ enum Contribution {
 }
 pub(super) struct Curve {
     curve: CompiledCurve,
-    target: Target,
-}
-enum Target {
-    Parameter(usize),
-    Part(usize),
-    Mesh(usize, MeshAppearanceChannel),
-    Opacity,
-    Effect(usize),
-    Scene,
-    Virtual,
+    target: Target<usize>,
 }
 #[derive(Default, Clone)]
 pub(super) struct Inputs {
@@ -121,7 +112,6 @@ pub(super) struct Values {
     pub orders: Vec<Option<i32>>,
     selection: crate::grid::Selection,
     parts: Vec<f32>,
-    keyed: Vec<bool>,
     pub(super) model: f32,
     components: Vec<Option<Components>>,
 }
@@ -475,6 +465,9 @@ impl ControlPlan {
         }
         let mut effects = [vec![], vec![]];
         for (dst, ids) in effects.iter_mut().zip([&input.blink, &input.lip]) {
+            if ids.len() > zipzi_contract::document::MOTION_EFFECT_MEMBER_LIMIT {
+                return Err(invalid("Effect group exceeds the motion member limit"));
+            }
             for id in ids {
                 dst.push(find(&parameters, id)?);
             }
@@ -558,29 +551,20 @@ impl ControlPlan {
                     previous = seg.end.time;
                 }
                 let target = match t.target.property() {
-                    Some(PropertyKey::Parameter { parameter }) => {
-                        Target::Parameter(find(&self.parameters, parameter)?)
-                    }
-                    Some(PropertyKey::PartOpacity { part }) => {
-                        Target::Part(find(&self.parts, part)?)
-                    }
-                    Some(PropertyKey::MeshAppearance { mesh, channel }) => {
-                        Target::Mesh(find(&self.meshes, mesh)?, *channel)
-                    }
-                    Some(PropertyKey::ModelOpacity) => Target::Opacity,
-                    Some(key) if key.scene_scalar().is_some() => Target::Scene,
-                    None => match t.target.model_channel() {
-                        Some("EyeBlink") => Target::Effect(0),
-                        Some("LipSync") => Target::Effect(1),
-                        Some("Opacity") => Target::Opacity,
-                        _ => Target::Virtual,
+                    Some(key) => match Target::property(key).ok_or_else(|| {
+                        unsupported(format!("motion {} track {} {:?}", m.id, t.id, t.target))
+                    })? {
+                        Target::Parameter(id) => Target::Parameter(find(&self.parameters, id)?),
+                        Target::Part(id) => Target::Part(find(&self.parts, id)?),
+                        Target::Mesh(id, ch) => Target::Mesh(find(&self.meshes, id)?, ch),
+                        Target::Opacity => Target::Opacity,
+                        Target::Scene => Target::Scene,
+                        Target::Effect(_) | Target::Virtual => unreachable!(),
                     },
-                    _ => {
-                        return Err(unsupported(format!(
-                            "motion {} track {} {:?}",
-                            m.id, t.id, t.target
-                        )))
-                    }
+                    None => t
+                        .target
+                        .model_channel()
+                        .map_or(Target::Virtual, Target::model),
                 };
                 Ok(Curve {
                     curve: CompiledCurve::from_track(t, m.fps),
@@ -654,26 +638,36 @@ impl crate::particles::Source for ControlPlan {
         self.parameters.get(id).map(|i| &self.input.parameters[*i])
     }
 }
-impl Values {
-    fn write_part(
-        parameters: &mut [f32],
-        parts: &mut [f32],
-        c: &ControlPlan,
-        i: usize,
-        value: f32,
-        baseline: Option<&mut [f32]>,
-    ) {
-        if let Some(j) = c.part_controls[i] {
-            let p = &c.input.parameters[j];
-            parameters[j] = value.clamp(p.minimum, p.maximum);
-            if let Some(base) = baseline {
-                base[j] = parameters[j];
-            }
-        } else {
-            parts[i] = value;
+struct DenseSlots<'a> {
+    c: &'a ControlPlan,
+    parameters: &'a mut [f32],
+    parts: &'a mut [f32],
+    baseline: Option<&'a mut [f32]>,
+    meshes: &'a mut [Appearance],
+    setup: &'a [Geometry],
+}
+impl Slots<usize> for DenseSlots<'_> {
+    fn parameter(&mut self, i: usize) -> ParameterSlot<'_> {
+        ParameterSlot {
+            parameter: &self.c.input.parameters[i],
+            current: &mut self.parameters[i],
+            baseline: self.baseline.as_deref_mut().map(|v| &mut v[i]),
         }
     }
-
+    fn part_parameter(&self, i: usize) -> Option<usize> {
+        self.c.part_controls[i]
+    }
+    fn set_part(&mut self, i: usize, value: f32) -> Option<f32> {
+        Some(std::mem::replace(&mut self.parts[i], value))
+    }
+    fn mesh(&mut self, i: usize, ch: MeshAppearanceChannel) -> (&mut f32, f32) {
+        (
+            ch.get_mut(&mut self.meshes[i]),
+            ch.get(self.setup[i].appearance),
+        )
+    }
+}
+impl Values {
     pub fn evaluate(
         &mut self,
         p: &Program,
@@ -721,28 +715,6 @@ impl Values {
         for (layer, l) in layers.iter().enumerate() {
             let plan = &p.motions[l.motion.index];
             let m = &plan.input;
-            let mut effects = [None; 2];
-            let sample = |t: &MotionTrack, b: &Curve| {
-                sample_track(
-                    t,
-                    &b.curve,
-                    l.time,
-                    m.looping,
-                    m.duration,
-                    m.fps,
-                    m.restricted,
-                )
-            };
-            for (t, b) in m.scalar_tracks.iter().zip(&plan.curves) {
-                match b.target {
-                    Target::Opacity => self.model = sample(t, b),
-                    Target::Effect(i) if !c.effects[i].is_empty() => {
-                        effects[i] = Some(sample(t, b));
-                        host_effects[i] = None;
-                    }
-                    _ => {}
-                }
-            }
             if let Some(code) = c.calls.get(&m.id) {
                 if self.layer_calls.len() <= layer {
                     self.layer_calls.resize_with(layer + 1, Default::default);
@@ -767,164 +739,115 @@ impl Values {
                 self.motion.steps.ports = ports;
                 std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
             }
-            use calls::Control;
+            use motion_controls::{Input, Source};
+            use zipzi_contract::function::playback::{Statement, Track};
             let calls = self.layer_calls.get(layer);
-            if let Some(writes) = calls {
-                for (i, value) in writes.effects.iter().enumerate() {
-                    if !c.effects[i].is_empty() && value.is_some() {
-                        effects[i] = *value;
-                        host_effects[i] = None;
+            for (id, track) in &m.channels.warps {
+                motion_controls::warp(
+                    &mut self.scene.changes,
+                    id,
+                    &track.keys,
+                    l.time,
+                    l.weight,
+                    l.mode,
+                );
+            }
+            for &(step, time) in calls.into_iter().flat_map(|v| &v.warps) {
+                let Statement::Sample { track, .. } = &c.input.functions[&m.id].statements[step]
+                else {
+                    unreachable!()
+                };
+                let Track::Warp { deformer, keys } = track.as_ref() else {
+                    unreachable!()
+                };
+                motion_controls::warp(
+                    &mut self.scene.changes,
+                    deformer,
+                    keys,
+                    time,
+                    l.weight,
+                    l.mode,
+                );
+            }
+            let direct = m
+                .scalar_tracks
+                .iter()
+                .zip(&plan.curves)
+                .filter_map(|(t, b)| {
+                    let property = t.target.property();
+                    if l.time < t.initial.time && property.is_some_and(PropertyKey::is_reflection) {
+                        return None;
                     }
-                }
-            }
-            let has_effects = effects.iter().any(Option::is_some);
-            self.keyed.clear();
-            if has_effects {
-                self.keyed.resize(self.parameters.len(), false);
-            }
-            let mut motion = crate::parameters::MotionMix {
-                mode: l.mode,
+                    Some(Input {
+                        target: b.target,
+                        record: t.id.as_str(),
+                        property,
+                        source: Source::Track((t, b)),
+                    })
+                });
+            let linked =
+                calls
+                    .into_iter()
+                    .flat_map(|v| &v.controls)
+                    .map(|&(step, target, v, w)| {
+                        let (record, property) = match &c.input.functions[&m.id].statements[step] {
+                            Statement::Write {
+                                id, target: key, ..
+                            } => (id.as_str(), Some(key)),
+                            Statement::Effect { id, .. } => (id.as_str(), None),
+                            _ => unreachable!(),
+                        };
+                        Input {
+                            target,
+                            record,
+                            property,
+                            source: Source::Linked(v, w),
+                        }
+                    });
+            let mut slots = DenseSlots {
+                c,
+                parameters: &mut self.parameters,
+                parts: &mut self.parts,
+                meshes: &mut self.meshes,
+                setup: &p.meshes,
                 baseline: state
                     .as_deref_mut()
                     .filter(|h| !h.editing)
                     .map(|h| h.baseline.as_mut_slice()),
-                groups: &c.effects,
-                effects,
-                keyed: &mut self.keyed,
             };
-            let offset = l
-                .mode
-                .for_delta(zipzi_contract::function::Contribution::Offset);
-            let mut mesh_offset = |i: usize, ch: MeshAppearanceChannel, v: f32, w: f32| {
-                let setup = ch.get(p.meshes[i].appearance);
-                let before = ch.get(self.meshes[i]) - setup;
-                ch.set(&mut self.meshes[i], setup + offset.apply(before, v, w));
-            };
-            for (t, b) in m.scalar_tracks.iter().zip(&plan.curves) {
-                let weight = inputs
-                    .fades
-                    .get(layer)
-                    .map_or(l.weight, |fade| fade.track(t, l.weight));
-                let v = sample(t, b);
-                if !v.is_finite() {
-                    return Err(invalid(&t.id));
-                }
-                match b.target {
-                    Target::Scene => {
-                        let key = t.target.property().unwrap();
-                        if key.is_reflection() && l.time < t.initial.time {
-                            continue;
-                        }
-                        let id = key.object().ok_or_else(|| invalid(&t.id))?;
-                        self.scene
-                            .changes
-                            .entry(id.into())
-                            .or_default()
-                            .mix(key, v, weight, l.mode);
-                    }
-                    Target::Parameter(i) => {
-                        self.parameters[i] =
-                            motion.write(&c.input.parameters[i], i, self.parameters[i], v, weight);
-                    }
-                    Target::Part(i) if !has_effects => {
-                        Self::write_part(
-                            &mut self.parameters,
-                            &mut self.parts,
-                            c,
-                            i,
-                            v,
-                            motion.baseline.as_deref_mut(),
-                        );
-                    }
-                    Target::Mesh(i, ch) => mesh_offset(i, ch, v, weight),
-                    _ => {}
-                }
+            let model = motion_controls::apply(
+                direct.chain(linked),
+                |(t, b)| {
+                    let weight = inputs
+                        .fades
+                        .get(layer)
+                        .map_or(l.weight, |fade| fade.track(t, l.weight));
+                    (
+                        sample_track(
+                            t,
+                            &b.curve,
+                            l.time,
+                            m.looping,
+                            m.duration,
+                            m.fps,
+                            m.restricted,
+                        ),
+                        weight,
+                    )
+                },
+                |i| c.effects[i].iter().map(|&id| (id, "")),
+                l.mode,
+                l.weight,
+                &mut slots,
+                &mut self.scene.changes,
+                |_| {},
+            )?;
+            if let Some(opacity) = model.opacity {
+                self.model = opacity;
             }
-            let mut warp = |id: &str, keys: &[WarpKey], time| {
-                if let Some(points) = WarpKey::sample(keys, time) {
-                    let changes = &mut self.scene.changes.entry(id.into()).or_default().warp;
-                    changes.resize(points.len(), Vec2::default());
-                    for (v, d) in changes.iter_mut().zip(points) {
-                        v.x = offset.apply(v.x, d.x, l.weight);
-                        v.y = offset.apply(v.y, d.y, l.weight);
-                    }
-                }
-            };
-            for (id, track) in &m.channels.warps {
-                warp(id, &track.keys, l.time);
-            }
-            let writes = calls.map_or(&[][..], |v| v.controls.as_slice());
-            use zipzi_contract::function::playback::{Statement, Track};
-            for &(step, target, time, _) in writes {
-                if matches!(target, Control::Warp) {
-                    let Statement::Sample { track, .. } =
-                        &c.input.functions[&m.id].statements[step]
-                    else {
-                        unreachable!()
-                    };
-                    let Track::Warp { deformer, keys } = track.as_ref() else {
-                        unreachable!()
-                    };
-                    warp(deformer, keys, time);
-                }
-            }
-            for &(step, target, v, w) in writes {
-                match target {
-                    Control::Parameter(i) => {
-                        self.parameters[i] =
-                            motion.write(&c.input.parameters[i], i, self.parameters[i], v, w)
-                    }
-                    Control::Mesh(i, ch) => mesh_offset(i, ch, v, w),
-                    Control::Part(i) if !has_effects => Self::write_part(
-                        &mut self.parameters,
-                        &mut self.parts,
-                        c,
-                        i,
-                        v,
-                        motion.baseline.as_deref_mut(),
-                    ),
-                    Control::Scene => {
-                        let Statement::Write { target: key, .. } =
-                            &c.input.functions[&m.id].statements[step]
-                        else {
-                            unreachable!()
-                        };
-                        self.scene
-                            .changes
-                            .entry(key.object().unwrap().into())
-                            .or_default()
-                            .mix(key, v, w, l.mode);
-                    }
-                    _ => {}
-                }
-            }
-            if has_effects {
-                motion.write_unkeyed(&c.input.parameters, &mut self.parameters, l.weight);
-                // A part may share its control with an effect member. In that
-                // case the part track is the final write of this motion.
-                for (t, b) in m.scalar_tracks.iter().zip(&plan.curves) {
-                    if let Target::Part(i) = b.target {
-                        Self::write_part(
-                            &mut self.parameters,
-                            &mut self.parts,
-                            c,
-                            i,
-                            sample(t, b),
-                            motion.baseline.as_deref_mut(),
-                        );
-                    }
-                }
-                for &(_, target, v, _) in writes {
-                    if let Control::Part(i) = target {
-                        Self::write_part(
-                            &mut self.parameters,
-                            &mut self.parts,
-                            c,
-                            i,
-                            v,
-                            motion.baseline.as_deref_mut(),
-                        );
-                    }
+            for (active, host) in model.effects.iter().zip(&mut host_effects) {
+                if active.is_some() {
+                    *host = None;
                 }
             }
         }

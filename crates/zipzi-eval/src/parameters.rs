@@ -1,8 +1,5 @@
 use std::collections::BTreeMap;
-use zipzi_contract::{
-    function::{MixMode, ScalarMapping},
-    model::Parameter,
-};
+use zipzi_contract::{function::MixMode, model::Parameter};
 /// Same scalar normalization for runtime slots and captured authoring inputs.
 pub fn normalize(p: &zipzi_contract::function::ControlDomain, requested: f32) -> (f32, bool) {
     let range_length = p.maximum - p.minimum;
@@ -94,73 +91,6 @@ pub fn mix_motion(
         }
     }
     after
-}
-
-/// Per-motion writes, shared by ordinary tracks and Function outputs.
-pub(crate) struct MotionMix<'a> {
-    pub mode: MixMode,
-    pub baseline: Option<&'a mut [f32]>,
-    pub groups: &'a [Vec<usize>; 2],
-    pub effects: [Option<f32>; 2],
-    pub keyed: &'a mut [bool],
-}
-impl MotionMix<'_> {
-    pub fn write(
-        &mut self,
-        parameter: &Parameter,
-        i: usize,
-        current: f32,
-        mut value: f32,
-        weight: f32,
-    ) -> f32 {
-        let mut driven = false;
-        if !self.keyed.is_empty() {
-            self.keyed[i] = true;
-            for ((group, effect), mapping) in self
-                .groups
-                .iter()
-                .zip(self.effects)
-                .zip([ScalarMapping::EyeBlink, ScalarMapping::LipSync])
-            {
-                if let Some(x) = effect.filter(|_| group.contains(&i)) {
-                    value = mapping.sample(|port| if port == "base" { value } else { x });
-                    driven = true;
-                }
-            }
-        }
-        if driven {
-            value = repeat_value(parameter, value);
-        }
-        mix_motion(
-            parameter,
-            current,
-            value,
-            weight,
-            driven,
-            self.mode,
-            self.baseline.as_deref_mut().map(|b| &mut b[i]),
-        )
-    }
-
-    /// Unkeyed members receive absolute values in EyeBlink, LipSync order.
-    pub fn write_unkeyed(&mut self, parameters: &[Parameter], values: &mut [f32], weight: f32) {
-        for (group, effect) in self.groups.iter().zip(self.effects) {
-            let Some(value) = effect else { continue };
-            for &i in group {
-                if !self.keyed[i] {
-                    values[i] = mix_motion(
-                        &parameters[i],
-                        values[i],
-                        value,
-                        weight,
-                        true,
-                        MixMode::Override,
-                        self.baseline.as_deref_mut().map(|b| &mut b[i]),
-                    );
-                }
-            }
-        }
-    }
 }
 
 use zipzi_contract::document::ExpressionBlend;

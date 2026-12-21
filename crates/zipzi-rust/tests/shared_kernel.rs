@@ -1423,3 +1423,59 @@ fn nested_deformation_moves_the_clip_boundary_but_not_the_following_slot() {
         }
     }
 }
+
+#[test]
+fn linked_part_wins_after_both_effects_and_updates_the_persistent_parameter() {
+    let source = effects_document();
+    let mut edit = source.builder();
+    edit.create_part(Part {
+        id: id(14),
+        runtime_id: "ParamY".into(),
+        name: "mouth".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let json = serde_json::json!({
+        "Version":3,
+        "Meta":{"Duration":2,"Fps":30,"Loop":false,"AreBeziersRestricted":true,
+            "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":0,"TotalUserDataSize":0},
+        "Curves":[{"Target":"PartOpacity","Id":"ParamY","Segments":[0,0.75,0,2,0.75]}],
+        "UserData":[]
+    });
+    let doc = import_motion3(&doc, &id(15), "Part", &json.to_string())
+        .unwrap()
+        .candidate;
+    let doc = bind_child(&doc, &id(9), &id(15), 0.5);
+    let snapshot = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    for model in [
+        snapshot.compile_playback().unwrap(),
+        GameModel::from_bytes(&package.bytes).unwrap().model,
+    ] {
+        let mut t = model.timeline();
+        t.schedule(0., Activation::immediate(model.motion(&id(9)).unwrap()))
+            .unwrap();
+        let mut preview = MotionPreview::new(&doc);
+        preview.set_motion_fades_enabled(false);
+        preview.schedule_motion(&id(9), 0.).unwrap();
+        for dt in [0., 0.25, 1.5, 0.5, 0.25] {
+            let full = preview.advance(dt).unwrap();
+            t.advance(dt.into()).unwrap();
+            // X is keyed (0.8 * 0.5 + 0.25). On Y, the linked Part
+            // follows unkeyed blink and lip writes, and persists on release.
+            for (id, value) in [(id(2), 0.65), (id(3), 0.75)] {
+                assert!(
+                    (full.parameters[&id] - value).abs() < 1e-6,
+                    "{:?} at {}",
+                    full.parameters,
+                    t.time()
+                );
+                assert_eq!(t.parameter(&id), Some(full.parameters[&id]));
+            }
+        }
+    }
+}

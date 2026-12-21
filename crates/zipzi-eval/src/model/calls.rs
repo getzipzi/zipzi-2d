@@ -32,22 +32,13 @@ pub(crate) enum Bound {
     Order(usize),
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Control {
-    Parameter(usize),
-    Part(usize),
-    Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
-    Scene,
-    Warp,
-}
-
 #[derive(Clone, Default)]
 pub(crate) struct Writes {
     pub motion: Option<usize>,
     pub ports: Vec<Option<f32>>,
     pub scalars: Vec<(Channel, usize, f32)>,
-    pub controls: Vec<(usize, Control, f32, f32)>,
-    pub effects: [Option<f32>; 2],
+    pub controls: Vec<(usize, crate::motion_controls::Target<usize>, f32, f32)>,
+    pub warps: Vec<(usize, f32)>,
     pub attachments: Vec<(usize, Option<usize>)>,
     pub images: Vec<(usize, usize)>,
     pub priorities: Vec<(usize, i32)>,
@@ -97,7 +88,7 @@ impl Writes {
         self.ports.clear();
         self.scalars.clear();
         self.controls.clear();
-        self.effects = [None; 2];
+        self.warps.clear();
         self.attachments.clear();
         self.images.clear();
         self.priorities.clear();
@@ -279,7 +270,7 @@ impl Bound {
         out: &mut Writes,
     ) -> Result<(), Status> {
         match (track, self) {
-            (Track::Warp { .. }, Self::Warp) => out.controls.push((index, Control::Warp, x, 1.)),
+            (Track::Warp { .. }, Self::Warp) => out.warps.push((index, x)),
             (Track::Source { keys, .. }, Self::Source(n, targets)) => {
                 if keys.first().is_some_and(|key| x >= key.time) {
                     let (&first, rest) = targets.split_first().expect("bound source has a target");
