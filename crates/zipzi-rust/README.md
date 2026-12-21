@@ -96,6 +96,10 @@ mutated. Copy or upload dynamic buffers before advancing it again.
   `Timeline::frame_events()` reads the last display step, including after
   a seek or restore. Use `events()` for newly crossed effects. Cancelling
   `advance_to_with_progress` leaves both streams and the previous frame intact.
+- `motion_ports(layer)` borrows numeric Function results from the last
+  published frame of an instance or timeline. Each call path has its own
+  entry, in evaluation order. Inactive values are `None`. The iterator
+  excludes unused branches and does not step the clock or deliver events.
 - Call `advance_hidden_to(t)` for culled actors. Their physics and events
   advance without building geometry. Check `has_current_frame()` before
   reading matrices, parameters or geometry. Call `advance_to(t)` when

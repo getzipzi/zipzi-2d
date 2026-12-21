@@ -263,6 +263,10 @@ impl Timeline {
                 event: &p.motions[index].input.events[i],
             })
     }
+    /// Ports of the last rendered layer, preserved across hidden updates.
+    pub fn motion_ports(&self, layer: usize) -> impl Iterator<Item = (&str, Option<f32>)> {
+        self.actor.motion_ports(layer)
+    }
     pub fn parameter(&self, id: &str) -> Option<f32> {
         self.actor.parameter(id)
     }

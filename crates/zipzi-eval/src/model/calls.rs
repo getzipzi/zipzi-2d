@@ -43,6 +43,8 @@ pub(crate) enum Control {
 
 #[derive(Clone, Default)]
 pub(crate) struct Writes {
+    pub motion: Option<usize>,
+    pub ports: Vec<Option<f32>>,
     pub scalars: Vec<(Channel, usize, f32)>,
     pub controls: Vec<(usize, Control, f32, f32)>,
     pub effects: [Option<f32>; 2],
@@ -91,6 +93,8 @@ impl Writes {
             .map(|v| v.1)
     }
     pub fn clear(&mut self) {
+        self.motion = None;
+        self.ports.clear();
         self.scalars.clear();
         self.controls.clear();
         self.effects = [None; 2];

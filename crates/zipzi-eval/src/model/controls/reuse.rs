@@ -54,12 +54,17 @@ fn input(end: f32, second: f32, rewire: bool) -> ModelInput {
         output_id: "value".into(),
     };
     let clock = || Argument::Input("t".into());
+    let mut unused = time.clone();
+    unused.id = "unused".into();
     graph.functions.insert(
         "wrapper".into(),
         FunctionDef::Composite(Composite {
-            inputs: vec![time.clone()],
-            calls: vec![call("value", "shared", clock())],
-            outputs: vec![export("value")],
+            inputs: vec![time.clone(), unused],
+            calls: vec![
+                call("value", "shared", clock()),
+                call("extra", "other", Argument::Input("unused".into())),
+            ],
+            outputs: vec![export("value"), export("extra")],
         }),
     );
     let mut controls = ControlInput::default();
@@ -88,6 +93,16 @@ fn input(end: f32, second: f32, rewire: bool) -> ModelInput {
                 },
             ));
         }
+        // The second input is wired, but only used by an unconsumed export.
+        for c in calls.iter_mut().filter(|c| c.function_id == "wrapper") {
+            c.arguments.insert(
+                "unused".into(),
+                Argument::Output {
+                    call_id: "unused_source".into(),
+                    output_id: "value".into(),
+                },
+            );
+        }
         let outputs = calls.iter().map(|c| export(&c.id)).collect();
         let applications = calls
             .iter()
@@ -98,6 +113,7 @@ fn input(end: f32, second: f32, rewire: bool) -> ModelInput {
                 target: Target::parameter(c.id.clone(), ExpressionBlend::Overwrite),
             })
             .collect();
+        calls.push(call("unused_source", "other", clock()));
         graph.functions.insert(
             id.into(),
             FunctionDef::Composite(Composite {
@@ -208,6 +224,7 @@ fn indirect_motion_edits_keep_unrelated_calls_and_reject_stale_history() {
                 let t = tick as f32 / 60.;
                 a.sample(t).unwrap();
                 b.sample(t).unwrap();
+                assert!(a.motion_ports(0).all(|(path, _)| !path.contains("unused")));
                 let gain = if id == "unrelated" || (id == "b" && rewire) {
                     0.75
                 } else {

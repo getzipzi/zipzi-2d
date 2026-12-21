@@ -1,6 +1,6 @@
 //! Lower demanded ports into an ordered, portable call list.
 //! Every occurrence owns its arguments. Only completed ports can be read.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use zipzi_contract::{function::*, model::Status};
 /// Match the same chain, mapping and clock conditions as the Motion picker.
 pub fn constraint_input_unit(
@@ -123,10 +123,14 @@ struct Lower<'a> {
     ready: HashSet<String>,
     visiting: HashSet<String>,
 }
-struct Scope<'a> {
+struct Scope<'a, 's> {
     path: String,
     body: &'a Composite,
-    inputs: BTreeMap<String, Source>,
+    inputs: Inputs<'a, 's>,
+}
+enum Inputs<'a, 's> {
+    Root(&'a Instance),
+    Mapped(&'s Scope<'a, 's>, &'a Call),
 }
 impl<'a> Lower<'a> {
     fn port(&mut self, id: String, op: Operator, inputs: Vec<Source>) -> Result<Source, Status> {
@@ -142,14 +146,43 @@ impl<'a> Lower<'a> {
         }
         Ok(Source::Output(id))
     }
-    fn arg(&mut self, s: &Scope<'a>, a: &Argument) -> Result<Source, Status> {
+    fn arg(&mut self, s: &Scope<'a, '_>, a: &Argument) -> Result<Source, Status> {
         match a {
-            Argument::Input(id) => s.inputs.get(id).cloned().ok_or_else(|| missing(id)),
+            Argument::Input(id) => {
+                let p = s
+                    .body
+                    .inputs
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .ok_or_else(|| missing(id))?;
+                match s.inputs {
+                    Inputs::Root(instance) => Ok(match p.domain {
+                        Domain::Seconds { .. } => Source::Time,
+                        Domain::Value {
+                            unit: Unit::Seconds,
+                        } if matches!(instance.drivers.get(id), Some(Driver::Clock { .. })) => {
+                            Source::Time
+                        }
+                        _ => Source::Parameter(id.strip_prefix("before/").unwrap_or(id).into()),
+                    }),
+                    Inputs::Mapped(parent, call) => {
+                        // Resolve arguments only on a path to a requested export.
+                        // A sibling export can have an entirely different producer.
+                        let port = child(&format!("{}/in", s.path), id);
+                        if self.ready.contains(&port) {
+                            return Ok(Source::Output(port));
+                        }
+                        let value =
+                            self.arg(parent, call.arguments.get(id).ok_or_else(|| missing(id))?)?;
+                        self.port(port, Operator::Axis(p.domain), vec![value])
+                    }
+                }
+            }
             Argument::Constant { value, .. } => Ok(Source::Constant(*value)),
             Argument::Output { call_id, output_id } => self.call(s, call_id, output_id),
         }
     }
-    fn output(&mut self, s: &Scope<'a>, output: &str) -> Result<Source, Status> {
+    fn output(&mut self, s: &Scope<'a, '_>, output: &str) -> Result<Source, Status> {
         let e = s
             .body
             .outputs
@@ -158,7 +191,7 @@ impl<'a> Lower<'a> {
             .ok_or_else(|| missing(output))?;
         self.call(s, &e.call_id, &e.output_id)
     }
-    fn call(&mut self, s: &Scope<'a>, name: &str, output: &str) -> Result<Source, Status> {
+    fn call(&mut self, s: &Scope<'a, '_>, name: &str, output: &str) -> Result<Source, Status> {
         let path = child(&s.path, name);
         let id = child(&path, output);
         if self.ready.contains(&id) {
@@ -183,17 +216,14 @@ impl<'a> Lower<'a> {
             .ok_or_else(|| missing(name))?
         {
             FunctionDef::Composite(body) => {
-                let mut inputs = BTreeMap::new();
-                for p in &body.inputs {
-                    let value = argument(self, &p.id)?;
-                    let slot = self.port(
-                        child(&format!("{path}/in"), &p.id),
-                        Operator::Axis(p.domain),
-                        vec![value],
-                    )?;
-                    inputs.insert(p.id.clone(), slot);
-                }
-                let src = self.output(&Scope { body, inputs, path }, output)?;
+                let src = self.output(
+                    &Scope {
+                        body,
+                        inputs: Inputs::Mapped(s, call),
+                        path,
+                    },
+                    output,
+                )?;
                 if let Source::Output(port) = &src {
                     if let Some(&track) = self.tracks.get(port) {
                         self.tracks.insert(id.clone(), track);
@@ -287,26 +317,10 @@ pub fn lower<'a>(
     let Some(FunctionDef::Composite(body)) = graph.functions.get(&instance.function_id) else {
         return Err(missing(root));
     };
-    let inputs = body
-        .inputs
-        .iter()
-        .map(|p| {
-            let src = match p.domain {
-                Domain::Seconds { .. } => Source::Time,
-                Domain::Value {
-                    unit: Unit::Seconds,
-                } if matches!(instance.drivers.get(&p.id), Some(Driver::Clock { .. })) => {
-                    Source::Time
-                }
-                _ => Source::Parameter(p.id.strip_prefix("before/").unwrap_or(&p.id).into()),
-            };
-            (p.id.clone(), src)
-        })
-        .collect();
     let s = Scope {
         path: root.into(),
         body,
-        inputs,
+        inputs: Inputs::Root(instance),
     };
     let mut l = Lower {
         graph,

@@ -1039,8 +1039,18 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
         Ok(())
     });
 
-    let direct = session.snapshot().compile_playback().unwrap();
-    let package = Model::from_snapshot(session.snapshot())
+    let source = session.snapshot();
+    let mut builder = source.document().builder();
+    let mut parent = source.document().motion(&id(10)).unwrap().clone();
+    parent.id = id(40);
+    parent.name = "weighted parent".into();
+    parent.skeletal = None;
+    parent.track_order.clear();
+    builder.create_authored_motion(parent).unwrap();
+    let doc = bind_child(&builder.freeze().unwrap().state, &id(40), &id(10), 0.5);
+    let linked = Snapshot::new(doc, source.resources().clone()).unwrap();
+    let direct = linked.compile_playback().unwrap();
+    let package = Model::from_snapshot(&linked)
         .bake(&Default::default())
         .unwrap();
     let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
@@ -1066,8 +1076,20 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
     for (point, value) in reference.iter().zip([1.5, 2., 0.5]) {
         assert!((point.x - value).abs() < 1e-5 && (point.y - value).abs() < 1e-5);
     }
+    let mut preview = MotionEditingPreview::new(linked.document());
+    preview.sample(Some(&id(40)), 0.25).unwrap();
+    let expected = preview.evaluate_drawables().unwrap().drawables[0].positions[0];
+    assert_eq!(expected, reference[2]);
     for model in [direct, loaded] {
         let mut a = model.instance();
+        a.select(model.motion(&id(40)).unwrap()).unwrap();
+        for (shape, k) in [(0., 2), (1., 1)] {
+            a.set_parameter(&id(31), Some(shape)).unwrap();
+            assert_eq!(
+                a.sample(0.25).unwrap().draws().next().unwrap().positions[0],
+                reference[k]
+            );
+        }
         a.select(model.motion(&id(10)).unwrap()).unwrap();
         for ((time, shape), expected) in samples.into_iter().zip(reference) {
             a.set_parameter(&id(31), Some(shape)).unwrap();
@@ -1204,6 +1226,200 @@ fn nested_scene_uses_child_time_for_reflection_and_warp() {
             let draw = output.draws().next().unwrap();
             assert_eq!(draw.positions, expected.positions.as_slice());
             assert_eq!(draw.appearance.opacity, expected.opacity);
+        }
+    }
+}
+
+#[test]
+fn two_child_clocks_publish_independent_ports_without_firing_child_events() {
+    use zipzi_core::{document::MotionEvent, function::*};
+    let base = track_document(false, 0., MixMode::Override, 1.);
+    let mut builder = base.builder();
+    let mut child = base.motion(&id(9)).unwrap().clone();
+    let mut parent = child.clone();
+    let event = |n, label: &str| MotionEvent {
+        id: id(n),
+        time: 0.25,
+        value: label.into(),
+        extensions: Default::default(),
+        skeletal: None,
+    };
+    child.events = vec![event(50, "child")].into();
+    builder.replace_authored_motion(child).unwrap();
+    parent.id = id(10);
+    parent.name = "caller".into();
+    parent.tracks.clear();
+    parent.events = vec![event(51, "parent")].into();
+    builder.create_authored_motion(parent).unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let owner = &doc.motion_source(&id(10)).unwrap().function_id;
+    let mut edit = doc.builder();
+    for (name, clock) in [
+        (
+            "follow",
+            FunctionValue::Input {
+                input: "time".into(),
+            },
+        ),
+        (
+            "fixed",
+            FunctionValue::Constant {
+                unit: Unit::Seconds,
+                value: 0.25,
+            },
+        ),
+    ] {
+        edit.edit_function_batch(vec![
+            FunctionEdit::AddCall {
+                owner: owner.clone(),
+                id: name.into(),
+                function: doc.motion_source(&id(9)).unwrap().function_id.clone(),
+                arguments: vec![FunctionArgument {
+                    port: "time".into(),
+                    value: clock,
+                }],
+            },
+            FunctionEdit::ApplyPreset {
+                owner: owner.clone(),
+                call: name.into(),
+                source_instance: Some(id(9)),
+                presets: None,
+            },
+        ])
+        .unwrap();
+    }
+    let doc = edit.freeze().unwrap().state;
+    let snapshot = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    for model in [
+        snapshot.compile_playback().unwrap(),
+        snapshot.compile_motion_playback(&id(10)).unwrap(),
+        GameModel::from_bytes(&package.bytes).unwrap().model,
+    ] {
+        let mut t = model.timeline();
+        t.schedule(0., Activation::immediate(model.motion(&id(10)).unwrap()))
+            .unwrap();
+        let mut preview = MotionPreview::new(&doc);
+        preview.set_motion_fades_enabled(false);
+        preview.schedule_motion(&id(10), 0.).unwrap();
+        for dt in [0., 0.25, 0.25, 0.25] {
+            let full = preview.advance(dt).unwrap();
+            t.advance(dt.into()).unwrap();
+            let pos = t.positions().next().unwrap();
+            let samples = doc.sample_motion_calls(&id(10), t.time() as f32).unwrap();
+            assert_eq!(samples.len(), 2);
+            let events = || {
+                t.events()
+                    .map(|e| e.event.value.as_str())
+                    .collect::<Vec<_>>()
+            };
+            let expected = if t.time() == 0.25 {
+                vec!["parent"]
+            } else {
+                vec![]
+            };
+            assert_eq!(events(), expected);
+            assert_eq!(
+                full.fired_events
+                    .iter()
+                    .map(|e| e.value.as_str())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            let ports = t.motion_ports(0).collect::<Vec<_>>();
+            assert_eq!(ports.len(), 6, "{ports:?}");
+            for ((call, value), (_, sample)) in
+                [("follow", 0.1 + 0.8 * t.time() as f32), ("fixed", 0.3)]
+                    .into_iter()
+                    .zip(&samples)
+            {
+                let path = format!("{}/{}:{call}/", id(10), call.len());
+                let selected = ports
+                    .iter()
+                    .filter(|(name, _)| name.starts_with(&path))
+                    .collect::<Vec<_>>();
+                assert_eq!(selected.len(), 3, "{ports:?}");
+                assert!((selected[2].1.unwrap() - value).abs() < 1e-6);
+                assert_eq!(selected[2].1, sample.scalar());
+            }
+            assert_eq!(ports, t.motion_ports(0).collect::<Vec<_>>());
+            assert_eq!(t.motion_ports(1).count(), 0);
+            assert_eq!(events(), expected);
+            assert_eq!(t.positions().next().unwrap(), pos);
+            assert_eq!(t.parameter(&id(3)), Some(full.parameters[&id(3)]));
+            let copy = t.fork().unwrap();
+            assert_eq!(ports, copy.motion_ports(0).collect::<Vec<_>>());
+            assert_eq!(copy.events().count(), 0);
+        }
+        let prior = t.fork().unwrap();
+        t.advance_hidden_to(0.875).unwrap();
+        assert!(!t.has_current_frame());
+        assert!(t.motion_ports(0).eq(prior.motion_ports(0)));
+        t.advance_to(0.875).unwrap();
+        assert!(!t.motion_ports(0).eq(prior.motion_ports(0)));
+        assert_eq!(t.events().count(), 0);
+        t.advance_to(1.5).unwrap();
+        assert_eq!(t.motion_ports(0).count(), 0);
+    }
+}
+
+#[test]
+fn nested_deformation_moves_the_clip_boundary_but_not_the_following_slot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let mut src: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("playback/clipped.json")).unwrap())
+            .unwrap();
+    src["animations"]["crop"] = serde_json::json!({"attachments":{"default":{"start":{"crop":{"deform":[{"time":0},{"time":1,"offset":4,"vertices":[1,0,1,0]}]}}}}});
+    let input = tmp.path().join("crop.json");
+    std::fs::write(&input, serde_json::to_vec(&src).unwrap()).unwrap();
+    std::fs::copy(
+        root.join("spine_compat/dating/dating.atlas"),
+        input.with_extension("atlas"),
+    )
+    .unwrap();
+    std::fs::copy(
+        root.join("spine_compat/dating/tile.png"),
+        tmp.path().join("tile.png"),
+    )
+    .unwrap();
+    let source = Model::import_spine(&input).unwrap();
+    let original = source.document();
+    let parent = &original.skeletal_motion_by_name("still").unwrap().id;
+    let child = &original.skeletal_motion_by_name("crop").unwrap().id;
+    let doc = bind_child(original, parent, child, 0.5);
+    let snapshot = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
+    let mut preview = MotionEditingPreview::new(&doc);
+    preview.sample(Some(parent), 0.125).unwrap();
+    let frame = preview.evaluate_drawables().unwrap();
+    assert_eq!(frame.polygon_clips.len(), 1);
+    let right = |points: &[Vec2]| points.iter().map(|v| v.x).fold(f32::NEG_INFINITY, f32::max);
+    assert_eq!(right(&frame.polygon_clips[0].vertices), 0.5);
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    for model in [
+        snapshot.compile_motion_playback(parent).unwrap(),
+        GameModel::from_bytes(&package.bytes).unwrap().model,
+    ] {
+        let mut a = model.instance();
+        let handle = model.motion(parent).unwrap();
+        a.select(handle).unwrap();
+        for weight in [1., 0.5, 1.] {
+            let out = a
+                .sample_layers(&[zipzi_rust::Layer {
+                    motion: handle,
+                    time: 0.125,
+                    weight,
+                    mode: MixMode::Override,
+                }])
+                .unwrap();
+            let mut draws = out.draws();
+            assert_eq!(right(draws.next().unwrap().positions), 0.5 * weight);
+            assert_eq!(right(draws.next().unwrap().positions), 5.);
+            assert!(draws.next().is_none());
         }
     }
 }

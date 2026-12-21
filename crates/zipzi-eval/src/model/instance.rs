@@ -117,6 +117,35 @@ impl Instance {
         let i = self.state.model.0.controls.as_ref()?.parameter(id).ok()?;
         self.published.controls.as_ref()?.parameters.get(i).copied()
     }
+    /// Numeric Function ports of one layer of the last published frame, in
+    /// execution order. Paths distinguish calls to the same definition.
+    /// An inactive port has no value. Reading does not evaluate the graph.
+    pub fn motion_ports(&self, layer: usize) -> impl Iterator<Item = (&str, Option<f32>)> {
+        use zipzi_contract::function::playback::Statement;
+        let p = &self.state.model.0;
+        let writes = self
+            .published
+            .controls
+            .as_ref()
+            .and_then(|c| c.layer_calls.get(layer));
+        writes.into_iter().flat_map(move |w| {
+            let script = w.motion.and_then(|i| {
+                p.controls
+                    .as_ref()?
+                    .input
+                    .functions
+                    .get(&p.motions[i].input.id)
+            });
+            script
+                .into_iter()
+                .flat_map(|s| &s.statements)
+                .filter_map(|s| match s {
+                    Statement::Read(port) => Some(port.id.as_str()),
+                    _ => None,
+                })
+                .zip(w.ports.iter().copied())
+        })
+    }
     pub fn set_expression(&mut self, id: &str, weight: Option<f32>) -> Result<(), Status> {
         let i = self
             .state

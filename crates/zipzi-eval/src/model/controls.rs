@@ -748,6 +748,8 @@ impl Values {
                     self.layer_calls.resize_with(layer + 1, Default::default);
                 }
                 std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
+                let mut ports = std::mem::take(&mut self.motion.steps.ports);
+                self.motion.steps.motion = Some(l.motion.index);
                 code.execute(
                     &c.input.functions[&m.id],
                     l.time,
@@ -755,13 +757,14 @@ impl Values {
                     &c.input.parameters,
                     &mut self.parameters,
                     Some(l.mode),
-                    &mut self.ports,
+                    &mut ports,
                     &mut self.port_selection,
                     &mut self.motion,
                     &mut self.meshes,
                     &mut self.model,
                     None,
                 )?;
+                self.motion.steps.ports = ports;
                 std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
             }
             use calls::Control;
