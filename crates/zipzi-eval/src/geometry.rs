@@ -1,9 +1,17 @@
 use zipzi_contract::model::{Status, Vec2};
+
+/// Reduce both coordinates together so the valid case can be vectorized.
+/// Consumers keep their own diagnostic and the identity of the failing mesh.
+#[inline]
+pub fn positions_finite(positions: &[Vec2]) -> bool {
+    positions
+        .iter()
+        .fold(true, |ok, p| ok & p.x.is_finite() & p.y.is_finite())
+}
+
 pub fn validate_positions(positions: &[Vec2]) -> Status {
-    for p in positions {
-        if !p.x.is_finite() || !p.y.is_finite() {
-            return Status::error("NON_FINITE", "Coordinates must be finite float32 values.");
-        }
+    if !positions_finite(positions) {
+        return Status::error("NON_FINITE", "Coordinates must be finite float32 values.");
     }
     Status::ok()
 }

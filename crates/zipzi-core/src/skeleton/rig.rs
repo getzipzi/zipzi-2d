@@ -1042,10 +1042,7 @@ impl PreparedRig {
             self.binding.same_binding(slot, binding),
         )
         .apply(positions)?;
-        if positions
-            .iter()
-            .any(|p| !p.x.is_finite() || !p.y.is_finite())
-        {
+        if !zipzi_eval::geometry::positions_finite(positions) {
             return Err(Status::error("INVALID_BONE_POSE", &mesh.id));
         }
         Ok(())

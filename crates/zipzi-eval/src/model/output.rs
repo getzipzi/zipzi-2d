@@ -601,11 +601,7 @@ fn append_rigid(base: &[Vec2], parent: Option<usize>, worlds: &[BoneWorld], out:
 
 #[inline]
 fn finite(positions: &[Vec2]) -> Result<(), Status> {
-    // A reduction keeps this vectorizable on the common rigid path.
-    if positions
-        .iter()
-        .fold(false, |bad, v| bad | !v.x.is_finite() | !v.y.is_finite())
-    {
+    if !crate::geometry::positions_finite(positions) {
         return Err(invalid("Nonfinite vertex"));
     }
     Ok(())

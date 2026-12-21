@@ -87,11 +87,23 @@ pub fn blend_positions<'a, F>(s: &Selection, mut get: F, out: &mut Vec<Vec2>) ->
 where
     F: FnMut(usize) -> &'a [Vec2],
 {
-    let size = s.indices.first().map(|&i| get(i).len()).unwrap_or(0);
+    let first = s.indices.first().map(|&i| get(i));
+    let size = first.map_or(0, <[Vec2]>::len);
     if size > (i32::MAX as usize) / 2 {
         return Err(Status::error("CAPACITY", "positions"));
     }
     out.clear();
+    if let (Some(points), [_], [1.0]) = (first, &s.indices[..], &s.weights[..]) {
+        if !crate::geometry::positions_finite(points) {
+            return Err(Status::error(
+                "NON_FINITE",
+                "Position conversion overflows float32",
+            ));
+        }
+        // Match accumulation from positive zero even for authored -0.0.
+        out.extend(points.iter().map(|p| Vec2::new(0. + p.x, 0. + p.y)));
+        return Ok(());
+    }
     out.resize(size, Vec2::default());
     for (&index, &weight) in s.indices.iter().zip(&s.weights) {
         let raw = get(index);
@@ -333,5 +345,44 @@ pub fn scalar_cell(selection: &Selection, values: &[f32], exact: bool) -> f32 {
             }
             (sum / total) as f32
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unit_weight_matches_accumulation_and_rejects_nonfinite_positions() {
+        let selected = Selection {
+            indices: vec![1],
+            weights: vec![1.0],
+            enabled: true,
+        };
+        let mut points = vec![Vec2::new(-0.0, 10.5); 33];
+        let mut output = vec![Vec2::new(1., 2.)];
+        blend_positions(
+            &selected,
+            |i| {
+                assert_eq!(i, 1);
+                &points
+            },
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(output, points);
+        assert_eq!(output[0].x.to_bits(), 0);
+        for (i, bad) in [(0, f32::NEG_INFINITY), (15, f32::INFINITY), (32, f32::NAN)] {
+            points[i].y = bad;
+            assert_eq!(
+                blend_positions(&selected, |_| &points, &mut output)
+                    .unwrap_err()
+                    .code,
+                "NON_FINITE"
+            );
+            points[i].y = 10.5;
+        }
+        blend_positions(&selected, |_| &[], &mut output).unwrap();
+        assert!(output.is_empty());
     }
 }
