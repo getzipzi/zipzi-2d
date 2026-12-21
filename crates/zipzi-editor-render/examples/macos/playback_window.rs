@@ -71,6 +71,17 @@ pub fn run() -> Result<()> {
         .map(std::path::PathBuf::from)
         .collect();
     ensure!(!paths.is_empty(), "expected native projects");
+    // Two rounds exchange full and compact routes. Repeat paired rounds
+    // for device retirement measurements without changing model order.
+    let pairs = std::env::var("ZIPZI_PLAYBACK_WINDOW_PAIRS")
+        .ok()
+        .map(|s| s.parse::<usize>())
+        .transpose()?
+        .unwrap_or(1);
+    let rounds = pairs
+        .checked_mul(2)
+        .filter(|&n| n > 0)
+        .context("expected positive window pair count")?;
     let mtm = MainThreadMarker::new().context("main thread required")?;
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
@@ -134,101 +145,123 @@ pub fn run() -> Result<()> {
     );
     let mut presented = 0;
     println!("round,model,tick,route,load_us,submit_us,complete_us,presented_s,texture_bytes");
-    for round in 0..2 {
-        let mut scenes = vec![];
-        for path in &paths {
-            let start = Instant::now();
-            let scene = load(path)?;
-            scenes.push((
-                scene,
-                start.elapsed().as_micros(),
-                AnimationEvaluator::default(),
-            ));
-        }
-        for tick in 0..30 {
-            for (model, (scene, load_us, evaluator)) in scenes.iter_mut().enumerate() {
-                let local = (tick as f32 / 60.).min(scene.duration);
-                let id = scene.editor.active_id().unwrap();
-                scene.editor.seek_timeline(id, local)?;
-                let request = scene
-                    .editor
-                    .animation_request()
-                    .context("missing request")?;
-                let compact = (round + model) % 2 == 0;
-                objc2::rc::autoreleasepool(|_| -> Result<()> {
-                    let drawable = layer.next_drawable().context("no drawable")?;
-                    let start = Instant::now();
-                    let frame = if compact {
-                        let sample = scene.actor.sample(request.identity.time)?;
-                        renderer.submit_playback(&queue, config, sample, scene.transform)?
-                    } else {
-                        let full = evaluator.evaluate(&request, |_, _| true)?;
-                        renderer.submit_transformed(&queue, config, &full.scene, scene.transform)?
-                    };
-                    let command = queue.new_command_buffer();
-                    let blit = command.new_blit_command_encoder();
-                    let origin = MTLOrigin { x: 0, y: 0, z: 0 };
-                    blit.copy_from_texture(
-                        &frame.image,
-                        0,
-                        0,
-                        origin,
-                        MTLSize {
-                            width: 640,
-                            height: 480,
-                            depth: 1,
-                        },
-                        drawable.texture(),
-                        0,
-                        0,
-                        origin,
-                    );
-                    blit.end_encoding();
-                    command.present_drawable(drawable);
-                    command.commit();
-                    let submitted = start.elapsed();
-                    command.wait_until_completed();
-                    let completed = start.elapsed();
-                    ensure!(
-                        command.status() == MTLCommandBufferStatus::Completed
-                            && frame
-                                .command
-                                .as_ref()
-                                .is_some_and(|c| c.status() == MTLCommandBufferStatus::Completed),
-                        "Metal submission failed"
-                    );
-                    while drawable.presented_time() == 0.
-                        && start.elapsed() < Duration::from_millis(120)
-                    {
-                        pump(0.001);
-                    }
-                    let time = drawable.presented_time();
-                    ensure!(
-                        round != 0 || tick < 4 || presented > 0,
-                        "no display acknowledgement after four ticks"
-                    );
-                    if time > 0. {
-                        presented += 1;
-                    }
-                    let route = if compact { "compact" } else { "full" };
-                    println!(
-                        "{round},{model},{tick},{route},{},{},{},{time},{}",
-                        if tick == 0 { *load_us } else { 0 },
-                        submitted.as_micros(),
-                        completed.as_micros(),
-                        renderer.stats().2
-                    );
-                    Ok(())
-                })?;
+    for round in 0..rounds {
+        let (active_bytes, texture_bytes) = objc2::rc::autoreleasepool(|_| -> Result<_> {
+            let mut scenes = vec![];
+            for path in &paths {
+                let start = Instant::now();
+                let scene = load(path)?;
+                scenes.push((
+                    scene,
+                    start.elapsed().as_micros(),
+                    AnimationEvaluator::default(),
+                ));
             }
-        }
-        drop(scenes);
-        renderer.retain_cached_textures(&Default::default())?;
-        ensure!(renderer.stats().2 == 0, "texture cache did not drain");
+            for tick in 0..30 {
+                for (model, (scene, load_us, evaluator)) in scenes.iter_mut().enumerate() {
+                    let local = (tick as f32 / 60.).min(scene.duration);
+                    let id = scene.editor.active_id().unwrap();
+                    scene.editor.seek_timeline(id, local)?;
+                    let request = scene
+                        .editor
+                        .animation_request()
+                        .context("missing request")?;
+                    let compact = (round + model) % 2 == 0;
+                    objc2::rc::autoreleasepool(|_| -> Result<()> {
+                        let drawable = layer.next_drawable().context("no drawable")?;
+                        let start = Instant::now();
+                        let frame = if compact {
+                            let sample = scene.actor.sample(request.identity.time)?;
+                            renderer.submit_playback(&queue, config, sample, scene.transform)?
+                        } else {
+                            let full = evaluator.evaluate(&request, |_, _| true)?;
+                            renderer.submit_transformed(
+                                &queue,
+                                config,
+                                &full.scene,
+                                scene.transform,
+                            )?
+                        };
+                        let command = queue.new_command_buffer();
+                        let blit = command.new_blit_command_encoder();
+                        let origin = MTLOrigin { x: 0, y: 0, z: 0 };
+                        blit.copy_from_texture(
+                            &frame.image,
+                            0,
+                            0,
+                            origin,
+                            MTLSize {
+                                width: 640,
+                                height: 480,
+                                depth: 1,
+                            },
+                            drawable.texture(),
+                            0,
+                            0,
+                            origin,
+                        );
+                        blit.end_encoding();
+                        command.present_drawable(drawable);
+                        command.commit();
+                        let submitted = start.elapsed();
+                        command.wait_until_completed();
+                        let completed = start.elapsed();
+                        ensure!(
+                            command.status() == MTLCommandBufferStatus::Completed
+                                && frame.command.as_ref().is_some_and(
+                                    |c| c.status() == MTLCommandBufferStatus::Completed
+                                ),
+                            "Metal submission failed"
+                        );
+                        while drawable.presented_time() == 0.
+                            && start.elapsed() < Duration::from_millis(120)
+                        {
+                            pump(0.001);
+                        }
+                        let time = drawable.presented_time();
+                        ensure!(
+                            round != 0 || tick < 4 || presented > 0,
+                            "no display acknowledgement after four ticks"
+                        );
+                        if time > 0. {
+                            presented += 1;
+                        }
+                        let route = if compact { "compact" } else { "full" };
+                        println!(
+                            "{round},{model},{tick},{route},{},{},{},{time},{}",
+                            if tick == 0 { *load_us } else { 0 },
+                            submitted.as_micros(),
+                            completed.as_micros(),
+                            renderer.stats().2
+                        );
+                        Ok(())
+                    })?;
+                }
+            }
+            let active = (device.current_allocated_size(), renderer.stats().2);
+            drop(scenes);
+            renderer.retain_cached_textures(&Default::default())?;
+            ensure!(renderer.stats().2 == 0, "texture cache did not drain");
+            Ok(active)
+        })?;
+        // All submissions above completed. Sample after autorelease and
+        // outside the frame timer. Renderer and drawable pool are still live.
+        let rss = std::process::Command::new("/bin/ps")
+            .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+            .output()?;
+        ensure!(rss.status.success(), "could not read resident memory");
+        let rss = std::str::from_utf8(&rss.stdout)?.trim().parse::<u64>()? * 1024;
+        eprintln!(
+            "retired,{round},{texture_bytes},{},{active_bytes},{},{rss}",
+            renderer.stats().2,
+            device.current_allocated_size()
+        );
     }
     window.orderOut(None);
     window.close();
-    eprintln!("Presented {presented}/{} frames", 60 * paths.len());
+    drop(renderer);
+    eprintln!("after_renderer_drop,{}", device.current_allocated_size());
+    eprintln!("Presented {presented}/{} frames", 30 * rounds * paths.len());
     ensure!(presented > 0, "no confirmed presentations");
     Ok(())
 }
