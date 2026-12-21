@@ -280,9 +280,17 @@ between full-rate and staggered quarter-rate updates. It measures CPU time
 including worker communication. Checks and model loading are outside the
 timed loop. The probe also verifies that a failed update leaves a retained
 frame usable and the previous generation retires after its last lease.
-The second example, `retirement`, repeats parallel loading, publication,
+The `retirement` example repeats parallel loading, publication,
 first display and release 100 times. It reports requested heap bytes on the
 CPU and checks weak references after every replacement.
+
+`visibility` schedules 40 activations on two lanes and compares a full-rate
+instance to a copy that only draws every 24th tick. It checks delivered events
+on all 600 ticks and compares bone transforms, vertices and draws on return.
+With a `skin-base` skin it also alternates that skin and the default. The
+model index follows argument order. Each row reports the same total event
+count for the run. Timings and allocation totals cover only the steps in
+that row, including the first step and excluding scheduling and validation.
 
 ```sh
 cp fixtures/spine_compat/reach-4.2.json "$tmp/reach.json"
@@ -291,7 +299,7 @@ target/release/zipzi-bake "$tmp/reach.json" "$tmp/reach"
 for name in hair joy strands; do
   target/release/zipzi-bake "fixtures/function/playback/$name-v53.zipzi" "$tmp/$name"
 done
-for probe in crowd retirement; do
+for probe in crowd retirement visibility; do
   cargo run --locked --release -p zipzi-rust --no-default-features --example "$probe" -- "$tmp/reach" "$tmp/hero" "$tmp/hair" "$tmp/joy" "$tmp/strands"
 done
 ```
