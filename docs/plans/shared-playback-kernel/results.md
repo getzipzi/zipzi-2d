@@ -97,6 +97,16 @@ Weighted SDK 冷编译及单键编辑的首轮 P95 比值分别为 1.103、1.101
 - 上批各组加 SDK 帧动画，共 279 项通过，8 项默认跳过。无默认特性的独立游戏包另跑 8 项通过。整模 80 份输入，原来可比较的 223 个动作摘要一致，源变化 2 份。原导入失败 3 份仍单列。
 - [配对计时](measurements/6b-tracks.json)相对起点 P50 为 0.878 至 1.028，分段 P95 为 0.877 至 1.029。相对 `1c20bc31a` 分别为 0.987 至 1.042、0.977 至 1.035。SDK 编辑 P95 首轮 1.140，反序 1.016。扩至每组 400 次、9 对后为 1.023、0.992，同版噪声 1.034。600 步回放 P50 为 1.017、1.007。缓存命中耗时接近计时分辨率，原始数据保留零值，不计算该组比值。
 
+## 阶段 6B 与 7 子动作和视口
+
+`ce70fbd5e`、`4e4adbde9`。在 [Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 增加单动作编译，保留当前调用和 Slider 依赖，整模编译仍检查所有根。[视口](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs)按观察请求选择输出，已删除编译失败后重试完整预览的分支。拾取、姿态和编辑偏移等请求仍可取完整数据。
+
+- [三份视口工程](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)隐藏控件后均发布紧凑帧。分别注入无效登记和非有限时间，检查错误来源、旧帧和重试。运行 `env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-core --test integration function_playback`，9 项通过。`./tools/test-editor.sh ui headless_tests::ui_performance::playback` 通过 1 项，实际点击播放、推进三帧、暂停并恢复拾取，核对同刻顶点、顺序、UV、索引和贴图。这个测试覆盖 UI 逻辑，设备呈现另测。
+- [整模与单动作测试](../../../crates/zipzi-rust/tests/shared_kernel.rs)先复现独立动作可编译但同库子动作的模型效果被拒。现由 [Eval](../../../crates/zipzi-eval/src/model/controls.rs) 先收集整层眨眼与口型，再写参数和部件。子动作 Warp 和反射使用叶子时钟。父时刻 0.75，子时刻 0.25 和 0.5 的首顶点 X 分别为 0.25 和 −0.5，网格透明度均为 0.75。完整预览、SDK 和整模读回一致。游戏包签名变化，已重新烘焙 Reach，原生版本未改。
+- 沿用上批检查，281 项通过，8 项默认忽略。无默认特性游戏组另跑 8 项通过。80 份输入里原有 223 条动作摘要一致，2 份源变化，3 份原有导入失败。未计入后续端口观察改动。
+- [同机配对](measurements/6b-effects.json)七例相对起点 P50 比值为 0.871 至 1.026，P95 为 0.876 至 1.026。相对 `e8121d05b` 为 0.995 至 1.027、0.986 至 1.033。SDK 冷编译 P95 初次反序为 1.133，扩至 9 对每组 400 次后正反序为 0.993、1.027，同版为 1.103。编辑 P95 为 1.008、0.992，600 步回放 P50 为 0.984、0.993。
+- [Spine C++ 对照](measurements/6b-spine.json)在 Apple M4 上用 `compare.py --no-build --count 100` 跑 8 轮，复用 `b06b747d0` 的 C++ 探针与配对所用的同一 Rust 二进制。七例逐帧顶点位置检查通过。按各例的 P50 耗时比取中位数，含 CPU 裁剪和组批的 Spine 路径为 Zipzi 的 2.10 倍，Spine 只输出 XY 为 1.46 倍。Tank 只输出 XY 为 7.05 µs，Zipzi 为 10.80 µs。测量不含 GPU、加载与呈现，不能据此推断整帧加速。
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。

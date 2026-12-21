@@ -31,8 +31,8 @@
 | [3](shared-playback-kernel/migration.md#阶段-3-验证整模播放和裁剪) | 已接入多实例、换装和几何裁切 | 每次更换布局后重测非默认皮肤、链接网格、隐藏路径和原始顶点身份 |
 | [4](shared-playback-kernel/migration.md#阶段-4-切换整模文件和游戏入口) | 已切换工具、整模包和游戏入口 | 复核最终交付包的独立加载、动作互换、稳定身份、资源预算和七例性能 |
 | [5](shared-playback-kernel/integration.md#阶段-5-混合输入和物理步进) | 已共享混合、淡化、打断及事件与重置区间，验证换皮、取消和恢复 | 随 Function 迁移复核写入顺序、混合负载和长距离回拖 |
-| [6](shared-playback-kernel/integration.md#阶段-6-混合模型和合成) | 已支持数值调用、部分有序约束、形变与合成 | 清点未覆盖的 Function 输出和有状态调用，补齐计划内能力及跨入口对照 |
-| [7](shared-playback-kernel/integration.md#阶段-7-接入-sdk-和-editor) | 已有快照缓存、部分增量复用和视口接入 | 消除失败后改走完整预览的分支，验证编辑失效范围、资源租约与真实交互 |
+| [6](shared-playback-kernel/integration.md#阶段-6-混合模型和合成) | 已支持数值调用、子动作阶梯键与变形、模型效果和有序约束 | 清点未覆盖的 Function 输出和有状态调用，补齐计划内能力及跨入口对照 |
+| [7](shared-playback-kernel/integration.md#阶段-7-接入-sdk-和-editor) | 已按动作编译，删除失败后重试完整预览的分支，验证 UI 播放和暂停拾取 | 继续核对编辑失效范围、资源租约、连续手势与呈现 |
 | [8](shared-playback-kernel/integration.md#阶段-8-批量播放和跨平台嵌入) | 已测 CPU 批量、macOS 窗口、C 与 WASM | 重测代表性场景、设备回收和呈现。D3D11 设备与移动运行环境单列缺测 |
 
 **阶段 4 的交付目标**是将包含 `idle` 和 `motion` 的完整角色一次导出为一份 `.zzr`。游戏加载一次，两个实例分别播放纯骨骼和带权重变形的动作，再互换动作。两条动作都与 SDK 快照直接编译的结果及迁移前的完整求值逐帧对照。原有七个骨骼样例同时通过性能检查。[整模阻塞清单](shared-playback-kernel/parity.md#整模阻塞清单)中已有成功动作不能因切换包格式而丢失。
