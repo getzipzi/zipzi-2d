@@ -6,6 +6,7 @@
 - **编辑器跨文档对象复制与粘贴**（待评审，暂不实施）。讨论同一编辑器内的复制范围、依赖匹配和内存管理。当前保留单文档实现。[跨文档复制方案](editor-cross-document-clipboard.md)
 - **骨骼 AutoSmooth**（已停止推进）。保留自动切线、编辑规则和格式兼容性的原设计。[设计记录](bone-auto-smooth.md)
 - **Spine 附件、动画与资源的导入保真度**。记录 2026-11-26 的导入与保存重开对照，涵盖链接网格、物理轨道、事件音频和图集采样。[导入样例与差异](spine-attachment-import.md)
+- **[混合模型烘焙导出到 Spine 和 MOC3](mixed-model-export-baking.md)**（缺口记录，待验证）。区分预制动作回放与实时参数控制，列出两个导出方向的阻断条件、候选转换和[优先验证的样例](mixed-model-export-baking.md#优先验证的样例)。
 - **Spine 裁剪与 Cubism 蒙版**（渲染方案评估）。说明两种格式如何确定裁剪范围，以及 Spine 复用 GPU 蒙版前需要对照的像素结果、耗时和纹理内存。[裁剪语义与验证项](spine-cubism-clipping.md)
 
 函数端口的完整路径展示见[参数面板显示经 Function 驱动的属性](../archive/plans/editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)。
