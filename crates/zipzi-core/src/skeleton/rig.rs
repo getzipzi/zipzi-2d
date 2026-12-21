@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use zipzi_eval::model::{Attachment, PreparedSkeleton, Topology};
+use zipzi_eval::skinning::ControlPoints;
 
 use super::{BoneConstraintEffect, BoneLocal, BonePhysicsOffset, BoneTree, BoneWorld, Skeleton};
 use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
@@ -103,60 +104,20 @@ pub struct SlotSelection<'a> {
     pub placeholder_id: Option<&'a str>,
 }
 
-/// Local geometry supplied by the active image sequence and imported deform track.
-pub struct RigidMeshGeometry<'a> {
-    positions: Option<&'a [Vec2]>,
-    offsets: Option<&'a [f32]>,
-}
-
-impl<'a> RigidMeshGeometry<'a> {
-    pub fn resolve(
-        mesh: &'a crate::Mesh,
+impl RigPoseChannels {
+    pub fn offsets<'a>(
+        channels: Option<&'a Self>,
         source: &str,
-        index: Option<usize>,
-        channels: Option<&'a RigPoseChannels>,
-    ) -> Result<Self, Status> {
-        // A skinned mesh always uses its bind points.
-        if mesh.skinning.is_some() {
-            return Ok(Self {
-                positions: None,
-                offsets: None,
-            });
-        }
-        let positions =
-            index.and_then(|i| mesh.sequence.as_ref()?.frames.get(i)?.positions.as_deref());
-        let offsets = channels
-            .and_then(|c| c.source_deforms.get(source))
-            .map(Vec::as_slice);
-        let count = mesh.vertex_ids.len();
-        if positions.is_some_and(|p| p.len() != count)
-            || offsets.is_some_and(|p| p.len() != count * 2)
-        {
-            return Err(Status::error("INVALID_DEFORM", &mesh.id));
-        }
-        Ok(Self { positions, offsets })
-    }
-    pub(crate) fn apply(&self, mesh: &crate::Mesh, points: &mut [Vec2]) {
-        if self.positions.is_some() || self.offsets.is_some() {
-            for (i, p) in points.iter_mut().enumerate() {
-                *p = self.position(i, mesh.base_positions[i], *p);
-            }
-        }
-    }
-
-    pub fn position(&self, index: usize, setup: Vec2, shaped: Vec2) -> Vec2 {
-        let mut p = self.positions.map_or(shaped, |positions| {
-            let frame = positions[index];
-            Vec2::new(
-                frame.x + (shaped.x - setup.x),
-                frame.y + (shaped.y - setup.y),
-            )
-        });
-        if let Some(offsets) = self.offsets {
-            p.x += offsets[index * 2];
-            p.y += offsets[index * 2 + 1];
-        }
-        p
+        mesh: &str,
+    ) -> [Option<&'a [f32]>; 2] {
+        [
+            channels
+                .and_then(|c| c.source_deforms.get(source))
+                .map(Vec::as_slice),
+            channels
+                .and_then(|c| c.deforms.get(mesh))
+                .map(Vec::as_slice),
+        ]
     }
 }
 
@@ -498,7 +459,7 @@ impl PreparedRig {
         self.solve(
             input,
             &mut worlds,
-            &mut Vec::new(),
+            &mut Default::default(),
             None,
             None,
             None,
@@ -533,7 +494,7 @@ impl PreparedRig {
             self.solve(
                 pose,
                 &mut Vec::new(),
-                &mut Vec::new(),
+                &mut Default::default(),
                 None,
                 None,
                 None,
@@ -667,11 +628,15 @@ impl PreparedRig {
             if !self.has_path(slot, member) {
                 continue;
             }
-            if let Some((points, ..)) = self.control_points(slot, selected, worlds, channels)? {
+            let mut control = ControlPoints::default();
+            if self
+                .control_points(slot, selected, worlds, channels, &mut control)?
+                .is_some()
+            {
                 paths.push(PosedControlPath {
                     slot,
                     constraint: None,
-                    points,
+                    points: control.points,
                     bone_worlds: Default::default(),
                 });
             }
@@ -685,7 +650,8 @@ impl PreparedRig {
         selected: &[Option<usize>],
         worlds: &[BoneWorld],
         channels: Option<&RigPoseChannels>,
-    ) -> Result<Option<(Vec<[f64; 2]>, &super::ControlKind, BoneWorld)>, Status> {
+        control: &mut ControlPoints,
+    ) -> Result<Option<&super::ControlKind>, Status> {
         let Some(i) = selected[target] else {
             return Ok(None);
         };
@@ -693,36 +659,12 @@ impl PreparedRig {
         let Some(shape) = a.control() else {
             return Ok(None);
         };
-        let slot = worlds[self.topology().slots[target].bone];
-        let mut points = shape.vertices.clone();
+        let slot = &self.topology().slots[target];
         let offsets = channels
             .and_then(|c| c.source_deforms.get(a.deform_source()))
             .map(Vec::as_slice);
-        let points = if let Some(skinning) = self.topology().slots[target].members[i].skinning() {
-            skinning.apply(
-                shape.skinning.as_ref().expect("prepared control skinning"),
-                worlds,
-                &mut points,
-                [offsets, None],
-                None,
-            )?;
-            points.iter().map(|p| [p.x.into(), p.y.into()]).collect()
-        } else {
-            if offsets.is_some_and(|v| v.len() != points.len() * 2) {
-                return Err(Status::error("INVALID_DEFORM", a.target_id()));
-            }
-            points
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    slot.point([
-                        f64::from(p.x + offsets.map_or(0., |v| v[2 * i])),
-                        f64::from(p.y + offsets.map_or(0., |v| v[2 * i + 1])),
-                    ])
-                })
-                .collect()
-        };
-        Ok(Some((points, &shape.kind, slot)))
+        control.evaluate(a, slot.members[i].skinning(), slot.bone, worlds, offsets)?;
+        Ok(Some(&shape.kind))
     }
     pub(crate) fn apply_clipping(
         &self,
@@ -780,19 +722,23 @@ impl PreparedRig {
                 }
             }
             if current.is_none() && starts_clip {
-                let Some((
-                    points,
-                    Clipping {
-                        end_slot,
-                        convex,
-                        inverse,
-                    },
-                    _,
-                )) = self.control_points(slot, &frame.slot_members, worlds, pose.channels)?
+                let mut control = ControlPoints::default();
+                let Some(Clipping {
+                    end_slot,
+                    convex,
+                    inverse,
+                }) = self.control_points(
+                    slot,
+                    &frame.slot_members,
+                    worlds,
+                    pose.channels,
+                    &mut control,
+                )?
                 else {
                     unreachable!("selected clipping attachment")
                 };
-                let vertices: Vec<_> = points
+                let vertices: Vec<_> = control
+                    .points
                     .iter()
                     .map(|p| Vec2::new(p[0] as f32, p[1] as f32))
                     .collect();
@@ -856,7 +802,7 @@ impl PreparedRig {
         self.solve(
             input,
             &mut Vec::new(),
-            &mut Vec::new(),
+            &mut Default::default(),
             Some(&mut step),
             functions,
             None,
@@ -870,7 +816,7 @@ impl PreparedRig {
         &self,
         input: RigPoseInput<'_>,
         worlds: &mut Vec<BoneWorld>,
-        locals: &mut Vec<BoneLocal>,
+        scratch: &mut zipzi_eval::constraints::Workspace,
         simulation: Option<&mut super::constraints::PhysicsStep>,
         mut functions: Option<&mut super::RigFunctionTrace>,
         mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
@@ -891,7 +837,7 @@ impl PreparedRig {
             &topology.tree,
             &topology.lengths,
             base,
-            locals,
+            &mut scratch.locals,
             worlds,
             self.layout.solvers.iter().map(|s| s.bound()),
             &active,
@@ -923,6 +869,8 @@ impl PreparedRig {
                     self,
                     &selected,
                     &active,
+                    &mut scratch.control,
+                    &mut scratch.path,
                     simulation,
                     functions.as_deref_mut(),
                     trace.as_deref_mut(),
@@ -962,7 +910,7 @@ impl PreparedRig {
             self.solve(
                 input,
                 &mut worlds,
-                &mut Vec::new(),
+                &mut Default::default(),
                 None,
                 None,
                 None,
@@ -1039,7 +987,7 @@ impl PreparedRig {
         self.solve(
             input,
             worlds,
-            &mut scratch.locals,
+            &mut scratch.solver,
             None,
             functions,
             trace,
@@ -1064,8 +1012,13 @@ impl PreparedRig {
     ) -> Result<(), Status> {
         let source = self.mesh_timeline(index).unwrap_or(&mesh.id);
         let frame = mesh.sequence_index(channels.and_then(|c| c.sequences.get(source)).copied());
-        RigidMeshGeometry::resolve(mesh, source, frame, channels)?.apply(mesh, points);
-        self.skin_mesh(index, mesh, worlds, points, channels)
+        let offsets = RigPoseChannels::offsets(channels, source, &mesh.id);
+        if mesh.skinning.is_none() {
+            zipzi_eval::skinning::RigidMeshGeometry::resolve(mesh, frame, offsets)?
+                .apply(&mesh.base_positions, points);
+            return Ok(());
+        }
+        self.skin_mesh(index, mesh, worlds, points, offsets)
     }
 
     pub(crate) fn skin_mesh(
@@ -1074,40 +1027,24 @@ impl PreparedRig {
         mesh: &crate::Mesh,
         worlds: &[BoneWorld],
         positions: &mut [Vec2],
-        channels: Option<&RigPoseChannels>,
+        offsets: [Option<&[f32]>; 2],
     ) -> Result<(), Status> {
         let Some(plan) = self.binding.mesh_skinning(slot) else {
             return Ok(());
-        };
-        let offsets = |id: &str| {
-            channels
-                .and_then(|ch| ch.deforms.get(id))
-                .map(Vec::as_slice)
         };
         let binding = mesh
             .skinning
             .as_ref()
             .ok_or_else(|| Status::error("INVALID_SKINNING", &mesh.id))?;
-        let offsets = [
-            self.mesh_timeline(slot)
-                .and_then(|id| channels?.source_deforms.get(id))
-                .map(Vec::as_slice),
-            offsets(&mesh.id),
-        ];
-        if self.binding.same_binding(slot, binding)
-            && offsets.iter().all(Option::is_none)
-            && positions == mesh.base_positions.as_slice()
-        {
-            plan.apply_bind_points(worlds, positions);
-        } else {
-            plan.apply(
-                binding,
-                worlds,
-                positions,
-                offsets,
-                Some((&mesh.base_positions, &self.topology().bind_worlds)),
-            )?;
-        }
+        plan.pose(
+            binding,
+            &mesh.base_positions,
+            &self.topology().bind_worlds,
+            worlds,
+            offsets,
+            self.binding.same_binding(slot, binding),
+        )
+        .apply(positions)?;
         if positions
             .iter()
             .any(|p| !p.x.is_finite() || !p.y.is_finite())
@@ -1209,7 +1146,7 @@ impl PreparedRig {
 
 #[derive(Default, Debug)]
 pub(crate) struct RigWorkspace {
-    locals: Vec<BoneLocal>,
+    solver: zipzi_eval::constraints::Workspace,
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,
     pub(crate) placeholders: Vec<Option<usize>>,

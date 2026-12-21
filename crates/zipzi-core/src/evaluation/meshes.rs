@@ -419,26 +419,17 @@ pub(super) fn evaluate(
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("after_blend_shapes", &d.positions);
             }
-            match crate::skeleton::RigidMeshGeometry::resolve(mesh, source, index, channels) {
-                Ok(frame) => frame.apply(mesh, &mut d.positions),
-                Err(status) => return status,
-            }
-            if let Some(rig) = &prepared.rig {
+            let offsets = crate::skeleton::RigPoseChannels::offsets(channels, source, id);
+            if mesh.skinning.is_none() {
+                match zipzi_eval::skinning::RigidMeshGeometry::resolve(mesh, index, offsets) {
+                    Ok(frame) => frame.apply(&mesh.base_positions, &mut d.positions),
+                    Err(status) => return status,
+                }
+            } else if let Some(rig) = &prepared.rig {
                 if let Err(status) =
-                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, channels)
+                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, offsets)
                 {
                     return status;
-                }
-            }
-            if mesh.skinning.is_none() {
-                if let Some(offsets) = channels.and_then(|channels| channels.deforms.get(id)) {
-                    if offsets.len() != d.positions.len() * 2 {
-                        return Status::error("INVALID_MESH_DEFORM_SIZE", id);
-                    }
-                    for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
-                        point.x = MixMode::Additive.apply(point.x, offset[0], 1.);
-                        point.y = MixMode::Additive.apply(point.y, offset[1], 1.);
-                    }
                 }
             }
             if let Some(t) = trace.as_deref_mut() {

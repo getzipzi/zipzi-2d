@@ -196,7 +196,7 @@ impl Instance {
             let layout = if self.state.skins.is_none() && self.state.overrides.is_empty() {
                 &d.layout
             } else {
-                owned = p.layout(d, skins, &self.state.overrides)?;
+                owned = p.layout(d, skins, &self.state.overrides, Some(&plan.tracks))?;
                 &owned
             };
             (plan, time, layout)
@@ -216,7 +216,7 @@ impl Instance {
             for &layer in layers {
                 w.blend(p, layer, &mut discrete)?;
             }
-            owned = p.layout(&discrete, skins, &self.state.overrides)?;
+            owned = p.layout(&discrete, skins, &self.state.overrides, None)?;
             (&p.rest, 0., &owned)
         };
         if let Some(c) = &p.controls {

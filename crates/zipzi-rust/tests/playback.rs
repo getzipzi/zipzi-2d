@@ -214,6 +214,48 @@ fn live_output_and_recycling_match_reference() {
 }
 
 #[test]
+fn animated_alpha_reveals_setup_hidden_sequences_and_keeps_visible_ranges() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fixture().join("dating");
+    for file in ["tile.png", "sequence.atlas"] {
+        fs::copy(root.join(file), tmp.path().join(file)).unwrap();
+    }
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("sequence.json")).unwrap()).unwrap();
+    data["slots"][0]["color"] = "ffffff00".into();
+    data["slots"][1]["attachment"] = "tile0".into();
+    data["skins"][0]["attachments"]["empty"] = serde_json::json!({"tile0":{"width":2,"height":2}});
+    data["animations"]["seq"]["slots"] = serde_json::json!({"sprite":{"rgba":[
+        {"color":"ffffff00"},{"time":0.5,"color":"ffffffff"},{"time":1,"color":"ffffff00"}
+    ]}});
+    let path = tmp.path().join("sequence.json");
+    fs::write(&path, data.to_string()).unwrap();
+    let model = Model::import_spine(&path).unwrap();
+    let doc = model.document();
+    let mut editing = zipzi_animation::MotionEditingPreview::new(doc);
+    let id = &doc.skeletal_motion_by_name("seq").unwrap().id;
+    let game = GameModel::from_bytes(&model.bake(&Default::default()).unwrap().bytes).unwrap();
+    let mut actor = game.model.instance();
+    actor
+        .select(game.model.motion_by_name("seq").unwrap())
+        .unwrap();
+    for t in [0., 0.5, 1., 0.25, 0.625, 0.] {
+        editing.sample(Some(id), t).unwrap();
+        let full = editing.evaluate_drawables().unwrap();
+        let frame = actor.sample(t).unwrap();
+        let count = if t == 0. || t == 1. { 1 } else { 2 };
+        assert_eq!(frame.draws().len(), count, "time {t}");
+        assert_eq!(frame.positions().len(), count * 4);
+        for draw in frame.draws() {
+            let expected = &full.drawables[draw.mesh];
+            assert_eq!(draw.uvs, expected.uvs.as_ref());
+            assert_eq!(draw.positions, expected.positions.as_slice());
+            assert_eq!(draw.appearance.opacity, expected.opacity);
+        }
+    }
+}
+
+#[test]
 fn raw_samples_match_full_playback_across_boundaries() {
     let sequence = Model::import_spine(&fixture().join("dating/sequence.json")).unwrap();
     for (model, name) in [(reach(), "reach"), (sequence, "seq")] {

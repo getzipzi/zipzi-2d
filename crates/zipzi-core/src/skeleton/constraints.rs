@@ -248,6 +248,8 @@ impl Solver {
         rig: &PreparedRig,
         selected: &[Option<usize>],
         active: &[bool],
+        control: &mut zipzi_eval::skinning::ControlPoints,
+        path_scratch: &mut path::Workspace,
         simulation: Option<&mut PhysicsStep>,
         mut functions: Option<&mut RigFunctionTrace>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
@@ -428,20 +430,22 @@ impl Solver {
                     );
                     paths.push_mut(path)
                 });
-                if let Some((vertices, kind, _)) = rig.control_points(
+                if let Some(kind) = rig.control_points(
                     self.binding.target,
                     selected,
                     s.kinematics.worlds,
                     pose.channels,
+                    control,
                 )? {
                     if matches!(kind, ControlKind::Path { .. }) {
+                        let vertices = &control.points;
                         applied = self.binding.path(
                             &self.data,
                             &mut s.kinematics,
                             &values,
                             kind,
-                            &vertices,
-                            &mut path::Workspace::default(),
+                            vertices,
+                            path_scratch,
                         );
                         if let Some(t) = functions.as_deref_mut().filter(|_| applied) {
                             t.path_points += vertices.len();
@@ -451,10 +455,10 @@ impl Solver {
                                     "Too many traced path points",
                                 ));
                             }
-                            path_points.clone_from(&vertices);
+                            path_points.clone_from(vertices);
                         }
                         if let Some(path) = captured {
-                            path.points = vertices;
+                            path.points.clone_from(vertices);
                         }
                     }
                 }

@@ -500,7 +500,7 @@ impl Program {
                 orders,
                 layout: Layout::default(),
             };
-            d.layout = self.layout(&d, &self.topology.setup, &[])?;
+            d.layout = self.layout(&d, &self.topology.setup, &[], Some(&plan.tracks))?;
             plan.discrete.push(d);
         }
         if let Some(targets) = targets.filter(|_| GeometryTargets::needed(data)) {
@@ -515,6 +515,7 @@ impl Program {
         d: &Discrete,
         skins: &[usize],
         overrides: &[(usize, Option<usize>)],
+        tracks: Option<&ScalarPlan>,
     ) -> Result<Layout, Status> {
         let selected = if !overrides.is_empty()
             && skins == self.topology.setup
@@ -544,7 +545,9 @@ impl Program {
             layout.priorities.clone_from(&d.orders);
         }
         self.rank(&mut layout, &d.orders, &[], &[]);
-        layout.prepare_fixed(self);
+        if let Some(tracks) = tracks.filter(|_| self.controls.is_none() && !self.sliders) {
+            layout.prepare_fixed(self, tracks);
+        }
         Ok(layout)
     }
     pub(super) fn rank(

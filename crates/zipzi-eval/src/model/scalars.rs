@@ -6,7 +6,7 @@ use std::sync::{Mutex, Weak};
 #[derive(Clone, Debug, Default)]
 pub struct ScalarPlan {
     tracks: Arc<[Track]>,
-    pub(super) animated_colors: bool,
+    pub(super) color_slots: Arc<[usize]>,
     cost: usize,
 }
 
@@ -123,9 +123,16 @@ impl ScalarPlan {
             });
         }
         Ok(Self {
-            animated_colors: tracks
-                .iter()
-                .any(|t| !matches!(t.channel, Channel::Bone(_) | Channel::Constraint(_))),
+            color_slots: {
+                let mut slots: Vec<_> = tracks
+                    .iter()
+                    .filter(|t| !matches!(t.channel, Channel::Bone(_) | Channel::Constraint(_)))
+                    .map(|t| t.target)
+                    .collect();
+                slots.sort_unstable();
+                slots.dedup();
+                slots.into()
+            },
             tracks: tracks.into(),
             cost: initial - *budget,
         })

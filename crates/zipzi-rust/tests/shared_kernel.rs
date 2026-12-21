@@ -324,6 +324,89 @@ fn image(s: &mut AuthoringSession, store: &ResourceStore, bytes: [u8; 4]) {
 }
 
 #[test]
+fn rigid_sequence_preserves_parameter_shape_delta() {
+    use zipzi_core::{
+        skeleton::{AttachmentSequence, SequenceFrame},
+        BindingAxis, BindingAxisEditing, MeshBinding,
+    };
+    let mut s = session();
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let snapshot = s.snapshot();
+    let mut doc = snapshot.document().builder();
+    let mesh = snapshot.document().mesh(&id(3)).unwrap();
+    let shifted = |x| {
+        mesh.base_positions
+            .iter()
+            .map(|p| Vec2::new(p.x + x, p.y))
+            .collect::<Vec<_>>()
+    };
+    doc.set_mesh_sequence(
+        &id(3),
+        Some(AttachmentSequence {
+            setup: 0,
+            frames: vec![SequenceFrame {
+                asset: id(4),
+                uvs: mesh.uvs.clone(),
+                positions: Some(shifted(10.)),
+            }],
+        }),
+    )
+    .unwrap();
+    doc.create_parameter(Parameter {
+        id: id(13),
+        runtime_id: "ParamY".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    doc.create_binding(MeshBinding {
+        id: id(14),
+        mesh_id: id(3),
+        columns: [0., 3.]
+            .into_iter()
+            .map(|x| (shifted(x), Default::default(), None))
+            .collect(),
+        axes: vec![BindingAxis::new(id(13), vec![0., 1.])],
+    })
+    .unwrap();
+    let mut motion = track_document(false, 0., MixMode::Override, 1.)
+        .motion(&id(9))
+        .unwrap()
+        .clone();
+    motion.tracks.clear();
+    doc.create_authored_motion(motion).unwrap();
+    let doc = doc.freeze().unwrap().state;
+    let snapshot = Snapshot::new(doc.clone(), snapshot.resources().clone()).unwrap();
+    let direct = snapshot.compile_playback().unwrap();
+    let baked = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&baked.bytes).unwrap();
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut reference = zipzi_core::DrawableFrame::default();
+    let mut actors = [&direct, &game.model].map(|m| {
+        let mut a = m.instance();
+        a.select(m.motion(&id(9)).unwrap()).unwrap();
+        a
+    });
+    for value in [1., 0., 0.5] {
+        assert!(evaluator
+            .evaluate(&doc, &[(id(13), value)].into(), &mut reference)
+            .is_ok());
+        let expected = shifted(10. + 3. * value);
+        assert_eq!(reference.drawables[0].positions, expected);
+        for actor in &mut actors {
+            actor.set_parameter(&id(13), Some(value)).unwrap();
+            assert_eq!(
+                actor.sample(0.).unwrap().draws().next().unwrap().positions,
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn stepped_order_overrides_parameter_order_until_the_reset_key() {
     use zipzi_core::{
         skeleton::{DrawOrderKey, SkeletalChannels, SkeletalMotion},

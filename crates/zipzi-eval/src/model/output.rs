@@ -209,7 +209,6 @@ impl Workspace {
         if !p.sliders
             && p.controls.is_none()
             && self.mixed.is_none()
-            && !plan.tracks.animated_colors
             && plan.mesh_deforms.is_empty()
         {
             if let Some(commands) = &layout.fixed {
@@ -225,7 +224,46 @@ impl Workspace {
                         out.images[index] = g.data.mesh.sequence_index(sample).unwrap_or(0);
                     }
                 }
-                for cmd in commands.iter() {
+                // Color tracks only rewrite affected commands. A zero alpha
+                // removes the draw and its positions, even at the first key.
+                let draws = if layout.tinted.is_empty() {
+                    if out
+                        .fixed
+                        .as_ref()
+                        .is_none_or(|prev| !Arc::ptr_eq(prev, commands))
+                    {
+                        out.fixed = Some(commands.clone());
+                    }
+                    commands.as_ref()
+                } else {
+                    out.fixed = None;
+                    out.commands.clear();
+                    out.commands.extend_from_slice(commands);
+                    let mut hidden = false;
+                    for &index in &layout.tinted {
+                        let cmd = &mut out.commands[index];
+                        let g = &p.meshes[cmd.mesh];
+                        (cmd.appearance, cmd.dark) = g.tint(g.appearance, &self.colors);
+                        hidden |= cmd.appearance.opacity <= 0.;
+                    }
+                    if hidden || !layout.sequences.is_empty() {
+                        let mut start = 0;
+                        out.commands.retain_mut(|cmd| {
+                            if cmd.appearance.opacity <= 0. {
+                                return false;
+                            }
+                            let end = start + cmd.range.len();
+                            cmd.range = start..end;
+                            start = end;
+                            if p.meshes[cmd.mesh].sequence {
+                                cmd.image = out.images[cmd.mesh];
+                            }
+                            true
+                        });
+                    }
+                    out.commands.as_slice()
+                };
+                for cmd in draws {
                     let g = &p.meshes[cmd.mesh];
                     if let Some(skin) = &g.skin {
                         skin.append_bind_points(&out.worlds, &mut out.positions);
@@ -241,23 +279,8 @@ impl Workspace {
                         } else {
                             &g.base
                         };
-                        if let Some(parent) = g.parent {
-                            let world = &out.worlds[parent];
-                            out.positions.extend(base.iter().map(|v| {
-                                let [x, y] = world.point([v.x.into(), v.y.into()]);
-                                Vec2::new(x as f32, y as f32)
-                            }));
-                        } else {
-                            out.positions.extend_from_slice(base);
-                        }
+                        append_rigid(base, g.parent, &out.worlds, &mut out.positions);
                     }
-                }
-                if out
-                    .fixed
-                    .as_ref()
-                    .is_none_or(|prev| !Arc::ptr_eq(prev, commands))
-                {
-                    out.fixed = Some(commands.clone());
                 }
                 return finite(&out.positions);
             }
@@ -336,12 +359,13 @@ impl Workspace {
                     j,
                     time,
                     &out.worlds,
-                    &mut self.vertices,
-                    &mut self.points,
+                    &mut self.scratch.control,
                     &mut self.source,
                 )?;
                 let shape = crate::polygon_clip::Polygon::new(
-                    self.points
+                    self.scratch
+                        .control
+                        .points
                         .iter()
                         .map(|v| Vec2::new(v[0] as f32, v[1] as f32))
                         .collect(),
@@ -366,7 +390,7 @@ impl Workspace {
                 } else {
                     g.appearance
                 },
-                if p.sliders || self.mixed.is_some() || plan.tracks.animated_colors {
+                if p.sliders || self.mixed.is_some() || !plan.tracks.color_slots.is_empty() {
                     &self.colors
                 } else {
                     &p.topology.colors
@@ -400,16 +424,14 @@ impl Workspace {
             } else {
                 None
             };
-            let base = (if CONTROLS {
+            let shaped = (if CONTROLS {
                 out.controls.as_deref()
             } else {
                 None
             })
             .and_then(|v| v.positions.get(index))
             .filter(|v| !v.is_empty())
-            .map(|v| v.as_slice())
-            .or_else(|| frame.and_then(|f| f.positions.as_deref()))
-            .unwrap_or(&g.base);
+            .map(|v| v.as_slice());
             let start = out.positions.len();
             let mut offsets = [None, None];
             if let Some(mixed) = self.mixed.as_deref().filter(|_| DYNAMIC) {
@@ -430,38 +452,32 @@ impl Workspace {
                 }
             }
             if let Some(skin) = &g.skin {
-                // Only displaced vertices need the bind-space delta. Ordinary
-                // skeletal playback borrows g.base and keeps the packed path.
-                let shaped = !std::ptr::eq(base, g.base.as_slice()) && base != g.base;
-                if !shaped && offsets == [None, None] {
-                    skin.append_bind_points(&out.worlds, &mut out.positions)
-                } else {
-                    out.positions.extend_from_slice(base);
-                    skin.apply(
-                        m.skinning.as_ref().unwrap(),
-                        &out.worlds,
-                        &mut out.positions[start..],
-                        offsets,
-                        shaped.then_some((&g.base, &p.topology.bind_worlds)),
-                    )?;
-                }
-            } else if let Some(parent) = g.parent.filter(|_| offsets == [None, None]) {
-                let world = &out.worlds[parent];
-                out.positions.extend(base.iter().map(|p| {
-                    let [x, y] = world.point([p.x as f64, p.y as f64]);
-                    Vec2::new(x as f32, y as f32)
-                }));
+                skin.pose(
+                    m.skinning.as_ref().unwrap(),
+                    &g.base,
+                    &p.topology.bind_worlds,
+                    &out.worlds,
+                    offsets,
+                    true,
+                )
+                .append(shaped.unwrap_or(&g.base), &mut out.positions)?;
             } else {
-                out.positions.extend_from_slice(base);
-                let positions = &mut out.positions[start..];
-                for v in offsets.into_iter().flatten() {
-                    for (p, xy) in positions.iter_mut().zip(v.chunks_exact(2)) {
-                        p.x += xy[0];
-                        p.y += xy[1];
+                let frame_positions = frame.and_then(|f| f.positions.as_deref());
+                if offsets == [None, None] && (shaped.is_none() || frame_positions.is_none()) {
+                    append_rigid(
+                        shaped.or(frame_positions).unwrap_or(&g.base),
+                        g.parent,
+                        &out.worlds,
+                        &mut out.positions,
+                    );
+                } else {
+                    out.positions.extend_from_slice(shaped.unwrap_or(&g.base));
+                    let positions = &mut out.positions[start..];
+                    crate::skinning::RigidMeshGeometry::resolve(m, Some(image), offsets)?
+                        .apply(&g.base, positions);
+                    if let Some(parent) = g.parent {
+                        out.worlds[parent].apply_points(positions);
                     }
-                }
-                if let Some(parent) = g.parent {
-                    out.worlds[parent].apply_points(positions);
                 }
             }
             if let (true, Some(c), Some(v)) = (CONTROLS, &p.controls, &out.controls) {
@@ -542,6 +558,19 @@ impl Workspace {
     }
 }
 #[inline]
+fn append_rigid(base: &[Vec2], parent: Option<usize>, worlds: &[BoneWorld], out: &mut Vec<Vec2>) {
+    if let Some(parent) = parent {
+        let world = &worlds[parent];
+        out.extend(base.iter().map(|v| {
+            let [x, y] = world.point([v.x.into(), v.y.into()]);
+            Vec2::new(x as f32, y as f32)
+        }));
+    } else {
+        out.extend_from_slice(base);
+    }
+}
+
+#[inline]
 fn finite(positions: &[Vec2]) -> Result<(), Status> {
     // A reduction keeps this vectorizable on the common rigid path.
     if positions
@@ -553,7 +582,7 @@ fn finite(positions: &[Vec2]) -> Result<(), Status> {
     Ok(())
 }
 impl Layout {
-    pub(super) fn prepare_fixed(&mut self, p: &Program) {
+    pub(super) fn prepare_fixed(&mut self, p: &Program, tracks: &ScalarPlan) {
         if !p.mask_sources.is_empty() || !self.clips.is_empty() {
             return;
         }
@@ -562,7 +591,14 @@ impl Layout {
         for &index in &self.meshes {
             let g = &p.meshes[index];
             let (appearance, dark) = g.tint(g.appearance, &p.topology.colors);
-            if appearance.opacity <= 0. || !g.data.mesh.enabled {
+            if !g.data.mesh.enabled {
+                continue;
+            }
+            if g.slot
+                .is_some_and(|slot| tracks.color_slots.binary_search(&slot).is_ok())
+            {
+                self.tinted.push(commands.len());
+            } else if appearance.opacity <= 0. {
                 continue;
             }
             if g.sequence {

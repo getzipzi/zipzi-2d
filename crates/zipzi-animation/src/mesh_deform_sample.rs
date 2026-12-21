@@ -156,8 +156,11 @@ fn visit_bases(
             .and_then(|c| c.sequences.get(source))
             .copied(),
     );
-    let frame =
-        zipzi_core::skeleton::RigidMeshGeometry::resolve(mesh, source, index, channels.as_ref())?;
+    let frame = zipzi_eval::skinning::RigidMeshGeometry::resolve(
+        mesh,
+        index,
+        zipzi_core::skeleton::RigPoseChannels::offsets(channels.as_ref(), source, id),
+    )?;
     for i in indices {
         let base = frame.position(i, mesh.base_positions[i], positions[i]);
         visit(mesh.vertex_ids[i], base);

@@ -202,6 +202,7 @@ struct Layout {
     priorities: Vec<DrawPriority>,
     selected: Vec<Option<usize>>,
     fixed: Option<Arc<[output::Command]>>,
+    tinted: Vec<usize>,
     sequences: Vec<usize>,
     meshes: Vec<usize>,
     clips: Vec<(usize, std::ops::Range<usize>)>,

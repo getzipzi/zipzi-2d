@@ -60,16 +60,13 @@ pub struct Instance {
 #[derive(Default)]
 pub(super) struct Workspace {
     locals: Vec<BoneLocal>,
-    scratch: Vec<BoneLocal>,
+    pub scratch: constraints::Workspace,
     pub mixed: Option<Box<layers::Mixed>>,
     pub colors: Vec<[f32; 7]>,
     pub slider_images: HashMap<usize, usize>,
     channels: Vec<ConstraintWrites>,
-    pub vertices: Vec<Vec2>,
-    pub points: Vec<[f64; 2]>,
     pub source: Vec<f32>,
     pub native: Vec<f32>,
-    path: constraints::path::Workspace,
     rotations: Option<Box<solver::Scratch>>,
     pub output: Output,
 }
@@ -370,7 +367,10 @@ impl Instance {
             &d.layout
         } else {
             if self.custom.as_ref().is_none_or(|v| v.0 != index) {
-                self.custom = Some((index, p.layout(d, layers, &self.state.overrides)?));
+                self.custom = Some((
+                    index,
+                    p.layout(d, layers, &self.state.overrides, Some(&plan.tracks))?,
+                ));
             }
             &self.custom.as_ref().unwrap().1
         };
@@ -543,7 +543,7 @@ impl Workspace {
         self.locals.clear();
         self.locals.extend_from_slice(setup);
         self.slider_images.clear();
-        if p.sliders || plan.tracks.animated_colors {
+        if p.sliders || !plan.tracks.color_slots.is_empty() {
             self.colors.clone_from(&p.topology.colors);
         }
         self.channels.clear();
@@ -577,7 +577,7 @@ impl Workspace {
             &p.topology.tree,
             &p.topology.lengths,
             &self.locals,
-            &mut self.scratch,
+            &mut self.scratch.locals,
             &mut self.output.worlds,
             p.rig
                 .constraints
@@ -693,8 +693,7 @@ impl Workspace {
                             j,
                             time,
                             pose.worlds,
-                            &mut self.vertices,
-                            &mut self.points,
+                            &mut self.scratch.control,
                             &mut self.source,
                         )?;
                         step.binding.path(
@@ -702,8 +701,8 @@ impl Workspace {
                             &mut pose,
                             &values,
                             &shape.kind,
-                            &self.points,
-                            &mut self.path,
+                            &self.scratch.control.points,
+                            &mut self.scratch.path,
                         );
                     }
                     ConstraintKind::Physics(_) => {
@@ -738,15 +737,10 @@ impl Program {
         j: usize,
         time: f32,
         worlds: &[BoneWorld],
-        vertices: &mut Vec<Vec2>,
-        points: &mut Vec<[f64; 2]>,
+        control: &mut crate::skinning::ControlPoints,
         offsets: &mut Vec<f32>,
     ) -> Result<(), Status> {
         let slot = &self.topology.slots[i];
-        let Attachment::Control { skin, .. } = &slot.members[j] else {
-            return Err(invalid("Control shape"));
-        };
-        let shape = self.rig.slots[i].members[j].control().unwrap();
         let deform = if let Some(m) = mixed {
             m.controls.get(&(i, j)).map(Vec::as_slice)
         } else if let Some((n, keys)) = plan.controls.get(&(i, j)) {
@@ -755,25 +749,12 @@ impl Program {
         } else {
             None
         };
-        vertices.clone_from(&shape.vertices);
-        points.clear();
-        if let Some(skin) = skin {
-            skin.apply(
-                shape.skinning.as_ref().unwrap(),
-                worlds,
-                vertices,
-                [deform, None],
-                None,
-            )?;
-            points.extend(vertices.iter().map(|p| [p.x as f64, p.y as f64]));
-        } else {
-            points.extend(vertices.iter().enumerate().map(|(i, p)| {
-                worlds[slot.bone].point([
-                    (p.x + deform.map_or(0., |v| v[2 * i])) as f64,
-                    (p.y + deform.map_or(0., |v| v[2 * i + 1])) as f64,
-                ])
-            }));
-        }
-        Ok(())
+        control.evaluate(
+            &self.rig.slots[i].members[j],
+            slot.members[j].skinning(),
+            slot.bone,
+            worlds,
+            deform,
+        )
     }
 }

@@ -12,7 +12,7 @@ mod rig;
 pub mod weights;
 pub use rig::{
     CharacterInputs, DisplayedRigPose, PosedControlPath, PreparedRig, RigPoseChannels,
-    RigPoseInput, RigidMeshGeometry, SlotInputs, SlotSelection,
+    RigPoseInput, SlotInputs, SlotSelection,
 };
 
 pub(crate) use rig::RigWorkspace;

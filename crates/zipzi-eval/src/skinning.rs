@@ -13,6 +13,62 @@ pub fn skin_vertex<'a>(influences: impl Iterator<Item = (&'a BoneWorld, Vec2, f3
     Vec2::new(sum[0] as f32, sum[1] as f32)
 }
 
+/// Local geometry supplied by the active image sequence and both deform tracks.
+pub struct RigidMeshGeometry<'a> {
+    positions: Option<&'a [Vec2]>,
+    offsets: [Option<&'a [f32]>; 2],
+}
+
+impl<'a> RigidMeshGeometry<'a> {
+    pub fn resolve(
+        mesh: &'a zipzi_contract::model::Mesh,
+        index: Option<usize>,
+        offsets: [Option<&'a [f32]>; 2],
+    ) -> Result<Self, Status> {
+        // A skinned mesh always uses its bind points.
+        if mesh.skinning.is_some() {
+            return Ok(Self {
+                positions: None,
+                offsets: [None, None],
+            });
+        }
+        let positions =
+            index.and_then(|i| mesh.sequence.as_ref()?.frames.get(i)?.positions.as_deref());
+        let count = mesh.vertex_ids.len();
+        if positions.is_some_and(|p| p.len() != count)
+            || offsets[0].is_some_and(|p| p.len() != count * 2)
+        {
+            return Err(Status::error("INVALID_DEFORM", &mesh.id));
+        }
+        if offsets[1].is_some_and(|p| p.len() != count * 2) {
+            return Err(Status::error("INVALID_MESH_DEFORM_SIZE", &mesh.id));
+        }
+        Ok(Self { positions, offsets })
+    }
+    pub fn apply(&self, setup: &[Vec2], points: &mut [Vec2]) {
+        if self.positions.is_some() || self.offsets != [None, None] {
+            for (i, p) in points.iter_mut().enumerate() {
+                *p = self.position(i, setup[i], *p);
+            }
+        }
+    }
+
+    pub fn position(&self, index: usize, setup: Vec2, shaped: Vec2) -> Vec2 {
+        let mut p = self.positions.map_or(shaped, |positions| {
+            let frame = positions[index];
+            Vec2::new(
+                frame.x + (shaped.x - setup.x),
+                frame.y + (shaped.y - setup.y),
+            )
+        });
+        for offsets in self.offsets.into_iter().flatten() {
+            p.x += offsets[index * 2];
+            p.y += offsets[index * 2 + 1];
+        }
+        p
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Influence {
     bone: usize,
@@ -31,6 +87,57 @@ pub struct PreparedSkinning {
     /// Source vertex slots and exclusive influence ends, in geometry vertex order.
     vertices: Vec<VertexBinding>,
     influences: Vec<Influence>,
+}
+
+/// Setup positions and evaluated positions live in mesh space. Both
+/// deform tracks on a weighted mesh are already in influence space.
+pub struct SkinPose<'a> {
+    plan: &'a PreparedSkinning,
+    binding: &'a MeshSkinning,
+    setup: &'a [Vec2],
+    bind_worlds: &'a [BoneWorld],
+    worlds: &'a [BoneWorld],
+    offsets: [Option<&'a [f32]>; 2],
+    original: bool,
+}
+impl SkinPose<'_> {
+    fn shaped(&self, positions: &[Vec2]) -> bool {
+        !std::ptr::eq(positions, self.setup) && positions != self.setup
+    }
+    fn packed(&self, shaped: bool) -> bool {
+        self.original && !shaped && self.offsets == [None, None]
+    }
+    fn deform(&self, positions: &mut [Vec2], shaped: bool) -> Result<(), Status> {
+        self.plan.apply(
+            self.binding,
+            self.worlds,
+            positions,
+            self.offsets,
+            shaped.then_some((self.setup, self.bind_worlds)),
+        )
+    }
+    pub fn apply(&self, positions: &mut [Vec2]) -> Result<(), Status> {
+        let shaped = self.shaped(positions);
+        if self.packed(shaped) {
+            for (p, v) in positions.iter_mut().zip(self.plan.bind_points(self.worlds)) {
+                *p = v;
+            }
+            Ok(())
+        } else {
+            self.deform(positions, shaped)
+        }
+    }
+    pub(crate) fn append(&self, positions: &[Vec2], out: &mut Vec<Vec2>) -> Result<(), Status> {
+        let shaped = self.shaped(positions);
+        if self.packed(shaped) {
+            self.plan.append_bind_points(self.worlds, out);
+            Ok(())
+        } else {
+            let start = out.len();
+            out.extend_from_slice(positions);
+            self.deform(&mut out[start..], shaped)
+        }
+    }
 }
 
 impl PreparedSkinning {
@@ -100,11 +207,32 @@ impl PreparedSkinning {
         })
     }
 
-    /// Use the packed bind points when the mesh still owns the admitted skinning
-    /// and neither a shape keyform nor a deform channel displaced these points.
-    pub fn append_bind_points(&self, worlds: &[BoneWorld], out: &mut Vec<Vec2>) {
+    pub fn pose<'a>(
+        &'a self,
+        binding: &'a MeshSkinning,
+        setup: &'a [Vec2],
+        bind_worlds: &'a [BoneWorld],
+        worlds: &'a [BoneWorld],
+        offsets: [Option<&'a [f32]>; 2],
+        original: bool,
+    ) -> SkinPose<'a> {
+        SkinPose {
+            plan: self,
+            binding,
+            setup,
+            bind_worlds,
+            worlds,
+            offsets,
+            original,
+        }
+    }
+
+    fn bind_points<'a>(
+        &'a self,
+        worlds: &'a [BoneWorld],
+    ) -> impl ExactSizeIterator<Item = Vec2> + 'a {
         let mut start = 0;
-        out.extend(self.vertices.iter().map(|vertex| {
+        self.vertices.iter().map(move |vertex| {
             let influences = &self.influences[start..vertex.end];
             start = vertex.end;
             skin_vertex(
@@ -112,18 +240,11 @@ impl PreparedSkinning {
                     .iter()
                     .map(|i| (&worlds[i.bone], i.local, i.weight)),
             )
-        }));
+        })
     }
-    pub fn apply_bind_points(&self, worlds: &[BoneWorld], positions: &mut [Vec2]) {
-        let mut start = 0;
-        for (point, vertex) in positions.iter_mut().zip(&self.vertices) {
-            *point = skin_vertex(
-                self.influences[start..vertex.end]
-                    .iter()
-                    .map(|i| (&worlds[i.bone], i.local, i.weight)),
-            );
-            start = vertex.end;
-        }
+
+    pub(crate) fn append_bind_points(&self, worlds: &[BoneWorld], out: &mut Vec<Vec2>) {
+        out.extend(self.bind_points(worlds));
     }
 
     pub fn apply(
@@ -191,6 +312,56 @@ impl PreparedSkinning {
                 ));
             }
             start = end;
+        }
+        Ok(())
+    }
+}
+
+/// Control shapes are read at the current solver position. Rigid points
+/// stay in double precision after the slot transform. Weighted controls
+/// share mesh influence order and round to mesh coordinates first.
+#[derive(Default, Debug)]
+pub struct ControlPoints {
+    vertices: Vec<Vec2>,
+    pub points: Vec<[f64; 2]>,
+}
+
+impl ControlPoints {
+    pub fn evaluate(
+        &mut self,
+        member: &zipzi_contract::skeleton::SlotMember,
+        skin: Option<&PreparedSkinning>,
+        bone: usize,
+        worlds: &[BoneWorld],
+        offsets: Option<&[f32]>,
+    ) -> Result<(), Status> {
+        let shape = member
+            .control()
+            .ok_or_else(|| Status::error("INVALID_CONTROL", member.target_id()))?;
+        self.points.clear();
+        if let Some(plan) = skin {
+            self.vertices.clone_from(&shape.vertices);
+            plan.apply(
+                shape.skinning.as_ref().expect("prepared control skinning"),
+                worlds,
+                &mut self.vertices,
+                [offsets, None],
+                None,
+            )?;
+            self.points
+                .extend(self.vertices.iter().map(|p| [p.x.into(), p.y.into()]));
+        } else {
+            if offsets.is_some_and(|v| v.len() != shape.vertices.len() * 2) {
+                return Err(Status::error("INVALID_DEFORM", member.target_id()));
+            }
+            let slot = worlds[bone];
+            self.points
+                .extend(shape.vertices.iter().enumerate().map(|(i, p)| {
+                    slot.point([
+                        f64::from(p.x + offsets.map_or(0., |v| v[2 * i])),
+                        f64::from(p.y + offsets.map_or(0., |v| v[2 * i + 1])),
+                    ])
+                }));
         }
         Ok(())
     }

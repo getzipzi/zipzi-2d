@@ -110,6 +110,14 @@ impl Values<'_> {
     }
 }
 
+/// Per evaluator, reused across paths and polygon clips.
+#[derive(Default, Debug)]
+pub struct Workspace {
+    pub locals: Vec<BoneLocal>,
+    pub control: crate::skinning::ControlPoints,
+    pub path: path::Workspace,
+}
+
 pub struct Pose<'a> {
     pub terminal_path: bool,
     pub tree: &'a BoneTree,
