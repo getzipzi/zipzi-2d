@@ -1,8 +1,8 @@
 //! Numerical building blocks for authored curves. Persistent modes and editing
 //! transactions belong to Contract/Core/SDK; these operations own no history.
 
-use crate::document::MotionPoint;
 use std::sync::Arc;
+use zipzi_contract::document::MotionPoint;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
 
 use super::{CompiledCurve, CompiledSegment};

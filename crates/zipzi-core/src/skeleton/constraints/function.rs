@@ -2,7 +2,7 @@
 //! every result, then publish the offsets and propagate the updated matrices.
 use super::*;
 use crate::function::{Arguments, FunctionProgram, ScalarPlan, Unit};
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub(super) struct Step {
@@ -24,38 +24,13 @@ impl Step {
         doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
         let ConstraintKind::Function {
-            inputs,
-            outputs,
-            after,
+            inputs, outputs, ..
         } = &c.kind
         else {
             unreachable!()
         };
         let invalid = || Status::error("INVALID_FUNCTION_STEP", &c.id);
-        if c.bones.is_empty()
-            || c.bones.len() != outputs.len()
-            || c.bones.len() > 4096
-            || inputs.len() > 4096
-            || !c.globals.is_empty()
-            || !c.setup.is_empty()
-            || c.legacy_spine_42
-            || c.bones.iter().collect::<HashSet<_>>().len() != c.bones.len()
-        {
-            return Err(invalid());
-        }
-        if let Some(id) = after {
-            if !rig
-                .constraints
-                .iter()
-                .take_while(|s| s.id != c.id)
-                .any(|s| &s.id == id)
-            {
-                return Err(Status::error(
-                    "INVALID_CONSTRAINT_ORDER",
-                    format!("{} must follow {id}", c.id),
-                ));
-            }
-        }
+        zipzi_eval::constraints::validate_rotation_step(c, rig)?;
         let owner = rig.bone_part(&c.bones[0]).ok_or_else(invalid)?;
         for bone in c
             .bones
@@ -95,9 +70,8 @@ impl Step {
             .into_iter()
             .collect::<HashMap<_, _>>();
         let mut dependencies = Vec::new();
-        for (bone, out) in c.bones.iter().zip(outputs) {
+        for bone in &c.bones {
             if types.get(bone.as_str()) != Some(&Unit::Degrees)
-                || !(0.0..=1.).contains(&out.weight)
                 || program.requires_session(&root, bone)
             {
                 return Err(invalid());

@@ -1,17 +1,16 @@
 //! Motion stage. The owner supplies one clock and frame for all stages.
-use crate::eye_blink::AutoEyeBlink;
+use crate::eye_blink::{AutoEyeBlink, BlinkStage};
 use crate::motion_tracks::apply_motion_tracks;
 use crate::parameter_values::{copy_values, set_value};
 use crate::replay::elapsed;
 use crate::{
-    sample_motion_curve, AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition,
-    MotionSnapshot,
+    AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
 };
 use std::collections::BTreeMap;
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
-use zipzi_core::document::MotionCurve;
+
 use zipzi_core::{
-    document::{MotionClip, MotionSegment, MotionTrack},
+    document::{MotionClip, MotionTrack},
     state::{DocumentState, MotionSource},
 };
 #[derive(Clone)]
@@ -198,10 +197,7 @@ impl MotionRuntime {
             Activation {
                 time,
                 motion_id: id.into(),
-                fades: (
-                    fades.0.or(clip.fade_in).unwrap_or(1.0),
-                    fades.1.or(clip.fade_out).unwrap_or(1.0),
-                ),
+                fades: zipzi_eval::mixing::fades(fades, (clip.fade_in, clip.fade_out)),
             },
         );
         Ok(())
@@ -337,15 +333,11 @@ impl MotionRuntime {
         for (index, playing) in self.playing.iter_mut().enumerate() {
             let clip = document.motion(&playing.id).expect("scheduled motion");
             let (fade_in, fade_out) = playing.fades;
-            let elapsed = elapsed(playing.start_time, time).max(0.0);
             let cycle = clip.playback_period();
-            let (completed, cycle_origin, offset) = if clip.looping && elapsed > cycle {
-                crate::replay::wrapped_position(playing.start_time, time, cycle, elapsed)
-            } else {
-                // Subtracting the rounded offset from time would move the
-                // origin even though the activation has not changed cycles.
-                (0, playing.start_time, elapsed)
-            };
+            let position =
+                zipzi_eval::time::preview_position(playing.start_time, time, cycle, clip.looping);
+            let (completed, cycle_origin, offset) =
+                (position.cycle, position.origin, position.local);
             snapshot.motion_positions.push(MotionPlaybackPosition {
                 motion_id: clip.id.clone(),
                 local_time: offset,
@@ -353,15 +345,12 @@ impl MotionRuntime {
                 loop_index: playing.loop_index.saturating_add(completed),
                 cycle_origin,
             });
-            let in_weight = if !fades_enabled || fade_in <= 0.0 {
-                1.0
-            } else {
-                ease((time - playing.fade_in_start) / fade_in)
-            };
-            let out_weight = match playing.end_time {
-                Some(end) if fades_enabled && fade_out > 0.0 => ease((end - time) / fade_out),
-                _ => 1.0,
-            };
+            let (in_weight, out_weight) = zipzi_eval::mixing::envelope(
+                fades_enabled,
+                time - playing.fade_in_start,
+                playing.end_time.map(|end| end - time),
+                (fade_in, fade_out),
+            );
             let weight = in_weight * out_weight;
             self.pose_weights.push(weight);
             if let Some(t) = trace.as_deref_mut() {
@@ -413,16 +402,9 @@ impl MotionRuntime {
                 for (id, track) in &skeletal.timelines.channels().physics_resets {
                     let keys = &track.keys;
                     // A wrap can cross both the previous loop's tail and the new loop's head.
-                    let crossed = if completed == 0 {
-                        crate::skeletal::reset_in_range(keys, previous, offset)
-                    } else {
-                        crate::skeletal::reset_in_range(keys, previous, cycle)
-                            || crate::skeletal::reset_in_range(
-                                keys,
-                                None,
-                                if completed > 1 { cycle } else { offset },
-                            )
-                    };
+                    let crossed = zipzi_eval::physics::reset_crossed(
+                        keys, previous, offset, completed, cycle,
+                    );
                     if crossed {
                         self.springs.reset_constraint(id);
                         if let Some(t) = trace.as_deref_mut() {
@@ -481,54 +463,15 @@ fn fire_events(clip: &MotionSource, before: f32, after: f32, result: &mut Vec<Mo
 }
 
 fn sample_track(track: &MotionTrack, curve: &CompiledCurve, time: f32, clip: &MotionClip) -> f32 {
-    let value = sample_motion_curve(curve, time, clip.restricted_beziers);
-    if clip.looping
-        && time < clip.duration + 1.0 / clip.fps
-        && time
-            > track
-                .segments
-                .last()
-                .map_or(track.initial.time, |segment| segment.end().time)
-    {
-        let end = track
-            .segments
-            .last()
-            .map_or(&track.initial, MotionSegment::end);
-        let cycle = clip.duration + 1.0 / clip.fps;
-        return match track.segments.last() {
-            Some(
-                MotionSegment {
-                    curve: MotionCurve::Linear {} | MotionCurve::AutoSmooth {},
-                    ..
-                }
-                | MotionSegment {
-                    curve: MotionCurve::Bezier { .. },
-                    ..
-                },
-            ) => lerp(
-                end.value,
-                track.initial.value,
-                ((time - end.time) / (cycle - end.time)).clamp(0.0, 1.0),
-            ),
-            Some(MotionSegment {
-                curve: MotionCurve::InverseStepped {},
-                ..
-            }) => track.initial.value,
-            _ => value,
-        };
-    }
-    value
+    zipzi_eval::motion::sample_track(
+        track,
+        curve,
+        time,
+        clip.looping,
+        clip.duration,
+        clip.fps,
+        clip.restricted_beziers,
+    )
 }
 
-fn ease(value: f32) -> f32 {
-    if value <= 0.0 {
-        0.0
-    } else if value >= 1.0 {
-        1.0
-    } else {
-        0.5 - 0.5 * (value * std::f32::consts::PI).cos()
-    }
-}
-fn lerp(a: f32, b: f32, weight: f32) -> f32 {
-    a + (b - a) * weight
-}
+use zipzi_eval::mixing::ease;

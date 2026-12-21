@@ -73,19 +73,7 @@ pub(crate) fn sample_port(
     let Column::Scalar { unit, values } = column else {
         return Ok(SampleValue::Shape);
     };
-    let weights = selection.indices.iter().zip(&selection.weights);
-    let value = match table.sampling {
-        Sampling::Ordinary => weights.fold(0., |sum, (&i, &w)| sum + values[i] * w),
-        Sampling::Exact => {
-            let mut sum = 0f64;
-            let mut total = 0f64;
-            for (&i, &w) in weights {
-                sum += f64::from(values[i]) * f64::from(w);
-                total += f64::from(w);
-            }
-            (sum / total) as f32
-        }
-    };
+    let value = zipzi_eval::grid::scalar_cell(selection, values, table.sampling == Sampling::Exact);
     if !value.is_finite() {
         return Err(Status::error("NON_FINITE", port));
     }

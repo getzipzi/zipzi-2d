@@ -10,6 +10,7 @@ mod constraint_workflow;
 mod create_bones;
 mod function;
 mod motion_duration;
+mod playback;
 mod skinned_mesh;
 mod timeline_item_column;
 

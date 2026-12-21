@@ -8,9 +8,24 @@ use zipzi_contract::{
 };
 mod authoring;
 pub use authoring::BoneRotationBasis;
+pub mod composite;
 pub mod constraints;
 pub mod curve;
+pub mod deformation;
+pub mod deformers;
+pub mod function;
+pub mod grid;
+pub mod keyforms;
+pub mod mixing;
+pub mod model;
+pub mod physics;
+pub mod polygon_clip;
+pub mod range_events;
+pub mod scalar;
+pub mod skin;
 pub mod skinning;
+pub mod time;
+pub mod transform;
 pub use skinning::skin_vertex;
 
 /// Choose the two-bone IK bend from the authored pose, accounting for reflection.
@@ -84,6 +99,7 @@ pub fn scaled([x, y]: [f64; 2], factor: f64) -> [f64; 2] {
     [x * factor, y * factor]
 }
 
+#[inline]
 fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneWorld {
     let mut rotation = f64::from(local.rotation);
     let position = [f64::from(local.x), f64::from(local.y)];
@@ -152,11 +168,18 @@ pub struct BoneTree {
 
 impl BoneTree {
     pub fn prepare(bones: &[Bone]) -> Result<Self, Status> {
+        if let Some(bone) = bones
+            .iter()
+            .find(|b| !zipzi_contract::document::valid_uuid(&b.id))
+        {
+            return Err(Status::error("INVALID_BONE_ID", &bone.id));
+        }
+        Self::runtime(bones)
+    }
+    fn runtime(bones: &[Bone]) -> Result<Self, Status> {
         let mut indices = HashMap::with_capacity(bones.len());
         for (i, bone) in bones.iter().enumerate() {
-            if !zipzi_contract::document::valid_uuid(&bone.id)
-                || indices.insert(bone.id.as_str(), i).is_some()
-            {
+            if bone.id.is_empty() || indices.insert(bone.id.as_str(), i).is_some() {
                 return Err(Status::error("INVALID_BONE_ID", &bone.id));
             }
             // Some exported rigs place the tip on the negative local X axis.
@@ -221,6 +244,7 @@ impl BoneTree {
         self.inherit[bone]
     }
 
+    #[inline]
     fn local_axes(local: BoneLocal) -> [[f64; 2]; 2] {
         let w = world(local, None, Inherit::Normal);
         [w.x_axis, w.y_axis]
@@ -242,6 +266,7 @@ impl BoneTree {
     }
 
     /// Evaluate a single local transform against its already evaluated parent.
+    #[inline]
     pub fn world_for_local(
         &self,
         index: usize,
@@ -261,6 +286,15 @@ impl BoneTree {
             && local.scale_y == setup.scale_y
         {
             let [x, y] = self.setup_axes[index];
+            let p = [f64::from(local.x), f64::from(local.y)];
+            return BoneWorld {
+                origin: parent.map_or(p, |m| m.point(p)),
+                x_axis: parent.map_or(x, |m| m.vector(x)),
+                y_axis: parent.map_or(y, |m| m.vector(y)),
+            };
+        }
+        if inherit == Inherit::Normal {
+            let [x, y] = Self::local_axes(local);
             let p = [f64::from(local.x), f64::from(local.y)];
             return BoneWorld {
                 origin: parent.map_or(p, |m| m.point(p)),
@@ -305,12 +339,12 @@ impl BoneTree {
                 ));
             }
             let pose = self.world_for_local(i, locals[i], worlds);
-            if !pose
-                .origin
-                .iter()
-                .chain(&pose.x_axis)
-                .chain(&pose.y_axis)
-                .all(|x| x.is_finite())
+            if !(pose.origin[0].is_finite()
+                & pose.origin[1].is_finite()
+                & pose.x_axis[0].is_finite()
+                & pose.x_axis[1].is_finite()
+                & pose.y_axis[0].is_finite()
+                & pose.y_axis[1].is_finite())
             {
                 return Err(Status::error(
                     "INVALID_BONE_POSE",
@@ -322,3 +356,10 @@ impl BoneTree {
         Ok(())
     }
 }
+
+pub mod geometry;
+
+pub mod motion;
+pub mod parameters;
+pub mod particles;
+pub mod slider;

@@ -265,3 +265,88 @@ pub(super) fn prepare_groups(
         })
         .collect()
 }
+
+impl PreparedEvaluation {
+    /// Extract drawing relationships without evaluating a frame at each attachment key.
+    pub fn playback_group_parts(&self) -> Vec<String> {
+        let mut parts = vec![String::new(); self.layout.groups.len()];
+        for g in &self.layout.groups {
+            for item in &g.members {
+                if let DrawingMember::Group { part, group } = *item {
+                    parts[group].clone_from(&self.layout.parts[part]);
+                }
+            }
+        }
+        parts
+    }
+    pub fn playback_geometry(
+        &self,
+        doc: &impl EvaluationModel,
+    ) -> (
+        Vec<zipzi_eval::model::MeshInput>,
+        Vec<Vec<zipzi_eval::model::DrawingItem>>,
+    ) {
+        use crate::draw_order::sampled_order;
+        use zipzi_eval::model::{DrawingItem, Member, MeshInput};
+        let mut parts = Vec::new();
+        let mut enabled = Vec::new();
+        for (i, id) in self.layout.parts.iter().enumerate() {
+            let part = doc.get_part(id).expect("prepared part");
+            parts.push(sampled_order(part.draw_order));
+            enabled.push(
+                part.enabled && self.layout.part_parents[i].is_none_or(|parent| enabled[parent]),
+            );
+        }
+        let meshes = doc
+            .mesh_order()
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut mesh = doc.get_mesh(id).expect("prepared mesh").clone();
+                mesh.enabled &= self.layout.mesh_parents[i]
+                    .0
+                    .is_none_or(|part| enabled[part]);
+                let order = sampled_order(mesh.draw_order.unwrap_or(i as f32));
+                let indices = self.layout.geometry[i].indices.to_vec();
+                MeshInput {
+                    mesh,
+                    indices,
+                    order,
+                }
+            })
+            .collect();
+        let groups = self
+            .layout
+            .groups
+            .iter()
+            .map(|g| {
+                g.members
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| {
+                        let (member, order) = match *m {
+                            DrawingMember::Slot(s) => (Member::Slot(s), 0),
+                            DrawingMember::Mesh(k) => (Member::Mesh(k), 0),
+                            DrawingMember::Group { part, group } => {
+                                (Member::Group(group), parts[part])
+                            }
+                        };
+                        let mut alternatives: Vec<_> = g
+                            .legacy_attachment_positions
+                            .iter()
+                            .filter_map(|(&(j, k), &tie)| (i == j).then_some((k, tie)))
+                            .collect();
+                        alternatives.sort_unstable();
+                        DrawingItem {
+                            member,
+                            order,
+                            tie: g.member_positions[i],
+                            alternatives,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        (meshes, groups)
+    }
+}

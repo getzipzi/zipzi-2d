@@ -1,0 +1,7 @@
+{
+  "skeleton":{"spine":"4.2.0"},
+  "bones":[{"name":"root"}],
+  "slots":[{"name":"hand","bone":"root","attachment":"tile"}],
+  "skins":[{"name":"visible","attachments":{"hand":{"tile":{"width":16,"height":16}}}}],
+  "animations":{"idle":{"bones":{"root":{"translate":[{},{"time":1,"x":1}]}}}}
+}

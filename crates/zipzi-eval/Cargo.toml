@@ -9,3 +9,4 @@ description = "Shared CPU skeletal evaluation without Zipzi project or document 
 [dependencies]
 zipzi-contract.workspace = true
 serde.workspace = true
+thiserror.workspace = true

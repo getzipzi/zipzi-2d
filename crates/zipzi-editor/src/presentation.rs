@@ -16,7 +16,7 @@ pub(super) struct PresentationHost {
     pub(crate) viewport_frames:
         std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
     pub(crate) pending_commit: Option<zipzi_editor_core::AnimationViewportIdentity>,
-    pub(crate) animation_content: Option<zipzi_editor_core::AnimationEvaluated>,
+    pub(crate) animation_content: Option<animation::AnimationEvaluated>,
     pub(crate) animation_worker: Option<animation::AnimationWorker>,
     pub(crate) _animation_results: Option<Task<()>>,
     pub(crate) animation_anchor: Option<(std::time::Instant, f64)>,
@@ -312,10 +312,13 @@ impl EditorView {
                     // Keep the inspector live without rebuilding unrelated pose panels.
                     let physics_only = changed
                         && previous.animation.as_ref().is_some_and(|frame| {
-                            std::sync::Arc::ptr_eq(
-                                &frame.state.drawable_frame,
-                                &state.drawable_frame,
-                            ) && frame.state.snapshot == state.snapshot
+                            frame
+                                .state
+                                .drawable_frame
+                                .as_ref()
+                                .zip(state.drawable_frame.as_ref())
+                                .is_some_and(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+                                && frame.state.snapshot == state.snapshot
                         });
                     previous.animation = Some(animation::Presented { image, state });
                     previous.stats = frame.stats;
@@ -495,10 +498,15 @@ impl EditorView {
     /// Pose-only inputs may retain the current canvas when new modeling work
     /// has been enqueued successfully; navigation uses immediate invalidation.
     pub(crate) fn request_preview_for_input(&mut self, input: u64) -> bool {
-        self.request_edit_preview(input, false)
+        self.request_edit_preview(input, false, false)
     }
 
-    pub(super) fn request_edit_preview(&mut self, input: u64, motion_commit: bool) -> bool {
+    pub(super) fn request_edit_preview(
+        &mut self,
+        input: u64,
+        motion_commit: bool,
+        playback: bool,
+    ) -> bool {
         let mut requested = false;
         let mut failed = false;
         let bindings = self.editor.visible_viewport_bindings();
@@ -537,7 +545,7 @@ impl EditorView {
                         transform: canvas.transform,
                         canvas: Some(canvas),
                         animation: None,
-                        scene: preview.scene,
+                        scene: zipzi_editor_core::ViewportScene::Full(preview.scene),
                         target: preview::Target { width, height },
                     });
                 }
@@ -560,10 +568,12 @@ impl EditorView {
                     .is_some_and(|metrics| metrics.visible())
         });
         if animation_visible {
-            let direct = self
-                .editor
-                .animation_request()
-                .is_some_and(|request| self.queue_animation(request, input, motion_commit));
+            let direct = self.editor.animation_request().is_some_and(|mut request| {
+                if playback {
+                    self.editor.configure_playback_capture(&mut request);
+                }
+                self.queue_animation(request, input, motion_commit)
+            });
             if !direct
                 && let Some(content) = self
                     .presentation

@@ -19,3 +19,27 @@ cargo test --locked -p zipzi-editor-render --lib
 | Windows wgpu bridge | `cargo test --locked -p zipzi-editor-render --features wgpu-backend --test windows_shared_texture` |
 
 [Viewport first-frame benchmark](../../tools/benchmarks/README.md#viewport-first-frame) · [Windows shared-texture benchmark](../../tools/benchmarks/README.md#windows-shared-texture-presentation) · [Component licensing](../../LICENSING.md)
+
+## Borrowed animation frames
+
+`AnimationSource::playback` pins an evaluated snapshot and its textures.
+`WgpuSceneRenderer::submit_playback`, `MetalSceneRenderer::submit_playback`
+and `D3d11Preview::record_playback` upload unfiltered results directly.
+Use the full evaluation path for object selection, editing overlays and
+inspection. The offscreen probe exercises both clocks, a backward seek and
+pixel readback against the full Editor evaluation. Skeleton-only inputs
+compare bone matrices. On macOS, the window probe alternates the same sources
+on a CAMetalLayer, swaps submission paths, and checks texture cache eviction
+after each round. Both probes run outside GPUI.
+
+GPUI transport ticks call `AnimationEvaluator::evaluate_viewport`. For a
+single unfiltered motion, the worker can retain a compact packet when the
+canvas has no selection, pointer, visible controls or isolation and the
+drawing order panel is closed. The render queue owns the packet and its
+texture leases. Pausing requests complete canvas geometry even when the
+sample time stays unchanged. The native backend remains the same.
+
+```sh
+env -u ZIPZI_DEV_SESSION_DIR cargo run --locked -p zipzi-editor-render --features wgpu-backend --example playback_frames -- fixtures/function/playback/hair-v53.zipzi
+env -u ZIPZI_DEV_SESSION_DIR cargo run --locked -p zipzi-editor-render --example playback_window -- fixtures/function/playback/{hair,joy,strands}-v53.zipzi
+```

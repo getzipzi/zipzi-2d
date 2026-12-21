@@ -1,14 +1,20 @@
 use super::*;
-use zipzi_eval::{
-    constraints::{angle, len, sub, turn, wrap, V},
+use crate::{
+    constraints::{angle, len, sub, turn, wrap, Values, V},
     scaled,
 };
 #[derive(Debug, Clone, Default)]
 pub struct SkeletalPhysics {
-    pub(super) history: HashMap<String, Spring>,
+    history: HashMap<String, Spring>,
 }
 impl SkeletalPhysics {
-    pub(super) fn skip_constraint(&mut self, id: &str) {
+    pub fn spring(&mut self, id: &str) -> &mut Spring {
+        if !self.history.contains_key(id) {
+            self.history.insert(id.to_owned(), Spring::default());
+        }
+        self.history.get_mut(id).unwrap()
+    }
+    pub fn skip_constraint(&mut self, id: &str) {
         if let Some(state) = self.history.get_mut(id) {
             state.skipped = true;
             state.last_substeps = 0;
@@ -28,11 +34,6 @@ impl SkeletalPhysics {
         self.history.remove(id);
     }
 }
-pub(in crate::skeleton) struct PhysicsStep<'a> {
-    pub state: &'a mut SkeletalPhysics,
-    pub time: f64,
-    pub output: &'a mut HashMap<String, BonePhysicsOffset>,
-}
 /// Interpolated spring displacement before applying the constraint's axis weights and mix.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct BonePhysicsOffset {
@@ -46,7 +47,7 @@ impl BonePhysicsOffset {
         std::array::from_fn(|i| origin[i] + self.translation[i] * mix * f64::from(c.translation[i]))
     }
 
-    pub(super) fn apply(self, bone: &mut BoneWorld, c: &PhysicsConfig, mix: f64) {
+    pub fn apply(self, bone: &mut BoneWorld, c: &PhysicsConfig, mix: f64) {
         bone.origin = self.origin(bone.origin, c, mix);
         let rotation = (self.angle * mix).to_degrees();
         bone.x_axis = turn(bone.x_axis, rotation * f64::from(c.rotate + c.shear));
@@ -83,7 +84,7 @@ pub struct Spring {
     lag: [f64; 4],
 }
 impl Spring {
-    pub(super) fn advance(
+    pub fn advance(
         &mut self,
         bone: &mut BoneWorld,
         length: f64,
@@ -226,5 +227,28 @@ impl Spring {
         offset.apply(bone, c, mix);
         self.tip = scaled(bone.x_axis, length);
         Ok(offset)
+    }
+}
+pub fn reset_in_range(
+    keys: &[zipzi_contract::skeleton::PhysicsResetKey],
+    previous: Option<f32>,
+    through: f32,
+) -> bool {
+    let start = previous.map_or(0, |time| keys.partition_point(|key| key.time <= time));
+    keys.get(start).is_some_and(|key| key.time <= through)
+}
+
+pub fn reset_crossed(
+    keys: &[PhysicsResetKey],
+    previous: Option<f32>,
+    through: f32,
+    cycles: u64,
+    period: f32,
+) -> bool {
+    if cycles == 0 {
+        reset_in_range(keys, previous, through)
+    } else {
+        reset_in_range(keys, previous, period)
+            || reset_in_range(keys, None, if cycles > 1 { period } else { through })
     }
 }

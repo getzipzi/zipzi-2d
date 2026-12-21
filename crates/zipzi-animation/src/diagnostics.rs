@@ -3,69 +3,29 @@ pub use zipzi_contract::animation::{
     AnimationIssue, AnimationIssueCode as Code, AnimationIssueScope as Scope,
 };
 use zipzi_core::{
-    document::{
-        supported_model_motion_channel, ExpressionTarget, MotionClip, MotionTrack,
-        MotionTrackTarget, MOTION_EFFECT_GROUPS,
-    },
+    document::{ExpressionTarget, MotionClip, MotionTrack},
     state::{DocumentState, PhysicsDisabledReason, PhysicsTargetProjection, PoseDisabledReason},
     Status,
 };
 
-fn issue(code: Code, owner: &str, object: &str, reference: &str) -> AnimationIssue {
-    let scope = match code {
-        Code::UnsupportedChannel
-        | Code::SoundUnsupported
-        | Code::PhysicsStepLimit
-        | Code::ControlEvaluation => Scope::Playback,
-        _ => Scope::Document,
-    };
-    AnimationIssue {
-        code,
-        scope,
-        owner_id: owner.into(),
-        object_id: object.into(),
-        reference: reference.into(),
-        category: String::new(),
-    }
-}
+use zipzi_eval::motion::diagnostics::issue;
 pub(crate) fn motion_issue(
     d: &DocumentState,
     c: &MotionClip,
     t: &MotionTrack,
 ) -> Option<AnimationIssue> {
-    let (code, value) = match &t.target {
-        MotionTrackTarget::Unresolved {
-            category,
-            runtime_id,
-        } => {
-            let mut i = issue(Code::UnresolvedMotion, &c.id, &t.id, runtime_id);
-            i.category = category.clone();
-            return Some(i);
-        }
-        MotionTrackTarget::Unspecified => (Code::UnconfiguredMotion, ""),
-        MotionTrackTarget::Model { runtime_id } => {
-            let code = if !supported_model_motion_channel(runtime_id) {
-                Code::UnsupportedChannel
-            } else if MOTION_EFFECT_GROUPS.contains(&runtime_id.as_str())
-                && d.model3_settings()
-                    .motion_effect_parameters(runtime_id)
-                    .next()
-                    .is_none()
-            {
-                Code::UnconfiguredMotionEffect
-            } else {
-                return None;
-            };
-            (code, runtime_id.as_str())
-        }
-        MotionTrackTarget::Property {
-            key: zipzi_core::function::PropertyKey::PartOpacity { part: part_id },
-        } if d.pose().is_none() && d.real_parameter_for_part(part_id).is_none() => {
-            (Code::PartOpacityWithoutPose, part_id.as_str())
-        }
-        _ => return None,
-    };
-    Some(issue(code, &c.id, &t.id, value))
+    zipzi_eval::motion::diagnostics::motion_issue(
+        &c.id,
+        t,
+        |effect| {
+            d.model3_settings()
+                .motion_effect_parameters(effect)
+                .next()
+                .is_some()
+        },
+        d.pose().is_some(),
+        |part| d.real_parameter_for_part(part).is_some(),
+    )
 }
 pub(crate) fn control_error(owner: &str, error: Status) -> AnimationIssue {
     let mut i = issue(Code::ControlEvaluation, owner, owner, &error.message);

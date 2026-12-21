@@ -73,7 +73,7 @@ impl PhysicsStage {
         projection
             .groups
             .iter()
-            .zip(&self.runtime.rigs)
+            .zip(&self.runtime.solver.rigs)
             .map(|(group, rig)| CallState {
                 address: StateAddress {
                     session: session.into(),
@@ -85,7 +85,7 @@ impl PhysicsStage {
                 integrations: rig.integrations,
                 stabilizations: rig.stabilizations,
                 last_substeps: rig.last_substeps,
-                remainder: self.runtime.remaining,
+                remainder: self.runtime.solver.remaining,
                 slots: group.nodes.clone(),
                 spring: None,
             })
@@ -113,6 +113,6 @@ impl PhysicsStage {
             .runtime_to_native
             .iter()
             .position(|p| p == port)?;
-        self.runtime.rigs[i].outputs[slot].as_ref()
+        self.runtime.solver.rigs[i].outputs[slot].as_ref()
     }
 }

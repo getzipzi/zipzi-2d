@@ -1,0 +1,701 @@
+//! Scheduled playback. A checkpoint only contains committed integration steps.
+//! Fractional display samples have a separate event delivery boundary.
+use super::*;
+use crate::time::{playback_position, Position};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Activation {
+    pub motion: MotionHandle,
+    pub lane: u32,
+    pub mode: MixMode,
+    pub weight: f32,
+    /// Applies to all fades, including per-track overrides.
+    pub fades_enabled: bool,
+    pub fade_in: Option<f32>,
+    pub fade_out: Option<f32>,
+}
+impl Activation {
+    pub fn new(motion: MotionHandle) -> Self {
+        Self {
+            motion,
+            lane: 0,
+            mode: motion.mode,
+            fades_enabled: true,
+            weight: 1.,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
+    pub fn immediate(motion: MotionHandle) -> Self {
+        Self {
+            fades_enabled: false,
+            ..Self::new(motion)
+        }
+    }
+}
+impl CompiledModel {
+    pub fn registration(&self, id: &str) -> Result<Activation, Status> {
+        let (_, r) = self
+            .registrations()
+            .iter()
+            .find(|(_, r)| r.id == id)
+            .ok_or_else(|| invalid(id))?;
+        Ok(Activation {
+            fade_in: r.fade_in,
+            fade_out: r.fade_out,
+            ..Activation::new(self.motion(&r.clip_id)?)
+        })
+    }
+    pub fn interactive_timeline(&self, seed: u32) -> Timeline {
+        let mut clock = self.timeline();
+        clock.state.seed = Some(seed);
+        clock
+    }
+    pub fn timeline(&self) -> Timeline {
+        Timeline {
+            actor: self.instance(),
+            state: TimelineSnapshot {
+                model: self.clone(),
+                queue: vec![],
+                seed: None,
+                changes: vec![],
+                checkpoint: Default::default(),
+                display: Default::default(),
+                before_display: None,
+                frame_events: vec![],
+                time: None,
+                absolute: false,
+                serial: 0,
+            },
+            events: vec![],
+            current: false,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct Command {
+    at: f64,
+    serial: u64,
+    lane: u32,
+    start: Option<Activation>,
+}
+#[derive(Clone)]
+struct Active {
+    serial: u64,
+    input: Activation,
+    start: f64,
+    end: Option<f64>,
+    fades: (f32, f32),
+    previous: Option<Position<f64>>,
+}
+#[derive(Clone)]
+enum Change {
+    Parameter(usize, Option<f32>),
+    Expression(usize, Option<f32>),
+    Bone(usize, BoneChannel, Option<f32>),
+    Skins(Option<Vec<usize>>),
+    Attachment(usize, Option<usize>),
+    Effects([Option<f32>; 2]),
+    Clear,
+}
+#[derive(Clone, Default)]
+struct Settings {
+    inputs: controls::Inputs,
+    skins: Option<Vec<usize>>,
+    bones: Vec<(usize, BoneChannel, f32)>,
+    overrides: Vec<(usize, Option<usize>)>,
+}
+impl Settings {
+    fn install(&self, actor: &mut Instance) {
+        actor.state.inputs.clone_from(&self.inputs);
+        actor.state.overrides.clone_from(&self.overrides);
+        actor.state.bones.clone_from(&self.bones);
+        if actor.state.skins != self.skins {
+            let p = &actor.state.model.0;
+            actor.state.skins.clone_from(&self.skins);
+            actor.active = p
+                .topology
+                .skin
+                .active(self.skins.as_deref().unwrap_or(&p.topology.setup));
+        }
+    }
+    fn apply(&mut self, change: &Change, at: f64) {
+        if let Change::Expression(i, _) = *change {
+            self.inputs.starts.insert(i, at);
+        }
+        match *change {
+            Change::Parameter(i, value) | Change::Expression(i, value) => {
+                let list = if matches!(change, Change::Parameter(..)) {
+                    &mut self.inputs.overrides
+                } else {
+                    &mut self.inputs.expressions
+                };
+                list.retain(|v| v.0 != i);
+                if let Some(v) = value {
+                    list.push((i, v));
+                }
+            }
+            Change::Bone(i, c, value) => {
+                self.bones.retain(|v| v.0 != i || v.1 != c);
+                if let Some(v) = value {
+                    self.bones.push((i, c, v));
+                }
+            }
+            Change::Attachment(i, key) => {
+                self.overrides.retain(|v| v.0 != i);
+                self.overrides.push((i, key));
+            }
+            Change::Skins(ref layers) => self.skins.clone_from(layers),
+            Change::Effects(v) => self.inputs.effects = v,
+            Change::Clear => {
+                self.inputs = Default::default();
+                self.bones.clear();
+                self.overrides.clear();
+            }
+        }
+    }
+}
+#[derive(Clone, Default)]
+struct Checkpoint {
+    change: usize,
+    settings: Settings,
+    cursors: Vec<(u64, Position<f64>)>,
+    time: Option<f64>,
+    tick: u32,
+    next: usize,
+    active: Vec<Active>,
+    layers: Vec<Layer>,
+    history: Option<Box<History>>,
+}
+#[derive(Clone)]
+pub struct TimelineSnapshot {
+    model: CompiledModel,
+    queue: Vec<Command>,
+    seed: Option<u32>,
+    changes: Vec<(f64, Change)>,
+    checkpoint: Checkpoint,
+    display: Checkpoint,
+    before_display: Option<Box<History>>,
+    frame_events: Vec<EventIndex>,
+    time: Option<f64>,
+    absolute: bool,
+    serial: u64,
+}
+impl TimelineSnapshot {
+    fn has_pending(&self, cp: &Checkpoint, through: f64) -> bool {
+        self.queue
+            .get(cp.next)
+            .is_some_and(|entry| entry.at <= through)
+            || self
+                .changes
+                .get(cp.change)
+                .is_some_and(|(at, _)| *at <= through)
+    }
+
+    fn render_into(&self, actor: &mut Instance) -> Result<(), Status> {
+        self.display.settings.install(actor);
+        actor.evaluate_layers(
+            &self.display.layers,
+            self.before_display.clone().as_deref_mut(),
+            true,
+        )
+    }
+}
+pub struct Timeline {
+    actor: Instance,
+    state: TimelineSnapshot,
+    events: Vec<EventIndex>,
+    current: bool,
+}
+type EventIndex = (u64, usize, u64, usize);
+pub struct PlaybackEvent<'a> {
+    pub activation: u64,
+    pub motion: MotionHandle,
+    pub cycle: u64,
+    pub event: &'a MotionEvent,
+}
+impl Timeline {
+    pub fn time(&self) -> f64 {
+        self.state.time.unwrap_or(0.)
+    }
+    pub fn layers(&self) -> &[Layer] {
+        &self.state.display.layers
+    }
+    /// Whether the last published geometry and observations match the clock.
+    pub fn has_current_frame(&self) -> bool {
+        self.current
+    }
+    /// Last rendered sample, preserved during hidden updates.
+    pub fn frame(&self) -> RenderFrameView<'_> {
+        self.actor.frame()
+    }
+    pub fn worlds(&self) -> &[BoneWorld] {
+        self.actor.worlds()
+    }
+    /// Sample coordinates for each layer, including the held loop tail.
+    pub fn positions(&self) -> impl Iterator<Item = crate::time::Position<f64>> + '_ {
+        self.state
+            .display
+            .cursors
+            .iter()
+            .map(|(_, position)| *position)
+    }
+    /// Newly crossed events for the host. A seek or restore never delivers
+    /// historical side effects.
+    pub fn events(&self) -> impl Iterator<Item = PlaybackEvent<'_>> {
+        self.resolve_events(&self.events)
+    }
+    /// Events in the last logical step of the displayed frame, even after
+    /// seeking or restoring. Reading these records leaves delivery unchanged.
+    pub fn frame_events(&self) -> impl Iterator<Item = PlaybackEvent<'_>> {
+        self.resolve_events(&self.state.frame_events)
+    }
+    fn resolve_events<'a>(
+        &'a self,
+        events: &'a [EventIndex],
+    ) -> impl Iterator<Item = PlaybackEvent<'a>> {
+        let p = &self.state.model.0;
+        events
+            .iter()
+            .map(|&(activation, index, cycle, i)| PlaybackEvent {
+                activation,
+                cycle,
+                motion: self.state.model.motion_handle(index),
+                event: &p.motions[index].input.events[i],
+            })
+    }
+    pub fn parameter(&self, id: &str) -> Option<f32> {
+        self.actor.parameter(id)
+    }
+    fn change(&mut self, at: f64, change: Change) -> Result<(), Status> {
+        if !at.is_finite() || at < self.time() {
+            return Err(Status::error("INVALID_TIME", "Cannot enqueue in the past"));
+        }
+        if self.state.changes.len() >= 100_000 {
+            return Err(invalid("Input limit exceeded"));
+        }
+        let index = self.state.changes.partition_point(|(t, _)| *t <= at);
+        self.state.changes.insert(index, (at, change));
+        Ok(())
+    }
+    pub fn set_parameter(&mut self, at: f64, id: &str, value: Option<f32>) -> Result<(), Status> {
+        let i = self
+            .state
+            .model
+            .0
+            .controls
+            .as_ref()
+            .ok_or_else(|| invalid(id))?
+            .parameter(id)?;
+        if value.is_some_and(|v| !v.is_finite()) {
+            return Err(invalid(id));
+        }
+        self.change(at, Change::Parameter(i, value))
+    }
+    pub fn set_expression(&mut self, at: f64, id: &str, weight: Option<f32>) -> Result<(), Status> {
+        let i = self
+            .state
+            .model
+            .0
+            .controls
+            .as_ref()
+            .ok_or_else(|| invalid(id))?
+            .expression(id)?;
+        if weight.is_some_and(|v| !(0. ..=1.).contains(&v)) {
+            return Err(invalid(id));
+        }
+        self.change(at, Change::Expression(i, weight))
+    }
+    pub fn set_bone(
+        &mut self,
+        at: f64,
+        id: &str,
+        ch: BoneChannel,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        let i = self
+            .state
+            .model
+            .bones()
+            .iter()
+            .position(|v| v.id == id)
+            .ok_or_else(|| invalid(id))?;
+        if value.is_some_and(|v| !v.is_finite()) {
+            return Err(invalid(id));
+        }
+        self.change(at, Change::Bone(i, ch, value))
+    }
+    pub fn set_skins(&mut self, at: f64, layers: Option<&[SkinHandle]>) -> Result<(), Status> {
+        let mut validate = self.state.model.instance();
+        if let Some(layers) = layers {
+            validate.set_skins(layers)?;
+        }
+        self.change(at, Change::Skins(validate.state.skins))
+    }
+    pub fn set_attachment(
+        &mut self,
+        at: f64,
+        slot: &str,
+        choice: Option<&str>,
+    ) -> Result<(), Status> {
+        let mut validate = self.state.model.instance();
+        validate.set_attachment(slot, choice)?;
+        let (i, key) = validate.state.overrides[0];
+        self.change(at, Change::Attachment(i, key))
+    }
+    pub fn set_effects(
+        &mut self,
+        at: f64,
+        blink: Option<f32>,
+        lip: Option<f32>,
+    ) -> Result<(), Status> {
+        if [blink, lip].into_iter().flatten().any(|v| !v.is_finite()) {
+            return Err(invalid("Invalid effect"));
+        }
+        self.change(at, Change::Effects([blink, lip]))
+    }
+    pub fn clear_overrides(&mut self, at: f64) -> Result<(), Status> {
+        self.change(at, Change::Clear)
+    }
+    pub fn schedule(&mut self, at: f64, input: Activation) -> Result<u64, Status> {
+        self.state.model.plan(input.motion)?;
+        if !(0. ..=1.).contains(&input.weight)
+            || [input.fade_in, input.fade_out]
+                .into_iter()
+                .flatten()
+                .any(|t| !t.is_finite() || t < 0.)
+        {
+            return Err(invalid("Invalid weight or fade"));
+        }
+        self.enqueue(at, input.lane, Some(input))
+    }
+    pub fn stop(&mut self, at: f64, lane: u32) -> Result<(), Status> {
+        self.enqueue(at, lane, None).map(drop)
+    }
+    fn enqueue(&mut self, at: f64, lane: u32, start: Option<Activation>) -> Result<u64, Status> {
+        if !at.is_finite() || at < self.time() {
+            return Err(Status::error("INVALID_TIME", "Cannot enqueue in the past"));
+        }
+        if self.state.queue.len() >= 100_000 {
+            return Err(invalid("Queue limit exceeded"));
+        }
+        let serial = self.state.serial;
+        self.state.serial += 1;
+        let i = self.state.queue.partition_point(|c| c.at <= at);
+        self.state.queue.insert(
+            i,
+            Command {
+                at,
+                serial,
+                lane,
+                start,
+            },
+        );
+        Ok(serial)
+    }
+    pub fn snapshot(&self) -> TimelineSnapshot {
+        self.state.clone()
+    }
+    pub fn restore(&mut self, snapshot: &TimelineSnapshot) -> Result<(), Status> {
+        if !Arc::ptr_eq(&snapshot.model.0, &self.state.model.0) {
+            return Err(invalid("Foreign timeline snapshot"));
+        }
+        let mut next = snapshot.model.instance();
+        if snapshot.time.is_some() {
+            snapshot.render_into(&mut next)?;
+        }
+        self.actor = next;
+        self.state = snapshot.clone();
+        self.current = snapshot.time.is_some();
+        self.events.clear();
+        Ok(())
+    }
+    pub fn fork(&self) -> Result<Self, Status> {
+        let mut timeline = self.state.model.timeline();
+        timeline.restore(&self.state)?;
+        Ok(timeline)
+    }
+    pub fn advance(&mut self, dt: f64) -> Result<RenderFrameView<'_>, Status> {
+        if !dt.is_finite() || dt < 0. {
+            return Err(Status::error("INVALID_TIME", "Invalid delta"));
+        }
+        let t = crate::time::game_advance(self.time(), dt);
+        self.run(t, false, false, true, |_, _| true)
+    }
+    pub fn advance_to(&mut self, t: f64) -> Result<RenderFrameView<'_>, Status> {
+        self.advance_to_with_progress(t, |_, _| true)
+    }
+    /// Check cancellation before each canonical step, including the display
+    /// sample. Cancelling discards pending integration and event delivery.
+    pub fn advance_to_with_progress(
+        &mut self,
+        t: f64,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<RenderFrameView<'_>, Status> {
+        self.run(t, true, t < self.time(), true, progress)
+    }
+    /// Advance a culled actor on the same canonical clock. Time, layers and
+    /// events update normally. Geometry, world matrices and parameter reads
+    /// remain at the last rendered sample. Calling advance_to at the same
+    /// time makes the actor visible without any additional event delivery.
+    pub fn advance_hidden_to(&mut self, t: f64) -> Result<(), Status> {
+        self.run(t, true, t < self.time(), false, |_, _| true)
+            .map(drop)
+    }
+    pub fn seek(&mut self, t: f64) -> Result<RenderFrameView<'_>, Status> {
+        self.run(t, true, true, true, |_, _| true)
+    }
+    fn run(
+        &mut self,
+        t: f64,
+        absolute: bool,
+        seek: bool,
+        render: bool,
+        mut progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<RenderFrameView<'_>, Status> {
+        if !t.is_finite() || t < 0. || t * 60. > 1_000_000. {
+            return Err(Status::error(
+                "INVALID_TIME",
+                "Time outside playback budget",
+            ));
+        }
+        let state = &self.state;
+        let p = &state.model.0;
+        let total = (t * 60.).ceil() as u32;
+        let repeated = absolute && state.absolute && state.time == Some(t);
+        if repeated && !seek && !state.has_pending(&state.display, t) {
+            if !progress(total, total) {
+                return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
+            }
+            if render && !self.current {
+                state.render_into(&mut self.actor)?;
+                self.current = true;
+            }
+            self.events.clear();
+            return Ok(self.frame());
+        }
+        // An input inserted at an already committed tick replaces that step.
+        // Replaying from the origin avoids integrating the same tick twice.
+        let stale = state
+            .checkpoint
+            .time
+            .is_some_and(|time| state.has_pending(&state.checkpoint, time));
+        let mut cp = if seek || absolute && (!state.absolute || stale) {
+            Checkpoint::default()
+        } else if absolute {
+            state.checkpoint.clone()
+        } else {
+            state.display.clone()
+        };
+        let stateful = p.physics || p.controls.is_some() || state.seed.is_some();
+        if stateful && cp.history.is_none() {
+            cp.history = Some(Box::default())
+        }
+        let mut pending = vec![];
+        let mut frame_events = vec![];
+        let mut before = None;
+        let mut step = |cp: &mut Checkpoint, next: f64, last: bool| -> Result<(), Status> {
+            if !progress(if last { total } else { cp.tick }, total) {
+                return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
+            }
+            let emitter = Delivery {
+                // Replaying old ticks can revisit activations no longer in display.cursors.
+                // Only newly crossed ticks may produce host side effects.
+                pending: (!seek && state.time.is_none_or(|through| next > through))
+                    .then_some(&mut pending),
+                frame: last.then_some(&mut frame_events),
+                delivered: &state.display,
+            };
+            while let Some((at, change)) = state.changes.get(cp.change).filter(|(t, _)| *t <= next)
+            {
+                cp.settings.apply(change, *at);
+                cp.change += 1;
+            }
+            cp.settings.inputs.interactive = state.seed;
+            cp.step(p, &state.queue, next, emitter)?;
+            if last {
+                before = cp.history.clone();
+            }
+            let publish = last && render;
+            if publish || stateful {
+                cp.settings.install(&mut self.actor);
+                self.actor
+                    .evaluate_layers(&cp.layers, cp.history.as_deref_mut(), publish)?;
+            }
+            Ok(())
+        };
+        let display = if absolute {
+            while f64::from(cp.tick + 1) / 60. < t {
+                cp.tick += 1;
+                let next = f64::from(cp.tick) / 60.;
+                step(&mut cp, next, false)?;
+            }
+            if f64::from(cp.tick + 1) / 60. == t {
+                cp.tick += 1;
+            }
+            // The SDK displays time zero but commits only positive replay ticks.
+            // A read at zero must not move the activation origin one tick earlier.
+            if cp.tick != 0 && f64::from(cp.tick) / 60. == t {
+                step(&mut cp, t, true)?;
+                cp.clone()
+            } else {
+                let mut tail = cp.clone();
+                step(&mut tail, t, true)?;
+                tail
+            }
+        } else {
+            step(&mut cp, t, true)?;
+            cp.clone()
+        };
+        self.state.checkpoint = cp;
+        self.state.display = display;
+        self.state.before_display = before;
+        self.state.time = Some(t);
+        self.state.absolute = absolute;
+        self.state.frame_events = frame_events;
+        self.current = render;
+        self.events = pending;
+        Ok(self.frame())
+    }
+}
+
+struct Delivery<'a> {
+    pending: Option<&'a mut Vec<EventIndex>>,
+    frame: Option<&'a mut Vec<EventIndex>>,
+    delivered: &'a Checkpoint,
+}
+fn append_event(events: &mut Vec<EventIndex>, event: EventIndex) -> Result<(), Status> {
+    if events.len() >= 100_000 {
+        return Err(invalid("Event capacity"));
+    }
+    events.push(event);
+    Ok(())
+}
+impl Checkpoint {
+    fn step(
+        &mut self,
+        p: &Program,
+        commands: &[Command],
+        time: f64,
+        mut delivery: Delivery<'_>,
+    ) -> Result<(), Status> {
+        if let Some(history) = &mut self.history {
+            history.control_clock = Some(time);
+            history.time = crate::time::integration_clock(history.time, self.time, time);
+        }
+        self.time = Some(time);
+        self.layers.clear();
+        self.settings.inputs.fades.clear();
+        self.cursors.clear();
+        while let Some(c) = commands.get(self.next).filter(|c| c.at <= time) {
+            for old in self.active.iter_mut().filter(|a| a.input.lane == c.lane) {
+                let end = crate::time::game_advance(time, crate::time::key_time(old.fades.1));
+                old.end = Some(old.end.map_or(end, |e| e.min(end)));
+            }
+            if let Some(input) = c.start {
+                let m = &p.motions[input.motion.index].input;
+                let fades = if input.fades_enabled {
+                    crate::mixing::fades((input.fade_in, input.fade_out), (m.fade_in, m.fade_out))
+                } else {
+                    (0., 0.)
+                };
+                self.active.push(Active {
+                    serial: c.serial,
+                    input,
+                    start: time,
+                    end: (!m.looping).then(|| {
+                        crate::time::game_advance(time, crate::time::key_time(m.duration))
+                    }),
+                    fades,
+                    previous: None,
+                });
+            }
+            self.next += 1;
+        }
+        for a in &mut self.active {
+            let i = a.input.motion.index;
+            let m = &p.motions[i];
+            let local = crate::time::game_elapsed(a.start, time);
+            let pos = playback_position(local, m.playback_period(), m.looping())?;
+            let previous = a.previous;
+            let cycles = pos.cycle.saturating_sub(previous.map_or(0, |p| p.cycle));
+            if !m.input.events.is_empty()
+                && (delivery.pending.is_some() || delivery.frame.is_some())
+            {
+                let prior = delivery
+                    .delivered
+                    .cursors
+                    .iter()
+                    .find(|v| v.0 == a.serial)
+                    .map(|v| v.1);
+                if cycles > 100_000 {
+                    return Err(invalid("Event cycle limit"));
+                }
+                for cycle in pos.cycle - cycles..=pos.cycle {
+                    for (j, e) in m.input.events.iter().enumerate() {
+                        let after = |position: Option<Position<f64>>| {
+                            position.map_or(cycle > 0 || e.time > 0., |q| {
+                                cycle > q.cycle
+                                    || cycle == q.cycle && crate::time::key_time(e.time) > q.local
+                            })
+                        };
+                        if e.fires_in_motion_preview() && after(previous) && !after(Some(pos)) {
+                            let record = (a.serial, i, cycle, j);
+                            if let Some(frame) = &mut delivery.frame {
+                                append_event(frame, record)?;
+                            }
+                            if let Some(pending) = &mut delivery.pending {
+                                if after(prior) {
+                                    append_event(pending, record)?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(h) = &mut self.history {
+                for (id, track) in &m.input.channels.physics_resets {
+                    if crate::physics::reset_crossed(
+                        &track.keys,
+                        previous.map(|q| q.local as f32),
+                        pos.local as f32,
+                        cycles,
+                        m.playback_period(),
+                    ) {
+                        h.springs.reset_constraint(id);
+                    }
+                }
+            }
+            let elapsed = local - previous.map_or(0., |p| p.origin);
+            let (enter, exit) = crate::mixing::envelope(
+                true,
+                elapsed as f32,
+                a.end.map(|t| (t - time) as f32),
+                a.fades,
+            );
+            self.layers.push(Layer {
+                motion: a.input.motion,
+                mode: a.input.mode,
+                weight: a.input.weight * enter * exit,
+                time: pos.sample(m.playback_period()),
+            });
+            self.settings.inputs.fades.push(crate::mixing::Envelope {
+                enabled: a.input.fades_enabled,
+                elapsed: elapsed as f32,
+                remaining: a.end.map(|t| (t - time) as f32),
+                spans: a.fades,
+                weight: a.input.weight,
+            });
+            self.cursors.push((
+                a.serial,
+                Position {
+                    origin: crate::time::game_advance(a.start, pos.origin),
+                    ..pos
+                },
+            ));
+            a.previous = Some(pos);
+        }
+        self.active.retain(|a| a.end.is_none_or(|e| e > time));
+        Ok(())
+    }
+}

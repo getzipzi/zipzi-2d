@@ -1,38 +1,8 @@
 //! Internal probe used by bench/compare.py. Time the clip, not import or validation.
 use std::{hint::black_box, path::Path, time::Instant};
-use zipzi_rust::{DrawableFrame, Frame, Model, MotionPreview};
+use zipzi_rust::{Model, MotionPreview};
 
-fn check(a: Frame<'_>, b: &DrawableFrame) {
-    let mut expected: Vec<_> = b
-        .drawables
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| d.renderable && d.enabled && d.visible && d.opacity > 0.)
-        .collect();
-    expected.sort_by_key(|(_, d)| d.render_order);
-    assert_eq!(a.draws().len(), expected.len(), "visible count");
-    for (draw, (i, d)) in a.draws().zip(expected) {
-        assert_eq!(draw.mesh, i, "order");
-        assert_eq!(draw.texture, d.texture_slot as usize);
-        assert_eq!(draw.uvs, d.uvs.as_ref());
-        assert_eq!(draw.indices, d.indices.as_ref());
-        assert_eq!(draw.blend_mode, d.blend_mode);
-        assert_eq!(draw.raw_blend_mode, d.raw_blend_mode);
-        assert_eq!(draw.texture_repeat, d.texture_repeat);
-        assert_eq!(draw.double_sided, d.double_sided);
-        assert_eq!(draw.appearance.opacity, d.opacity);
-        assert_eq!(draw.appearance.multiply, d.multiply_color[..3]);
-        assert_eq!(draw.appearance.screen, d.screen_color[..3]);
-        assert_eq!(draw.dark_color, d.dark_color);
-        assert_eq!(draw.positions.len(), d.positions.len());
-        for (p, q) in draw.positions.iter().zip(&d.positions) {
-            assert!(
-                (p.x - q.x).abs().max((p.y - q.y).abs()) < 0.001,
-                "mesh {i}: {p:?} vs {q:?}"
-            );
-        }
-    }
-}
+mod support;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
@@ -54,14 +24,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     .ok_or("missing motion")?;
     let count = args[4].parse::<usize>()?;
-    let clip = model.compile_rig(&motion.id)?;
-    // Exercise the same serialized data that an embedded player loads.
-    let clip = zipzi_rust::RigClip::from_bytes(&clip.to_bytes()?)?;
+    let package = model.bake(&Default::default())?;
+    let compiled = zipzi_rust::GameModel::from_bytes(&package.bytes)?.model;
+    let textures: Vec<_> = package
+        .source_textures
+        .iter()
+        .map(|t| doc.asset_order().iter().position(|id| id == t).unwrap())
+        .collect();
+    let check = |frame: zipzi_rust::RenderFrameView<'_>, reference: &zipzi_rust::DrawableFrame| {
+        support::compare(frame, reference, &textures).unwrap()
+    };
+    let handle = compiled.motion_by_name(&motion.name)?;
+    let clip = compiled.plan(handle)?;
+    let mut actor = compiled.instance();
+    actor.select(handle)?;
     let frames = ((clip.duration() * 60.).ceil() as usize)
         .saturating_sub(1)
         .min(60);
     assert!(frames > 3);
-    let mut player = clip.player();
+    let mut player = actor;
     let mut reference = MotionPreview::new(doc);
     reference.schedule_motion(&motion.id, 0.)?;
     reference.advance(0.)?;
@@ -75,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         check(player.sample(0.)?, &reference.evaluate_drawables()?);
         for _ in 0..frames {
             reference.advance(1. / 60.)?;
-            let f = player.advance(1. / 60.)?;
+            let f = player.sample(player.time() + 1. / 60.)?;
             check(f, &reference.evaluate_drawables()?);
             for p in f.positions() {
                 print!("{} {} ", p.x, p.y);
@@ -102,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         } else {
             for _ in 0..frames {
-                black_box(player.advance(1. / 60.)?);
+                black_box(player.sample(player.time() + 1. / 60.)?);
             }
         }
         let ns = now.elapsed().as_secs_f64() * 1e9 / frames as f64;

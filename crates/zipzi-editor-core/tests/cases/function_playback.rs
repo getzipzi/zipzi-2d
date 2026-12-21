@@ -224,3 +224,141 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
     assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
+
+#[test]
+fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
+    let mut counts = [0, 0];
+    for name in ["hair", "joy", "slider", "strands"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../fixtures/function/playback/{name}-v53.zipzi"))
+            .canonicalize()?;
+        let doc = Document::open(&path)?;
+        let clip_id = doc.skeletal_document().motion_order()[0].clone();
+        let mut e = super::support::editor_from_document(doc);
+        let id = e.active_id().unwrap();
+        e.set_canvas_metrics(ViewportMetrics {
+            width: 720.,
+            height: 540.,
+            scale_factor: 1.,
+        });
+        e.select_motion(
+            id,
+            MotionSelection {
+                clip_id,
+                entry: None,
+            },
+        )?;
+        for binding in e.visible_viewport_bindings() {
+            for kind in [ControlKind::Rotation, ControlKind::Warp] {
+                e.set_regular_deformers_visible(binding, kind, false);
+            }
+        }
+        let mut worker = AnimationEvaluator::default();
+        let mut reference = AnimationEvaluator::default();
+        for (i, mode) in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result]
+            .into_iter()
+            .enumerate()
+        {
+            e.set_animation_preview_mode(id, mode)?;
+            e.seek_timeline(id, 0.)?;
+            e.toggle_animation()?;
+            let mut retained = None;
+            for time in [0.0, 1. / 60., 0.0625, 0.1, 0.25] {
+                e.advance_animation_clock(time);
+                let mut request = e.animation_request().unwrap();
+                let full = reference.evaluate(&request, |_, _| true)?;
+                e.configure_playback_capture(&mut request);
+                assert!(
+                    !request.capture_pose,
+                    "{name} {mode:?} {:?} {:?}",
+                    e.active_tool(),
+                    e.workspace_selection()
+                );
+                let evaluated = worker.evaluate_viewport(&request, |_, _| true)?;
+                assert_eq!(evaluated.snapshot, full.snapshot, "{name} {mode:?} {time}");
+                if let ViewportScene::Playback { frame, .. } = evaluated.scene {
+                    counts[i] += 1;
+                    assert!(evaluated.geometry.is_none());
+                    retained
+                        .get_or_insert_with(|| (frame.clone(), frame.view().positions().to_vec()));
+                }
+                assert!(e.present_animation(evaluated.identity, evaluated.snapshot));
+            }
+            e.pause_animation();
+            let mut request = e.animation_request().unwrap();
+            e.configure_playback_capture(&mut request);
+            let paused = worker.evaluate_viewport(&request, |_, _| true)?;
+            assert!(paused.geometry.is_some());
+            assert!(paused.scene.runtime_frame().is_some());
+            if let Some((prior, positions)) = retained {
+                assert_eq!(prior.view().positions(), positions);
+            }
+        }
+    }
+    assert!(counts.iter().all(|&v| v > 0), "{counts:?}");
+    Ok(())
+}
+
+fn check_viewport(name: &str, compact: bool) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../fixtures/function/{name}-v53.zipzi"))
+        .canonicalize()
+        .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let clip_id = doc.skeletal_document().motion_order()[0].clone();
+    let mut e = super::support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.set_canvas_metrics(ViewportMetrics {
+        width: 720.,
+        height: 540.,
+        scale_factor: 1.,
+    });
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id,
+            entry: None,
+        },
+    )
+    .unwrap();
+    for binding in e.visible_viewport_bindings() {
+        for kind in [ControlKind::Rotation, ControlKind::Warp] {
+            e.set_regular_deformers_visible(binding, kind, false);
+        }
+    }
+    e.set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+        .unwrap();
+    e.seek_timeline(id, 0.).unwrap();
+    e.toggle_animation().unwrap();
+    e.advance_animation_clock(0.1);
+    let mut req = e.animation_request().unwrap();
+
+    let reference = AnimationEvaluator::default()
+        .evaluate(&req, |_, _| true)
+        .unwrap();
+    e.configure_playback_capture(&mut req);
+    assert!(!req.capture_pose);
+    let result = AnimationEvaluator::default()
+        .evaluate_viewport(&req, |_, _| true)
+        .unwrap();
+    assert_eq!(result.snapshot, reference.snapshot);
+    assert_eq!(
+        matches!(result.scene, ViewportScene::Playback { .. }),
+        compact
+    );
+}
+
+#[test]
+fn viewport_scalar_slider_plays_with_controls_hidden() {
+    check_viewport("scalar/slider", false);
+}
+
+#[test]
+fn viewport_properties_turn_plays_with_controls_hidden() {
+    check_viewport("properties/turn", false);
+}
+
+#[test]
+fn viewport_playback_slider_plays_with_controls_hidden() {
+    check_viewport("playback/slider", true);
+}

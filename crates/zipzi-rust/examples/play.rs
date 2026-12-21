@@ -11,34 +11,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Model::import_spine(&file)?
     };
-    let id = args
-        .next()
-        .or_else(|| model.document().motion_order().first().cloned());
-    if let Some(id) = &id {
-        println!("motion {id}");
-        match model.compile_rig(id) {
-            Ok(clip) => {
-                let mut player = clip.player();
-                for _ in 0..60 {
-                    let frame = player.advance_looping(1. / 60.)?;
-                    // A renderer can consume frame.draws() here before the next tick.
-                    std::hint::black_box(frame);
-                }
-                println!("compiled clip, {} bones", player.worlds().len());
-                return Ok(());
-            }
-            Err(e) if e.code == "UNSUPPORTED_RIG_CLIP" => eprintln!("{e}"),
-            Err(e) => return Err(e.into()),
-        }
+    let compiled = model.compile(&Default::default())?;
+    let mut player = compiled.instance();
+    if let Some(id) = args.next() {
+        player.select(compiled.motion(&id)?)?;
+    } else if let Some((handle, _)) = compiled.motions().next() {
+        player.select(handle)?;
     }
-    let mut player = model.player();
-    if let Some(id) = id {
-        player.playback_mut().schedule_motion(&id, 0.)?;
+    for tick in 0..60 {
+        std::hint::black_box(player.sample_playback(tick as f64 / 60.)?);
     }
-    player.advance(0.)?;
-    for _ in 0..60 {
-        std::hint::black_box(player.advance(1. / 60.)?);
-    }
-    println!("live player, {} s", player.snapshot().time);
+    println!(
+        "{} bones, {} motions",
+        player.worlds().len(),
+        compiled.motions().len()
+    );
     Ok(())
 }

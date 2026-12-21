@@ -4,9 +4,9 @@
 
 ## 先确定帧接口
 
-[zipzi-render](../../../crates/zipzi-render/Cargo.toml#L15) 目前依赖 Core。[ScenePlan::update](../../../crates/zipzi-render/src/scene.rs#L185) 读取 `DrawableFrame`，[多边形裁剪](../../../crates/zipzi-render/src/polygon_clip.rs#L5) 修改交给渲染器的完整快照。若只增加游戏适配器并在其中重建完整帧，所有可见项都会多一次复制，游戏构建也可能重新依赖工程代码。
+[zipzi-render](../../../crates/zipzi-render/Cargo.toml) 的正常依赖已移除 Core。[ScenePlan](../../../crates/zipzi-render/src/scene.rs) 分别读取完整帧和紧凑帧，共用遮罩、边界与颜色规划。[多边形裁剪](../../../crates/zipzi-eval/src/polygon_clip.rs) 在 Eval 内复用。[wgpu](../../../crates/zipzi-render-wgpu/src/geometry.rs) 与 [Metal](../../../crates/zipzi-render-metal/src/native/renderer.rs) 使用 `sync_playback`，而 [D3D11](../../../crates/zipzi-render-d3d11/src/renderer.rs) 使用 `record_playback`。后端在调用期间上传借用切片，并保留材质和 GPU 缓冲。
 
-建议由 Eval 的 `output` 模块定义 `RenderFrameView`。以借用切片、索引访问和迭代器表达帧内容。Core 和 Eval 分别为自己的输出提供视图。宿主可以直接消费紧凑视图，也可以选择使用 Render。
+由 Eval 的 `output` 模块定义 `RenderFrameView`。以借用切片、索引访问和迭代器表达帧内容。Core 和 Eval 分别为自己的输出提供视图。宿主可以直接消费紧凑视图，也可以选择使用 Render。
 
 ```text
 Core 完整帧 ──→ 借用视图 ──┐

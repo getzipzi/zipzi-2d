@@ -4,7 +4,7 @@
 
 ## 测试入口
 
-从仓库根目录按修改范围选用下列现有命令。表中列出每阶段还需提供的证据。五路径基准、快照与独立进程对照、分配预算、增量编译计数和跨平台宿主测试落地后，同步将实际命令补入本节及相关 crate 的 README。
+从仓库根目录按修改范围选用下列现有命令。表中列出每阶段的证据。实测结果和配对方法见[实现与验证记录](results.md)，C 和 WASM 命令见[宿主说明](../../../crates/zipzi-rust/README.md#reproducible-probes)。
 
 | 阶段 | 先执行 | 新增证据 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 
 ### 独立游戏与基础求值
 
-默认构建和工具构建分两次执行。包读写变更另用[导出与游戏示例](../../../crates/zipzi-rust/README.md)从源文件完整走一次。阶段 4 切换时同步替换示例命令，工具和游戏分别构建后，从不含源工程的目录加载。
+默认构建和工具构建分两次执行。包读写变更另用[导出与游戏示例](../../../crates/zipzi-rust/README.md)从源文件完整走一次。工具和游戏分别构建后，从不含源工程的目录加载。
 
 ```sh
 cargo tree --locked -p zipzi-rust --no-default-features
@@ -40,8 +40,10 @@ cargo test --locked -p zipzi-project --test function_native --test function_play
 cargo test --locked -p zipzi-core --test blendshape_glue_tests --test offscreen_tests
 cargo test --locked -p zipzi-core --lib state::frame_payload::tests
 cargo test --locked -p zipzi-sdk --test authoring candidate_snapshot::
+cargo test --locked -p zipzi-sdk --test authoring project_io::function_properties::
 ./tools/test-editor.sh fast function_playback
 ./tools/test-editor.sh ui headless_tests::ui_performance
+uv run --locked python tools/test_tools.py -p test_animation_trace_report.py
 ```
 
 ### 渲染与基准
@@ -51,9 +53,20 @@ GPU 对照需要可用设备，Metal 对照在 macOS 运行。CPU 脚本需要�
 ```sh
 cargo test --locked -p zipzi-render --test scene_contract
 cargo test --locked -p zipzi-render-wgpu --test gpu_smoke --test cache_contract --test parity
+cargo test --locked -p zipzi-render-metal --test metal_smoke
+cargo check --locked -p zipzi-render-d3d11 --tests --target x86_64-pc-windows-msvc
+env -u ZIPZI_DEV_SESSION_DIR cargo check --locked -p zipzi-editor-render --lib --target x86_64-pc-windows-msvc
+cargo run --locked --release -p zipzi-rust --features authoring --example model_cost
+cargo run --locked --release -p zipzi-rust --features sdk --example sdk_cost
+for name in hair joy slider strands; do
+  env -u ZIPZI_DEV_SESSION_DIR cargo run --locked -p zipzi-editor-render --features wgpu-backend --example playback_frames -- "fixtures/function/playback/$name-v53.zipzi"
+done
+env -u ZIPZI_DEV_SESSION_DIR cargo run --locked -p zipzi-editor-render --example playback_window -- fixtures/function/playback/{hair,joy,strands}-v53.zipzi
 uv run --locked python crates/zipzi-rust/bench/compare.py --spine-root "$SPINE_ROOT"
 uv run --locked python crates/zipzi-rust/bench/multi.py --spine-root "$SPINE_ROOT" --counts 1 16 64 256 1024 --threads 4 --frames 96
 ```
+
+[多模型脚本](../../../crates/zipzi-rust/README.md#mixed-model-crowd)使用五份公开包运行 `crowd` 和 `retirement`。先完成 release 构建，在没有其他编译任务时分别运行。macOS 使用 `/usr/bin/time -l` 直接启动编译好的示例来记录进程峰值，避免把 Cargo 和编译器算进去。
 
 ## 合并与回退
 

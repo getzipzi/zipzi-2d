@@ -2,7 +2,7 @@ use crate::evaluation::EvaluationModel;
 use crate::function::MixMode;
 
 use crate::geometry::validate_positions;
-use crate::types::{DeltaKeyforms, Status, Vec2};
+use crate::types::{DeltaKeyforms, Status};
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
@@ -98,31 +98,15 @@ pub(super) fn evaluate(
                         continue;
                     }
 
-                    if slot_a == slot_b {
-                        let p0 = state.frame.drawables[slot_a].positions[idx_a];
-                        let p1 = state.frame.drawables[slot_a].positions[idx_b];
-                        let d = Vec2::new(p1.x - p0.x, p1.y - p0.y);
-                        state.frame.drawables[slot_a].positions[idx_a].x +=
-                            d.x * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_a].y +=
-                            d.y * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_b].x -=
-                            d.x * (intensity * pair.weight_b);
-                        state.frame.drawables[slot_a].positions[idx_b].y -=
-                            d.y * (intensity * pair.weight_b);
-                    } else {
-                        let p0 = state.frame.drawables[slot_a].positions[idx_a];
-                        let p1 = state.frame.drawables[slot_b].positions[idx_b];
-                        let d = Vec2::new(p1.x - p0.x, p1.y - p0.y);
-                        state.frame.drawables[slot_a].positions[idx_a].x +=
-                            d.x * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_a].y +=
-                            d.y * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_b].positions[idx_b].x -=
-                            d.x * (intensity * pair.weight_b);
-                        state.frame.drawables[slot_b].positions[idx_b].y -=
-                            d.y * (intensity * pair.weight_b);
-                    }
+                    let (a, b) = zipzi_eval::grid::glue_pair(
+                        state.frame.drawables[slot_a].positions[idx_a],
+                        state.frame.drawables[slot_b].positions[idx_b],
+                        intensity,
+                        pair.weight_a,
+                        pair.weight_b,
+                    );
+                    state.frame.drawables[slot_a].positions[idx_a] = a;
+                    state.frame.drawables[slot_b].positions[idx_b] = b;
                     if let Some(t) = state.vertex_trace.as_deref_mut() {
                         for (mesh, vertex, amount, slot, index) in [
                             (glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),

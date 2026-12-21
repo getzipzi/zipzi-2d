@@ -1,0 +1,736 @@
+//! Lower demanded numeric ports into an ordered, portable call list.
+//! Every occurrence owns its arguments. Only completed ports can be read.
+use std::collections::{BTreeMap, HashMap};
+use zipzi_contract::{function::*, model::Status};
+pub fn coordinate(domain: Domain, v: f32) -> f32 {
+    match domain {
+        Domain::Value { .. } => v,
+        Domain::Control(c) | Domain::Degrees(c) => crate::parameters::normalize(&c, v).0,
+        Domain::Weight => v.clamp(0., 1.),
+        Domain::Seconds { duration, .. } => v.clamp(0., duration),
+    }
+}
+
+pub fn timing(scope: &Composite, call: &Call, curve: &Curve) -> (f32, bool) {
+    let domain = curve
+        .signature
+        .map(|s| s.domain)
+        .or_else(|| {
+            call.arguments[&curve.input_id]
+                .input()
+                .and_then(|id| scope.inputs.iter().find(|p| p.id == id))
+                .map(|p| p.domain)
+        })
+        .or_else(|| {
+            scope
+                .inputs
+                .iter()
+                .find(|p| p.domain.unit() == Unit::Seconds)
+                .map(|p| p.domain)
+        });
+    match domain {
+        Some(Domain::Seconds {
+            fps,
+            restricted_beziers,
+            ..
+        }) => (fps, restricted_beziers),
+        _ => (1., false),
+    }
+}
+
+use crate::model::unsupported;
+use playback::{Operator, Port, Script, Source, Statement};
+use std::{collections::HashSet, sync::Arc};
+
+fn missing(id: &str) -> Status {
+    Status::error("INVALID_FUNCTION_PORT", id)
+}
+fn child(path: &str, id: &str) -> String {
+    format!("{path}/{}:{id}", id.len())
+}
+
+struct Lower<'a> {
+    graph: &'a FunctionGraph,
+    script: Script,
+    ready: HashSet<String>,
+    visiting: HashSet<String>,
+}
+struct Scope<'a> {
+    path: String,
+    body: &'a Composite,
+    inputs: BTreeMap<String, Source>,
+}
+impl<'a> Lower<'a> {
+    fn port(&mut self, id: String, op: Operator, inputs: Vec<Source>) -> Result<Source, Status> {
+        if self.ready.len() >= 100_000 {
+            return Err(missing("Function expansion limit"));
+        }
+        if self.ready.insert(id.clone()) {
+            self.script.statements.push(Statement::Read(Port {
+                id: id.clone(),
+                inputs,
+                op,
+            }));
+        }
+        Ok(Source::Output(id))
+    }
+    fn arg(&mut self, s: &Scope<'a>, a: &Argument) -> Result<Source, Status> {
+        match a {
+            Argument::Input(id) => s.inputs.get(id).cloned().ok_or_else(|| missing(id)),
+            Argument::Constant { value, .. } => Ok(Source::Constant(*value)),
+            Argument::Output { call_id, output_id } => self.call(s, call_id, output_id),
+        }
+    }
+    fn output(&mut self, s: &Scope<'a>, output: &str) -> Result<Source, Status> {
+        let e = s
+            .body
+            .outputs
+            .iter()
+            .find(|e| e.id == output)
+            .ok_or_else(|| missing(output))?;
+        self.call(s, &e.call_id, &e.output_id)
+    }
+    fn call(&mut self, s: &Scope<'a>, name: &str, output: &str) -> Result<Source, Status> {
+        let path = child(&s.path, name);
+        let id = child(&path, output);
+        if self.ready.contains(&id) {
+            return Ok(Source::Output(id));
+        }
+        if self.visiting.len() >= 128 || !self.visiting.insert(id.clone()) {
+            return Err(missing(&id));
+        }
+        let call = s
+            .body
+            .calls
+            .iter()
+            .find(|c| c.id == name)
+            .ok_or_else(|| missing(name))?;
+        let argument = |this: &mut Self, key: &str| {
+            this.arg(s, call.arguments.get(key).ok_or_else(|| missing(key))?)
+        };
+        let (op, args) = match self
+            .graph
+            .functions
+            .get(&call.function_id)
+            .ok_or_else(|| missing(name))?
+        {
+            FunctionDef::Composite(body) => {
+                let mut inputs = BTreeMap::new();
+                for p in &body.inputs {
+                    let value = argument(self, &p.id)?;
+                    let slot = self.port(
+                        child(&format!("{path}/in"), &p.id),
+                        Operator::Axis(p.domain),
+                        vec![value],
+                    )?;
+                    inputs.insert(p.id.clone(), slot);
+                }
+                let src = self.output(&Scope { body, inputs, path }, output)?;
+                (Operator::Pass, vec![src])
+            }
+            FunctionDef::Constant(c) => (Operator::Pass, vec![Source::Constant(c.value)]),
+            FunctionDef::Curve(c) => {
+                let (fps, restricted) = timing(s.body, call, c);
+                (
+                    Operator::Curve {
+                        initial: c.initial.clone(),
+                        segments: c.segments.to_vec(),
+                        fps,
+                        restricted,
+                    },
+                    vec![argument(self, &c.input_id)?],
+                )
+            }
+            FunctionDef::Timeline(Timeline::Scalar { curve, .. }) => (
+                Operator::Timeline(curve.clone()),
+                vec![argument(self, Timeline::INPUT)?],
+            ),
+            FunctionDef::Table(table) => {
+                let (_, cells) = table.scalar(output).ok_or_else(|| unsupported(&id))?;
+                let exact = table.sampling == Sampling::Exact;
+                let mut args = Vec::new();
+                let mut axes = Vec::new();
+                for a in table.axes.iter().filter(|axis| !axis.unassigned) {
+                    args.push(argument(self, &a.id)?);
+                    let epsilon = match call.arguments.get(&a.id) {
+                        Some(Argument::Input(input)) if !exact => {
+                            s.body.inputs.iter().find(|v| v.id == *input).and_then(|v| {
+                                match v.domain {
+                                    Domain::Control(d) => Some(0.1f32.powi(d.decimal_places)),
+                                    _ => None,
+                                }
+                            })
+                        }
+                        _ => None,
+                    };
+                    axes.push(playback::TableAxis {
+                        keys: a.samples.iter().map(|s| s.value).collect(),
+                        epsilon,
+                    });
+                }
+                (
+                    Operator::Table {
+                        axes,
+                        values: cells.to_vec(),
+                        exact,
+                    },
+                    args,
+                )
+            }
+            FunctionDef::ScalarOp(op) => (
+                Operator::Scalar(*op),
+                op.ports()
+                    .map(|(k, _)| argument(self, k))
+                    .collect::<Result<_, _>>()?,
+            ),
+            _ => {
+                return Err(unsupported(format!(
+                    "Function {id} requires {}",
+                    call.function_id
+                )))
+            }
+        };
+        self.visiting.remove(&id);
+        self.port(id, op, args)
+    }
+}
+
+/// The source supplies application order, including any writes on which
+/// subsequent calls depend. Unrequested exports do not allocate state.
+pub fn lower<'a>(
+    graph: &'a FunctionGraph,
+    root: &str,
+    applications: impl IntoIterator<Item = (&'a Application, MixMode)>,
+) -> Result<Script, Status> {
+    let instance = graph.instances.get(root).ok_or_else(|| missing(root))?;
+    let Some(FunctionDef::Composite(body)) = graph.functions.get(&instance.function_id) else {
+        return Err(missing(root));
+    };
+    let inputs = body
+        .inputs
+        .iter()
+        .map(|p| {
+            let src = match p.domain {
+                Domain::Seconds { .. } => Source::Time,
+                Domain::Value {
+                    unit: Unit::Seconds,
+                } if matches!(instance.drivers.get(&p.id), Some(Driver::Clock { .. })) => {
+                    Source::Time
+                }
+                _ => Source::Parameter(p.id.strip_prefix("before/").unwrap_or(&p.id).into()),
+            };
+            (p.id.clone(), src)
+        })
+        .collect();
+    let s = Scope {
+        path: root.into(),
+        body,
+        inputs,
+    };
+    let mut l = Lower {
+        graph,
+        script: Default::default(),
+        ready: HashSet::new(),
+        visiting: HashSet::new(),
+    };
+    for (app, mode) in applications {
+        let target = match &app.target {
+            Target::Property { key, .. } => key.clone(),
+            Target::Expression {
+                parameter: zipzi_contract::document::ExpressionTarget::Resolved { parameter_id },
+                ..
+            } => PropertyKey::Parameter {
+                parameter: parameter_id.clone(),
+            },
+            _ => return Err(unsupported(format!("application {}", app.id))),
+        };
+        let source = l.output(&s, &app.output_id)?;
+        let weight = app
+            .weight()
+            .map(|arg| l.arg(&s, arg))
+            .transpose()?
+            .unwrap_or(Source::Constant(1.));
+        l.script.statements.push(Statement::Write {
+            id: app.id.clone(),
+            target,
+            mode,
+            source,
+            weight,
+        });
+    }
+    // Nested composites can supply many arguments to independent exports.
+    // Keep only reads reachable from a demanded write. Unused arguments may
+    // depend on inactive bones or be undefined at the current pose.
+    let mut needed = HashSet::new();
+    let mut reads = HashSet::new();
+    for statement in l.script.statements.iter().rev() {
+        let sources: &[Source] = match statement {
+            Statement::Write { source, weight, .. } => {
+                for src in [source, weight] {
+                    if let Source::Output(id) = src {
+                        needed.insert(id.as_str());
+                    }
+                }
+                continue;
+            }
+            Statement::Read(port) if needed.contains(port.id.as_str()) => {
+                reads.insert(port.id.clone());
+                &port.inputs
+            }
+            Statement::Read(_) => continue,
+        };
+        for src in sources {
+            if let Source::Output(id) = src {
+                needed.insert(id.as_str());
+            }
+        }
+    }
+    l.script.statements.retain(|s| match s {
+        Statement::Read(port) => reads.contains(&port.id),
+        Statement::Write { .. } => true,
+    });
+    Ok(l.script)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Param(usize),
+    Time,
+    Literal(f32),
+    Result(usize),
+}
+impl Slot {
+    fn read(self, time: f32, params: &[f32], results: &[Option<f32>]) -> Option<f32> {
+        match self {
+            Self::Param(i) => Some(params[i]),
+            Self::Time => Some(time),
+            Self::Literal(x) => Some(x),
+            Self::Result(i) => results[i],
+        }
+    }
+}
+struct Read {
+    args: Vec<Slot>,
+    curve: Option<crate::motion::CompiledCurve>,
+}
+enum Action {
+    Read(Arc<Read>),
+    Write(Slot, Slot, Destination),
+}
+enum Destination {
+    Parameter(usize),
+    Bone(usize, zipzi_contract::skeleton::BoneChannel),
+    Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
+    Opacity,
+}
+pub(crate) struct Plan {
+    actions: Vec<Action>,
+}
+pub(crate) type BoneWrite = (
+    usize,
+    zipzi_contract::skeleton::BoneChannel,
+    f32,
+    f32,
+    MixMode,
+);
+impl Plan {
+    pub fn bind(
+        script: &Script,
+        params: &HashMap<String, usize>,
+        bones: &[zipzi_contract::skeleton::Bone],
+        meshes: &HashMap<String, usize>,
+    ) -> Result<Self, Status> {
+        Self::bind_reusing(script, params, bones, meshes, None)
+    }
+    /// Paths include the full call occurrence and output port. Bind inputs
+    /// again after a rewire, retaining only identical operations and slots.
+    pub fn bind_reusing(
+        script: &Script,
+        params: &HashMap<String, usize>,
+        bones: &[zipzi_contract::skeleton::Bone],
+        meshes: &HashMap<String, usize>,
+        prior: Option<(&Script, &Self)>,
+    ) -> Result<Self, Status> {
+        let previous: HashMap<_, _> = prior
+            .into_iter()
+            .flat_map(|(s, plan)| s.statements.iter().zip(&plan.actions))
+            .filter_map(|(s, a)| match (s, a) {
+                (Statement::Read(p), Action::Read(r)) => Some((p.id.as_str(), (p, r))),
+                _ => None,
+            })
+            .collect();
+        let mut ports = HashMap::new();
+        let mut actions = vec![];
+        if script.statements.len() > 200_000 {
+            return Err(missing("Program size"));
+        }
+        for step in &script.statements {
+            let slot = |src: &Source| match src {
+                Source::Parameter(id) => params
+                    .get(id)
+                    .copied()
+                    .map(Slot::Param)
+                    .ok_or_else(|| missing(id)),
+                Source::Output(id) => ports
+                    .get(id.as_str())
+                    .copied()
+                    .map(Slot::Result)
+                    .ok_or_else(|| missing(id)),
+                Source::Time => Ok(Slot::Time),
+                Source::Constant(v) if v.is_finite() => Ok(Slot::Literal(*v)),
+                _ => Err(missing("constant")),
+            };
+            actions.push(match step {
+                Statement::Read(p) => {
+                    let args = p.inputs.iter().map(slot).collect::<Result<Vec<_>, _>>()?;
+                    if let Some(&(old, read)) = previous.get(p.id.as_str()) {
+                        if old == p && read.args == args {
+                            if ports.insert(p.id.as_str(), ports.len()).is_some() {
+                                return Err(missing(&p.id));
+                            }
+                            actions.push(Action::Read(read.clone()));
+                            continue;
+                        }
+                    }
+                    let n = match &p.op {
+                        Operator::Table {
+                            axes,
+                            values,
+                            exact,
+                        } => {
+                            let mut count = 1usize;
+                            if axes.len() > 64 {
+                                return Err(missing(&p.id));
+                            }
+                            for axis in axes {
+                                if axis.keys.is_empty()
+                                    || axis.keys.iter().any(|k| !k.is_finite())
+                                    || axis.keys.windows(2).any(|w| w[0] >= w[1])
+                                    || axis
+                                        .epsilon
+                                        .is_some_and(|e| *exact || !e.is_finite() || e <= 0.)
+                                {
+                                    return Err(missing(&p.id));
+                                }
+                                count = count
+                                    .checked_mul(axis.keys.len())
+                                    .filter(|n| *n <= 65_536)
+                                    .ok_or_else(|| missing(&p.id))?;
+                            }
+                            if (!axes.is_empty() && values.len() != count)
+                                || values.iter().any(|x| !x.is_finite())
+                            {
+                                return Err(missing(&p.id));
+                            }
+                            axes.len()
+                        }
+                        Operator::Scalar(op) => {
+                            crate::scalar::validate(&p.id, *op)?;
+                            op.ports().count()
+                        }
+                        Operator::Axis(d) => {
+                            match *d {
+                                Domain::Seconds { duration, fps, .. }
+                                    if !duration.is_finite()
+                                        || duration < 0.
+                                        || !fps.is_finite()
+                                        || fps <= 0. =>
+                                {
+                                    return Err(missing(&p.id))
+                                }
+                                Domain::Control(c) | Domain::Degrees(c)
+                                    if !(c.maximum > c.minimum
+                                        && (c.maximum - c.minimum).is_finite()) =>
+                                {
+                                    return Err(missing(&p.id))
+                                }
+                                _ => {}
+                            }
+                            1
+                        }
+                        _ => 1,
+                    };
+                    if args.len() != n
+                        || p.id.is_empty()
+                        || ports.insert(p.id.as_str(), ports.len()).is_some()
+                    {
+                        return Err(missing(&p.id));
+                    }
+                    let curve = if let Operator::Curve {
+                        initial,
+                        segments,
+                        fps,
+                        ..
+                    } = &p.op
+                    {
+                        if !(*fps > 0.
+                            && fps.is_finite()
+                            && initial.time.is_finite()
+                            && initial.value.is_finite())
+                        {
+                            return Err(missing(&p.id));
+                        }
+                        let mut t = initial.time;
+                        for s in segments {
+                            if !s.end.time.is_finite()
+                                || s.end.time <= t
+                                || !s.end.value.is_finite()
+                                || s.frame_step.normalized().is_none()
+                            {
+                                return Err(missing(&p.id));
+                            }
+                            t = s.end.time;
+                        }
+                        Some(crate::motion::CompiledCurve::compile(
+                            initial.point(),
+                            segments,
+                            *fps,
+                        ))
+                    } else {
+                        None
+                    };
+                    Action::Read(Arc::new(Read { args, curve }))
+                }
+                Statement::Write {
+                    id,
+                    target,
+                    source,
+                    weight,
+                    ..
+                } => {
+                    let dest = match target {
+                        PropertyKey::Parameter { parameter } => Destination::Parameter(
+                            *params.get(parameter).ok_or_else(|| missing(parameter))?,
+                        ),
+                        PropertyKey::Bone { bone, channel } => Destination::Bone(
+                            bones
+                                .iter()
+                                .position(|v| v.id == *bone)
+                                .ok_or_else(|| missing(bone))?,
+                            *channel,
+                        ),
+                        PropertyKey::MeshAppearance { mesh, channel } => Destination::Mesh(
+                            *meshes.get(mesh).ok_or_else(|| missing(mesh))?,
+                            *channel,
+                        ),
+                        PropertyKey::ModelOpacity => Destination::Opacity,
+                        _ => return Err(unsupported(id)),
+                    };
+                    Action::Write(slot(source)?, slot(weight)?, dest)
+                }
+            });
+        }
+        Ok(Self { actions })
+    }
+    pub fn shared_reads(&self, other: &Self) -> usize {
+        let reads = |a: &Action| match a {
+            Action::Read(r) => Some(Arc::as_ptr(r)),
+            _ => None,
+        };
+        let prior: HashSet<_> = self.actions.iter().filter_map(reads).collect();
+        other
+            .actions
+            .iter()
+            .filter_map(reads)
+            .filter(|r| prior.contains(r))
+            .count()
+    }
+    pub fn execute(
+        &self,
+        script: &Script,
+        time: f32,
+        weight: f32,
+        parameters: &[zipzi_contract::model::Parameter],
+        values: &mut [f32],
+        mut motion: Option<&mut crate::parameters::MotionMix<'_>>,
+        scratch: &mut Vec<Option<f32>>,
+        selection: &mut crate::grid::Selection,
+        bones: &mut Vec<BoneWrite>,
+        meshes: &mut [zipzi_contract::model::Appearance],
+        opacity: &mut f32,
+    ) -> Result<(), Status> {
+        scratch.clear();
+        for (step, action) in script.statements.iter().zip(&self.actions) {
+            let read = |slot: Slot| slot.read(time, values, scratch);
+            match (step, action) {
+                (Statement::Read(p), Action::Read(op)) => {
+                    let Read {
+                        args,
+                        curve: compiled,
+                    } = op.as_ref();
+                    if let Operator::Table {
+                        axes,
+                        values,
+                        exact,
+                    } = &p.op
+                    {
+                        if axes.is_empty() || args.iter().any(|slot| read(*slot).is_none()) {
+                            scratch.push(None);
+                            continue;
+                        }
+                        crate::grid::expand_grid(
+                            axes.iter().zip(args).map(|(axis, slot)| {
+                                let x = read(*slot).unwrap();
+                                if let Some(e) = axis.epsilon {
+                                    (
+                                        axis.keys.len(),
+                                        crate::keyforms::find_key_segment(
+                                            x,
+                                            &axis.keys,
+                                            e,
+                                            1.5 * e,
+                                        ),
+                                    )
+                                } else {
+                                    crate::grid::exact_segment(&axis.keys, x, |v| *v)
+                                }
+                            }),
+                            selection,
+                        );
+                        let result = selection
+                            .enabled
+                            .then(|| crate::grid::scalar_cell(selection, values, *exact));
+                        if result.is_some_and(|x| !x.is_finite()) {
+                            return Err(missing(&p.id));
+                        }
+                        scratch.push(result);
+                        continue;
+                    }
+                    let mut input = [0.; crate::scalar::MAX_OPERANDS];
+                    let mut active = true;
+                    for (i, &slot) in args.iter().enumerate() {
+                        if let Some(x) = read(slot) {
+                            input[i] = x;
+                        } else {
+                            active = false;
+                            break;
+                        }
+                    }
+                    if !active {
+                        scratch.push(None);
+                        continue;
+                    }
+                    let x = input[0];
+                    let result = match &p.op {
+                        Operator::Table { .. } => unreachable!(),
+                        Operator::Pass => x,
+                        Operator::Axis(d) => coordinate(*d, x),
+                        Operator::Scalar(op) => crate::scalar::sample(&p.id, *op, |j| input[j])?,
+                        Operator::Curve { restricted, .. } => crate::motion::sample_motion_curve(
+                            compiled.as_ref().unwrap(),
+                            x,
+                            *restricted,
+                        ),
+                        Operator::Timeline(c) => {
+                            if x < c.initial.time {
+                                scratch.push(None);
+                                continue;
+                            }
+                            crate::curve::sample_scalar_curve(c, x, 0.)
+                        }
+                    };
+                    if !result.is_finite() {
+                        return Err(missing(&p.id));
+                    }
+                    scratch.push(Some(result));
+                }
+                (Statement::Write { id, mode, .. }, Action::Write(src, w, dest)) => {
+                    let (Some(x), Some(w)) = (read(*src), read(*w)) else {
+                        continue;
+                    };
+                    if !(0. ..=1.).contains(&w) {
+                        return Err(missing(id));
+                    }
+                    let w = w * weight;
+                    let mode = motion.as_ref().map_or(*mode, |layer| layer.mode);
+                    match *dest {
+                        Destination::Parameter(i) => {
+                            if let Some(layer) = motion.as_deref_mut() {
+                                values[i] = layer.write(&parameters[i], i, values[i], x, w);
+                                continue;
+                            }
+                            let next = mode.apply(values[i], x, w);
+                            if !next.is_finite() {
+                                return Err(missing(id));
+                            }
+                            values[i] =
+                                crate::parameters::normalize(&(&parameters[i]).into(), next).0;
+                        }
+                        Destination::Bone(i, c) => bones.push((i, c, x, w, mode)),
+                        Destination::Opacity => *opacity = mode.apply(*opacity, x, w),
+                        Destination::Mesh(i, c) => {
+                            let y = mode.apply(c.get(meshes[i]), x, w);
+                            c.set(&mut meshes[i], y);
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use playback::TableAxis;
+
+    fn program(second: Source) -> Script {
+        let axis = TableAxis {
+            keys: vec![0., 1.],
+            epsilon: None,
+        };
+        Script {
+            statements: vec![Statement::Read(Port {
+                id: "cell".into(),
+                inputs: vec![Source::Time, second],
+                op: Operator::Table {
+                    axes: vec![axis.clone(), axis],
+                    values: vec![0., 1., 2., 3.],
+                    exact: true,
+                },
+            })],
+        }
+    }
+    #[test]
+    fn table_axes_interpolate_in_declaration_order_and_clear_inactive_ports() {
+        let script = program(Source::Constant(0.25));
+        let plan = Plan::bind(&script, &HashMap::new(), &[], &HashMap::new()).unwrap();
+        let mut ports = vec![];
+        let mut selection = crate::grid::Selection::default();
+        for (t, expected) in [(0.5, Some(1.)), (1.25, None), (0., Some(0.5))] {
+            plan.execute(
+                &script,
+                t,
+                1.,
+                &[],
+                &mut [],
+                None,
+                &mut ports,
+                &mut selection,
+                &mut vec![],
+                &mut [],
+                &mut 1.,
+            )
+            .unwrap();
+            assert_eq!(ports, [expected]);
+        }
+    }
+    #[test]
+    fn invalid_port_reference_and_truncated_table_fail_before_execution() {
+        let reject =
+            |s: &Script| assert!(Plan::bind(s, &HashMap::new(), &[], &HashMap::new()).is_err());
+        reject(&program(Source::Output("cell".into())));
+        let mut script = program(Source::Time);
+        let Statement::Read(Port {
+            op: Operator::Table { values, .. },
+            ..
+        }) = &mut script.statements[0]
+        else {
+            unreachable!()
+        };
+        values.pop();
+        reject(&script);
+    }
+}

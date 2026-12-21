@@ -277,12 +277,12 @@ pub(crate) fn warp_points_in_place(
     col: i32,
     is_quad: bool,
     pos: &[f32],
-    points: &mut [crate::types::Vec2],
+    points: &mut [zipzi_contract::model::Vec2],
 ) {
     let mut map = warp_mapper(row, col, is_quad, pos);
     for point in points {
         let mapped = map(PsmVec2::new(point.x, point.y));
-        *point = crate::types::Vec2::new(mapped.x, mapped.y);
+        *point = zipzi_contract::model::Vec2::new(mapped.x, mapped.y);
     }
 }
 
@@ -376,12 +376,12 @@ pub(crate) fn rotation_points_in_place(
     origin: PsmVec2,
     rx: bool,
     ry: bool,
-    points: &mut [crate::types::Vec2],
+    points: &mut [zipzi_contract::model::Vec2],
 ) {
     let map = rotation_mapper(base_angle, angle, scale, origin, rx, ry);
     for point in points {
         let mapped = map(PsmVec2::new(point.x, point.y));
-        *point = crate::types::Vec2::new(mapped.x, mapped.y);
+        *point = zipzi_contract::model::Vec2::new(mapped.x, mapped.y);
     }
 }
 
@@ -517,7 +517,7 @@ mod extrapolation_tests {
                         .as_chunks::<2>()
                         .0
                         .iter()
-                        .map(|p| crate::types::Vec2::new(p[0], p[1]))
+                        .map(|p| zipzi_contract::model::Vec2::new(p[0], p[1]))
                         .collect();
                     warp_points_in_place(rows, cols, quad, &grid, &mut in_place);
                     for ((input, output), actual) in inputs

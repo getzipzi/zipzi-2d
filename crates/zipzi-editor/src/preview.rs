@@ -5,7 +5,23 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Condvar, Mutex},
 };
-use zipzi_editor_core::{DocumentId, SceneSnapshot, ViewportBinding, ViewportId};
+#[cfg(test)]
+use zipzi_editor_core::SceneSnapshot;
+use zipzi_editor_core::{DocumentId, ViewportBinding, ViewportId, ViewportScene};
+impl Request {
+    fn input(&self) -> zipzi_editor_render::SceneInput<'_> {
+        use zipzi_editor_render::SceneInput;
+        match &self.scene {
+            ViewportScene::Full(scene) => SceneInput::Full(scene),
+            ViewportScene::Playback { frame, textures } => {
+                SceneInput::Playback(zipzi_editor_core::PlaybackFrame {
+                    view: frame.view(),
+                    textures,
+                })
+            }
+        }
+    }
+}
 #[cfg(target_os = "macos")]
 mod metal;
 #[cfg(target_os = "macos")]
@@ -34,7 +50,7 @@ pub struct Request {
     pub canvas: Option<zipzi_editor_core::CanvasFrame>,
     pub animation: Option<crate::animation::Presentation>,
     pub transform: zipzi_editor_core::ViewportTransform,
-    pub scene: SceneSnapshot,
+    pub scene: ViewportScene,
     pub target: Target,
 }
 
@@ -242,8 +258,8 @@ impl PreviewCacheOwners {
         self.0.insert(
             (request.binding.document, request.binding.viewport),
             request
-                .scene
-                .textures
+                .input()
+                .textures()
                 .iter()
                 .map(zipzi_editor_render::scene_texture_key)
                 .collect(),
@@ -432,13 +448,13 @@ mod tests {
                 zipzi_editor_core::ViewState::default(),
             )
             .unwrap(),
-            scene: SceneSnapshot {
+            scene: ViewportScene::Full(SceneSnapshot {
                 model_opacity: 1.,
                 runtime_frame: frame.clone(),
                 viewport_frame: frame,
                 modeling_rig_pose: None,
                 textures: Arc::from([]),
-            },
+            }),
             target: Target {
                 width: 1,
                 height: 1,

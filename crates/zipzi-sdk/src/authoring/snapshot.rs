@@ -7,12 +7,18 @@ use zipzi_project::ResourceView;
 pub struct Snapshot {
     document: DocumentState,
     resources: ResourceView,
+    base_playback: zipzi_animation::playback::WeakModel,
+    playback: std::sync::Arc<
+        std::sync::OnceLock<Result<zipzi_animation::playback::CompiledModel, Status>>,
+    >,
 }
 impl Snapshot {
     pub fn new(document: DocumentState, resources: ResourceView) -> Result<Self, Status> {
         let resources = resources.for_state(&document)?;
         Ok(Self {
             document,
+            base_playback: Default::default(),
+            playback: Default::default(),
             resources,
         })
     }
@@ -28,9 +34,25 @@ impl Snapshot {
             return Ok(Self {
                 document,
                 resources: self.resources.clone(),
+                base_playback: self
+                    .playback
+                    .get()
+                    .and_then(|v| v.as_ref().ok())
+                    .map_or_else(|| self.base_playback.clone(), |v| v.downgrade()),
+                playback: Default::default(),
             });
         }
         Self::new(document, resources.clone())
+    }
+
+    /// Compile the immutable playback model without an export or game dependency.
+    pub fn compile_playback(&self) -> Result<zipzi_animation::playback::CompiledModel, Status> {
+        self.playback
+            .get_or_init(|| {
+                zipzi_animation::playback::model_input(&self.document)?
+                    .prepare_reusing(self.base_playback.upgrade().as_ref())
+            })
+            .clone()
     }
 
     pub fn document(&self) -> &DocumentState {

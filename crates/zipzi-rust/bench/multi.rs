@@ -10,7 +10,7 @@ use std::{
     thread,
     time::Instant,
 };
-use zipzi_rust::{Model, RigClip, RigPlayer, Vec2};
+use zipzi_rust::{CompiledModel, GameModel, Instance, Model, MotionHandle, Vec2};
 
 const DT: f32 = 1. / 60.;
 const WARMUP: usize = 12;
@@ -79,7 +79,7 @@ impl Drop for Group<'_> {
 }
 
 struct Actor {
-    player: RigPlayer,
+    player: Instance,
     clock: f32,
 }
 
@@ -95,7 +95,7 @@ impl Work<'_> {
                 for a in actors {
                     // Match Spine's unwrapped f32 track clock and loop modulo.
                     a.clock += DT;
-                    let time = a.clock % a.player.clip().duration();
+                    let time = a.clock % a.player.plan().duration();
                     black_box(a.player.sample(time).unwrap());
                 }
             }
@@ -191,9 +191,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         doc.skeletal_motion_by_name(&args[3])
     }
     .ok_or("no motion")?;
-    let clip = model.compile_rig(&motion.id)?;
-    let clip = RigClip::from_bytes(&clip.to_bytes()?)?;
-    let duration = clip.duration();
+    let clip = GameModel::from_bytes(&model.bake(&Default::default())?.bytes)?.model;
+    let handle = clip.motion_by_name(&motion.name)?;
+    let duration = clip.plan(handle)?.duration();
     assert!(duration > 0.);
     let source = (!native).then(|| Source::new(&args[1], &args[2], &args[3], duration));
     let offset = args[9].parse::<f32>()?;
@@ -210,7 +210,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         split(w)
                             .iter()
                             .map(|&clock| {
-                                let mut player = clip.player();
+                                let mut player = clip.instance();
+                                player.select(handle).unwrap();
                                 black_box(player.sample(clock).unwrap());
                                 Actor { player, clock }
                             })
@@ -222,16 +223,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect();
         let ns = measure(&mut groups, frames);
-        let (vertices, error) = verify(&clip, &mut groups, &phases, frames);
+        let (vertices, error) = verify(&clip, handle, &mut groups, &phases, frames);
         println!("{mode} {vertices} {error} {ns:?}");
     }
     Ok(())
 }
 
 // Reconstruct each independent clock and verify the final frame out of band.
-fn verify(clip: &RigClip, groups: &mut [Work<'_>], phases: &[f32], frames: usize) -> (usize, f32) {
+fn verify(
+    clip: &CompiledModel,
+    handle: MotionHandle,
+    groups: &mut [Work<'_>],
+    phases: &[f32],
+    frames: usize,
+) -> (usize, f32) {
     let workers = groups.len();
-    let mut reference = clip.player();
+    let mut reference = clip.instance();
+    reference.select(handle).unwrap();
     let mut xy = Vec::new();
     let mut vertices = 0;
     let mut worst = 0_f32;
@@ -242,7 +250,7 @@ fn verify(clip: &RigClip, groups: &mut [Work<'_>], phases: &[f32], frames: usize
             for _ in 0..WARMUP + frames {
                 t += DT;
             }
-            let time = t % clip.duration();
+            let time = t % reference.plan().duration();
             let frame = reference.sample(time).unwrap();
             vertices += frame.positions().len();
             match group {

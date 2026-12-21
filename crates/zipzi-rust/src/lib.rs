@@ -1,20 +1,22 @@
-//! CPU skeletal playback for games. Build clips offline with the authoring
-//! feature and share them between independent players. Frames borrow storage.
+//! Load an immutable model once. Actors share it and own their mutable state.
 #![forbid(unsafe_code)]
 #[cfg(feature = "authoring")]
 mod authoring;
-mod clip;
-mod geometry;
-mod rig;
-mod tracks;
 mod wire;
-
 #[cfg(feature = "authoring")]
 pub use authoring::*;
-pub use clip::{RigClip, RigPlayer};
-pub use geometry::{Draw, Frame};
+pub use wire::{GameModel, Texture, TextureLimits};
 pub use zipzi_contract::{
+    animation::{AnimationIssue, AnimationIssueCode, AnimationIssueScope},
     document::MotionEvent,
     model::{Appearance, BlendMode, Status, Vec2},
+    skeleton::BoneChannel,
 };
-pub use zipzi_eval::BoneWorld;
+pub use zipzi_eval::{
+    model::{
+        advance_batch, Activation, CompiledModel, CompositeDraw, Draw, DrawBatch, FrameBuffers,
+        Instance, InstanceSnapshot, Layer, Material, MixMode, MotionHandle, MotionPlan,
+        PlaybackEvent, RenderFrameView, RetainedFrame, SkinHandle, Timeline, TimelineSnapshot,
+    },
+    BoneWorld,
+};

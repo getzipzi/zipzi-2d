@@ -1,6 +1,6 @@
 //! Clip-local events in a half-open looping interval, in stable playback order.
 pub use zipzi_contract::kernel_wire::AnimationRangeProgress;
-use zipzi_core::{document::MotionEvent, Status};
+use zipzi_contract::{document::MotionEvent, model::Status};
 
 pub use zipzi_contract::authoring::reports::AnimationRangeEvents;
 pub struct RangeEventIndex {

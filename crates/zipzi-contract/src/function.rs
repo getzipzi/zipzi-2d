@@ -8,6 +8,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod edit;
+pub mod playback;
 mod property;
 pub use property::*;
 mod grid;
@@ -293,6 +294,7 @@ pub struct Input {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(zipzi_api_derive::BinaryWire)]
 pub enum Domain {
     /// Pass a scalar unchanged. Only outputs that read the port depend on it.
     /// All other variants describe axes shared by the entire call.
@@ -312,7 +314,7 @@ pub enum Domain {
 /// Numerical inputs to selection and evaluation, independent of host metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[derive(zipzi_api_derive::ApiShape)]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub struct ControlDomain {
     pub minimum: f32,
     pub maximum: f32,

@@ -1,8 +1,8 @@
-use super::{at, sample_scalar_curve};
+use crate::curve::{at, sample_scalar_curve};
 use std::collections::HashMap;
-use zipzi_core::{
+use zipzi_contract::{
+    model::{Mesh, Status, VertexId},
     skeleton::{DeformKey, MeshInfluenceOffset, MeshVertexOffset},
-    Mesh, Status, VertexId,
 };
 
 /// Visit the contributions of both neighboring authored Mesh keyframes. The
@@ -53,10 +53,25 @@ pub fn sample_packed_deform(
     time: f32,
     point_count: usize,
 ) -> Result<Option<Vec<f32>>, Status> {
+    let mut offsets = Vec::new();
+    Ok(sample_packed_into(keys, time, point_count, &mut offsets)?.then_some(offsets))
+}
+
+/// A missing sample leaves no write. The caller can retain the allocation between frames.
+pub fn sample_packed_into(
+    keys: &[DeformKey],
+    time: f32,
+    point_count: usize,
+    offsets: &mut Vec<f32>,
+) -> Result<bool, Status> {
+    offsets.clear();
     let Some(index) = at(keys, time, |key| key.time) else {
-        return Ok(None);
+        return Ok(false);
     };
-    let mut offsets = vec![0.; point_count * 2];
+    let len = point_count
+        .checked_mul(2)
+        .ok_or_else(|| Status::error("INVALID_DEFORM", "Offset count overflow"))?;
+    offsets.resize(len, 0.);
     let a = &keys[index];
     // Each key stores only a contiguous range of the complete offset array.
     let mut add = |key: &DeformKey, weight: f32| {
@@ -79,7 +94,7 @@ pub fn sample_packed_deform(
     } else {
         add(a, 1.)?;
     }
-    Ok(Some(offsets))
+    Ok(true)
 }
 
 #[derive(Debug, Clone)]
@@ -128,12 +143,47 @@ impl BoundDeform {
             layout,
         }
     }
-    pub fn sample(&self, keys: &[DeformKey], time: f32) -> Option<Vec<f32>> {
-        if keys.first().is_none_or(|key| time < key.time) {
-            return None;
+    pub fn validate(&self, keys: &[DeformKey]) -> Result<(), Status> {
+        if !keys.is_sorted_by(|a, b| a.time <= b.time) {
+            return Err(Status::error("INVALID_DEFORM", "Deform key order"));
         }
-        let mut offsets = vec![0.; self.size];
-        let mut add = |index: usize, offset: zipzi_core::Vec2, weight: f32| {
+        for key in keys {
+            let valid = match &self.layout {
+                DeformLayout::Vertex(slots) => {
+                    key.influence_offsets.is_none()
+                        && key
+                            .vertex_offsets
+                            .iter()
+                            .flatten()
+                            .all(|v| slots.contains_key(&v.vertex_id))
+                }
+                DeformLayout::Influence(slots) => {
+                    key.vertex_offsets.is_none()
+                        && key
+                            .influence_offsets
+                            .iter()
+                            .flatten()
+                            .all(|v| slots.contains_key(&(v.vertex_id, v.influence_id)))
+                }
+            };
+            if !valid {
+                return Err(Status::error("INVALID_DEFORM", &key.id));
+            }
+        }
+        Ok(())
+    }
+    pub fn sample(&self, keys: &[DeformKey], time: f32) -> Option<Vec<f32>> {
+        let mut offsets = Vec::new();
+        self.sample_into(keys, time, &mut offsets)
+            .then_some(offsets)
+    }
+    pub fn sample_into(&self, keys: &[DeformKey], time: f32, offsets: &mut Vec<f32>) -> bool {
+        offsets.clear();
+        if keys.first().is_none_or(|key| time < key.time) {
+            return false;
+        }
+        offsets.resize(self.size, 0.);
+        let mut add = |index: usize, offset: crate::Vec2, weight: f32| {
             offsets[index * 2] += offset.x * weight;
             offsets[index * 2 + 1] += offset.y * weight;
         };
@@ -153,6 +203,6 @@ impl BoundDeform {
                 })
             }
         }
-        Some(offsets)
+        true
     }
 }

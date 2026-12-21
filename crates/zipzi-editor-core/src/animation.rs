@@ -7,19 +7,21 @@ mod provenance;
 mod range;
 mod resources;
 mod session;
+mod viewport_playback;
 use crate::{
     AnimationFailure, AnimationPreviewMode, Document, DocumentId, Editor, LayoutTemplate,
     SceneSnapshot, SceneTexture, TimelineCandidateIdentity,
 };
 use anyhow::{Result, ensure};
 pub use evaluation::{
-    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, PresentedFunctionTrace,
-    TimelineEffectsSource,
+    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, AnimationPlayback,
+    PlaybackFrame, PresentedFunctionTrace, TimelineEffectsSource,
 };
 pub use provenance::{AnimationIdentity, AnimationRequest, FunctionPreview};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};
 pub use resources::{ExpressionResource, ExpressionTrigger, MotionResource, MotionSelection};
 use std::sync::Arc;
+pub use viewport_playback::ViewportScene;
 use zipzi_animation::ExpressionTransition;
 use zipzi_animation::MotionPreview;
 use zipzi_animation::MotionSnapshot;

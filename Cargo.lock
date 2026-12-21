@@ -10682,6 +10682,7 @@ dependencies = [
  "zipzi-api-derive",
  "zipzi-contract",
  "zipzi-core",
+ "zipzi-eval",
  "zipzi-project",
 ]
 
@@ -10793,6 +10794,8 @@ dependencies = [
  "i_overlay",
  "lyon",
  "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "png 0.17.16",
  "usvg 0.46.0",
  "wgpu 29.0.4",
@@ -10812,6 +10815,7 @@ name = "zipzi-eval"
 version = "0.9.0-alpha.1"
 dependencies = [
  "serde",
+ "thiserror 2.0.20",
  "zipzi-contract",
 ]
 
@@ -10948,7 +10952,9 @@ name = "zipzi-render"
 version = "0.9.0-alpha.1"
 dependencies = [
  "bytemuck",
+ "zipzi-contract",
  "zipzi-core",
+ "zipzi-eval",
 ]
 
 [[package]]
@@ -11030,6 +11036,8 @@ dependencies = [
 name = "zipzi-rust"
 version = "0.9.0-alpha.1"
 dependencies = [
+ "serde_json",
+ "sha2 0.11.0",
  "tempfile",
  "zipzi-animation",
  "zipzi-api-derive",

@@ -251,12 +251,7 @@ struct RigLayout {
     slots: Vec<SlotPlan>,
     has_clipping: bool,
     placeholders: HashMap<String, (usize, usize)>,
-    skin_indices: HashMap<String, usize>,
-    skins: Vec<HashMap<usize, usize>>,
-    default_skin: Option<usize>,
-    setup_skins: Vec<String>,
-    required: Vec<bool>,
-    skin_bones: Vec<Vec<usize>>,
+    skin: zipzi_eval::skin::SkinLayout,
 }
 
 impl PreparedRig {
@@ -275,7 +270,7 @@ impl PreparedRig {
     }
 
     pub(super) fn setup_skins(&self) -> &[String] {
-        &self.layout.setup_skins
+        self.layout.skin.setup()
     }
 
     /// The caller has verified that bone identities, order and other rig inputs
@@ -529,87 +524,14 @@ impl PreparedRig {
                 });
             }
         }
-        let mut skin_indices = HashMap::new();
-        let mut skins = Vec::with_capacity(rig.skins.len());
-        for (i, skin) in rig.skins.iter().enumerate() {
-            skin_indices.insert(skin.id.clone(), i);
-            let mut entries = HashMap::new();
-            for entry in &skin.entries {
-                let &slot = slot_indices
-                    .get(&entry.slot_id)
-                    .ok_or_else(|| invalid("Unknown skin slot", &entry.slot_id))?;
-                let &(owner, key) = placeholders
-                    .get(&entry.placeholder_id)
-                    .ok_or_else(|| invalid("Unknown skin placeholder", &entry.placeholder_id))?;
-                let &(member_owner, member_index) = member_indices
-                    .get(entry.target_id.as_str())
-                    .ok_or_else(|| invalid("Unknown skin attachment", &entry.target_id))?;
-                if owner != slot
-                    || member_owner != slot
-                    || entries.insert(key, member_index).is_some()
-                {
-                    return Err(invalid("Conflicting skin entry", &entry.placeholder_id));
-                }
-            }
-            skins.push(entries);
-        }
-        let default_skin = rig
-            .default_skin_id
-            .as_ref()
-            .map(|id| {
-                skin_indices
-                    .get(id)
-                    .copied()
-                    .ok_or_else(|| invalid("Invalid default skin", id))
-            })
-            .transpose()?;
-        if let Some(id) = rig
-            .setup_skins
-            .iter()
-            .find(|id| !skin_indices.contains_key(*id))
-        {
-            return Err(invalid("Invalid setup skin", id));
-        }
-        let constraint_ids: HashSet<_> = rig
-            .constraints
-            .iter()
-            .map(|constraint| &constraint.id)
-            .collect();
-        for ids in rig.skin_constraints.values() {
-            if let Some(id) = ids.iter().find(|id| !constraint_ids.contains(id)) {
-                return Err(invalid("Unknown skin constraint", id));
-            }
-        }
-        let mut required = vec![false; rig.bones.len()];
-        for id in &rig.skin_required {
-            required[*bone_indices
-                .get(id.as_str())
-                .ok_or_else(|| invalid("Unknown skin bone", id))?] = true;
-        }
-        let mut skin_bones = vec![Vec::new(); rig.skins.len()];
-        for (skin, ids) in &rig.skin_bones {
-            let s = *skin_indices
-                .get(skin)
-                .ok_or_else(|| invalid("Unknown skin", skin))?;
-            for id in ids {
-                let mut i = Some(
-                    *bone_indices
-                        .get(id.as_str())
-                        .ok_or_else(|| invalid("Unknown skin bone", id))?,
-                );
-                while let Some(b) = i {
-                    skin_bones[s].push(b);
-                    i = bones.parent(b);
-                }
-            }
-            skin_bones[s].sort_unstable();
-            skin_bones[s].dedup();
-        }
-        for source in rig.members().filter_map(|m| m.timeline_source()) {
-            if !member_indices.contains_key(source) {
-                return Err(invalid("Unknown linked attachment", source));
-            }
-        }
+        let skin = zipzi_eval::skin::SkinLayout::prepare(
+            rig,
+            &bones,
+            &bone_indices,
+            &slot_indices,
+            &placeholders,
+            &member_indices,
+        )?;
         super::animation::validate_clips(doc, Some(rig))?;
         // The projection is validated before the library and stage roots exist.
         // Bind ordered calls on the complete document, sharing one program.
@@ -673,18 +595,13 @@ impl PreparedRig {
             .collect::<Result<_, _>>()?;
         let layout = Arc::new(RigLayout {
             solvers,
-            required,
-            skin_bones,
+            skin,
             mesh_skinning,
             mesh_members,
             slot_indices,
             slots,
             has_clipping,
             placeholders,
-            skins,
-            skin_indices,
-            default_skin,
-            setup_skins: rig.setup_skins.clone(),
         });
         let lengths = rig.bones.iter().map(|b| b.length).collect();
         Self::from_setup(layout, slot_setup.into(), bones, lengths, bind_worlds)
@@ -750,26 +667,7 @@ impl PreparedRig {
         selected: &mut Vec<Option<usize>>,
         choices: Option<&mut Vec<Option<usize>>>,
     ) -> Result<(), Status> {
-        let mut skins = Vec::new();
-        let setup = if skin_id.is_none() && layers.is_empty() {
-            self.layout.setup_skins.as_slice()
-        } else {
-            &[]
-        };
-        for s in setup
-            .iter()
-            .map(String::as_str)
-            .chain(skin_id)
-            .chain(layers.iter().map(String::as_str))
-        {
-            skins.push(
-                *self
-                    .layout
-                    .skin_indices
-                    .get(s)
-                    .ok_or_else(|| Status::error("MISSING_RIG_SKIN", s))?,
-            );
-        }
+        let skins = self.layout.skin.layers(skin_id, layers)?;
         selected.clear();
         selected.extend(self.slot_setup.iter().map(|s| s.placeholder));
         let lower = driven
@@ -802,26 +700,7 @@ impl PreparedRig {
         }
         for (i, key) in selected.iter_mut().enumerate() {
             let bone = self.layout.slots[i].bone;
-            if self.layout.required[bone]
-                && !skins
-                    .iter()
-                    .any(|s| self.layout.skin_bones[*s].binary_search(&bone).is_ok())
-            {
-                *key = None;
-                continue;
-            }
-            *key = key.and_then(|k| {
-                skins
-                    .iter()
-                    .rev()
-                    .find_map(|&s| self.layout.skins[s].get(&k))
-                    .or_else(|| {
-                        self.layout
-                            .default_skin
-                            .and_then(|s| self.layout.skins[s].get(&k))
-                    })
-                    .copied()
-            });
+            *key = self.layout.skin.resolve(bone, *key, &skins);
         }
         Ok(())
     }
@@ -843,28 +722,10 @@ impl PreparedRig {
     /// Setup and layer-specific bone activation, in native bone order.
     pub fn active_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
         let layers = pose.channels.map_or(&[][..], |c| c.skins.as_slice());
-        let setup = if pose.skin_id.is_none() && layers.is_empty() {
-            self.layout.setup_skins.as_slice()
-        } else {
-            &[]
-        };
-        let mut active: Vec<_> = self.layout.required.iter().map(|v| !v).collect();
-        for id in setup
-            .iter()
-            .map(String::as_str)
-            .chain(pose.skin_id)
-            .chain(layers.iter().map(String::as_str))
-        {
-            let &skin = self
-                .layout
-                .skin_indices
-                .get(id)
-                .ok_or_else(|| Status::error("MISSING_RIG_SKIN", id))?;
-            for &b in &self.layout.skin_bones[skin] {
-                active[b] = true;
-            }
-        }
-        Ok(active)
+        Ok(self
+            .layout
+            .skin
+            .active(&self.layout.skin.layers(pose.skin_id, layers)?))
     }
     /// Bones directly controlled by a mixed-in constraint in this pose.
     pub fn constrained_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {

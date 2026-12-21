@@ -526,26 +526,15 @@ fn apply_value(
     baseline: Option<&mut BTreeMap<String, f32>>,
 ) {
     let current = snapshot.parameters[&parameter.id];
-    let mix = |base| {
-        let mixed = if weight == 0. {
-            base
-        } else {
-            mode.apply(base, value, weight)
-        };
-        if effect && parameter.repeat {
-            repeat_value(parameter, mixed)
-        } else {
-            mixed.clamp(parameter.minimum, parameter.maximum)
-        }
-    };
-    // Only absolute writes carry over. Advance their fades independently
-    // from this frame's relative layers, including unkeyed motion effects.
-    let after = mix(current);
-    if mode == MixMode::Override {
-        if let Some(base) = baseline.and_then(|values| values.get_mut(&parameter.id)) {
-            *base = if *base == current { after } else { mix(*base) };
-        }
-    }
+    let after = zipzi_eval::parameters::mix_motion(
+        parameter,
+        current,
+        value,
+        weight,
+        effect,
+        mode,
+        baseline.and_then(|values| values.get_mut(&parameter.id)),
+    );
     set_value(&mut snapshot.parameters, &parameter.id, after);
 }
 

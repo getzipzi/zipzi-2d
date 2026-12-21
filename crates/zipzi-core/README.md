@@ -13,3 +13,7 @@ cargo test --locked -p zipzi-core --lib state::frame_payload::tests
 ```
 
 The focused gate compares incremental form updates against full validation and evaluation.
+
+## Shared playback
+
+The drawing preparation projects groups, mesh indices and slot membership for shared playback. Rig preparation uses the skin layout, constraint binding, geometry validation and skeletal physics in `zipzi-eval`. Core retains document validation and full frame observation.

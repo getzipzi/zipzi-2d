@@ -4,7 +4,7 @@
 
 ## 一个模型导出一次
 
-当前 [zipzi-bake](../../../crates/zipzi-rust/src/bin/bake.rs) 先选一条动作，再写 `clip.zzr` 和编号 PNG。[wire.rs](../../../crates/zipzi-rust/src/wire.rs) 直接编码 [clip::Data](../../../crates/zipzi-rust/src/clip.rs)，文件包含单个动作的 `Tracks`、`Geometry`、`rig::Plan` 和按时间展开的 `Layout`。加载后 `Program` 继续持有 `Data`，另建 `Rig`。这已经允许多个实例共享同一动作，但换动作要换整份数据，调整布局缓存也会影响文件。
+[zipzi-bake](../../../crates/zipzi-rust/src/bin/bake.rs) 从冻结的工程读取整模输入，调用 [wire.rs](../../../crates/zipzi-rust/src/wire.rs) 写出逻辑表。加载器先校验版本、模式签名和解码预算，再交给 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 创建执行索引和离散布局。原单动作实验文件已移除。已有实验数据需从源工程重新导出。
 
 起点实测，分别导出 `illust_dating20` 的 `idle1` 和 `idle2`，两个目录各有 1,031 张 PNG，每套占 35,797,619 字节，两组按内容逐一匹配。`spineboy-pro` 的 `idle`、`run`、`walk` 也各带相同的 78 张 PNG。验收新设计时应能从一个模型切换这些动作，单独统计增加动作所需的字节。
 

@@ -1,7 +1,4 @@
 //! Sample native skeletal animation tracks against an immutable document.
-mod deform;
-pub use deform::{sample_packed_deform, BoundDeform};
-pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
@@ -16,22 +13,13 @@ use zipzi_core::{
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues, Status,
 };
-
-pub(crate) fn reset_in_range(
-    keys: &[zipzi_core::skeleton::PhysicsResetKey],
-    previous: Option<f32>,
-    through: f32,
-) -> bool {
-    let start = previous.map_or(0, |time| keys.partition_point(|key| key.time <= time));
-    keys.get(start).is_some_and(|key| key.time <= through)
-}
-
-pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
-fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
-    keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
-}
+pub use zipzi_eval::deformation::{sample_packed_deform, BoundDeform};
+pub use zipzi_eval::deformation::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 
 use zipzi_core::curve::sequence_frame;
+pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
+use zipzi_eval::curve::at;
+pub(crate) use zipzi_eval::physics::reset_in_range;
 
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
@@ -260,33 +248,8 @@ impl SkeletalClip {
             None if calls => Default::default(),
             None => return Err(Status::error("MISSING_CLIP", &motion.id)),
         };
-        let bones: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.bones)
-            .enumerate()
-            .map(|(i, b)| (&b.id, i))
-            .collect();
-        let slots: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.slots)
-            .enumerate()
-            .map(|(i, s)| (&s.id, i))
-            .collect();
-        let constraints: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.constraints)
-            .enumerate()
-            .map(|(i, c)| (&c.id, i))
-            .collect();
-        let index = |channel, target: &String| {
-            match channel {
-                Channel::Bone(_) => bones.get(target),
-                Channel::Constraint(_) => constraints.get(target),
-                _ => slots.get(target),
-            }
-            .copied()
-            .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", target))
-        };
+        let binding = zipzi_eval::curve::ScalarTargets::new(rig);
+        let index = |channel, target: &String| binding.resolve(channel, target);
         let targets = clip
             .scalars
             .iter()
@@ -882,7 +845,7 @@ impl SkeletalState {
     }
 
     pub(crate) fn next_tick(&self) -> f64 {
-        self.time.map_or(0., |t| t + 1. / 60.)
+        zipzi_eval::time::editing_tick(self.time)
     }
 
     pub(crate) fn step(
@@ -915,7 +878,7 @@ impl SkeletalState {
                 self.history.reset_constraint(id);
             }
         }
-        let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
+        let clock = zipzi_eval::time::integration_clock(self.clock, self.time, next);
         self.output = prepared.advance_physics(
             RigPoseInput {
                 mesh_offsets: None,
@@ -1045,15 +1008,7 @@ impl<'a> SkeletalSample<'a> {
         for (i, c, raw) in other.written {
             let x = c.value(self.locals[i]);
             let y = c.value(other.locals[i]);
-            let value = match c {
-                _ if mode.for_delta(Contribution::bone(c)) != MixMode::Override => {
-                    c.compose_weighted(x, raw, w)
-                }
-                BoneChannel::Rotation | BoneChannel::ShearX | BoneChannel::ShearY if w != 1. => {
-                    x + ((y - x + 180.).rem_euclid(360.) - 180.) * w
-                }
-                _ => lerp(x, y),
-            };
+            let value = zipzi_eval::mixing::bone(c, x, y, raw, w, mode);
             c.set(&mut self.locals[i], value);
         }
         let a = &mut self.channels;

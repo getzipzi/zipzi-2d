@@ -136,44 +136,7 @@ impl Solver {
                 skins,
             });
         }
-        let target = if matches!(c.kind, ConstraintKind::Path { .. }) {
-            *slots
-                .get(&c.target)
-                .ok_or_else(|| Status::error("INVALID_PATH_SLOT", &c.target))?
-        } else {
-            index(&c.target)?
-        };
-        let bones = c
-            .bones
-            .iter()
-            .map(|s| index(s))
-            .collect::<Result<Vec<_>, _>>()?;
-        if bones.is_empty()
-            || c.setup.values().any(|v| !v.is_finite())
-            || (matches!(c.kind, ConstraintKind::Ik { .. })
-                && (bones.len() > 2
-                    || (bones.len() == 2 && tree.parent(bones[1]) != Some(bones[0]))))
-        {
-            return Err(Status::error("INVALID_CONSTRAINT", &c.name));
-        }
-        if let ConstraintKind::Physics(cfg) = &c.kind {
-            if !(cfg.reference_scale > 0. && cfg.limit >= 0. && cfg.fps > 0. && cfg.fps <= 1000.)
-                || ![
-                    cfg.reference_scale,
-                    cfg.limit,
-                    cfg.fps,
-                    cfg.translation[0],
-                    cfg.translation[1],
-                    cfg.rotate,
-                    cfg.shear,
-                    cfg.scale,
-                ]
-                .iter()
-                .all(|x| x.is_finite())
-            {
-                return Err(Status::error("INVALID_PHYSICS_CONSTRAINT", &c.name));
-            }
-        }
+        let (target, bones) = math::bind_constraint(c, tree, ids, slots)?;
         let skins = rig
             .skin_constraints
             .iter()
@@ -230,6 +193,7 @@ impl Solver {
             return effect;
         }
         let values = Values {
+            indexed: None,
             setup: &self.data.setup,
             driven: pose
                 .character_inputs
@@ -378,6 +342,7 @@ impl Solver {
                 .and_then(|ch| ch.constraints.get(&self.data.id))
         });
         let values = Values {
+            indexed: None,
             setup: &self.data.setup,
             driven: pose
                 .character_inputs
@@ -495,7 +460,7 @@ impl Solver {
                 let i = self.target;
                 let before = s.kinematics.worlds[i];
                 if let Some(step) = simulation {
-                    let state = step.state.history.entry(self.data.id.clone()).or_default();
+                    let state = step.state.spring(&self.data.id);
                     let offset = state.advance(
                         &mut s.kinematics.worlds[i],
                         s.kinematics.lengths[i].into(),
@@ -554,6 +519,7 @@ impl Solver {
                     } = kind
                     {
                         applied = path::apply(
+                            &mut path::Workspace::default(),
                             &mut s.kinematics,
                             &self.bones,
                             &vertices,
@@ -762,6 +728,9 @@ pub(super) struct Pose<'a> {
     pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
 }
 
-mod physics;
-pub(super) use physics::PhysicsStep;
-pub use physics::{BonePhysicsOffset, SkeletalPhysics, Spring};
+pub(in crate::skeleton) struct PhysicsStep<'a> {
+    pub state: &'a mut SkeletalPhysics,
+    pub time: f64,
+    pub output: &'a mut HashMap<String, BonePhysicsOffset>,
+}
+pub use zipzi_eval::physics::{BonePhysicsOffset, SkeletalPhysics, Spring};

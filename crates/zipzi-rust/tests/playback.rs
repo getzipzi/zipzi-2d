@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 use zipzi_project::{ProjectIo, ResourceStore};
-use zipzi_rust::{Model, MotionPreview};
+use zipzi_rust::{GameModel, Model, MotionPreview};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat")
@@ -28,9 +28,12 @@ fn native_roundtrip_and_independent_players() {
     let model = Model::open(&out, &work).unwrap();
     assert!(model.diagnostics().is_empty());
     let motion = model.document().skeletal_motion_by_name("reach").unwrap();
-    let clip = model.compile_rig(&motion.id).unwrap();
-    let mut first = clip.player();
-    let mut second = clip.player();
+    let compiled = model.compile(&Default::default()).unwrap();
+    let h = compiled.motion(&motion.id).unwrap();
+    let clip = compiled.plan(h).unwrap();
+    let mut first = compiled.instance();
+    first.select(h).unwrap();
+    let mut second = first.fork().unwrap();
     assert_eq!(clip.events_between(None, 0.5).len(), 1);
     assert!(clip.events_between(Some(0.5), 1.).is_empty());
     let middle = first.advance(0.5).unwrap().positions().to_vec();
@@ -53,12 +56,12 @@ fn native_roundtrip_and_independent_players() {
     assert_eq!(second.sample(0.5).unwrap().positions(), middle);
     for bad in [f32::NAN, f32::INFINITY, -0.1] {
         assert!(second.advance_looping(bad).is_err());
-        assert!(second.advance(bad).is_err());
+        assert!(second.advance(bad.into()).is_err());
         assert!(second.sample(bad).is_err());
         assert_eq!(second.time(), 0.5);
     }
     assert!(second.sample(2.).is_err());
-    assert!(model.compile_rig("missing").is_err());
+    assert!(compiled.motion("missing").is_err());
 }
 
 #[cfg(feature = "sdk")]
@@ -78,15 +81,20 @@ fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
     let snapshot =
         zipzi_sdk::Snapshot::new(draft.freeze().unwrap().state, source.resources().clone())
             .unwrap();
-    let model = Model::new(snapshot.document().clone(), snapshot.resources().clone());
+    let model = Model::from_snapshot(&snapshot);
     assert_eq!(model.document().content_id(), snapshot.content_id());
     assert!(!model.resources().is_empty());
     assert!(model.resources().shares_image_table(snapshot.resources()));
+    let compiled = snapshot.compile_playback().unwrap();
+    let h = compiled.motion(&id).unwrap();
+    assert!(snapshot.clone().compile_playback().unwrap().plan(h).is_ok());
     drop(snapshot);
     drop(source);
 
-    let clip = model.compile_rig(&id).unwrap();
-    let mut actor = clip.player();
+    let h = compiled.motion(&id).unwrap();
+    let clip = compiled.plan(h).unwrap();
+    let mut actor = compiled.instance();
+    actor.select(h).unwrap();
     let mut clock = MotionPreview::new(model.document());
     clock.set_motion_fades_enabled(false);
     clock.schedule_motion(&id, 0.).unwrap();
@@ -116,10 +124,32 @@ fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
         }
     }
     assert!(saw_tail && saw_restart);
-    let game = zipzi_rust::RigClip::from_bytes(&clip.to_bytes().unwrap()).unwrap();
+    let package = model.bake(&Default::default()).unwrap();
+    let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let h = loaded.motion(&id).unwrap();
+    let game = loaded.plan(h).unwrap();
     let period = f64::from(game.playback_period());
     assert!(game.looping() && period > 1.);
-    let mut actor = game.player();
+    let mut actor = loaded.instance();
+    actor.select(h).unwrap();
+    for tick in [62, 124, 186] {
+        assert_eq!(
+            actor
+                .sample_playback(tick as f64 / 60.)
+                .unwrap()
+                .draws()
+                .len(),
+            0
+        );
+        assert_eq!(
+            actor
+                .sample_playback((tick + 1) as f64 / 60.)
+                .unwrap()
+                .draws()
+                .len(),
+            1
+        );
+    }
     for cycle in [0., 1., 15.] {
         let start = cycle * period;
         assert!(actor
@@ -151,10 +181,20 @@ fn live_output_and_recycling_match_reference() {
         .skeletal_motion_by_name("shift")
         .unwrap()
         .id;
-    assert_eq!(
-        model.compile_rig(id).err().unwrap().code,
-        "UNSUPPORTED_RIG_CLIP"
-    );
+    let package = model.bake(&Default::default()).unwrap();
+    let compiled = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let mut player = compiled.instance();
+    player
+        .select(compiled.motion_by_name("shift").unwrap())
+        .unwrap();
+    let mut replay = player.fork().unwrap();
+    for tick in 0..=60 {
+        let t = tick as f64 / 60.;
+        player.advance_to(t).unwrap();
+        replay.seek(t).unwrap();
+        assert_eq!(player.worlds(), replay.worlds());
+        player.advance_to(t + 0.001).unwrap();
+    }
     let mut reference = MotionPreview::new(model.document());
     let mut live = model.player();
     reference.schedule_motion(id, 0.).unwrap();
@@ -178,8 +218,14 @@ fn raw_samples_match_full_playback_across_boundaries() {
     let sequence = Model::import_spine(&fixture().join("dating/sequence.json")).unwrap();
     for (model, name) in [(reach(), "reach"), (sequence, "seq")] {
         let motion = model.document().skeletal_motion_by_name(name).unwrap();
-        let clip = model.compile_rig(&motion.id).unwrap();
-        let mut fast = clip.player();
+        let compiled = zipzi_animation::playback::model_input(model.document())
+            .unwrap()
+            .prepare()
+            .unwrap();
+        let h = compiled.motion(&motion.id).unwrap();
+        let clip = compiled.plan(h).unwrap();
+        let mut fast = compiled.instance();
+        fast.select(h).unwrap();
         let mut live = model.player();
         live.playback_mut().schedule_motion(&motion.id, 0.).unwrap();
         live.advance(0.).unwrap();
@@ -206,8 +252,8 @@ fn raw_samples_match_full_playback_across_boundaries() {
 fn state_can_cross_threads() {
     fn shared<T: Send + Sync>() {}
     shared::<Model>();
-    shared::<zipzi_rust::RigClip>();
-    shared::<zipzi_rust::RigPlayer>();
+    shared::<zipzi_rust::CompiledModel>();
+    shared::<zipzi_rust::Instance>();
 }
 
 #[test]
@@ -253,9 +299,13 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
         let m = Model::import_spine(&path).unwrap();
         let d = m.document();
         let rig = d.prepared_rig().unwrap().unwrap();
-        let clip = m.compile_rig(&d.motion_order()[0]).unwrap();
-        let clip = zipzi_rust::RigClip::from_bytes(&clip.to_bytes().unwrap()).unwrap();
-        let mut player = clip.player();
+        let compiled = GameModel::from_bytes(&m.bake(&Default::default()).unwrap().bytes)
+            .unwrap()
+            .model;
+        let mut player = compiled.instance();
+        player
+            .select(compiled.motion_by_name("move").unwrap())
+            .unwrap();
         let mut locals = rig.bone_tree().setup().to_vec();
         for t in [0.25, 0.75, 0., 0.5, 1.] {
             locals[1].y = t * 10.;
@@ -273,32 +323,897 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
 
 #[test]
 fn binary_clip_outlives_the_project_and_preserves_events_and_draws() {
-    use zipzi_rust::RigClip;
     let (bytes, expected) = {
         let model = reach();
         let motion = model.document().skeletal_motion_by_name("reach").unwrap();
-        let clip = model.compile_rig(&motion.id).unwrap();
-        let mut player = clip.player();
+        let compiled = model.compile(&Default::default()).unwrap();
+        let mut player = compiled.instance();
+        player
+            .select(compiled.motion_by_name(&motion.name).unwrap())
+            .unwrap();
         let mut expected = Vec::new();
         for frame in 0..=60 {
             let pose = player.sample(frame as f32 / 60.).unwrap();
             expected.push((pose.positions().to_vec(), player.worlds().to_vec()));
         }
-        (clip.to_bytes().unwrap(), expected)
+        (model.bake(&Default::default()).unwrap().bytes, expected)
     };
-    let clip = RigClip::from_bytes(&bytes).unwrap();
-    assert_eq!(clip.to_bytes().unwrap(), bytes);
+    let compiled = GameModel::from_bytes(&bytes).unwrap().model;
+    let h = compiled.motion_by_name("reach").unwrap();
+    let clip = compiled.plan(h).unwrap();
     assert_eq!(clip.events_between(None, 0.5)[0].value, "tap");
     assert!(clip.events_between(Some(0.5), 1.).is_empty());
-    let mut actor = clip.player();
+    let mut actor = compiled.instance();
+    actor.select(h).unwrap();
     for (frame, (positions, bones)) in expected.iter().enumerate().rev() {
         let sampled = actor.sample(frame as f32 / 60.).unwrap();
         assert_eq!(sampled.positions(), positions);
         for draw in sampled.draws() {
-            assert!(draw.texture < clip.texture_ids().len());
-            assert!(draw.mesh < clip.mesh_ids().len());
+            assert!(draw.texture < compiled.texture_ids().len());
+            assert!(draw.mesh < compiled.mesh_ids().len());
             assert_eq!(draw.uvs.len(), draw.positions.len());
         }
         assert_eq!(actor.worlds(), bones);
     }
+}
+
+fn playback_fixture(name: &str) -> Model {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join(format!("{name}.json"));
+    fs::copy(
+        fixture().join("../playback").join(format!("{name}.json")),
+        &path,
+    )
+    .unwrap();
+    fs::copy(
+        fixture().join("dating/dating.atlas"),
+        path.with_extension("atlas"),
+    )
+    .unwrap();
+    fs::copy(
+        fixture().join("dating/tile.png"),
+        tmp.path().join("tile.png"),
+    )
+    .unwrap();
+    Model::import_spine(&path).unwrap()
+}
+
+#[test]
+fn model_roundtrip_swaps_weighted_motion_and_retains_independent_instances() {
+    let model = playback_fixture("weighted");
+    let package = model.bake(&Default::default()).unwrap();
+    let other = playback_fixture("weighted")
+        .bake(&Default::default())
+        .unwrap();
+    assert_eq!(package.bytes, other.bytes);
+    assert_eq!(package.payloads, other.payloads);
+    assert_eq!(package.payloads.len(), 1);
+    let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let compiled = model.compile(&Default::default()).unwrap();
+    let mut a = compiled.instance();
+    let mut b = loaded.instance();
+    let mut preview = zipzi_animation::MotionEditingPreview::new(model.document());
+    for name in ["idle", "motion", "idle"] {
+        let id = &model.document().skeletal_motion_by_name(name).unwrap().id;
+        let handle = compiled.motion_by_name(name).unwrap();
+        let foreign = loaded.motion(compiled.plan(handle).unwrap().id()).unwrap();
+        a.select(handle).unwrap();
+        b.select(foreign).unwrap();
+        assert!(b.select(handle).is_err());
+        for i in (0..=60).chain((0..60).rev()) {
+            let t = i as f32 / 60.;
+            let frame = a.sample(t).unwrap();
+            let replay = b.sample(t).unwrap();
+            preview.sample(Some(id), t).unwrap();
+            let expected = preview.evaluate_drawables().unwrap();
+            assert_eq!(frame.positions(), replay.positions());
+            assert_eq!(frame.positions(), expected.drawables[0].positions);
+            assert_eq!(a.worlds(), b.worlds());
+        }
+    }
+    assert!(b.restore(&a.snapshot()).is_err());
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("package");
+    package.publish(&dir).unwrap();
+    assert!(package.publish(&dir).is_err());
+    let (_, images) = GameModel::load(&dir).unwrap();
+    fs::write(dir.join("0.png"), b"corrupt").unwrap();
+    assert!(GameModel::load(&dir).is_err());
+    assert_eq!(images[0].as_ref(), package.payloads[0]);
+    assert_eq!(b.sample(0.).unwrap().draws().len(), 1);
+}
+
+#[test]
+fn empty_skin_and_attachment_overrides_are_local() {
+    let source = playback_fixture("empty-skin");
+    let model = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes)
+        .unwrap()
+        .model;
+    let mut a = model.instance();
+    let mut b = model.instance();
+    assert_eq!(a.sample(0.).unwrap().draws().len(), 0);
+    let skin = model.skins().find(|(_, s)| s.name == "visible").unwrap().0;
+    a.set_skins(&[skin]).unwrap();
+    assert_eq!(a.sample(0.).unwrap().draws().len(), 1);
+    assert_eq!(b.sample(0.).unwrap().draws().len(), 0);
+    let snapshot = a.snapshot();
+    a.set_attachment(&model.slots()[0].id, None).unwrap();
+    assert_eq!(a.sample(0.).unwrap().draws().len(), 0);
+    b.restore(&snapshot).unwrap();
+    assert_eq!(b.frame().draws().len(), 1);
+    a.clear_overrides();
+    assert_eq!(a.sample(0.).unwrap().draws().len(), 1);
+    a.set_skins(&[]).unwrap();
+    assert_eq!(a.sample(0.).unwrap().draws().len(), 0);
+}
+
+#[test]
+fn loop_events_replay_without_redelivery() {
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    let m = input
+        .motions
+        .iter_mut()
+        .find(|m| m.name == "motion")
+        .unwrap();
+    m.looping = true;
+    m.fps = 30.;
+    let compiled = input.prepare().unwrap();
+    let mut player = compiled.instance();
+    player
+        .select(compiled.motion_by_name("motion").unwrap())
+        .unwrap();
+    player.advance_to(0.).unwrap();
+    assert_eq!(player.events().count(), 1);
+    player.advance_to(0.).unwrap();
+    assert_eq!(player.events().count(), 0);
+    player.advance_to(124. / 60.).unwrap();
+    assert_eq!(
+        player
+            .events()
+            .map(|(i, e)| (i, e.skeletal.as_ref().unwrap().int))
+            .collect::<Vec<_>>(),
+        [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
+    );
+    let state = player.snapshot();
+    player.advance_to(125. / 60.).unwrap();
+    assert_eq!(player.events().count(), 1);
+    player.restore(&state).unwrap();
+    assert_eq!(player.events().count(), 0);
+    let old = player.frame().positions().to_vec();
+    assert!(player.advance_to(1e8).is_err());
+    assert_eq!(player.frame().positions(), old);
+    player.advance_to(125. / 60.).unwrap();
+    assert_eq!(player.events().count(), 1);
+    player.seek(0.5).unwrap();
+    assert_eq!(player.events().count(), 0);
+}
+
+#[test]
+fn scalar_parameters_expression_release_and_nested_opacity() {
+    use zipzi_contract::{
+        document::*,
+        function::PropertyKey,
+        model::{Parameter, Part},
+    };
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    input.controls.parameters.push(Parameter {
+        id: "x".into(),
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.,
+        ..Default::default()
+    });
+    input.controls.parts = vec![
+        Part {
+            id: "outer".into(),
+            enabled: true,
+            ..Default::default()
+        },
+        Part {
+            id: "inner".into(),
+            parent_id: "outer".into(),
+            enabled: true,
+            ..Default::default()
+        },
+    ];
+    input.meshes[0].mesh.part_id = "inner".into();
+    input.controls.expressions.push(ExpressionAsset {
+        id: "smile".into(),
+        name: "smile".into(),
+        file_type: None,
+        fade_in: None,
+        fade_out: None,
+        entries: vec![ExpressionEntry {
+            id: "add".into(),
+            target: ExpressionTarget::Resolved {
+                parameter_id: "x".into(),
+            },
+            value: 0.25,
+            blend: None,
+            extensions: Default::default(),
+        }],
+        extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+    });
+    let track = |id: &str, key: PropertyKey, from: f32, to: f32| MotionTrack {
+        id: id.into(),
+        target: MotionTrackTarget::Property { key },
+        initial: MotionKey {
+            id: format!("{id}/0"),
+            time: 0.,
+            value: from,
+        },
+        segments: std::sync::Arc::new(vec![MotionSegment::new(
+            MotionKey {
+                id: format!("{id}/1"),
+                time: 1.,
+                value: to,
+            },
+            MotionCurve::Linear {},
+        )]),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    };
+    input.motions[0].scalar_tracks = vec![
+        track(
+            "x",
+            PropertyKey::Parameter {
+                parameter: "x".into(),
+            },
+            0.,
+            1.,
+        ),
+        track(
+            "outer",
+            PropertyKey::PartOpacity {
+                part: "outer".into(),
+            },
+            0.5,
+            0.5,
+        ),
+        track(
+            "inner",
+            PropertyKey::PartOpacity {
+                part: "inner".into(),
+            },
+            0.5,
+            0.5,
+        ),
+        track("opacity", PropertyKey::ModelOpacity, 0.5, 0.5),
+    ];
+    let model = input.prepare().unwrap();
+    let mut actor = model.instance();
+    let motion = model.motions().next().unwrap().0;
+    actor.select(motion).unwrap();
+    assert_eq!(
+        model
+            .motion_issues(motion)
+            .unwrap()
+            .map(|issue| (issue.code, issue.object_id))
+            .collect::<Vec<_>>(),
+        ["outer", "inner"].map(|id| (
+            zipzi_rust::AnimationIssueCode::PartOpacityWithoutPose,
+            id.to_string()
+        ))
+    );
+    actor.set_expression("smile", Some(1.)).unwrap();
+    let draw = actor.sample(0.5).unwrap().draws().next().unwrap();
+    // Without Pose the two part tracks write control channels only.
+    assert_eq!(draw.appearance.opacity, 0.5);
+    assert_eq!(actor.parameter("x"), Some(0.75));
+    actor.set_parameter("x", Some(0.9)).unwrap();
+    actor.sample(0.5).unwrap();
+    assert_eq!(actor.parameter("x"), Some(1.));
+    let fork = actor.fork().unwrap();
+    actor.set_parameter("x", None).unwrap();
+    actor.set_expression("smile", None).unwrap();
+    actor.sample(0.5).unwrap();
+    assert_eq!(actor.parameter("x"), Some(0.5));
+    assert_eq!(fork.parameter("x"), Some(1.));
+    let mut clock = model.timeline();
+    clock
+        .schedule(
+            0.,
+            zipzi_rust::Activation::immediate(model.motions().next().unwrap().0),
+        )
+        .unwrap();
+    clock.set_parameter(0.2, "x", Some(0.3)).unwrap();
+    clock.set_expression(0.2, "smile", Some(1.)).unwrap();
+    clock.set_parameter(0.4, "x", None).unwrap();
+    clock.set_expression(0.4, "smile", None).unwrap();
+    clock.advance_to(0.33).unwrap();
+    assert_eq!(clock.parameter("x"), Some(0.55));
+    let mut copy = clock.fork().unwrap();
+    clock.seek(0.5).unwrap();
+    copy.advance_to(0.5).unwrap();
+    assert_eq!(clock.parameter("x"), copy.parameter("x"));
+    assert_eq!(copy.parameter("x"), Some(29. / 60.));
+    assert!(clock.set_parameter(0.4, "x", Some(0.)).is_err());
+    clock.seek(0.3).unwrap();
+    assert_eq!(clock.parameter("x"), Some(0.55));
+}
+
+#[test]
+fn ordered_sliders_drive_the_next_solver_without_starting_another_player() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = fixture()
+        .join("../function/playback/slider-v53.zipzi")
+        .canonicalize()
+        .unwrap();
+    let source = Model::open(&path, tmp.path()).unwrap();
+    let game = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes).unwrap();
+    let lid = game
+        .model
+        .bones()
+        .iter()
+        .position(|b| b.name == "lid")
+        .unwrap();
+    let mut actor = game.model.instance();
+    actor.sample(0.).unwrap();
+    assert_eq!(actor.worlds()[lid].origin[0], 15.);
+    assert_eq!(actor.events().count(), 0);
+}
+
+#[test]
+fn zero_one_and_many_motions_share_a_single_rig_and_reject_ambiguous_names() {
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    let idle = input.motions[0].clone();
+    input.registrations.clear();
+    for count in [0, 1, 2, 100] {
+        input.motions = (0..count)
+            .map(|n| {
+                let mut m = idle.clone();
+                m.id = n.to_string();
+                m
+            })
+            .collect();
+        let model = input.clone().prepare().unwrap();
+        assert_eq!(model.motions().len(), count);
+        assert_eq!(model.motion_by_name(&idle.name).is_ok(), count == 1);
+        assert_eq!(model.instance().sample(0.).unwrap().draws().len(), 1);
+        assert_eq!(model.bones().len(), 2);
+    }
+}
+
+#[test]
+fn mixed_programs_share_controls_physics_and_geometry_with_preview() {
+    for name in ["hair", "strands", "joy"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = fixture()
+            .join(format!("../function/playback/{name}-v53.zipzi"))
+            .canonicalize()
+            .unwrap();
+        let source = Model::open(&path, tmp.path()).unwrap();
+        let doc = source.document();
+        let direct = source.compile(&Default::default()).unwrap();
+        let package = source.bake(&Default::default()).unwrap();
+        let game = GameModel::from_bytes(&package.bytes).unwrap();
+        for id in doc.motion_order() {
+            let mut preview = MotionPreview::new(doc);
+            preview.set_physics_enabled(true);
+            preview.set_motion_fades_enabled(false);
+            preview.schedule_motion(id, 0.).unwrap();
+            let mut clocks = [&direct, &game.model].map(|p| {
+                let mut c = p.timeline();
+                c.schedule(0., zipzi_rust::Activation::immediate(p.motion(id).unwrap()))
+                    .unwrap();
+                c
+            });
+            for t in [0.0, 0.101, 0.25, 0.5, 1., 1.599, 0.5] {
+                preview.seek(t as f32).unwrap();
+                let frame = preview.evaluate_drawables().unwrap();
+                for clock in &mut clocks {
+                    clock.seek(t).unwrap();
+                    for param in doc.parameter_order() {
+                        let a = clock.parameter(param).unwrap();
+                        let b = preview.snapshot().parameters[param];
+                        assert!((a - b).abs() < 0.0001, "{name} {id} {t} {param} {a} != {b}");
+                    }
+                    let mut expected = frame
+                        .drawables
+                        .iter()
+                        .filter(|d| d.enabled && d.visible && d.renderable && d.opacity > 0.)
+                        .collect::<Vec<_>>();
+                    expected.sort_by_key(|d| d.render_order);
+                    assert_eq!(clock.frame().draws().len(), expected.len());
+                    for (a, b) in clock.frame().draws().zip(expected) {
+                        assert_eq!(a.positions.len(), b.positions.len());
+                        assert!(
+                            a.positions
+                                .iter()
+                                .zip(&b.positions)
+                                .all(
+                                    |(p, q)| (p.x - q.x).abs() < 0.001 && (p.y - q.y).abs() < 0.001
+                                ),
+                            "{name} {id} {t} {}",
+                            a.mesh
+                        );
+                    }
+                    assert_eq!(clock.events().count(), 0);
+                }
+            }
+            let mut other = clocks[0].fork().unwrap();
+            let original = other.frame().retain();
+            for t in [0.551, 0.6, 0.75, 0.893, 0.997] {
+                other.advance_hidden_to(t).unwrap();
+                assert!(!other.has_current_frame());
+                assert_eq!(other.frame().positions(), original.view().positions());
+            }
+            let restored = other.fork().unwrap();
+            other.advance_to(0.997).unwrap();
+            assert!(other.has_current_frame());
+            assert_eq!(other.frame().positions(), restored.frame().positions());
+            assert_eq!(other.events().count(), 0);
+            clocks[0].advance_to(0.997).unwrap();
+            assert_eq!(other.frame().positions(), clocks[0].frame().positions());
+        }
+    }
+}
+
+#[test]
+fn edited_motion_reuses_only_compatible_blocks_and_matches_cold_prepare() {
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    let first = input.clone().prepare().unwrap();
+    let weak = first.downgrade();
+    let idle = input.motions.iter().position(|m| m.name == "idle").unwrap();
+    let changed = 1 - idle;
+    input.motions[changed].looping = !input.motions[changed].looping;
+    let edited = input
+        .clone()
+        .prepare_reusing(weak.upgrade().as_ref())
+        .unwrap();
+    let cold = input.clone().prepare().unwrap();
+    assert!(first.shares_topology(&edited));
+    assert!(first.shares_geometry(&edited));
+    assert!(first.shares_motion(&edited, &input.motions[idle].id));
+    assert!(!first.shares_motion(&edited, &input.motions[changed].id));
+    let mut a = edited.instance();
+    let mut b = cold.instance();
+    for m in &input.motions {
+        assert!(a.select(first.motion(&m.id).unwrap()).is_err());
+        a.select(edited.motion(&m.id).unwrap()).unwrap();
+        b.select(cold.motion(&m.id).unwrap()).unwrap();
+        for i in 0..=125 {
+            let t = i as f64 / 60.;
+            assert_eq!(
+                a.advance_to(t).unwrap().positions(),
+                b.advance_to(t).unwrap().positions()
+            );
+            assert_eq!(a.worlds(), b.worlds());
+        }
+    }
+    input.meshes[0].mesh.base_positions[0].x += 1.;
+    let geometry_edit = input.clone().prepare_reusing(Some(&edited)).unwrap();
+    assert!(edited.shares_topology(&geometry_edit));
+    assert!(!edited.shares_geometry(&geometry_edit));
+    let idle_id = input.motions[idle].id.clone();
+    input.rig.bones[0].length += 1.;
+    let rig_edit = input.prepare_reusing(Some(&geometry_edit)).unwrap();
+    assert!(!rig_edit.shares_topology(&geometry_edit));
+    assert!(!rig_edit.shares_motion(&geometry_edit, &idle_id));
+    drop(first);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_clip() {
+    use zipzi_core::evaluation::EvaluationModel;
+    use zipzi_core::types::{Glue, GlueVertexPair};
+    let source = playback_fixture("clipped");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    assert_eq!(input.meshes.len(), 2);
+    let first = input
+        .meshes
+        .iter()
+        .position(|g| g.mesh.base_positions[0].x < 2.)
+        .unwrap();
+    let (a, b) = (&input.meshes[first].mesh, &input.meshes[1 - first].mesh);
+    for id in source.document().part_order() {
+        input
+            .controls
+            .parts
+            .push(source.document().get_part(id).unwrap().clone());
+    }
+    input.controls.glue.push(Glue {
+        id: "seam".into(),
+        mesh_a_id: a.id.clone().into(),
+        mesh_b_id: b.id.clone().into(),
+        pairs: a
+            .vertex_ids
+            .iter()
+            .zip(&b.vertex_ids)
+            .enumerate()
+            .map(|(i, (&a, &b))| GlueVertexPair {
+                id: i.to_string(),
+                vertex_a: Some(a),
+                vertex_b: Some(b),
+                weight_a: 0.,
+                weight_b: 0.25,
+            })
+            .collect(),
+        ..Default::default()
+    });
+    let original = input.clone().prepare().unwrap();
+    input.meshes.swap(0, 1);
+    let model = input.prepare_reusing(Some(&original)).unwrap();
+    assert!(!original.shares_topology(&model));
+    let mut prior = original.instance();
+    prior
+        .select(original.motion_by_name("still").unwrap())
+        .unwrap();
+    let mut actor = model.instance();
+    actor
+        .select(model.motion_by_name("still").unwrap())
+        .unwrap();
+    let view = actor.sample(0.).unwrap();
+    let old = prior.sample(0.).unwrap();
+    assert_eq!(old.positions(), view.positions());
+    assert!(old.draws().map(|d| d.id).eq(view.draws().map(|d| d.id)));
+    let mut draws = view.draws();
+    let clipped = draws.next().unwrap();
+    assert!(!clipped.indices.is_empty());
+    assert!(clipped.positions.iter().all(|p| p.x <= 1e-6));
+    let whole = draws.next().unwrap();
+    assert_eq!(whole.positions.len(), 4);
+    assert!(whole.positions.iter().all(|p| p.x >= 2. && p.x <= 4.));
+    assert!(whole.positions.iter().any(|p| p.x == 2.));
+}
+
+#[test]
+#[cfg(feature = "sdk")]
+fn sdk_draft_reuses_the_frozen_model_without_invalidating_pending_work() {
+    let source = playback_fixture("weighted");
+    let snapshot =
+        zipzi_sdk::Snapshot::new(source.document().clone(), source.resources().clone()).unwrap();
+    let old = snapshot.compile_playback().unwrap();
+    let idle = source.document().skeletal_motion_by_name("idle").unwrap();
+    let mut changed = source
+        .document()
+        .skeletal_motion_by_name("motion")
+        .unwrap()
+        .clone();
+    let id = changed.id.clone();
+    let reader = snapshot.clone();
+    let worker = std::thread::spawn(move || reader.compile_playback().unwrap());
+    let mut session = zipzi_sdk::AuthoringSession::new(snapshot);
+    let mut draft = session.begin_draft();
+    changed.looping = !changed.looping;
+    draft
+        .batch(draft.source(), |c| c.replace_motion(changed))
+        .unwrap();
+    let candidate = draft.read_snapshot().unwrap().snapshot;
+    let plan = candidate.compile_playback().unwrap();
+    assert!(old.shares_topology(&plan));
+    assert!(old.shares_geometry(&plan));
+    assert!(old.shares_motion(&plan, &idle.id));
+    assert!(!old.shares_motion(&plan, &id));
+    assert!(plan.plan(old.motion(&id).unwrap()).is_err());
+    session.publish(draft.prepare("Loop").unwrap()).unwrap();
+    let published = session.snapshot().compile_playback().unwrap();
+    assert!(published.shares_motion(&old, &idle.id));
+    assert_eq!(
+        published
+            .plan(published.motion(&id).unwrap())
+            .unwrap()
+            .looping(),
+        plan.plan(plan.motion(&id).unwrap()).unwrap().looping()
+    );
+    session.undo(session.version()).unwrap();
+    assert!(session
+        .snapshot()
+        .compile_playback()
+        .unwrap()
+        .plan(old.motion(&id).unwrap())
+        .is_ok());
+    assert!(worker
+        .join()
+        .unwrap()
+        .plan(old.motion(&id).unwrap())
+        .is_ok());
+    assert!(candidate
+        .resources()
+        .shares_image_table(session.snapshot().resources()));
+}
+
+#[test]
+fn local_editor_sampling_skips_parameter_physics_and_replays_backward() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = fixture()
+        .join("../function/playback/hair-v53.zipzi")
+        .canonicalize()
+        .unwrap();
+    let model = Model::open(&path, workspace.path()).unwrap();
+    let doc = model.document();
+    let id = &doc.motion_order()[0];
+    let compiled = model.compile(&Default::default()).unwrap();
+    let mut actor = compiled.instance();
+    actor.select(compiled.motion(id).unwrap()).unwrap();
+    let mut editor = zipzi_animation::MotionEditingPreview::new(doc);
+    for tick in [0, 7, 30, 60, 7, 0] {
+        let t = tick as f32 / 60.;
+        editor.sample(Some(id), t).unwrap();
+        let frame = editor.evaluate_drawables().unwrap();
+        let actual = actor.sample_editing(t).unwrap();
+        for draw in actual.draws() {
+            let expected = &frame.drawables[draw.mesh];
+            assert_eq!(draw.positions.len(), expected.positions.len());
+            assert!(draw
+                .positions
+                .iter()
+                .zip(&expected.positions)
+                .all(|(a, b)| (a.x - b.x).abs() < 0.001 && (a.y - b.y).abs() < 0.001));
+        }
+    }
+}
+
+#[test]
+fn spine_namespace_mapping_is_explicit_and_rejects_collisions() {
+    let source = playback_fixture("weighted");
+    let mut options = zipzi_rust::BuildOptions {
+        namespace: Some("cast".into()),
+        ..Default::default()
+    };
+    options.mapping.insert("motion/idle".into(), "rest".into());
+    let first = source.compile(&options).unwrap();
+    assert_eq!(
+        first.motion("cast/rest").unwrap(),
+        first.motion_by_name("idle").unwrap()
+    );
+    options
+        .mapping
+        .insert("motion/motion".into(), "rest".into());
+    assert_eq!(
+        source.compile(&options).err().unwrap().code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+}
+
+#[cfg(feature = "sdk")]
+#[path = "../../zipzi-sdk/examples/function_roundtrip/look.rs"]
+mod look;
+#[cfg(feature = "sdk")]
+#[allow(dead_code)]
+#[path = "../../zipzi-sdk/examples/function_roundtrip/smile.rs"]
+mod smile;
+
+#[test]
+#[cfg(feature = "sdk")]
+fn ordered_solver_and_linked_expressions_survive_independent_package_loading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = fixture()
+        .join("../function/playback/joy-v53.zipzi")
+        .canonicalize()
+        .unwrap();
+    let io = ProjectIo::new(tmp.path(), ResourceStore::default());
+    let (mut session, _) = zipzi_sdk::AuthoringSession::open(&io, &path, || true).unwrap();
+    for edit in [smile::create, smile::happy, look::create] {
+        let mut draft = session.begin_draft();
+        draft.batch(draft.source(), edit).unwrap();
+        session.publish(draft.prepare("Function").unwrap()).unwrap();
+    }
+    let snapshot = session.snapshot();
+    let doc = snapshot.document();
+    let parameter = |id: &str| doc.parameter_by_runtime_id(id).unwrap().id.as_str();
+    let eye = parameter("EyeOpen");
+    let smile = parameter("Smile");
+    let src = Model::from_snapshot(snapshot);
+    let package = src.bake(&Default::default()).unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap();
+    let mut live = snapshot.compile_playback().unwrap().timeline();
+    let mut loaded = game.model.timeline();
+    let mut reference = MotionPreview::new(doc);
+    reference.set_base_parameter(eye, 1.).unwrap();
+    reference.set_base_parameter(smile, 0.8).unwrap();
+    reference
+        .schedule_expression(&smile::happy_id(10), 0.)
+        .unwrap();
+    for player in [&mut live, &mut loaded] {
+        player.set_parameter(0., eye, Some(1.)).unwrap();
+        player.set_parameter(0., smile, Some(0.8)).unwrap();
+        player
+            .set_expression(0., &smile::happy_id(10), Some(1.))
+            .unwrap();
+    }
+    for tick in (0..=60).chain([17, 0]) {
+        let time = tick as f64 / 60.;
+        let expected = reference.seek(time as f32).unwrap();
+        let a = live.advance_to(time).unwrap();
+        let b = loaded.advance_to(time).unwrap();
+        assert_eq!(a.positions(), b.positions());
+        for id in [eye, smile::CHEEK] {
+            assert_eq!(live.parameter(id), loaded.parameter(id));
+            assert!(
+                (loaded.parameter(id).unwrap() - expected.parameters[id]).abs() < 1e-5,
+                "tick {tick} parameter {id}"
+            );
+        }
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        reference.evaluate_drawables_with_pose(&mut pose).unwrap();
+        assert_eq!(loaded.worlds(), pose.worlds);
+    }
+}
+
+#[test]
+fn virtual_motion_target_preserves_typed_issue_across_package_and_snapshot() {
+    use zipzi_contract::document::{MotionKey, MotionTrack, MotionTrackTarget};
+    let source = reach();
+    let mut clip = source
+        .document()
+        .skeletal_motion_by_name("reach")
+        .unwrap()
+        .clone();
+    let id = clip.id.clone();
+    clip.tracks = vec![MotionTrack {
+        id: "00000000-0000-4000-8000-000000000d04".into(),
+        target: MotionTrackTarget::Unresolved {
+            category: "Parameter".into(),
+            runtime_id: "VirtualCheek".into(),
+        },
+        initial: MotionKey {
+            id: "00000000-0000-4000-8000-000000000d05".into(),
+            time: 0.,
+            value: 0.4,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    }]
+    .into();
+    let mut builder = source.document().builder();
+    builder.replace_motion(clip).unwrap();
+    let doc = builder.freeze().unwrap().state;
+    let model = Model::new(doc, source.resources().clone());
+    let mut preview = MotionPreview::new(model.document());
+    preview.schedule_motion(&id, 0.).unwrap();
+    let expected = &preview.advance(0.25).unwrap().diagnostics;
+    assert_eq!(expected.len(), 1);
+    assert_eq!(expected[0].reference, "VirtualCheek");
+    let direct = model.compile(&Default::default()).unwrap();
+    let game = GameModel::from_bytes(&model.bake(&Default::default()).unwrap().bytes).unwrap();
+    for compiled in [&direct, &game.model] {
+        let h = compiled.motion(&id).unwrap();
+        assert_eq!(
+            compiled.motion_issues(h).unwrap().collect::<Vec<_>>(),
+            *expected
+        );
+        let mut actor = compiled.instance();
+        actor.select(h).unwrap();
+        assert!(actor.sample(0.25).unwrap().draws().len() > 0);
+        assert!(actor.parameter("VirtualCheek").is_none());
+    }
+    assert!(game
+        .model
+        .motion_issues(direct.motion(&id).unwrap())
+        .is_err());
+}
+
+#[test]
+fn hot_reload_keeps_old_packets_and_rejects_over_budget_texture_bindings() {
+    use std::sync::Arc;
+    use zipzi_rust::TextureLimits;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let path = dir.join("weighted.json");
+    let mut input: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture().join("../playback/weighted.json")).unwrap())
+            .unwrap();
+    fs::write(
+        path.with_extension("atlas"),
+        "tile.png\nsize: 8,8\ntile\nbounds: 0,0,8,8\n",
+    )
+    .unwrap();
+    let load = |generation: usize, input: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(input).unwrap()).unwrap();
+        fs::copy(
+            fixture().join(format!(
+                "../gpu/gpu-package/textures/{}.png",
+                generation % 2
+            )),
+            dir.join("tile.png"),
+        )
+        .unwrap();
+        let source = Model::import_spine(&path).unwrap();
+        let output = dir.join(generation.to_string());
+        source
+            .bake(&Default::default())
+            .unwrap()
+            .publish(&output)
+            .unwrap();
+        GameModel::load(&output).unwrap()
+    };
+    let (first, images) = load(0, &input);
+    let old = first.model.downgrade();
+    let pixels = Arc::downgrade(&images[0]);
+    let motion = first.model.motion_by_name("motion").unwrap();
+    let mut actor = first.model.instance();
+    actor.select(motion).unwrap();
+    let packet = actor.sample(0.5).unwrap().retain();
+    let (second, updated) = load(1, &input);
+    assert_eq!(first.textures()[0].id, second.textures()[0].id);
+    assert_ne!(first.textures()[0].sha256, second.textures()[0].sha256);
+    assert_ne!(images[0], updated[0]);
+    assert!(second.model.plan(motion).is_err());
+    let exact = TextureLimits {
+        max_dimension: 8,
+        max_rgba_bytes: 256,
+        max_encoded_bytes: updated[0].len() as u64,
+    };
+    GameModel::load_with_limits(&dir.join("1"), exact).unwrap();
+    for limit in [
+        TextureLimits {
+            max_dimension: 7,
+            ..exact
+        },
+        TextureLimits {
+            max_rgba_bytes: 255,
+            ..exact
+        },
+        TextureLimits {
+            max_encoded_bytes: exact.max_encoded_bytes - 1,
+            ..exact
+        },
+    ] {
+        let err = GameModel::load_with_limits(&dir.join("1"), limit)
+            .err()
+            .unwrap();
+        assert_eq!(err.code, "RESOURCE_LIMIT");
+        assert_eq!(actor.frame().positions(), packet.view().positions());
+    }
+    input["animations"]
+        .as_object_mut()
+        .unwrap()
+        .remove("motion");
+    let (third, _) = load(2, &input);
+    assert!(third.model.motion_by_name("motion").is_err());
+    assert!(third.model.motion_by_name("idle").is_ok());
+    assert_eq!(
+        actor.sample(0.5).unwrap().positions(),
+        packet.view().positions()
+    );
+    drop((first, actor));
+    assert!(old.upgrade().is_some());
+    assert_eq!(packet.view().draws().next().unwrap().texture, 0);
+    assert!(pixels.upgrade().is_some());
+    drop((packet, images));
+    assert!(old.upgrade().is_none());
+    assert!(pixels.upgrade().is_none());
+}
+
+#[test]
+fn bake_reports_unused_assets_and_rejects_unresolved_mesh_images() {
+    use zipzi_core::state::{AssetContent, AssetRecord};
+    let source = playback_fixture("weighted");
+    let doc = source.document();
+    let mut builder = doc.builder();
+    let id = "00000000-0000-4000-8000-000000001234";
+    builder
+        .create_asset(AssetRecord {
+            id: id.into(),
+            name: "Empty".into(),
+            content: AssetContent::Empty,
+        })
+        .unwrap();
+    let native = Model::new(builder.freeze().unwrap().state, source.resources().clone());
+    let package = native.bake(&Default::default()).unwrap();
+    assert_eq!(package.report.unused_assets, [id]);
+    assert_eq!(package.report.motions, 2);
+    assert_eq!(package.report.meshes, 1);
+    assert_eq!(package.source_textures, doc.asset_order());
+    let mut builder = doc.builder();
+    let mut used = doc.asset(&doc.asset_order()[0]).unwrap().clone();
+    used.content = AssetContent::Unresolved {
+        source: "missing.png".into(),
+    };
+    builder.replace_asset(used).unwrap();
+    let broken = Model::new(builder.freeze().unwrap().state, source.resources().clone());
+    let error = broken.bake(&Default::default()).err().unwrap();
+    assert!(error.message.contains(&doc.asset_order()[0]));
+    assert!(error.message.contains(&doc.mesh_order()[0]));
 }

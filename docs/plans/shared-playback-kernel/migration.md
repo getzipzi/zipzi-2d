@@ -21,7 +21,7 @@
 
 1. 按[共享架构](architecture.md)确定 `ModelInput`、分块准备、`CompiledModel`、`MotionPlan`、`Instance` 与 `Workspace`。先用零动作、单动作和两动作样例贯通快照输入到 Eval 的路径。把现有结构的职责和删除点落实到对应模块。
 2. 确定[四类身份](model-package.md#身份和可重复构建)。从相同 Spine 源独立导入两次，先验证稳定运行时 ID 及逻辑表一致。补冲突、换目录、重命名映射和跨代句柄测试。确定[借用帧接口](rendering.md#先确定帧接口)，接通两个适配器和最小消费者。
-3. 从 [replay.rs](../../../crates/zipzi-animation/src/replay.rs)、[motion_runtime.rs](../../../crates/zipzi-animation/src/motion_runtime.rs) 与 [范围事件](../../../crates/zipzi-animation/src/range_events.rs) 提取无文档依赖的时间换算和事件区间规则。播放返回本轮起点、圈数、局部时间、采样时间和跨越区间。保留局部采样、按原始时长循环、含末帧停留的正式播放和编辑器半开区间各自的明确语义。
+3. 从 [replay.rs](../../../crates/zipzi-animation/src/replay.rs)、[motion_runtime.rs](../../../crates/zipzi-animation/src/motion_runtime.rs) 与 [范围事件](../../../crates/zipzi-eval/src/range_events.rs) 提取无文档依赖的时间换算和事件区间规则。播放返回本轮起点、圈数、局部时间、采样时间和跨越区间。保留局部采样、按原始时长循环、含末帧停留的正式播放和编辑器半开区间各自的明确语义。
 4. 用 `reach` 的 1 秒、30 fps 循环动作复现 `tick as f64 / 60.0` 在 62、124、186 tick 提前显示附件的问题。正式播放在整周期端点仍取上一轮尾帧，下一 tick 才进入新一轮。精确落在网格上的时刻按整数步计算，保留相邻浮点和非网格输入。覆盖 0 时刻、同刻多事件、跨多圈、暂停重读、跳转、非循环结尾和非法时间。原始事件查询与预览派发过滤分别测试。
 5. 合并 [Core 标量曲线](../../../crates/zipzi-core/src/curve.rs) 与 Rust 曲线的区间选择、阶梯保持、反向时间控制点和首键前语义。保留普通 Motion 曲线与骨骼标量曲线的插值差异。将绑定目标转成索引，实时时钟和原始采样都写入相同的通道缓冲。用写入标记区分未写入、显式归零和写回默认值。
 6. 按[四种时间操作](playback.md#四种时间操作)固定各自的更新、取消、重试和副作用。保留 SDK 首次更新激活规则。把 0.25 秒排入、0.5 秒观察的差异作为回归用例。
@@ -32,7 +32,7 @@
 
 1. 把 `PreparedRig::solve` 和 `Rig::evaluate_into` 共用的骨架执行顺序、目标索引、约束参数输入和后代更新放进 Eval。保留有序求解、皮肤启用、旧版继承模式、路径写入后局部坐标恢复和后续读取。Core 提供尚未迁移的有状态步骤及观察信息，按原顺序执行。独立包只接受已具备执行能力的步骤。
 2. 先迁移无变形的刚性与带权重网格，沿用 [PreparedSkinning](../../../crates/zipzi-eval/src/skinning.rs) 的影响点顺序。双骨 IK 候选项改为有界栈上存储，路径控制点、弧长与姿态数组复用工作区。先验证原始求解结果，再单独测量优化。
-3. 从 [deform.rs](../../../crates/zipzi-animation/src/skeletal/deform.rs) 下移稀疏插值与累加。先覆盖 `source_deforms`，再覆盖原生 `deforms`。编译时将顶点 ID 和影响点 ID 映射到连续槽位，区分源附件与链接网格、无权重顶点与带权重绑定点。按现有空间和顺序叠加偏移后蒙皮。跟随变形的路径在对应约束读取前就绪。
+3. 从 [deform.rs](../../../crates/zipzi-eval/src/deformation.rs) 下移稀疏插值与累加。先覆盖 `source_deforms`，再覆盖原生 `deforms`。编译时将顶点 ID 和影响点 ID 映射到连续槽位，区分源附件与链接网格、无权重顶点与带权重绑定点。按现有空间和顺序叠加偏移后蒙皮。跟随变形的路径在对应约束读取前就绪。
 4. 从 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs) 与 [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs) 中提取共享拓扑、目标表和绑定，接入阶段 1 的分块准备。Core 与 Animation 直接引用 Eval 的静态块和动作计划，移除已覆盖的表构造与采样实现。无变形的网格不分配偏移表，变形停止或换附件时清理上一帧写过的区间。
 
 **退出条件**　仓库小样例和可选的 `char000202` 两条动作完成内存计划与完整求值的对照。检查首键前、两键间、精确端点、逆序抽样、同帧换附件、链接网格和路径。对同一份模型分别比较纯骨骼和变形开销。旧的无变形路径通过速度及分配检查。计数证明同一静态布局仅准备一次。预热后常规骨骼、双骨 IK 和 Path 目标为零堆分配。
@@ -48,7 +48,7 @@
 
 ## 阶段 4 切换整模文件和游戏入口
 
-1. **验证文件边界。** 给 `wire` 增加专用文件记录和双向映射，在测试中将完整输入编码再解码，复用 Eval 的准备入口。比较模型目录、资源清单和执行结果。移出 [Geometry](../../../crates/zipzi-rust/src/geometry.rs)、[Tracks](../../../crates/zipzi-rust/src/tracks.rs)、[Plan](../../../crates/zipzi-rust/src/rig.rs) 上的文件编码职责，改由准备步骤生成离散布局和执行索引。
+1. **验证文件边界。** 给 `wire` 增加专用文件记录和双向映射，在测试中将完整输入编码再解码，复用 Eval 的准备入口。比较模型目录、资源清单和执行结果。移出 [Geometry](../../../crates/zipzi-eval/src/model/output.rs)、[Tracks](../../../crates/zipzi-eval/src/model/prepare.rs)、[Plan](../../../crates/zipzi-eval/src/model/instance.rs) 上的文件编码职责，改由准备步骤生成离散布局和执行索引。
 2. 实施[整模文件边界](model-package.md)，写入稳定目录和共享资源，预检预算，验证诊断分类与整包发布。用相同源在独立进程重复构建，检查包字节、资源版本和旧绑定释放。用原始输入重新生成固定测试包。
 3. 在独立工具构建中导出，另起无默认特性的游戏进程，仅提供导出目录。逐条复查阶段 0 的原有成功动作，核对全部公开 ID、皮肤和资源，验证坏包不会影响正在播放的实例。未满足条件时保持原公开入口，先补齐缺失实现，禁止发布两种格式。
 4. **一起切换交付入口。** 同一合并单元更新 [zipzi-bake](../../../crates/zipzi-rust/src/bin/bake.rs)、游戏加载器、SDK 示例、基准程序、测试包与 README。以编译模型、加载模型、创建实例、选择动作为公开操作，删除原有单动作包读写和仅为其服务的转换。后续阶段每增加一项播放语义，同时检查输入、文件记录、校验和内存计划，补齐两条入口的测试。

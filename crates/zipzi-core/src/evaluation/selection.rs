@@ -1,45 +1,17 @@
 use crate::function::GridLayout;
+#[cfg(test)]
+use crate::{geometry::validate_positions, BlendShapeConstraint, Status, Vec2};
 use std::collections::HashMap;
 
 use crate::evaluation::EvaluationModel;
 
-use crate::geometry::validate_positions;
 use crate::keyforms::find_key_segment;
-use crate::types::{
-    Appearance, BlendShapeBinding, BlendShapeConstraint, RotationPose, Status, Vec2,
+use crate::types::BlendShapeBinding;
+
+pub(crate) use zipzi_eval::grid::{
+    blend_appearance, blend_positions, default_selection, expand_grid, inherit_appearance,
+    select_grid, Selection,
 };
-
-#[derive(Debug, Clone)]
-pub(super) struct RuntimeRotationPose {
-    pub(super) origin: Vec2,
-    pub(super) angle: f32,
-    pub(super) scale: f32,
-    pub(super) reflect_x: bool,
-    pub(super) reflect_y: bool,
-}
-impl From<RotationPose> for RuntimeRotationPose {
-    fn from(p: RotationPose) -> Self {
-        Self {
-            origin: Vec2::new(p.origin.x as f32, p.origin.y as f32),
-            angle: p.angle,
-            scale: p.scale,
-            reflect_x: p.reflect_x,
-            reflect_y: p.reflect_y,
-        }
-    }
-}
-impl Default for RuntimeRotationPose {
-    fn default() -> Self {
-        RotationPose::default().into()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Selection {
-    pub(super) indices: Vec<usize>,
-    pub(super) weights: Vec<f32>,
-    pub(super) enabled: bool,
-}
 
 /// Authored keys are strictly increasing. Exact identity takes precedence even
 /// when several keys fit inside the editor's tolerance.
@@ -125,197 +97,9 @@ pub(super) fn select_prepared_with(
     );
 }
 
-/// Expand active axes in declaration order. Both direct and prepared
-/// consumers use this order for floating-point accumulation and storage.
-fn select_grid<'a>(axes: impl Iterator<Item = (&'a [f32], f32, f32)>, out: &mut Selection) {
-    expand_grid(
-        axes.map(|(keys, value, epsilon)| {
-            let segment = find_key_segment(value, keys, epsilon, epsilon * 1.5);
-            (keys.len(), segment)
-        }),
-        out,
-    );
-}
-
-pub(super) fn expand_grid(
-    segments: impl Iterator<Item = (usize, crate::keyforms::KeySearchResult)>,
-    out: &mut Selection,
-) {
-    out.indices.clear();
-    out.weights.clear();
-    out.indices.push(0);
-    out.weights.push(1.0);
-    out.enabled = true;
-    let mut stride = 1;
-    for (length, segment) in segments {
-        out.enabled &= !segment.is_outside;
-        let count = out.indices.len();
-        for i in 0..count {
-            out.indices[i] += segment.index as usize * stride;
-            if segment.weight != 0.0 {
-                out.indices.push(out.indices[i] + stride);
-                out.weights.push(out.weights[i] * segment.weight);
-                out.weights[i] *= 1.0 - segment.weight;
-            }
-        }
-        stride *= length;
-    }
-}
-
-pub(super) fn blend_appearance<F>(s: &Selection, mut get: F) -> Appearance
-where
-    F: FnMut(usize) -> Appearance,
-{
-    let mut a = Appearance {
-        opacity: 0.0,
-        multiply: [0.0, 0.0, 0.0],
-        screen: [0.0, 0.0, 0.0],
-    };
-    for k in 0..s.indices.len() {
-        let f = get(s.indices[k]);
-        let w = s.weights[k];
-        a.opacity += f.opacity * w;
-        for c in 0..3 {
-            a.multiply[c] += f.multiply[c] * w;
-            a.screen[c] += f.screen[c] * w;
-        }
-    }
-    a
-}
-
-pub(super) fn inherit_appearance(child: &mut Appearance, parent: &Appearance) {
-    child.opacity *= parent.opacity;
-    for c in 0..3 {
-        child.multiply[c] *= parent.multiply[c];
-        child.screen[c] = child.screen[c] + parent.screen[c] - child.screen[c] * parent.screen[c];
-    }
-}
-
-pub fn evaluate_constraint(c: &BlendShapeConstraint, val: f32) -> f32 {
-    let n = c.keys.len();
-    if n == 0 {
-        return 1.0;
-    }
-    if n == 1 || val <= c.keys[0] {
-        return c.weights[0];
-    }
-    if val >= c.keys[n - 1] {
-        return c.weights[n - 1];
-    }
-    let mut idx = 0;
-    while idx + 1 < n && val >= c.keys[idx + 1] {
-        idx += 1;
-    }
-    let span = c.keys[idx + 1] - c.keys[idx];
-    if span <= 0.0 {
-        return c.weights[idx];
-    }
-    let t = (val - c.keys[idx]) / span;
-    c.weights[idx] * (1.0 - t) + c.weights[idx + 1] * t
-}
-
-fn combine_constraints(mix: crate::BlendConstraintMix, factors: impl Iterator<Item = f32>) -> f32 {
-    match mix {
-        crate::BlendConstraintMix::Minimum => factors.fold(1., f32::min),
-        crate::BlendConstraintMix::Multiply => {
-            // Keep the product in [2^-256, 2^256) with exact power-of-two
-            // shifts. A later f32 factor can compensate even after a long
-            // run of large or small factors would have overflowed f64.
-            let high = 2f64.powi(256);
-            let scale = high * high;
-            let mut shifts = 0i64;
-            let mut product = 1f64;
-            for x in factors {
-                if x == 0. {
-                    return 0.;
-                }
-                product *= f64::from(x);
-                if product >= high {
-                    product /= scale;
-                    shifts += 1;
-                } else if product < high.recip() {
-                    product *= scale;
-                    shifts -= 1;
-                }
-            }
-            // Any remaining shift puts the result above one or below the
-            // smallest representable f32. Saturate only at this point.
-            match shifts {
-                1.. => 1.,
-                0 => product.min(1.) as f32,
-                _ => 0.,
-            }
-        }
-    }
-}
-
-/// A one-dimensional BlendShape table selects at most two non-base keys.
-#[derive(Debug, Clone, Default)]
-pub(super) struct BlendSelection {
-    entries: [(usize, f32); 2],
-    len: usize,
-}
-
-impl BlendSelection {
-    pub(super) fn as_slice(&self) -> &[(usize, f32)] {
-        &self.entries[..self.len]
-    }
-
-    pub(super) fn sample(
-        &mut self,
-        input: &super::prepared::BlendSelectionInput,
-        parameters: &[super::types::EvaluatedParameter],
-    ) {
-        self.len = 0;
-        if input.keys.len() < 2 {
-            return;
-        }
-        let value = parameters[input.parameter].value;
-        let mut index = 0;
-        let mut weight = 0.0;
-        if value > input.keys[0] {
-            while index + 1 < input.keys.len() && value >= input.keys[index + 1] {
-                index += 1;
-            }
-            if index < input.keys.len() - 1 {
-                let span = input.keys[index + 1] - input.keys[index];
-                if span > 0.0 {
-                    weight = (value - input.keys[index]) / span;
-                }
-            }
-        }
-        let constraint_weight = combine_constraints(
-            input.mix,
-            input
-                .constraints
-                .iter()
-                .map(|(slot, c)| evaluate_constraint(c, parameters[*slot].value)),
-        );
-        if constraint_weight == 0.0 {
-            return;
-        }
-        let mut push = |index, weight: f32| {
-            let weight = weight * constraint_weight;
-            if weight != 0.0 {
-                self.entries[self.len] = (index, weight);
-                self.len += 1;
-            }
-        };
-        if weight != 0.0 && index == input.base_key {
-            push(index + 1, weight);
-        } else if weight == 0.0 {
-            if index != input.base_key {
-                push(index, 1.0);
-            }
-        } else {
-            push(index, 1.0 - weight);
-            if index + 1 != input.base_key {
-                push(index + 1, weight);
-            }
-        }
-    }
-}
-
+use zipzi_eval::grid::combine_constraints;
+pub use zipzi_eval::grid::evaluate_constraint;
+pub(super) use zipzi_eval::grid::BlendSelection;
 pub fn evaluate_blend_binding(
     doc: &impl EvaluationModel,
     values: &HashMap<String, f32>,
@@ -382,53 +166,6 @@ pub fn evaluate_blend_binding(
         .map(|(idx, w)| (idx, w * constraint_weight))
         .filter(|(_, w)| *w != 0.0)
         .collect()
-}
-
-pub(super) fn default_selection() -> &'static Selection {
-    static SELECTION: std::sync::OnceLock<Selection> = std::sync::OnceLock::new();
-    SELECTION.get_or_init(|| Selection {
-        indices: vec![0],
-        weights: vec![1.0],
-        enabled: true,
-    })
-}
-
-pub(super) fn blend_positions<'a, F>(
-    s: &Selection,
-    mut get: F,
-    out: &mut Vec<Vec2>,
-) -> Result<(), Status>
-where
-    F: FnMut(usize) -> &'a [Vec2],
-{
-    let size = s.indices.first().map(|&i| get(i).len()).unwrap_or(0);
-    if size > (i32::MAX as usize) / 2 {
-        return Err(Status::error("CAPACITY", "positions"));
-    }
-    out.clear();
-    out.resize(size, Vec2::default());
-    for (&index, &weight) in s.indices.iter().zip(&s.weights) {
-        let raw = get(index);
-        if raw.len() != size {
-            return Err(Status::error("INVALID_LENGTH", "keyform positions"));
-        }
-        let mut finite = true;
-        for (target, p) in out.iter_mut().zip(raw) {
-            finite &= p.x.is_finite() & p.y.is_finite();
-            if weight != 0. {
-                target.x += p.x * weight;
-                target.y += p.y * weight;
-            }
-        }
-        if !finite {
-            return Err(Status::error(
-                "NON_FINITE",
-                "Position conversion overflows float32",
-            ));
-        }
-    }
-    validate_positions(out).into_result()?;
-    Ok(())
 }
 
 #[cfg(test)]

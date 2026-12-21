@@ -1,5 +1,5 @@
 //! Editor scene adapter using the cross-platform wgpu renderer.
-use crate::scene_cache::{SceneCache, same_scene, viewport_config};
+use crate::scene_cache::{SceneCache, SceneInput, same_scene, viewport_config};
 use anyhow::{Result, anyhow, ensure};
 use std::collections::HashSet;
 use zipzi_editor_core::{SceneSnapshot, ViewState, ViewportMetrics, ViewportTransform};
@@ -102,12 +102,33 @@ impl WgpuSceneRenderer {
         config: WgpuTargetConfig,
         scene: &SceneSnapshot,
         transform: ViewportTransform,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<WgpuSubmittedFrame> {
+        self.submit_scene(config, SceneInput::Full(scene), transform, boundary)
+    }
+
+    /// The view is consumed during upload. Submitted commands own their buffers.
+    pub fn submit_playback(
+        &mut self,
+        config: WgpuTargetConfig,
+        frame: zipzi_editor_core::PlaybackFrame<'_>,
+        transform: ViewportTransform,
+    ) -> Result<WgpuSubmittedFrame> {
+        self.submit_scene(config, SceneInput::Playback(frame), transform, |_| {})
+    }
+
+    pub fn submit_scene(
+        &mut self,
+        config: WgpuTargetConfig,
+        scene: SceneInput<'_>,
+        transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<WgpuSubmittedFrame> {
+        let sources = scene.textures();
         ensure!(transform.metrics.visible(), "Hidden canvas");
         self.draws += 1;
         let keys = self.cache.prepare(
-            scene,
+            sources,
             self.context.device().limits().max_texture_dimension_2d,
             false,
             |source, prepared| {
@@ -125,8 +146,7 @@ impl WgpuSceneRenderer {
         )?;
         // Asset ids are local aliases for this scene; cache identity is immutable content.
         let mut textures = WgpuTextureCatalog::new(
-            scene
-                .textures
+            sources
                 .iter()
                 .zip(&keys)
                 .map(|(source, key)| {
@@ -142,7 +162,7 @@ impl WgpuSceneRenderer {
                 })
                 .collect(),
         );
-        for (source, key) in scene.textures.iter().zip(&keys) {
+        for (source, key) in sources.iter().zip(&keys) {
             let texture = self.cache.texture(key);
             textures.set_revision(source.asset_id.clone(), texture.revision);
             textures.set_repeat(source.asset_id.clone(), true);
@@ -152,15 +172,25 @@ impl WgpuSceneRenderer {
         self.renderer
             .resize(self.context.device(), config)
             .map_err(status)?;
-        if !self
-            .synced_scene
-            .as_ref()
-            .is_some_and(|last| same_scene(last, scene))
-        {
-            self.renderer
-                .sync_model_shared(self.context.device(), scene.render_frame()?, &textures)
-                .map_err(status)?;
-            self.synced_scene = Some(scene.clone());
+        match scene {
+            SceneInput::Playback(frame) => {
+                self.renderer
+                    .sync_playback(self.context.device(), frame.view, &textures)
+                    .map_err(status)?;
+                self.synced_scene = None;
+            }
+            SceneInput::Full(scene)
+                if !self
+                    .synced_scene
+                    .as_ref()
+                    .is_some_and(|last| same_scene(last, scene)) =>
+            {
+                self.renderer
+                    .sync_model_shared(self.context.device(), scene.render_frame()?, &textures)
+                    .map_err(status)?;
+                self.synced_scene = Some(scene.clone());
+            }
+            SceneInput::Full(_) => {}
         }
         boundary("model_synced");
         self.renderer

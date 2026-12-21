@@ -45,39 +45,44 @@ pub struct EvaluatedPath {
 }
 impl EvaluatedPath {
     pub fn new(points: &[[f64; 2]], closed: bool, speed: bool, lengths: &[f32]) -> Option<Self> {
+        let mut result = Self {
+            curves: Vec::new(),
+            ends: Vec::new(),
+            closed,
+            speed,
+        };
+        result.reset(points, closed, speed, lengths)?;
+        Some(result)
+    }
+
+    fn reset(&mut self, points: &[V], closed: bool, speed: bool, lengths: &[f32]) -> Option<()> {
+        self.closed = closed;
+        self.speed = speed;
         let count = (points.len() / 3).saturating_sub(usize::from(!closed));
         if count == 0 || points.len() % 3 != 0 || (!speed && lengths.len() < count) {
             return None;
         }
-        let curves: Vec<_> = (0..count)
-            .map(|i| {
-                Cubic(std::array::from_fn(|k| {
-                    points[(3 * i + 1 + k) % points.len()]
-                }))
-            })
-            .collect();
+        self.curves.clear();
+        self.curves.extend((0..count).map(|i| {
+            Cubic(std::array::from_fn(|k| {
+                points[(3 * i + 1 + k) % points.len()]
+            }))
+        }));
         let mut total = 0.;
-        let ends: Vec<_> = curves
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
+        self.ends.clear();
+        self.ends
+            .extend(self.curves.iter().enumerate().map(|(i, c)| {
                 total = if speed {
                     total + c.distances::<4>()[3]
                 } else {
                     f64::from(lengths[i])
                 };
                 total
-            })
-            .collect();
+            }));
         if total < 1e-9 {
             return None;
         }
-        Some(Self {
-            curves,
-            ends,
-            closed,
-            speed,
-        })
+        Some(())
     }
     pub fn curve_ends(&self) -> &[f64] {
         &self.ends
@@ -118,7 +123,14 @@ impl EvaluatedPath {
         c.at(t)
     }
 }
+#[derive(Default, Debug)]
+pub struct Workspace {
+    path: Option<EvaluatedPath>,
+    lengths: Vec<f64>,
+    poses: Vec<(V, f64)>,
+}
 pub fn apply(
+    scratch: &mut Workspace,
     s: &mut Pose<'_>,
     bones: &[usize],
     points: &[V],
@@ -139,7 +151,14 @@ pub fn apply(
     if mr == 0. && mx == 0. && my == 0. {
         return false;
     }
-    let Some(path) = EvaluatedPath::new(points, closed, speed, lengths) else {
+    if let Some(path) = &mut scratch.path {
+        if path.reset(points, closed, speed, lengths).is_none() {
+            return false;
+        }
+    } else {
+        scratch.path = EvaluatedPath::new(points, closed, speed, lengths);
+    }
+    let Some(path) = &scratch.path else {
         return false;
     };
     let total = path.length();
@@ -148,12 +167,16 @@ pub fn apply(
     let space = v.get(C::Spacing, 0.);
     let mut d = v.get(C::Position, 0.) * if percent { total } else { 1. };
     let n = bones.len() + usize::from(rotation != PathRotation::Tangent);
-    let lengths: Vec<_> = bones
-        .iter()
-        .map(|&b| f64::from(s.lengths[b]) * len(s.worlds[b].x_axis))
-        .collect();
+    let lengths = &mut scratch.lengths;
+    lengths.clear();
+    lengths.extend(
+        bones
+            .iter()
+            .map(|&b| f64::from(s.lengths[b]) * len(s.worlds[b].x_axis)),
+    );
     let sum: f64 = lengths[..n - 1].iter().sum();
-    let mut poses = Vec::with_capacity(n);
+    let poses = &mut scratch.poses;
+    poses.clear();
     poses.push(at(d));
     for (i, &b) in bones.iter().take(n - 1).enumerate() {
         let setup = f64::from(s.lengths[b]);

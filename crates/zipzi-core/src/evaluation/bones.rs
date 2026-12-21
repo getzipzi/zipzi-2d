@@ -2,7 +2,7 @@ use crate::preview::CharacterExclusions;
 use std::borrow::Cow;
 
 use crate::{
-    skeleton::{ik_bend_positive, BoneChannel, BoneLocal, BoneWorld},
+    skeleton::{ik_bend_positive, BoneLocal, BoneWorld},
     SceneSamples, Status,
 };
 
@@ -639,16 +639,4 @@ fn apply(doc: &impl EvaluationModel, id: &str, selection: &Selection, local: &mu
     );
 }
 
-pub(crate) fn blend_locals(poses: impl IntoIterator<Item = (BoneLocal, f32)>) -> BoneLocal {
-    let mut values = [0f64; BoneChannel::ALL.len()];
-    for (pose, weight) in poses {
-        for (channel, value) in BoneChannel::ALL.into_iter().zip(&mut values) {
-            *value += f64::from(channel.value(pose)) * f64::from(weight);
-        }
-    }
-    let mut local = BoneLocal::default();
-    for (channel, value) in BoneChannel::ALL.into_iter().zip(values) {
-        channel.set(&mut local, value as f32);
-    }
-    local
-}
+pub(crate) use zipzi_eval::grid::blend_locals;

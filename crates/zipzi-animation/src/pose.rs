@@ -97,96 +97,33 @@ impl PoseRuntime {
                 &disabled.reason,
             ));
         }
-        for group in &projection.groups {
-            if group.entries.is_empty() {
-                continue;
-            }
-            let mut visible = None;
-            let mut new_opacity = 1.0;
-            for (index, entry) in group.entries.iter().enumerate() {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    continue;
-                };
-                if control(document, real, virtual_controls, part_id) > 0.001 {
-                    if visible.is_some() {
-                        break;
-                    }
-                    visible = Some(index);
-                    if fade == 0.0 {
-                        new_opacity = 1.0;
-                        continue;
-                    }
-                    new_opacity = (self.opacities.get(part_id).copied().unwrap_or(1.0)
-                        + dt.max(0.0) / fade)
-                        .min(1.0);
-                }
-            }
-            let visible = visible.unwrap_or(0);
-            if group.entries.iter().all(|entry| match &entry.part {
-                PosePartRef::Resolved { part_id } => {
-                    control(document, real, virtual_controls, part_id) <= 0.001
-                }
-                PosePartRef::Unspecified | PosePartRef::Unresolved { .. } => true,
-            }) {
-                new_opacity = 1.0;
-            }
-            for (index, entry) in group.entries.iter().enumerate() {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    continue;
-                };
-                let previous = self.opacities.get(part_id).copied().unwrap_or(1.0);
-                if index == visible {
-                    self.opacities.insert(part_id.clone(), new_opacity);
-                } else {
-                    // Framework's two Phi = 0.5 branches reduce to 1 - newOpacity.
-                    let mut alpha = 1.0 - new_opacity;
-                    let back = (1.0 - alpha) * (1.0 - new_opacity);
-                    if back > 0.15 {
-                        alpha = 1.0 - 0.15 / (1.0 - new_opacity);
-                    }
-                    self.opacities.insert(part_id.clone(), previous.min(alpha));
-                }
+        zipzi_eval::parameters::pose(
+            &projection.groups,
+            &mut self.opacities,
+            fade,
+            dt,
+            |part| control(document, real, virtual_controls, part),
+            |link, group, id, before, value, after| {
                 if let Some(observer) = trace.as_deref_mut() {
+                    use zipzi_core::function::SourceKind;
                     observer.write(
-                        zipzi_core::function::SourceKind::PoseEntry,
-                        &group.id,
-                        &entry.id,
+                        if link {
+                            SourceKind::PoseLink
+                        } else {
+                            SourceKind::PoseEntry
+                        },
+                        group,
+                        id,
                         crate::Contribution {
-                            before: Some(previous),
-                            value: Some(control(document, real, virtual_controls, part_id)),
-                            after: self.opacities.get(part_id).copied(),
+                            before,
+                            value: Some(value),
+                            after: Some(after),
                             ..Default::default()
                         },
                     );
                 }
-            }
-        }
-        for group in &projection.groups {
-            for entry in &group.entries {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    continue;
-                };
-                let alpha = self.opacities.get(part_id).copied().unwrap_or(1.0);
-                for link in entry.links.iter().flatten() {
-                    if let PosePartRef::Resolved { part_id } = &link.target {
-                        let previous = self.opacities.insert(part_id.clone(), alpha);
-                        if let Some(observer) = trace.as_deref_mut() {
-                            observer.write(
-                                zipzi_core::function::SourceKind::PoseLink,
-                                &group.id,
-                                &link.id,
-                                crate::Contribution {
-                                    before: previous,
-                                    value: Some(alpha),
-                                    after: Some(alpha),
-                                    ..Default::default()
-                                },
-                            );
-                        }
-                    }
-                }
-            }
-        }
+            },
+        );
     }
 }
 

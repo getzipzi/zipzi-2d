@@ -45,3 +45,7 @@ Discrete selections retain their switching threshold.
 
 Native projects preserve Function settings. A flat motion export that would
 lose an Additive or Multiply setting returns `FUNCTION_EXPORT_UNSUPPORTED`.
+
+## Shared playback
+
+`playback::model_input` extracts logical tables from a frozen state. Both the SDK and the offline exporter use this entry point. Shared time, easing, skeletal offsets and mixing are in `zipzi-eval`. The full preview remains responsible for authoring observations.

@@ -1,5 +1,8 @@
 use std::sync::Arc;
-use zipzi_core::{DrawableFrame, Status, Vec2};
+use zipzi_contract::{
+    evaluation::DrawableFrame,
+    model::{Status, Vec2, OFFSCREEN_BUDGET_BYTES},
+};
 
 /// Clip only the snapshot sent to the renderer. Editor and SDK geometry keep their vertex IDs.
 pub fn clip_render_geometry(mut frame: Arc<DrawableFrame>) -> Result<Arc<DrawableFrame>, Status> {
@@ -8,72 +11,103 @@ pub fn clip_render_geometry(mut frame: Arc<DrawableFrame>) -> Result<Arc<Drawabl
     }
     let output = Arc::make_mut(&mut frame);
     let clips = std::mem::take(&mut output.polygon_clips);
-    let mut remaining_vertices = crate::OFFSCREEN_BUDGET_BYTES as usize / 32;
+    let mut remaining_vertices = OFFSCREEN_BUDGET_BYTES as usize / 32;
     for clip in clips {
-        let polygons = convex_pieces(clip.vertices, clip.convex || clip.inverse)?;
+        let polygon = Polygon::new(clip.vertices, clip.convex, clip.inverse)?;
         for index in clip.drawables {
             let drawable = output
                 .drawables
                 .get_mut(index)
                 .ok_or_else(|| Status::error("INVALID_CLIPPING", "Unknown clipped drawable"))?;
-            if drawable.indices.is_empty() || (clip.inverse && polygons.is_empty()) {
+            if drawable.indices.is_empty() || polygon.is_identity() {
                 continue;
             }
-            let (mut positions, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-            let mut emit = |polygon: &[Vertex]| -> Result<(), Status> {
-                if polygon.len() < 3 {
-                    return Ok(());
-                }
-                remaining_vertices = remaining_vertices
-                    .checked_sub(polygon.len())
-                    .ok_or_else(|| Status::error("CLIPPING_BUDGET_EXCEEDED", &drawable.id))?;
-                let first = positions.len() as u32;
-                positions.extend(polygon.iter().map(|p| p.position));
-                uvs.extend(polygon.iter().map(|p| p.uv));
-                for i in 1..polygon.len() as u32 - 1 {
-                    indices.extend([first, first + i, first + i + 1]);
-                }
-                Ok(())
-            };
-            let (mut inside, mut next, mut outside) = (Vec::new(), Vec::new(), Vec::new());
-            for triangle in drawable.indices.chunks_exact(3) {
-                for polygon in &polygons {
-                    inside.clear();
-                    for &index in triangle {
-                        let i = index as usize;
-                        let invalid = || Status::error("INVALID_CLIPPING", &drawable.id);
-                        inside.push(Vertex {
-                            position: *drawable.positions.get(i).ok_or_else(invalid)?,
-                            uv: *drawable.uvs.get(i).ok_or_else(invalid)?,
-                        });
-                    }
-                    for (&a, &b) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
-                        split(
-                            &inside,
-                            a,
-                            b,
-                            &mut next,
-                            clip.inverse.then_some(&mut outside),
-                        );
-                        if clip.inverse {
-                            emit(&outside)?;
-                        }
-                        std::mem::swap(&mut inside, &mut next);
-                        if inside.len() < 3 {
-                            break;
-                        }
-                    }
-                    if !clip.inverse {
-                        emit(&inside)?;
-                    }
-                }
-            }
+            let (positions, uvs, indices) = polygon.clip(
+                &drawable.positions,
+                &drawable.uvs,
+                &drawable.indices,
+                &mut remaining_vertices,
+            )?;
             drawable.positions = positions;
             drawable.uvs = uvs.into();
             drawable.indices = indices.into();
         }
     }
     Ok(frame)
+}
+
+pub struct Polygon {
+    inverse: bool,
+    polygons: Vec<Vec<Vec2>>,
+}
+impl Polygon {
+    pub fn new(vertices: Vec<Vec2>, convex: bool, inverse: bool) -> Result<Self, Status> {
+        Ok(Self {
+            inverse,
+            polygons: convex_pieces(vertices, convex || inverse)?,
+        })
+    }
+    pub fn is_identity(&self) -> bool {
+        self.inverse && self.polygons.is_empty()
+    }
+    pub fn clip(
+        &self,
+        input: &[Vec2],
+        texcoords: &[Vec2],
+        triangles: &[u32],
+        remaining_vertices: &mut usize,
+    ) -> Result<(Vec<Vec2>, Vec<Vec2>, Vec<u32>), Status> {
+        let (mut positions, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+        let mut emit = |polygon: &[Vertex]| -> Result<(), Status> {
+            if polygon.len() < 3 {
+                return Ok(());
+            }
+            *remaining_vertices = remaining_vertices
+                .checked_sub(polygon.len())
+                .ok_or_else(|| Status::error("CLIPPING_BUDGET_EXCEEDED", "polygon"))?;
+            let first = positions.len() as u32;
+            positions.extend(polygon.iter().map(|p| p.position));
+            uvs.extend(polygon.iter().map(|p| p.uv));
+            for i in 1..polygon.len() as u32 - 1 {
+                indices.extend([first, first + i, first + i + 1]);
+            }
+            Ok(())
+        };
+        let (mut inside, mut next, mut outside) = (Vec::new(), Vec::new(), Vec::new());
+        for triangle in triangles.chunks_exact(3) {
+            for polygon in &self.polygons {
+                inside.clear();
+                for &index in triangle {
+                    let i = index as usize;
+                    let invalid = || Status::error("INVALID_CLIPPING", "polygon");
+                    inside.push(Vertex {
+                        position: *input.get(i).ok_or_else(invalid)?,
+                        uv: *texcoords.get(i).ok_or_else(invalid)?,
+                    });
+                }
+                for (&a, &b) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+                    split(
+                        &inside,
+                        a,
+                        b,
+                        &mut next,
+                        self.inverse.then_some(&mut outside),
+                    );
+                    if self.inverse {
+                        emit(&outside)?;
+                    }
+                    std::mem::swap(&mut inside, &mut next);
+                    if inside.len() < 3 {
+                        break;
+                    }
+                }
+                if !self.inverse {
+                    emit(&inside)?;
+                }
+            }
+        }
+        Ok((positions, uvs, indices))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -224,7 +258,7 @@ fn convex_pieces(mut points: Vec<Vec2>, use_hull: bool) -> Result<Vec<Vec<Vec2>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zipzi_core::Drawable;
+    use zipzi_contract::evaluation::Drawable;
 
     #[test]
     fn clip_concave_and_inverse_geometry_preserves_uvs_and_authoring_vertices() {
@@ -243,7 +277,7 @@ mod tests {
             };
             frame
                 .polygon_clips
-                .push(zipzi_core::evaluation::PolygonClip {
+                .push(zipzi_contract::evaluation::PolygonClip {
                     vertices: points
                         .into_iter()
                         .rev()

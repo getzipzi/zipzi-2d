@@ -1,5 +1,6 @@
 //! Project import and full live preview for tools, excluded from game builds.
-use crate::{RigClip, Status};
+use crate::{CompiledModel, GameModel, Status, Texture};
+use std::collections::BTreeMap;
 pub use zipzi_animation::{AnimationError, MotionPreview, MotionSnapshot};
 pub use zipzi_core::{state::DocumentState, DrawableFrame};
 pub use zipzi_project::ResourceView;
@@ -14,14 +15,22 @@ use zipzi_project::{
 pub struct Model(Arc<Source>);
 
 struct Source {
+    spine: Option<String>,
     document: DocumentState,
     resources: ResourceView,
     diagnostics: Vec<ResourceDiagnostic>,
 }
 
 impl Model {
+    /// Retain the exact resource view paired with a frozen SDK document for export.
+    #[cfg(feature = "sdk")]
+    pub fn from_snapshot(snapshot: &zipzi_sdk::Snapshot) -> Self {
+        Self::new(snapshot.document().clone(), snapshot.resources().clone())
+    }
+
     pub fn new(document: DocumentState, resources: ResourceView) -> Self {
         Self(Arc::new(Source {
+            spine: None,
             document,
             resources,
             diagnostics: Vec::new(),
@@ -32,6 +41,7 @@ impl Model {
     pub fn open(path: &Path, workspace: &Path) -> Result<Self, ArchiveError> {
         let loaded = ProjectIo::new(workspace, ResourceStore::default()).load(path, || true)?;
         Ok(Self(Arc::new(Source {
+            spine: None,
             document: loaded.document,
             resources: loaded.resources,
             diagnostics: loaded.diagnostics,
@@ -44,7 +54,17 @@ impl Model {
             resources: ResourceStore::default(),
         }
         .import_spine(path)?;
-        Ok(Self::new(imported.document, imported.resources))
+        Ok(Self(Arc::new(Source {
+            spine: Some(
+                path.file_stem()
+                    .and_then(|p| p.to_str())
+                    .ok_or_else(|| Status::error("INVALID_NAME", "Expected UTF-8 model name"))?
+                    .to_owned(),
+            ),
+            document: imported.document,
+            resources: imported.resources,
+            diagnostics: vec![],
+        })))
     }
 
     pub fn document(&self) -> &DocumentState {
@@ -66,10 +86,151 @@ impl Model {
         }
     }
 
-    /// Compile a raw, single skeletal motion by document ID. Unsupported features
-    /// return an explicit error. Use Player for mixed models and stateful effects.
-    pub fn compile_rig(&self, motion_id: &str) -> Result<RigClip, Status> {
-        RigClip::compile(self, motion_id)
+    fn input(
+        &self,
+        options: &BuildOptions,
+    ) -> Result<(zipzi_animation::playback::ModelInput, Vec<String>), Status> {
+        let doc = self.document();
+        let mut input = zipzi_animation::playback::model_input(doc)?;
+        // Consider all slots and sequence frames, including inactive skins
+        // and masks. An unrelated asset may still be an empty editor slot.
+        let mut referenced = std::collections::HashSet::new();
+        for entry in &input.meshes {
+            referenced.insert(entry.mesh.texture_asset_id.as_str());
+            if let Some(sequence) = &entry.mesh.sequence {
+                referenced.extend(sequence.frames.iter().map(|f| f.asset.as_str()));
+            }
+        }
+        input.textures.retain(|id| referenced.contains(id.as_str()));
+        let textures = if let Some(name) = &self.0.spine {
+            zipzi_animation::playback::identify_spine(
+                &mut input,
+                doc,
+                options.namespace.as_deref().unwrap_or(name),
+                &options.mapping,
+            )?
+        } else {
+            if let Some(name) = &options.namespace {
+                input.namespace = name.clone();
+            }
+            input.textures.clone()
+        };
+        Ok((input, textures))
+    }
+
+    pub fn compile(&self, options: &BuildOptions) -> Result<CompiledModel, Status> {
+        self.input(options)?.0.prepare()
+    }
+
+    pub fn bake(&self, options: &BuildOptions) -> Result<Package, Status> {
+        let (input, sources) = self.input(options)?;
+        input.clone().prepare()?;
+        let mut payloads = vec![];
+        let mut resources = vec![];
+        let mut by_hash = BTreeMap::new();
+        for (id, source) in input.textures.iter().zip(&sources) {
+            let asset = self
+                .document()
+                .asset(source)
+                .ok_or_else(|| Status::error("MISSING_TEXTURE", source))?;
+            let image = self.resources().read_asset(asset).map_err(|mut error| {
+                let owners = input
+                    .meshes
+                    .iter()
+                    .filter_map(|entry| {
+                        let mesh = &entry.mesh;
+                        (mesh.texture_asset_id.as_str() == id
+                            || mesh.sequence.as_ref().is_some_and(|seq| {
+                                seq.frames.iter().any(|frame| frame.asset == *id)
+                            }))
+                        .then_some(mesh.id.as_str())
+                    })
+                    .collect::<Vec<_>>();
+                error.message = format!(
+                    "mesh [{}] -> texture {id} -> source {source}: {}",
+                    owners.join(", "),
+                    error.message
+                );
+                error
+            })?;
+            let payload = *by_hash.entry(image.sha256.clone()).or_insert_with(|| {
+                payloads.push(image.bytes);
+                (payloads.len() - 1) as u32
+            });
+            resources.push(Texture {
+                id: id.clone(),
+                width: image.width,
+                height: image.height,
+                payload,
+                sha256: image.sha256,
+            });
+        }
+        let bytes = crate::wire::encode(input, resources)?;
+        let decoded = GameModel::from_bytes(&bytes)?;
+        let included: std::collections::HashSet<_> = sources.iter().collect();
+        let report = ExportReport {
+            motions: decoded.model.motions().len(),
+            skins: decoded.model.skins().len(),
+            meshes: decoded.model.mesh_ids().len(),
+            registrations: decoded.model.registrations().len(),
+            unused_assets: self
+                .document()
+                .asset_order()
+                .iter()
+                .filter(|id| !included.contains(id))
+                .cloned()
+                .collect(),
+        };
+        Ok(Package {
+            report,
+            bytes,
+            payloads,
+            source_textures: sources,
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct BuildOptions {
+    pub namespace: Option<String>,
+    pub mapping: BTreeMap<String, String>,
+}
+/// Counts verified on readback. Source-only metadata is never shipped.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ExportReport {
+    pub motions: usize,
+    pub skins: usize,
+    pub meshes: usize,
+    pub registrations: usize,
+    /// Source IDs with no texture reference in any mesh or sequence.
+    pub unused_assets: Vec<String>,
+}
+pub struct Package {
+    pub report: ExportReport,
+    /// Mapping back to this import, never written to the package.
+    pub source_textures: Vec<String>,
+    pub bytes: Vec<u8>,
+    pub payloads: Vec<Vec<u8>>,
+}
+impl Package {
+    pub fn publish(&self, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
+        if output.try_exists()? {
+            return Err("Output already exists".into());
+        }
+        let parent = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let temp = tempfile::tempdir_in(parent)?;
+        let dir = temp.path().join("model");
+        std::fs::create_dir(&dir)?;
+        for (i, png) in self.payloads.iter().enumerate() {
+            std::fs::write(dir.join(format!("{i}.png")), png)?;
+        }
+        std::fs::write(dir.join("model.zzr"), &self.bytes)?;
+        GameModel::load(&dir)?;
+        std::fs::rename(dir, output)?;
+        Ok(())
     }
 }
 

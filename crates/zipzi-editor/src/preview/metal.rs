@@ -50,14 +50,14 @@ impl PreviewBackend for MetalPreview {
         let cpu_start = crate::worker::cpu_time(trace_id);
         // NSApplication's autorelease pool does not cover this thread.
         let submitted = objc2::rc::autoreleasepool(|_| {
-            self.renderer.submit_transformed_traced(
+            self.renderer.submit_scene(
                 &self.queue,
                 MetalTargetConfig {
                     width: request.target.width,
                     height: request.target.height,
                     format: MTLPixelFormat::RGBA8Unorm,
                 },
-                &request.scene,
+                request.input(),
                 request.transform,
                 |stage| frame_trace::emit(trace_id, stage, &[]),
             )

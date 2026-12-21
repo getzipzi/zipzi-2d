@@ -14,6 +14,7 @@ sdk = ["authoring", "dep:zipzi-sdk"]
 
 [dependencies]
 zipzi-eval.workspace = true
+sha2.workspace = true
 zipzi-contract.workspace = true
 zipzi-api-derive = { version = "=0.9.0-alpha.1", path = "../zipzi-api-derive" }
 zipzi-core = { workspace = true, optional = true }
@@ -25,6 +26,10 @@ tempfile = { workspace = true, optional = true }
 [[test]]
 name = "playback"
 required-features = ["authoring"]
+
+[[test]]
+name = "shared_kernel"
+required-features = ["sdk"]
 
 [[example]]
 name = "play"
@@ -42,3 +47,26 @@ required-features = ["sdk"]
 name = "zipzi-bake"
 path = "src/bin/bake.rs"
 required-features = ["authoring"]
+
+[[example]]
+name = "paths"
+required-features = ["authoring"]
+
+[[example]]
+name = "inventory"
+required-features = ["authoring"]
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[example]]
+name = "host"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "model_cost"
+required-features = ["authoring"]
+
+[[example]]
+name = "sdk_cost"
+required-features = ["sdk"]

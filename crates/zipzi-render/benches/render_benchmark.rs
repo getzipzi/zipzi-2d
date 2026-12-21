@@ -123,10 +123,9 @@ fn measure(workload: &Workload) -> (f64, f64, f64, f64) {
         let frame = black_box(&workload.frame);
         let mut scene = ScenePlan::default();
         scene.update(frame, black_box(&workload.textures)).unwrap();
-        let color = ColorPlan::new(&scene, frame, viewport, (1920, 1080), false, false).unwrap();
+        let color = ColorPlan::new(&scene, viewport, (1920, 1080), false, false).unwrap();
         let masks = MaskJobs::fit(
             &scene,
-            frame,
             viewport,
             8192,
             color.layout.bytes_with_output(),

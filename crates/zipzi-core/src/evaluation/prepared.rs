@@ -4,17 +4,9 @@ use std::sync::Arc;
 use super::drawing::DrawGroup;
 use crate::evaluation::{EvaluationModel, GridAxes};
 
-use crate::types::{BlendShapeConstraint, Status, Vec2};
+use crate::types::{Status, Vec2};
 
-#[derive(Debug, Clone)]
-pub(super) struct BlendSelectionInput {
-    pub mix: crate::BlendConstraintMix,
-    pub parameter: usize,
-    pub keys: Vec<f32>,
-    pub base_key: usize,
-    pub constraints: Vec<(usize, BlendShapeConstraint)>,
-}
-
+pub(super) use zipzi_eval::grid::BlendSelectionInput;
 #[derive(Debug, Clone)]
 pub(super) struct SelectionAxis {
     pub parameter: usize,

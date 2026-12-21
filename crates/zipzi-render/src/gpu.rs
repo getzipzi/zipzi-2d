@@ -1,8 +1,8 @@
 //! CPU geometry and mask layout shared by GPU backends.
 
 use bytemuck::{Pod, Zeroable};
-use zipzi_core::evaluation::{Drawable, DrawableFrame};
-use zipzi_core::types::{Status, Vec2};
+use zipzi_contract::evaluation::{Drawable, DrawableFrame};
+use zipzi_contract::model::{Status, Vec2};
 
 use crate::{Affine2, Bounds2, ViewportConfig};
 
@@ -23,16 +23,23 @@ pub fn vertices_for(drawable: &Drawable) -> Vec<Vertex> {
 /// Interleaved positions and sampling UVs for the native backends.
 #[inline]
 pub fn mesh_vertices(drawable: &Drawable) -> impl Iterator<Item = [f32; 4]> + '_ {
-    drawable
-        .positions
+    vertices(&drawable.positions, &drawable.uvs)
+}
+
+pub fn vertices<'a>(positions: &'a [Vec2], uvs: &'a [Vec2]) -> impl Iterator<Item = [f32; 4]> + 'a {
+    positions
         .iter()
-        .zip(drawable.uvs.iter())
+        .zip(uvs)
         .map(|(p, uv)| [p.x, p.y, uv.x, 1.0 - uv.y])
 }
 
 /// Append converted geometry directly into a packed GPU staging buffer.
 pub fn append_vertices_for(drawable: &Drawable, out: &mut Vec<Vertex>) {
-    out.extend(mesh_vertices(drawable).map(|[x, y, u, v]| Vertex {
+    append_vertices(&drawable.positions, &drawable.uvs, out)
+}
+
+pub fn append_vertices(positions: &[Vec2], uvs: &[Vec2], out: &mut Vec<Vertex>) {
+    out.extend(vertices(positions, uvs).map(|[x, y, u, v]| Vertex {
         position: [x, y],
         uv: [u, v],
         mask_point: [x, y],

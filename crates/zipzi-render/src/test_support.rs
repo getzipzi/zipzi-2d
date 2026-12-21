@@ -4,9 +4,9 @@ use crate::{
     Affine2, ViewportConfig,
 };
 use std::sync::Arc;
-use zipzi_core::{
+use zipzi_contract::{
     evaluation::{Drawable, DrawableFrame, OffscreenFrame},
-    Vec2,
+    model::Vec2,
 };
 
 pub const KEYS: [&str; 3] = ["base", "mask", "front"];
@@ -146,7 +146,7 @@ pub fn blend_matrix<E>(
 pub const GROUP_MODES: [u32; 10] = [0, 1, 2, 4, 16, 17, 256, 512, 768, 1024];
 
 pub fn nest_front(frame: &mut DrawableFrame, [outer, inner]: [i32; 2]) {
-    use zipzi_core::evaluation::RenderCommand::*;
+    use zipzi_contract::evaluation::RenderCommand::*;
     frame.render_plan = vec![
         DrawMesh {
             mesh_id: "base".into(),
@@ -191,4 +191,106 @@ pub fn mask_workload() -> DrawableFrame {
         frame.drawables.extend([mask, mesh]);
     }
     frame
+}
+
+/// Identical geometry and masks for the full and borrowed submission paths.
+pub fn playback_mask(
+    inverted: bool,
+    quad: fn(&str, &str) -> Drawable,
+) -> (DrawableFrame, zipzi_eval::model::CompiledModel) {
+    use zipzi_contract::evaluation::RenderCommand;
+    use zipzi_contract::model::{Mesh, Offscreen, Part};
+    use zipzi_eval::model::{ControlInput, DrawingItem, Member, MeshInput, ModelInput};
+    let mut source = quad("source", "half");
+    source.opacity = 0.;
+    source.visible = false;
+    let mut d = quad("child", "red");
+    d.masks = vec![source.id.clone()];
+    d.inverted_mask = inverted;
+    let mut full = DrawableFrame {
+        drawables: vec![source, d],
+        ..Default::default()
+    };
+    full.render_plan.push(RenderCommand::DrawMesh {
+        mesh_id: "source".into(),
+    });
+    let mut controls = ControlInput::default();
+    for (id, parent) in [("outer", ""), ("inner", "outer")] {
+        controls.parts.push(Part {
+            id: id.into(),
+            parent_id: parent.into(),
+            ..Default::default()
+        });
+        controls.offscreens.push(Offscreen {
+            id: format!("os_{id}"),
+            part_id: id.into(),
+            ..Default::default()
+        });
+        full.offscreens.push(OffscreenFrame {
+            id: format!("os_{id}"),
+            parent_offscreen_id: (!parent.is_empty()).then(|| format!("os_{parent}")),
+            enabled: true,
+            opacity: 1.,
+            multiply_color: [1.; 4],
+            ..Default::default()
+        });
+        full.render_plan.push(RenderCommand::BeginOffscreen {
+            offscreen_id: format!("os_{id}"),
+        });
+    }
+    full.render_plan.push(RenderCommand::DrawMesh {
+        mesh_id: "child".into(),
+    });
+    for id in ["inner", "outer"] {
+        full.render_plan.push(RenderCommand::EndOffscreen {
+            offscreen_id: format!("os_{id}"),
+        });
+    }
+    let model = ModelInput {
+        controls,
+        namespace: "pixels".into(),
+        rig: Default::default(),
+        meshes: full
+            .drawables
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let mut mesh = Mesh {
+                    id: d.id.clone(),
+                    part_id: if i == 1 {
+                        "inner".into()
+                    } else {
+                        String::new()
+                    },
+                    texture_asset_id: d.texture_asset_id.clone().into(),
+                    vertex_ids: vec![0, 1, 2, 3],
+                    base_positions: d.positions.clone(),
+                    uvs: d.uvs.to_vec(),
+                    masks: d.masks.clone(),
+                    inverted_mask: d.inverted_mask,
+                    ..Default::default()
+                };
+                mesh.appearance.opacity = d.opacity;
+                MeshInput {
+                    mesh,
+                    indices: d.indices.to_vec(),
+                    order: i as i32,
+                }
+            })
+            .collect(),
+        textures: vec!["half".into(), "red".into()],
+        groups: vec![(0..2)
+            .map(|i| DrawingItem {
+                member: Member::Mesh(i),
+                order: i as i32,
+                tie: i,
+                alternatives: vec![],
+            })
+            .collect()],
+        motions: vec![],
+        registrations: vec![],
+    }
+    .prepare()
+    .unwrap();
+    (full, model)
 }

@@ -2,20 +2,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use zipzi_core::evaluation::{Drawable, DrawableFrame, RenderCommand};
-use zipzi_core::types::{Status, Vec2};
+use zipzi_contract::evaluation::{Drawable, DrawableFrame, RenderCommand};
+use zipzi_contract::model::{Status, Vec2};
 
 use crate::{draw::DrawBlend, Affine2, Size2, TextureCatalog};
 
 /// Texture checks include hidden mask sources. Adjacent meshes often share an
 /// atlas, so skip repeated IDs without allocating or retaining catalog state.
-pub fn texture_runs(frame: &DrawableFrame) -> impl Iterator<Item = &str> {
+pub fn texture_runs(frame: &dyn crate::Materials) -> impl Iterator<Item = &str> {
     let mut last = None;
-    frame
-        .drawables
-        .iter()
-        .filter(|d| d.renderable)
-        .map(|d| d.texture_asset_id.as_str())
+    (0..frame.slots())
+        .filter(move |&i| frame.available(i))
+        .map(move |i| frame.texture(i))
         .filter(move |&id| last.replace(id) != Some(id))
 }
 
@@ -49,6 +47,7 @@ pub struct MeshPlan {
     pub target: TargetId,
     pub mask: Option<MaskId>,
     pub reads_destination: bool,
+    pub draws_color: bool,
     mask_sources: Vec<String>,
     renderable: bool,
 }
@@ -150,6 +149,7 @@ pub struct ScenePlan {
     ordered: Vec<usize>,
     bounds: Vec<Option<Bounds2>>,
     content_bounds: Bounds2,
+    playback_generation: Option<u64>,
 }
 
 impl ScenePlan {
@@ -199,7 +199,8 @@ impl ScenePlan {
                 return Err(Status::error("INVALID_TEXTURE", id));
             }
         }
-        let same_structure = self.meshes.len() == frame.drawables.len()
+        let same_structure = self.playback_generation.is_none()
+            && self.meshes.len() == frame.drawables.len()
             && self.targets.len() == frame.offscreens.len() + 1
             && self.meshes.iter().zip(&frame.drawables).all(|(a, b)| {
                 a.id == b.id && a.mask_sources == b.masks && a.renderable == b.renderable
@@ -213,8 +214,16 @@ impl ScenePlan {
                     a.id == b.id && a.mask_sources == b.masks && a.renderable == b.renderable
                 });
         if !same_structure {
-            self.rebuild_structure(frame);
+            self.rebuild_structure(
+                frame.drawables.len(),
+                |i| {
+                    let m = &frame.drawables[i];
+                    (&m.id, &m.masks, m.renderable)
+                },
+                &frame.offscreens,
+            );
         }
+        self.playback_generation = None;
         for target in &mut self.targets {
             target.items.clear();
             target.active = false;
@@ -223,6 +232,7 @@ impl ScenePlan {
         self.stack.clear();
         self.stack.push(TargetId::MAIN);
         for (record, mesh) in self.meshes.iter_mut().zip(&frame.drawables) {
+            record.draws_color = draws_color(mesh);
             record.reads_destination = DrawBlend::mesh(mesh).reads_destination();
         }
         for (record, group) in self.targets.iter_mut().skip(1).zip(&frame.offscreens) {
@@ -273,25 +283,143 @@ impl ScenePlan {
                 }
             }
         }
-        self.bounds.clear();
-        self.bounds.reserve(frame.drawables.len());
-        let mut scene_bounds: Option<Bounds2> = None;
-        for d in &frame.drawables {
-            if d.positions.is_empty() {
-                self.bounds.push(None);
+        self.finish_bounds(
+            frame
+                .drawables
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (i, d.positions.as_slice())),
+        );
+        Ok(())
+    }
+
+    /// Plan a compact frame directly. Only topology, target membership and
+    /// bounds survive the borrow. A texture error leaves the prior plan valid.
+    pub fn update_playback(
+        &mut self,
+        frame: zipzi_eval::model::RenderFrameView<'_>,
+        textures: &impl TextureCatalog,
+    ) -> Result<(), Status> {
+        for d in frame.draws().chain(frame.dependencies()) {
+            let info = textures
+                .texture_info(d.texture_id)
+                .ok_or_else(|| Status::error("MISSING_TEXTURE", d.texture_id))?;
+            if info.width == 0 || info.height == 0 {
+                return Err(Status::error("INVALID_TEXTURE", d.texture_id));
+            }
+            if d.raw_blend_mode
+                .is_some_and(|raw| !crate::draw::valid_blend_mode(raw))
+            {
+                return Err(Status::error("INVALID_BLEND_MODE", d.id));
+            }
+        }
+        let groups = frame.offscreens();
+        for g in groups {
+            if !crate::draw::valid_blend_mode(g.blend_mode) {
+                return Err(Status::error("INVALID_BLEND_MODE", &g.id));
+            }
+        }
+        if self.playback_generation != Some(frame.generation())
+            || self.targets.len() != groups.len() + 1
+        {
+            self.rebuild_structure(
+                frame.mesh_count(),
+                |i| (frame.mesh_id(i).unwrap(), frame.masks(i).unwrap(), true),
+                groups,
+            );
+            self.playback_generation = Some(frame.generation());
+        }
+        for mesh in &mut self.meshes {
+            mesh.draws_color = false;
+            mesh.target = TargetId::MAIN;
+            mesh.reads_destination = false;
+        }
+        // Skin changes can remove a source without changing the mask catalogue.
+        // Keep the mask itself so an empty (possibly inverted) mask still applies.
+        if !self.masks.is_empty() {
+            for mesh in &mut self.meshes {
+                mesh.renderable = false;
+            }
+            for d in frame.draws().chain(frame.dependencies()) {
+                self.meshes[d.mesh].renderable = true;
+            }
+            for (mask, names) in self.masks.iter_mut().zip(&self.mask_source_names) {
+                mask.sources.clear();
+                mask.sources.extend(
+                    names
+                        .iter()
+                        .map(|id| self.mesh_ids[id])
+                        .filter(|id| self.meshes[id.0].renderable),
+                );
+            }
+        }
+        for target in &mut self.targets {
+            target.items.clear();
+            target.active = false;
+        }
+        self.targets[0].active = true;
+        for (i, g) in groups.iter().enumerate() {
+            let t = &mut self.targets[i + 1];
+            t.parent = g
+                .parent_offscreen_id
+                .as_ref()
+                .map_or(TargetId::MAIN, |id| self.target_ids[id]);
+            t.reads_destination = DrawBlend::group(g.blend_mode).reads_destination();
+        }
+        for draw in frame.draws() {
+            let target = draw.offscreen.map_or(TargetId::MAIN, |i| TargetId(i + 1));
+            let mesh = &mut self.meshes[draw.mesh];
+            mesh.reads_destination = draw.raw_blend_mode.is_some();
+            mesh.target = target;
+            mesh.draws_color = !draw.indices.is_empty();
+            if !mesh.draws_color {
                 continue;
             }
-            let mut b: Option<Bounds2> = None;
-            for p in &d.positions {
-                let point = *p;
-                b = Some(b.map_or(Bounds2::from_point(point), |b| b.include(point)));
+            let mut child = target;
+            self.stack.clear();
+            while child != TargetId::MAIN && !self.targets[child.0].active {
+                let group = &groups[child.0 - 1];
+                if !group.enabled || !group.renderable || group.opacity <= 0. {
+                    break;
+                }
+                self.stack.push(child);
+                child = self.targets[child.0].parent;
             }
-            if let Some(bounds) = b {
-                scene_bounds = Some(scene_bounds.map_or(bounds, |sb| sb.union(bounds)));
-                self.bounds.push(Some(bounds));
-            } else {
-                self.bounds.push(None);
+            if !self.targets[child.0].active {
+                continue;
             }
+            for &id in self.stack.iter().rev() {
+                self.targets[id.0].active = true;
+                let parent = self.targets[id.0].parent;
+                self.targets[parent.0].items.push(TargetItem::Composite(id));
+            }
+            self.targets[target.0]
+                .items
+                .push(TargetItem::Draw(MeshId(draw.mesh)));
+        }
+        self.finish_bounds(
+            frame
+                .draws()
+                .chain(frame.dependencies())
+                .map(|d| (d.mesh, d.positions)),
+        );
+        Ok(())
+    }
+
+    fn finish_bounds<'a>(&mut self, geometry: impl Iterator<Item = (usize, &'a [Vec2])>) {
+        self.bounds.clear();
+        self.bounds.resize(self.meshes.len(), None);
+        let mut scene_bounds: Option<Bounds2> = None;
+        for (i, positions) in geometry {
+            let Some((first, rest)) = positions.split_first() else {
+                continue;
+            };
+            let b = rest
+                .iter()
+                .copied()
+                .fold(Bounds2::from_point(*first), Bounds2::include);
+            scene_bounds = Some(scene_bounds.map_or(b, |sb| sb.union(b)));
+            self.bounds[i] = Some(b);
         }
         self.content_bounds = scene_bounds.unwrap_or_default();
         for mask in &mut self.masks {
@@ -325,7 +453,7 @@ impl ScenePlan {
             for item in &self.targets[id.0].items {
                 let bounds = match item {
                     TargetItem::Draw(mesh_id) => {
-                        if draws_color(&frame.drawables[mesh_id.0]) {
+                        if self.meshes[mesh_id.0].draws_color {
                             self.bounds[mesh_id.0]
                         } else {
                             None
@@ -342,18 +470,22 @@ impl ScenePlan {
             }
             self.targets[id.0].bounds = target_union.unwrap_or_default();
         }
-        Ok(())
     }
 
-    fn rebuild_structure(&mut self, frame: &DrawableFrame) {
+    fn rebuild_structure<'a>(
+        &mut self,
+        count: usize,
+        mesh: impl Fn(usize) -> (&'a str, &'a [String], bool),
+        groups: &[zipzi_contract::evaluation::OffscreenFrame],
+    ) {
         self.mesh_ids.clear();
         self.target_ids.clear();
         self.meshes.clear();
         self.targets.clear();
         self.masks.clear();
         self.mask_source_names.clear();
-        for (i, mesh) in frame.drawables.iter().enumerate() {
-            self.mesh_ids.insert(mesh.id.clone(), MeshId(i));
+        for i in 0..count {
+            self.mesh_ids.insert(mesh(i).0.to_owned(), MeshId(i));
         }
         let mut masks: HashMap<Vec<MeshId>, MaskId> = HashMap::new();
         let mut intern = |sources: &[String]| {
@@ -369,12 +501,8 @@ impl ScenePlan {
             }
             Some(*masks.entry(inputs.clone()).or_insert_with(|| {
                 let id = MaskId(self.masks.len());
-                self.mask_source_names.push(
-                    inputs
-                        .iter()
-                        .map(|id| frame.drawables[id.0].id.clone())
-                        .collect(),
-                );
+                self.mask_source_names
+                    .push(inputs.iter().map(|id| mesh(id.0).0.to_owned()).collect());
                 self.masks.push(MaskPlan {
                     sources: inputs,
                     bounds: Bounds2::default(),
@@ -382,14 +510,16 @@ impl ScenePlan {
                 id
             }))
         };
-        for mesh in &frame.drawables {
+        for i in 0..count {
+            let (id, sources, renderable) = mesh(i);
             self.meshes.push(MeshPlan {
-                id: mesh.id.clone(),
+                id: id.to_owned(),
+                draws_color: false,
                 target: TargetId::MAIN,
-                mask: mesh.renderable.then(|| intern(&mesh.masks)).flatten(),
+                mask: renderable.then(|| intern(sources)).flatten(),
                 reads_destination: false,
-                mask_sources: mesh.masks.clone(),
-                renderable: mesh.renderable,
+                mask_sources: sources.to_vec(),
+                renderable,
             });
         }
         self.targets.push(TargetPlan {
@@ -403,7 +533,7 @@ impl ScenePlan {
             mask_sources: Vec::new(),
             renderable: true,
         });
-        for (i, group) in frame.offscreens.iter().enumerate() {
+        for (i, group) in groups.iter().enumerate() {
             self.target_ids.insert(group.id.clone(), TargetId(i + 1));
             self.targets.push(TargetPlan {
                 id: group.id.clone(),
@@ -507,7 +637,7 @@ pub fn surface_layout(
 mod tests {
     use super::*;
     use crate::TextureInfo;
-    use zipzi_core::evaluation::{Drawable, OffscreenFrame, RenderCommand};
+    use zipzi_contract::evaluation::{Drawable, OffscreenFrame, RenderCommand};
 
     #[test]
     fn bounds_union_and_empty() {

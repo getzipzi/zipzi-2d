@@ -61,6 +61,19 @@ pub(super) async fn run(
                 zipzi_editor_core::AnimationPreviewMode::Result
             },
         )?;
+        if let Some(visible) = config.regular_deformers {
+            for binding in view.editor.visible_viewport_bindings() {
+                if binding.kind == zipzi_editor_core::ViewportKind::Animation {
+                    for kind in [
+                        zipzi_editor_core::ControlKind::Warp,
+                        zipzi_editor_core::ControlKind::Rotation,
+                    ] {
+                        view.editor
+                            .set_regular_deformers_visible(binding, kind, visible);
+                    }
+                }
+            }
+        }
         view.redraw(cx);
         Ok((
             view.editor.document().unwrap().history_lengths(),

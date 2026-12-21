@@ -58,6 +58,12 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Di
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2.workspace = true
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSWindow", "NSGraphics", "NSView", "NSResponder", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSRunLoop", "NSDate", "objc2-core-foundation"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 gpui-windows = { package = "gpui-fast-windows", version = "=0.1.22", features = ["test-support"] }
+
+[[example]]
+name = "playback_frames"
+required-features = ["wgpu-backend"]

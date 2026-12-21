@@ -102,6 +102,18 @@ impl PreparedSkinning {
 
     /// Use the packed bind points when the mesh still owns the admitted skinning
     /// and neither a shape keyform nor a deform channel displaced these points.
+    pub fn append_bind_points(&self, worlds: &[BoneWorld], out: &mut Vec<Vec2>) {
+        let mut start = 0;
+        out.extend(self.vertices.iter().map(|vertex| {
+            let influences = &self.influences[start..vertex.end];
+            start = vertex.end;
+            skin_vertex(
+                influences
+                    .iter()
+                    .map(|i| (&worlds[i.bone], i.local, i.weight)),
+            )
+        }));
+    }
     pub fn apply_bind_points(&self, worlds: &[BoneWorld], positions: &mut [Vec2]) {
         let mut start = 0;
         for (point, vertex) in positions.iter_mut().zip(&self.vertices) {

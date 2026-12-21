@@ -224,3 +224,30 @@ fn independent_masks_match_wgpu_after_pan_and_geometry_edit() -> Result<()> {
     frame.drawables[0].positions[0].x += 2.;
     gpu.compare(&frame, 1., pan, "changed source")
 }
+
+#[test]
+fn borrowed_masks_and_nested_groups_match_retained_scene() -> Result<()> {
+    let mut h = Harness::new()?;
+    let view = viewport(EXTENT, 1., Vec2::new(12., 12.));
+    let textures = D3d11TextureCatalog::new(["red", "half"].into_iter().zip(&h.sources));
+    for inverted in [false, true] {
+        let (full, model) = playback_mask(inverted, |id, key| quad(id, key, [0., 0., 64., 64.]));
+        let command = h
+            .renderer
+            .record(&h.target, Arc::new(full), view, &textures, |_| {})?;
+        h.native.submit(&command)?;
+        let expected = h.native.read_rgba8(&h.target)?;
+        assert!(expected.chunks_exact(4).any(|p| p[3] > 0));
+        let mut actor = model.instance();
+        for _ in 0..2 {
+            let frame = actor.sample(0.).map_err(status)?;
+            let command = h
+                .renderer
+                .record_playback(&h.target, frame, view, &textures, |_| {})?;
+            h.native.submit(&command)?;
+            let actual = h.native.read_rgba8(&h.target)?;
+            assert_rgba_close(&actual, &expected, "D3D11 borrowed frame");
+        }
+    }
+    Ok(())
+}

@@ -58,13 +58,28 @@ impl PropertyMix for TransformProperty {
         }
     }
 }
+/// Channels addressed by constraint index. None is distinct from writing zero.
+#[derive(Clone, Default)]
+pub struct ConstraintWrites([Option<f32>; ConstraintChannel::Time as usize + 1]);
+impl ConstraintWrites {
+    pub fn get(&self, key: ConstraintChannel) -> Option<f32> {
+        self.0[key as usize]
+    }
+    pub fn set(&mut self, key: ConstraintChannel, value: Option<f32>) {
+        self.0[key as usize] = value;
+    }
+}
 pub struct Values<'a> {
+    pub indexed: Option<&'a ConstraintWrites>,
     pub setup: &'a BTreeMap<ConstraintChannel, f32>,
     pub driven: Option<&'a BTreeMap<ConstraintChannel, f32>>,
     pub animated: Option<&'a BTreeMap<ConstraintChannel, f32>>,
 }
 impl Values<'_> {
     pub fn get(&self, k: ConstraintChannel, default: f64) -> f64 {
+        if let Some(value) = self.indexed.and_then(|v| v.0[k as usize]) {
+            return value.into();
+        }
         self.animated
             .and_then(|m| m.get(&k))
             .or_else(|| self.driven.and_then(|d| d.get(&k)))
@@ -344,7 +359,13 @@ fn ik_two(
     let quadratic = a * a - b * b;
     let linear = 2. * first * a;
     let constant = first * first + b * b - radius * radius;
-    let mut candidates = vec![-1., 1.];
+    // Two endpoints, at most one stationary point and two real roots.
+    let mut candidates = [-1., 1., 0., 0., 0.];
+    let mut count = 2;
+    let mut push = |value| {
+        candidates[count] = value;
+        count += 1;
+    };
     if uniform {
         if stretch_enabled && radius > first + a {
             stretch(
@@ -354,10 +375,10 @@ fn ik_two(
             );
         }
         if linear != 0. {
-            candidates.push((-constant / linear).clamp(-1., 1.));
+            push((-constant / linear).clamp(-1., 1.));
         }
     } else {
-        candidates.push((-linear / (2. * quadratic)).clamp(-1., 1.));
+        push((-linear / (2. * quadratic)).clamp(-1., 1.));
         let disc = linear * linear - 4. * quadratic * constant;
         if disc >= 0. {
             for root in [
@@ -365,14 +386,15 @@ fn ik_two(
                 (-linear + disc.sqrt()) / (2. * quadratic),
             ] {
                 if (-1. ..=1.).contains(&root) {
-                    candidates.push(root);
+                    push(root);
                 }
             }
         }
     }
     let error = |u: f64| (quadratic * u * u + linear * u + constant).abs();
-    let cos = candidates
-        .into_iter()
+    let cos = candidates[..count]
+        .iter()
+        .copied()
         .min_by(|u, v| {
             let d = error(*u) - error(*v);
             if d.abs() < 1e-9 {
@@ -523,4 +545,100 @@ pub fn terminal_path<T>(
         }
     }
     Some(i)
+}
+
+/// Bind a spatial constraint after the bone and slot tables are fixed.
+pub fn bind_constraint(
+    c: &RigConstraint,
+    tree: &BoneTree,
+    ids: &HashMap<&str, usize>,
+    slots: &HashMap<String, usize>,
+) -> Result<(usize, Vec<usize>), Status> {
+    let index = |id: &str| {
+        ids.get(id)
+            .copied()
+            .ok_or_else(|| Status::error("INVALID_CONSTRAINT", id))
+    };
+    let target = if matches!(c.kind, ConstraintKind::Path { .. }) {
+        *slots
+            .get(&c.target)
+            .ok_or_else(|| Status::error("INVALID_PATH_SLOT", &c.target))?
+    } else {
+        index(&c.target)?
+    };
+    let bones = c
+        .bones
+        .iter()
+        .map(|s| index(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    if bones.is_empty()
+        || c.setup.values().any(|v| !v.is_finite())
+        || (matches!(c.kind, ConstraintKind::Ik { .. })
+            && (bones.len() > 2 || (bones.len() == 2 && tree.parent(bones[1]) != Some(bones[0]))))
+    {
+        return Err(Status::error("INVALID_CONSTRAINT", &c.name));
+    }
+    if let ConstraintKind::Physics(cfg) = &c.kind {
+        if !(cfg.reference_scale > 0. && cfg.limit >= 0. && cfg.fps > 0. && cfg.fps <= 1000.)
+            || ![
+                cfg.reference_scale,
+                cfg.limit,
+                cfg.fps,
+                cfg.translation[0],
+                cfg.translation[1],
+                cfg.rotate,
+                cfg.shear,
+                cfg.scale,
+            ]
+            .iter()
+            .all(|x| x.is_finite())
+        {
+            return Err(Status::error("INVALID_PHYSICS_CONSTRAINT", &c.name));
+        }
+    }
+    Ok((target, bones))
+}
+
+/// Validate the ordered solver record before either authoring or playback binding.
+/// The document separately checks ownership, port types and library references.
+pub fn validate_rotation_step(c: &RigConstraint, rig: &Skeleton) -> Result<(), Status> {
+    use std::collections::HashSet;
+    let invalid = || Status::error("INVALID_FUNCTION_STEP", &c.id);
+    let ConstraintKind::Function {
+        inputs,
+        outputs,
+        after,
+    } = &c.kind
+    else {
+        return Err(invalid());
+    };
+    if c.bones.is_empty()
+        || c.bones.len() != outputs.len()
+        || c.bones.len() > 4096
+        || inputs.len() > 4096
+        || !c.globals.is_empty()
+        || !c.setup.is_empty()
+        || c.legacy_spine_42
+        || c.bones.iter().collect::<HashSet<_>>().len() != c.bones.len()
+    {
+        return Err(invalid());
+    }
+    if let Some(id) = after {
+        if !rig
+            .constraints
+            .iter()
+            .take_while(|s| s.id != c.id)
+            .any(|s| &s.id == id)
+        {
+            return Err(Status::error(
+                "INVALID_CONSTRAINT_ORDER",
+                format!("{} must follow {id}", c.id),
+            ));
+        }
+    }
+
+    if outputs.iter().any(|o| !(0.0..=1.).contains(&o.weight)) {
+        return Err(invalid());
+    }
+    Ok(())
 }

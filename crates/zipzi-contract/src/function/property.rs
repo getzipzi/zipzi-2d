@@ -352,6 +352,7 @@ impl PropertyKey {
 /// Joint interpolation and discrete selection retain their own semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(zipzi_api_derive::BinaryWire)]
 pub enum MixMode {
     Override,
     Additive,

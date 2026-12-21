@@ -1,0 +1,531 @@
+//! Regression checks against the full preview, canonical replay and stable model identity.
+use std::sync::Arc;
+use zipzi_animation::{MotionEditingPreview, MotionPreview};
+use zipzi_core::{
+    state::{AssetContent, AssetRecord, DocumentState, OwnedDocument, PropertyHost},
+    Canvas, Mesh, Parameter, Part, Vec2,
+};
+use zipzi_project::import_motion3;
+use zipzi_rust::{Activation, GameModel, MixMode, Model};
+use zipzi_sdk::{AuthoringSession, ResourceStore, ResourceView, Snapshot};
+
+#[test]
+fn adding_unrelated_motion_keeps_existing_registration_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("weighted.json");
+    std::fs::write(
+        path.with_extension("atlas"),
+        include_bytes!("../../../fixtures/spine_compat/dating/dating.atlas"),
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("tile.png"),
+        include_bytes!("../../../fixtures/spine_compat/dating/tile.png"),
+    )
+    .unwrap();
+    let original = include_str!("../../../fixtures/playback/weighted.json");
+    let mut edited: serde_json::Value = serde_json::from_str(original).unwrap();
+    let mut animations = serde_json::Map::new();
+    animations.insert("abc".into(), serde_json::json!({}));
+    animations.append(edited["animations"].as_object_mut().unwrap());
+    edited["animations"] = animations.into();
+    let edited = edited.to_string();
+    assert!(edited.find("\"abc\"").unwrap() < edited.find("\"idle\"").unwrap());
+    let idle_id = |s: &str| {
+        std::fs::write(&path, s).unwrap();
+        let source = Model::import_spine(&path).unwrap();
+        let m = source.compile(&Default::default()).unwrap();
+        m.registrations()
+            .iter()
+            .find(|(_, r)| r.clip_id.ends_with("/idle"))
+            .unwrap()
+            .1
+            .id
+            .clone()
+    };
+    assert_eq!(idle_id(original), idle_id(&edited));
+}
+
+fn id(n: u32) -> String {
+    format!("00000000-0000-4000-8000-{n:012x}")
+}
+fn document() -> DocumentState {
+    let document =
+        DocumentState::new(id(1), Canvas::new(100., 100., Vec2::default(), 1.).into()).unwrap();
+    let mut document = document.builder();
+    for (n, runtime, default_value) in [(2, "ParamX", 0.), (3, "ParamY", 0.25)] {
+        document
+            .create_parameter(Parameter {
+                id: id(n),
+                runtime_id: runtime.into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value,
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    document.freeze().unwrap().state
+}
+
+fn track_document(looping: bool, fade: f32, mode: MixMode, duration: f32) -> DocumentState {
+    let source = serde_json::json!({
+        "Version":3,
+        "Meta":{"Duration":duration,"Fps":30,"Loop":looping,"AreBeziersRestricted":true,
+            "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":0,"TotalUserDataSize":0},
+        "Curves":[{"Target":"Parameter","Id":"ParamY","FadeInTime":fade,"Segments":[0,0.1,0,duration,0.9]}],
+        "UserData":[]
+    });
+    let doc = import_motion3(&document(), &id(9), "test", &source.to_string())
+        .unwrap()
+        .candidate;
+    let mut b = doc.builder();
+    b.set_function_mix(PropertyHost::Motion(&id(9)), Some(mode))
+        .unwrap();
+    b.freeze().unwrap().state
+}
+
+#[test]
+fn grid_duration_releases_the_motion_after_its_last_sample() {
+    let doc = track_document(false, 0., MixMode::Override, 0.1);
+    let model = zipzi_animation::playback::model_input(&doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&id(9), 0.).unwrap();
+    let mut t = model.timeline();
+    t.schedule(0., Activation::immediate(model.motion(&id(9)).unwrap()))
+        .unwrap();
+    for tick in [7, 8] {
+        let p = preview.seek(tick as f32 / 60.).unwrap();
+        t.advance_to(tick as f64 / 60.).unwrap();
+        assert_eq!(
+            t.positions().count(),
+            p.motion_positions.len(),
+            "tick {tick}"
+        );
+    }
+}
+
+fn check_track(tick: u32, looping: bool, fade: f32, mode: MixMode, explicit_mode: bool) {
+    let doc = track_document(looping, fade, mode, 1.);
+    let model = zipzi_animation::playback::model_input(&doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&id(9), 0.).unwrap();
+
+    let mut t = model.timeline();
+    let mut activation = Activation::immediate(model.motion(&id(9)).unwrap());
+    if explicit_mode {
+        activation.mode = mode;
+    }
+    t.schedule(0., activation).unwrap();
+    let p = preview.seek(tick as f32 / 60.).unwrap();
+    t.advance_to(tick as f64 / 60.).unwrap();
+    let expected = p.parameters[&id(3)];
+    let actual = t.parameter(&id(3)).unwrap();
+    assert!(
+        (actual - expected).abs() < 1e-5,
+        "tick {tick}, preview {expected}, compact {actual}"
+    );
+}
+
+#[test]
+fn authored_mix_applies_to_parameter_tracks() {
+    check_track(1, false, 0., MixMode::Additive, false);
+}
+
+#[test]
+fn relative_tracks_do_not_accumulate_in_the_baseline() {
+    for mode in [MixMode::Additive, MixMode::Multiply] {
+        for tick in [2, 30, 62] {
+            check_track(tick, false, 0., mode, true);
+        }
+    }
+}
+
+#[test]
+fn package_and_snapshot_preserve_authored_mix_and_allow_explicit_override() {
+    let doc = track_document(false, 0., MixMode::Additive, 1.);
+    let snapshot = Snapshot::new(doc, ResourceView::default()).unwrap();
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    for model in [
+        snapshot.compile_playback().unwrap(),
+        GameModel::from_bytes(&package.bytes).unwrap().model,
+    ] {
+        let h = model.motion(&id(9)).unwrap();
+        assert_eq!(Activation::new(h).mode, MixMode::Additive);
+        let mut actor = model.instance();
+        actor.select(h).unwrap();
+        actor.sample_editing(0.).unwrap();
+        assert_eq!(actor.parameter(&id(3)), Some(0.35));
+        let mut activation = Activation::immediate(h);
+        activation.mode = MixMode::Override;
+        let mut timeline = model.timeline();
+        timeline.schedule(0., activation).unwrap();
+        timeline.advance_to(0.).unwrap();
+        assert_eq!(timeline.parameter(&id(3)), Some(0.1));
+    }
+}
+
+#[test]
+fn result_preview_with_fades_disabled_skips_track_fades() {
+    check_track(1, false, 1., MixMode::Override, false);
+    // A zero registration span alone does not turn off per-track fades.
+    let doc = track_document(false, 1., MixMode::Override, 1.);
+    let model = zipzi_animation::playback::model_input(&doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut activation = Activation::new(model.motion(&id(9)).unwrap());
+    activation.fade_in = Some(0.);
+    activation.fade_out = Some(0.);
+    let mut timeline = model.timeline();
+    timeline.schedule(0., activation).unwrap();
+    timeline.advance_to(1. / 60.).unwrap();
+    assert_eq!(timeline.parameter(&id(3)), Some(0.25));
+}
+
+#[test]
+fn loop_tail_interpolates_scalar_curves() {
+    for tick in 61..=64 {
+        check_track(tick, true, 0., MixMode::Override, false);
+    }
+    let doc = track_document(true, 0., MixMode::Override, 1.);
+    let model = zipzi_animation::playback::model_input(&doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut actor = model.instance();
+    actor.select(model.motion(&id(9)).unwrap()).unwrap();
+    assert!(actor.sample(61. / 60.).is_err());
+    actor.sample_playback(61. / 60.).unwrap();
+    assert!((actor.parameter(&id(3)).unwrap() - 0.5).abs() < 1e-5);
+    actor.advance_to(61. / 60.).unwrap();
+    assert!((actor.parameter(&id(3)).unwrap() - 0.5).abs() < 1e-5);
+}
+
+#[test]
+fn override_track_matches_inside_the_clip() {
+    check_track(30, false, 0., MixMode::Override, false);
+}
+
+fn effects_document() -> DocumentState {
+    let mut builder = document().builder();
+    let settings = zipzi_project::model3::import_settings(
+        &builder.preview().unwrap(),
+        &serde_json::json!({"Groups":[
+            {"Target":"Parameter","Name":"EyeBlink","Ids":["ParamX","ParamY","Missing"]},
+            {"Target":"Parameter","Name":"LipSync","Ids":["ParamX","ParamY"]}
+        ]}),
+    )
+    .unwrap();
+    builder.set_model3_settings(settings).unwrap();
+    let document = builder.freeze().unwrap().state;
+    let source = serde_json::json!({
+        "Version":3,
+        "Meta":{"Duration":2,"Fps":30,"Loop":false,"AreBeziersRestricted":true,
+            "CurveCount":3,"TotalSegmentCount":3,"TotalPointCount":6,
+            "FadeInTime":1,"FadeOutTime":0,"UserDataCount":0,"TotalUserDataSize":0},
+        "Curves":[
+            {"Target":"Model","Id":"EyeBlink","Segments":[0,0.5,0,2,0.5]},
+            {"Target":"Model","Id":"LipSync","Segments":[0,0.25,0,2,0.25]},
+            {"Target":"Parameter","Id":"ParamX","FadeInTime":0.5,"Segments":[0,0.8,0,2,0.8]}
+        ],
+        "UserData":[]
+    });
+    import_motion3(&document, &id(9), "Model effects", &source.to_string())
+        .unwrap()
+        .candidate
+}
+
+#[test]
+fn model_effects_on_unkeyed_parameter_match_editing() {
+    let document = effects_document();
+    let model = zipzi_animation::playback::model_input(&document)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut a = model.instance();
+    a.select(model.motion(&id(9)).unwrap()).unwrap();
+    a.sample_editing(0.5).unwrap();
+    let mut raw = MotionEditingPreview::new(&document);
+    let p = raw.sample(Some(&id(9)), 0.5).unwrap();
+    assert_eq!(a.parameter(&id(3)), Some(p.parameters[&id(3)]));
+}
+
+#[test]
+fn model_effects_respect_fade_in() {
+    let document = effects_document();
+    let model = zipzi_animation::playback::model_input(&document)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut preview = MotionPreview::new(&document);
+    preview.schedule_motion(&id(9), 0.).unwrap();
+    let mut t = model.timeline();
+    t.schedule(0., Activation::new(model.motion(&id(9)).unwrap()))
+        .unwrap();
+    for dt in [0., 0.25, 0.25, 0.5] {
+        let p = preview.advance(dt).unwrap();
+        t.advance(dt.into()).unwrap();
+        for n in [2, 3] {
+            assert!((t.parameter(&id(n)).unwrap() - p.parameters[&id(n)]).abs() < 1e-6);
+        }
+    }
+}
+
+fn session() -> AuthoringSession {
+    let state = DocumentState::from_owned(OwnedDocument {
+        id: id(1),
+        parts: vec![Part {
+            id: id(2),
+            runtime_id: "part".into(),
+            ..Default::default()
+        }],
+        meshes: vec![Mesh {
+            id: id(3),
+            runtime_id: "mesh".into(),
+            name: "mesh".into(),
+            part_id: id(2),
+            texture_asset_id: zipzi_core::SceneReference::Resolved { object_id: id(4) },
+            vertex_ids: vec![1, 2, 3],
+            base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+            uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+            triangles: vec![[1, 2, 3]],
+            ..Default::default()
+        }],
+        assets: vec![AssetRecord {
+            id: id(4),
+            name: "image".into(),
+            content: AssetContent::Empty,
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    AuthoringSession::new(Snapshot::new(state, ResourceView::default()).unwrap())
+}
+
+fn image(s: &mut AuthoringSession, store: &ResourceStore, bytes: [u8; 4]) {
+    let resource = store.prepare_rgba(1, 1, Arc::from(bytes)).unwrap();
+    let mut draft = s.begin_draft();
+    draft
+        .batch(draft.source(), |c| c.replace_image(&id(4), resource))
+        .unwrap();
+    s.publish(draft.prepare("image").unwrap()).unwrap();
+}
+
+#[test]
+fn part_channel_without_pose_does_not_dim_the_artwork() {
+    let mut s = session();
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let source = serde_json::json!({
+        "Version": 3,
+        "Meta": {
+            "Duration": 1, "Fps": 30, "Loop": false, "AreBeziersRestricted": true,
+            "CurveCount": 1, "TotalSegmentCount": 1, "TotalPointCount": 2,
+            "FadeInTime": 0, "FadeOutTime": 0, "UserDataCount": 0, "TotalUserDataSize": 0
+        },
+        "Curves": [{"Target":"PartOpacity", "Id":"part", "Segments":[0,0.5,0,1,0.5]}],
+        "UserData": []
+    });
+    let doc = import_motion3(
+        s.snapshot().document(),
+        &id(9),
+        "Part opacity",
+        &source.to_string(),
+    )
+    .unwrap()
+    .candidate;
+    let mut preview = MotionEditingPreview::new(&doc);
+    let snapshot = preview.sample(Some(&id(9)), 0.5).unwrap();
+    assert_eq!(snapshot.part_opacity_channels[&id(2)], 0.5);
+    let frame = preview.evaluate_drawables().unwrap();
+    assert_eq!(frame.drawables[0].opacity, 1.);
+    let model = Model::new(doc, s.snapshot().resources().clone());
+    let package = model.bake(&Default::default()).unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let mut actor = game.instance();
+    actor.select(game.motion(&id(9)).unwrap()).unwrap();
+
+    let opacity = actor
+        .sample_editing(0.5)
+        .unwrap()
+        .draws()
+        .next()
+        .unwrap()
+        .appearance
+        .opacity;
+    assert_eq!(opacity, frame.drawables[0].opacity);
+}
+
+// Reuse the two-bone setup from the SDK mesh_deform_motion test.
+#[test]
+fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        BindingAxis, BindingAxisEditing, MeshBinding,
+    };
+    use zipzi_sdk::{Commands, MotionCurveEdit, Status};
+    fn edit(
+        session: &mut AuthoringSession,
+        write: impl FnOnce(&mut Commands<'_>) -> Result<(), Status>,
+    ) {
+        let mut draft = session.begin_draft();
+        draft.batch(draft.source(), write).unwrap();
+        session
+            .publish(draft.prepare("Edit Mesh motion").unwrap())
+            .unwrap();
+    }
+
+    use zipzi_core::skeleton::{
+        Bone, BoneChannel, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+    };
+
+    let mut session = session();
+    let resources = ResourceStore::default();
+    image(&mut session, &resources, [255; 4]);
+    let mesh = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    let binding = MeshSkinning {
+        vertices: mesh
+            .vertex_ids
+            .iter()
+            .zip(&mesh.base_positions)
+            .map(|(&vertex_id, &local)| MeshSkinVertex {
+                vertex_id,
+                influences: [(82, 5), (24, 6)]
+                    .into_iter()
+                    .map(|(influence_id, bone)| MeshSkinInfluence {
+                        id: influence_id,
+                        bind: BoneInfluence {
+                            bone_id: id(bone),
+                            local,
+                            weight: 0.5,
+                        },
+                    })
+                    .collect(),
+            })
+            .collect(),
+    };
+    let write = |influence_id, time, x, key| MotionCurveEdit::WriteMeshInfluenceDeformKey {
+        mesh: mesh.id.clone(),
+        vertex_id: 1,
+        influence_id,
+        track_id: id(20),
+        key_id: id(key),
+        time,
+        offset: Vec2::new(x, 0.),
+    };
+    edit(&mut session, |commands| {
+        for n in [5, 6] {
+            commands.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(n),
+                    name: format!("Bone {n}"),
+                    parent_id: (n != 5).then(|| id(5)),
+                    length: 1.,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+        }
+        commands.set_mesh_skinning(&mesh.id, Some(binding.clone()))?;
+        commands.create_parameter(Parameter {
+            id: id(31),
+            name: "Shape".into(),
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        let axis = BindingAxis::new(id(31), vec![0., 1.]);
+        let keyforms = axis
+            .samples
+            .iter()
+            .map(|sample| {
+                let mut positions = mesh.base_positions.clone();
+                positions[0].x += 3. * sample.value;
+                (positions, Default::default(), None)
+            })
+            .collect();
+        commands.create_binding(MeshBinding {
+            id: id(32),
+            mesh_id: mesh.id.clone(),
+            axes: vec![axis],
+            columns: keyforms,
+        })?;
+        commands.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Weighted deform".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        commands.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteBoneKey {
+                bone: id(6),
+                channel: BoneChannel::Rotation,
+                track_id: id(12),
+                key_id: id(13),
+                time: 0.,
+                value: Some(90.),
+            },
+        )?;
+        for intent in [
+            write(82, 0.5, 1., 21),
+            write(24, 0.5, 1., 22),
+            write(82, 1., 3., 23),
+            write(24, 1., 3., 24),
+        ] {
+            commands.edit_motion_curve(&id(10), intent)?;
+        }
+        Ok(())
+    });
+
+    let direct = session.snapshot().compile_playback().unwrap();
+    let package = Model::from_snapshot(session.snapshot())
+        .bake(&Default::default())
+        .unwrap();
+    let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(
+        session.snapshot().document(),
+        &id(10),
+    )
+    .unwrap();
+    let mut evaluator = zipzi_core::FrameEvaluator::default();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    let samples = [(0.25, 1.), (0.5, 1.), (0.5, 0.)];
+    let reference = samples.map(|(time, shape)| {
+        clip.evaluate(
+            time,
+            None,
+            &[(id(31), shape)].into(),
+            &mut evaluator,
+            &mut frame,
+        )
+        .unwrap();
+        frame.drawables[0].positions[0]
+    });
+    for (point, value) in reference.iter().zip([1.5, 2., 0.5]) {
+        assert!((point.x - value).abs() < 1e-5 && (point.y - value).abs() < 1e-5);
+    }
+    for model in [direct, loaded] {
+        let mut a = model.instance();
+        a.select(model.motion(&id(10)).unwrap()).unwrap();
+        for ((time, shape), expected) in samples.into_iter().zip(reference) {
+            a.set_parameter(&id(31), Some(shape)).unwrap();
+            let point = a.sample(time).unwrap().draws().next().unwrap().positions[0];
+            assert!(
+                (point.x - expected.x).abs() < 1e-5 && (point.y - expected.y).abs() < 1e-5,
+                "time {time}, shape {shape}, expected {expected:?}, got {point:?}"
+            );
+        }
+    }
+}

@@ -350,7 +350,7 @@ impl EditorView {
             self.sync_runtime_editor_context();
         }
         self.sync_viewports();
-        self.request_edit_preview(input, motion_commit);
+        self.request_edit_preview(input, motion_commit, false);
         if first {
             // Start evaluation before exporting editor context and rebuilding
             // menus. A retained viewport must participate in the first frame

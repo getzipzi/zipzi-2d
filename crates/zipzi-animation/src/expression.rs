@@ -34,13 +34,7 @@ struct PlayingExpression {
     end_time: Option<f32>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Components {
-    additive: f32,
-    multiply: f32,
-    overwrite: f32,
-}
-
+use zipzi_eval::{mixing::ease, parameters::Components};
 #[derive(Clone, Default)]
 pub(crate) struct ExpressionRuntime {
     activations: Vec<Activation>,
@@ -270,40 +264,13 @@ impl ExpressionRuntime {
                         },
                     );
                 }
-                let desired = entry.map_or(
-                    Components {
-                        additive: 0.0,
-                        multiply: 1.0,
-                        overwrite: current,
-                    },
-                    |entry| match entry.blend.unwrap_or(ExpressionBlend::Add) {
-                        ExpressionBlend::Add => Components {
-                            additive: value,
-                            multiply: 1.0,
-                            overwrite: current,
-                        },
-                        ExpressionBlend::Multiply => Components {
-                            additive: 0.0,
-                            multiply: value,
-                            overwrite: current,
-                        },
-                        ExpressionBlend::Overwrite => Components {
-                            additive: 0.0,
-                            multiply: 1.0,
-                            overwrite: value,
-                        },
-                    },
+                slot.merge(
+                    index,
+                    current,
+                    entry.map(|e| e.blend.unwrap_or(ExpressionBlend::Add)),
+                    value,
+                    weight,
                 );
-                if index == 0 {
-                    *slot = desired;
-                } else {
-                    slot.additive = lerp(slot.additive, desired.additive, weight);
-                    slot.multiply = lerp(slot.multiply, desired.multiply, weight);
-                    // The Framework refreshes its local OverwriteValue from
-                    // the model at each queue entry, so an earlier overwrite
-                    // does not carry into a later expression's fade.
-                    slot.overwrite = lerp(current, desired.overwrite, weight);
-                }
             }
             if playing.fade_out_triggered && playing.end_time.is_none() {
                 playing.end_time = Some(time + fade_out);
@@ -317,16 +284,8 @@ impl ExpressionRuntime {
         let expression_weight = expression_weight.min(1.0);
         for (id, slot) in components {
             let base = *values.get(&id).expect("resolved parameter exists");
-            let desired = (slot.overwrite + slot.additive) * slot.multiply;
             let parameter = document.parameter(&id).expect("resolved parameter exists");
-            let after=
-                // CubismModel::SetParameterValue clamps the target before
-                // applying the manager's fade weight to the current value.
-                lerp(
-                    base,
-                    desired.clamp(parameter.minimum, parameter.maximum),
-                    expression_weight,
-                );
+            let after = slot.apply(parameter, base, expression_weight);
             if let Some(t) = trace.as_deref_mut() {
                 t.expression_result(&id, after, expression_weight);
             }
@@ -334,18 +293,4 @@ impl ExpressionRuntime {
         }
         Ok(())
     }
-}
-
-fn ease(value: f32) -> f32 {
-    if value <= 0.0 {
-        0.0
-    } else if value >= 1.0 {
-        1.0
-    } else {
-        0.5 - 0.5 * (value * std::f32::consts::PI).cos()
-    }
-}
-
-fn lerp(from: f32, to: f32, weight: f32) -> f32 {
-    from * (1.0 - weight) + to * weight
 }

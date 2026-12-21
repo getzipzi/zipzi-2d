@@ -11,9 +11,9 @@
 | Core 的 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [FrameEvaluator](../../../crates/zipzi-core/src/evaluation/evaluator.rs) | 缓存不可变布局、拓扑和选择表，复用工作区，输出带对象身份的完整帧 | 沿用已有准备与失效逻辑。把逐帧所需的索引、数值和求解步骤提取到共享执行层 |
 | Animation 的 [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs)、[MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../crates/zipzi-animation/src/motion_editing_preview.rs) | 绑定轨道，处理混合、事件、表情、物理、原始动作编辑和回拖 | 保留宿主操作和观察接口。下移时间、采样、混合、状态步进规则 |
 | [zipzi-eval](../../../crates/zipzi-eval/src/lib.rs) | 两条路径已经共用骨骼变换、IK、Transform、Path 的数学计算、部分曲线及蒙皮运算 | 在这里逐步统一执行数据与算法，保持无工程、文档和会话依赖 |
-| [zipzi-rust](../../../crates/zipzi-rust/README.md) 的 [RigClip](../../../crates/zipzi-rust/src/clip.rs)、[Tracks](../../../crates/zipzi-rust/src/tracks.rs)、[Rig](../../../crates/zipzi-rust/src/rig.rs) 和 [Geometry](../../../crates/zipzi-rust/src/geometry.rs) | 预绑定单动作、预计算附件布局、复用每实例缓冲、借用可见输出 | 保留紧凑布局和加载优势，逐项移除独立的通道绑定、约束调度和几何执行代码 |
+| [zipzi-rust](../../../crates/zipzi-rust/README.md) 原单动作代码迁至 [CompiledModel](../../../crates/zipzi-eval/src/model.rs)、[绑定](../../../crates/zipzi-eval/src/model/prepare.rs)、[实例](../../../crates/zipzi-eval/src/model/instance.rs) 和 [输出](../../../crates/zipzi-eval/src/model/output.rs) | 预绑定单动作、预计算附件布局、复用每实例缓冲、借用可见输出 | 保留紧凑布局和加载优势，逐项移除独立的通道绑定、约束调度和几何执行代码 |
 
-当前 `Model::player()` 通过 `authoring` 调用完整预览。`RigClip::player()` 才是独立播放器。[SDK 示例](../../../crates/zipzi-rust/examples/sdk_playback.rs) 仍需关闭淡化，由预览时钟提供单条动作的局部时间。仅让 SDK 调用这个示例无法覆盖完整播放。
+`Model::player()` 通过 `authoring` 调用完整预览。[SDK 示例](../../../crates/zipzi-rust/examples/sdk_playback.rs) 从冻结快照直接取得 `CompiledModel`。独立游戏从整模包取得同类型计划。`instance()` 提供局部采样和单动作时钟，`timeline()` 管理激活、混合、回拖与事件。
 
 ## 数据流
 
