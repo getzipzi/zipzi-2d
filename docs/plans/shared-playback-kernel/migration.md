@@ -32,9 +32,11 @@
 
 [骨骼树](../../../crates/zipzi-eval/src/lib.rs)、[皮肤解析](../../../crates/zipzi-eval/src/skin.rs)、[曲线插值](../../../crates/zipzi-eval/src/curve.rs)、[稀疏变形](../../../crates/zipzi-eval/src/deformation.rs)和[蒙皮](../../../crates/zipzi-eval/src/skinning.rs)已有共同实现。余下工作是让完整预览与紧凑播放共用准备结果和执行规则。以下五批依次实施，每批都在真实调用方切换后删除对应的旧逻辑。
 
-**先固定差异。** [Core 的激活条件](../../../crates/zipzi-core/src/skeleton/constraints.rs)允许手动 Slider 不读取驱动骨骼的激活状态。[Eval 绑定](../../../crates/zipzi-eval/src/model/prepare.rs)为手动来源填入索引 0，[执行时](../../../crates/zipzi-eval/src/model/instance.rs)会检查该索引。先验证合法模型能否让第 0 根骨骼未激活且受驱目标仍激活。若可构造，比较手动和骨骼驱动、约束要求皮肤和不要求皮肤四种组合，核对约束是否运行、目标局部值和后续世界矩阵。若不可构造，记录限制并在绑定层直接测试该条件。尚未确认这里存在可见偏差。
+**激活回归。** 在 `a45caf90d`，[Core 的激活条件](../../../crates/zipzi-core/src/skeleton/constraints.rs)允许手动 Slider 不读取驱动骨骼的激活状态。[Eval 绑定](../../../crates/zipzi-eval/src/model/prepare.rs)为手动来源填入索引 0，[执行时](../../../crates/zipzi-eval/src/model/instance.rs)会检查该索引。测试让第 0 根骨骼未激活且受驱目标仍激活。比较手动和骨骼驱动、约束要求皮肤和不要求皮肤四种组合，核对约束是否运行、目标局部值和后续世界矩阵。已通过合法导入模型复现并修正，见[阶段 2A 复验](results.md#阶段-2a-复验)。
 
 ### 2A 静态骨架与槽绑定
+
+已于 `6f1362a5a` 切换。后续改动继续运行[绑定与失效测试](../../../crates/zipzi-rust/tests/playback.rs)。
 
 将 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig::new](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [ModelInput::prepare_reusing](../../../crates/zipzi-eval/src/model/prepare.rs) 的骨架准备合并到 Eval。抽出可在没有动作时使用的骨骼树、槽、占位符、成员、皮肤和蒙皮索引。依赖动作的 Slider 与有序调用在动作绑定后补齐。Core 保留文档身份校验、选择查询和观察映射，移除重复建表。
 

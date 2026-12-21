@@ -4,6 +4,24 @@
 
 以下记录来自不同实施批次，保留当时的样本、构建方式与测量范围。总览以 `a45caf90d` 定位后续工作。未标明候选提交的历史数字只作参考，后续按[完成判定](verification.md#完成判定)逐项复核。
 
+## 阶段 2A 复验
+
+候选 `6f1362a5a`。原始代码基线为 `7229bacec`，本地基准程序从只多出计划文档的 `6e557e52d` 构建。上一版取 `a45caf90d` 的源码归档单独编译，排除工作目录旧二进制的影响。运行环境为 macOS arm64、Rust 1.100.1，Spine 输入来自 `b06b747d09a5dbc9bf0b0e5aae5be59e3e97e16c`。
+
+- [静态绑定](../../../crates/zipzi-eval/src/model/topology.rs)替代 Core 的槽、成员、皮肤和蒙皮建表。Weighted 两种请求顺序下，完整预览、SDK 编译和两个实例合计构建一次静态布局，共用一份加权网格绑定。测试还覆盖改父链、网格换序、顶点换序、旧实例存活和独立包回读。
+- [Slider 回归](../../../crates/zipzi-spine/tests/slider.rs)使用合法导入模型，首骨骼未激活且目标激活。修复前手动输入 0.5 秒时，紧凑播放的目标 X 为 0，完整预览为 15。现在两端共用激活规则，核对手动或骨骼驱动与是否要求皮肤的四种组合，并检查后代矩阵。
+- 阶段 7 的[视口用例](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)确认 `scalar/slider` 与 `properties/turn` 在整模编译时拒绝角色输出，随后使用完整帧。`playback/slider` 编译成功并使用紧凑帧。前两项仍待阶段 6B、7 修复。
+- [验证入口](verification.md)中运行了 Eval、Core 骨架与增量、Spine Slider、两种预览、SDK 变形、游戏、Editor Function 和 Project 回放相关测试。223 项通过，两个手动计时或生成录制数据的用例按默认设置跳过。另按下方复测命令扫描 80 份输入，原有 223 条动作的帧摘要一致，回归清单为空。两份源文件改变，导入失败仍为一份 Spine 和两份原生工程。
+- [七例配对原始数据](measurements/2a-pairs.json)使用 `paired.py --pairs 7 --count 450` 分别对照两版 Zipzi。计时前检查输出和帧数。相对起点，P50 比值范围 0.807 至 1.008，分段 P95 为 0.813 至 1.040。相对上一版，分别为 0.995 至 1.014 和 0.906 至 1.036，均未触发复测。外部 Spine 运行库另行比较。
+- Weighted 的 `sdk_cost` 与上一版交替运行 7 对，每轮预热后测 40 次。下表耗时为各轮候选与基准比值的中位数。冷编译指新 SDK 快照编译，文档可能已有准备结果。数据不含创建草稿和文档验证。
+
+| 操作 | P50 比值 | P95 比值 | 分配次数变化 | 累计字节变化 |
+| --- | ---: | ---: | ---: | ---: |
+| 冷编译 | 0.726 | 0.685 | 163 → 119 | 16,305 → 12,661 |
+| 单键编辑后编译 | 0.975 | 0.984 | 106 → 101 | 10,025 → 9,669 |
+| 同一快照重读 | 0.988 | 1.000 | 0 → 0 | 0 → 0 |
+| 两层重放 600 步 | 1.001 | 1.053 | 27 → 26 | 2,828 → 2,812 |
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。
