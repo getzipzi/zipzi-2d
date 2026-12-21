@@ -424,15 +424,26 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             .slots
             .iter()
             .map(|s| s.name.as_str())
-            .filter(|name| !matches!(*name, "back" | "fixed" | "rigid-bind" | "weighted"))
+            .filter(|name| !matches!(
+                *name,
+                "back" | "fixed" | "rigid-bind" | "weighted" | "sequence"
+            ))
             .collect::<Vec<_>>()
     );
-    let fixed = merged
-        .mesh_order()
-        .iter()
-        .map(|id| merged.mesh(id).unwrap())
-        .find(|mesh| mesh.name == "c")
-        .unwrap();
+    fn named_mesh<'a>(doc: &'a DocumentState, name: &str) -> &'a zipzi_core::Mesh {
+        doc.mesh_order()
+            .iter()
+            .map(|id| doc.mesh(id).unwrap())
+            .find(|mesh| mesh.name == name)
+            .unwrap()
+    }
+    let sequence = named_mesh(&original, "seq").sequence.as_ref().unwrap();
+    assert_eq!(sequence.frames.len(), 1);
+    let seq = named_mesh(&merged, "seq");
+    assert!(merged.slot_for_mesh(&seq.id).is_none());
+    assert_eq!(seq.sequence.as_ref(), Some(sequence));
+
+    let fixed = named_mesh(&merged, "c");
     assert!(merged.slot_for_mesh(&fixed.id).is_none());
     assert_eq!(fixed.parent(), rig.bones[0].id);
     assert_eq!(fixed.draw_order, Some(2.));
@@ -1525,11 +1536,9 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                     offset: 0,
                     values: vec![
                         // v10: root, child#1, child#2, zero#1, zero#2
-                        1., 0., 2., -1., -4., 5., 9., 9., -3., 1.,
-                        // v20: root#1, root#2
-                        0.5, 1., -1.5, 2.,
-                        // v30: child
-                        0., 0.,
+                        1., 0., 2., -1., -4., 5., 9., 9., -3., 1., 0.5, 1., -1.5,
+                        2., // v20: root#1, root#2
+                        0., 0., // v30: child
                     ]
                     .into(),
                     interpolation: None,
@@ -1882,13 +1891,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
         double_sided: true,
         vertex_ids: vec![0, 1, 2, 3, 4],
         base_positions: vec![p(0., 0.), p(1., 0.), p(0., 1.), p(-1., 0.), p(0., -1.)],
-        uvs: vec![
-            p(0.5, 0.5),
-            p(1., 0.5),
-            p(0.5, 1.),
-            p(0., 0.5),
-            p(0.5, 0.),
-        ],
+        uvs: vec![p(0.5, 0.5), p(1., 0.5), p(0.5, 1.), p(0., 0.5), p(0.5, 0.)],
         triangles: vec![[0, 1, 2], [0, 3, 4]],
         ..Default::default()
     })
