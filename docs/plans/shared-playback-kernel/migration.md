@@ -38,11 +38,13 @@
 
 已于 `6f1362a5a` 切换。后续改动继续运行[绑定与失效测试](../../../crates/zipzi-rust/tests/playback.rs)。
 
-将 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig::new](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [ModelInput::prepare_reusing](../../../crates/zipzi-eval/src/model/prepare.rs) 的骨架准备合并到 Eval。抽出可在没有动作时使用的骨骼树、槽、占位符、成员、皮肤和蒙皮索引。依赖动作的 Slider 与有序调用在动作绑定后补齐。Core 保留文档身份校验、选择查询和观察映射，移除重复建表。
+将 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig::new](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [ModelInput::prepare_with_bindings](../../../crates/zipzi-eval/src/model/prepare.rs) 的骨架准备合并到 Eval。抽出可在没有动作时使用的骨骼树、槽、占位符、成员、皮肤和蒙皮索引。依赖动作的 Slider 与有序调用在动作绑定后补齐。Core 保留文档身份校验、选择查询和观察映射，移除重复建表。
 
 在同一冻结来源先请求完整帧，再编译 SDK 计划并创建两个实例，反序再测。计数验证相同静态布局只准备一次。改动作键保留布局，网格换序重绑成员，改父链重建受影响索引。每次与冷编译比较，旧快照仍可用。
 
 ### 2B 动作绑定与通道采样
+
+[标量采样](../../../crates/zipzi-eval/src/model/scalars.rs)和[几何轨道](../../../crates/zipzi-eval/src/model/geometry_tracks.rs)已切换。Function 的调用目标按应用顺序绑定，过滤调用保留原始下标。涉及新的 Function 输出类型时仍需按阶段 6 补足紧凑执行。见[标量复验](results.md#阶段-2b-标量复验)。
 
 合并 [SkeletalClip::bind_clip 和 sample_rig](../../../crates/zipzi-animation/src/skeletal.rs)、[Program::bind](../../../crates/zipzi-eval/src/model/prepare.rs) 与 [Workspace::sample](../../../crates/zipzi-eval/src/model/instance.rs)。由 Eval 一次绑定普通轨道与调用输出的目标、序列长度、变形来源和点数，按索引写入通道及写入标记。Animation 传入轨道筛选和观察请求，保留键与来源的映射，删除针对已覆盖通道的独立目标表和采样循环。
 
