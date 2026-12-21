@@ -1,4 +1,4 @@
-//! Logical port references for a frozen scalar program. No arena offsets.
+//! Logical port references for a frozen playback program. No arena offsets.
 use super::{Domain, MixMode, PropertyKey, ScalarOp};
 use crate::{
     document::{MotionKey, MotionSegment},
@@ -50,6 +50,11 @@ pub struct Port {
 #[derive(Clone, PartialEq, BinaryWire)]
 pub enum Statement {
     Read(Port),
+    Sample {
+        id: String,
+        source: Source,
+        track: Box<Track>,
+    },
     Write {
         id: String,
         target: PropertyKey,
@@ -58,6 +63,35 @@ pub enum Statement {
         weight: Source,
     },
 }
+/// A mapped input drives an original typed track. Preserve key identities
+/// and integer values across the game package boundary.
+#[derive(Clone, PartialEq, BinaryWire)]
+pub enum Track {
+    DrawOrder {
+        keys: crate::SharedVec<crate::skeleton::DrawOrderKey>,
+    },
+    Source {
+        attachment: String,
+        keys: crate::SharedVec<crate::skeleton::DeformKey>,
+    },
+    Native {
+        mesh: String,
+        keys: crate::SharedVec<crate::skeleton::DeformKey>,
+    },
+    Steps {
+        target: super::StepTarget,
+        track: super::StepTrack,
+    },
+    Attachment {
+        slot: String,
+        keys: Vec<crate::skeleton::AttachmentKey>,
+    },
+    Sequence {
+        mesh: String,
+        keys: crate::SharedVec<crate::skeleton::SequenceKey>,
+    },
+}
+
 #[derive(Default, Clone, PartialEq, BinaryWire)]
 pub struct Script {
     pub statements: Vec<Statement>,

@@ -88,7 +88,6 @@ impl ModelInput {
                     || !data.source_deforms.is_empty()
                     || !data.deforms.is_empty()
                     || !data.warps.is_empty()
-                    || !motions[m].scalar_tracks.is_empty()
                 {
                     return Err(unsupported(format!("slider {}: invalid outputs", c.id)));
                 }
@@ -122,6 +121,14 @@ impl ModelInput {
                 if let Some(script) = controls.functions.get(&c.target) {
                     use zipzi_contract::function::{playback::Statement, PropertyKey};
                     for s in &script.statements {
+                        if let Statement::Sample { id, track, .. } = s {
+                            if !matches!(
+                                track.as_ref(),
+                                zipzi_contract::function::playback::Track::Sequence { .. }
+                            ) {
+                                return Err(unsupported(format!("slider {} output {}", c.id, id)));
+                            }
+                        }
                         if let Statement::Write { target, .. } = s {
                             match target {
                                 PropertyKey::Bone { bone, .. } => {
@@ -130,7 +137,15 @@ impl ModelInput {
                                         touched.push(i);
                                     }
                                 }
-                                PropertyKey::Parameter { .. } => {}
+                                PropertyKey::Parameter { .. } | PropertyKey::SlotColor { .. } => {}
+                                PropertyKey::Constraint {
+                                    constraint,
+                                    channel: ConstraintChannel::Mix | ConstraintChannel::Time,
+                                } if constraint != &c.id
+                                    && rig.constraints.iter().any(|dest| {
+                                        dest.id == *constraint
+                                            && matches!(dest.kind, ConstraintKind::Slider { .. })
+                                    }) => {}
                                 _ => {
                                     return Err(unsupported(format!(
                                         "slider {} output {:?}",
@@ -143,7 +158,7 @@ impl ModelInput {
                 }
                 let requested = controls.functions.get(&c.target).map(|script| {
                     crate::function::demand(script, |k| {
-                        matches!(k, zipzi_contract::function::PropertyKey::Bone { .. })
+                        !matches!(k, zipzi_contract::function::PropertyKey::Parameter { .. })
                     })
                 });
                 slider = Some((m, requested));
@@ -160,12 +175,27 @@ impl ModelInput {
             tree,
             |(c, s)| (&c.kind, s.binding.target, &s.binding.bones),
         );
+        let owned;
+        let targets = if motions.iter().any(|m| GeometryTargets::needed(&m.channels))
+            || controls.needs_geometry()
+        {
+            if let Some(t) = geometry_targets.filter(|t| t.matches(&meshes, &rig)) {
+                Some(t)
+            } else {
+                owned = GeometryTargets::new(Some(&rig), meshes.iter().map(|g| &g.mesh));
+                Some(&owned)
+            }
+        } else {
+            None
+        };
         let controls = controls::ControlPlan::prepare(
             controls,
             &meshes,
             &motions,
             &topology,
             &rig,
+            &groups,
+            targets,
             prior
                 .filter(|p| p.namespace() == namespace)
                 .and_then(|p| p.0.controls.as_deref()),
@@ -349,20 +379,6 @@ impl ModelInput {
             .flat_map(|p| p.motions.iter())
             .map(|m| (m.id(), m))
             .collect();
-        let owned;
-        let targets = if motions.iter().any(|m| GeometryTargets::needed(&m.channels)) {
-            if let Some(t) = geometry_targets.filter(|t| t.matches(&program)) {
-                Some(t)
-            } else {
-                owned = GeometryTargets::new(
-                    Some(&program.rig),
-                    program.meshes.iter().map(|g| &g.data.mesh),
-                );
-                Some(&owned)
-            }
-        } else {
-            None
-        };
         let mut plans = Vec::with_capacity(motions.len());
         for m in motions {
             if let Some(&old) = previous.get(m.id.as_str()).filter(|plan| plan.input == m) {
@@ -507,12 +523,13 @@ impl Program {
                 .iter()
                 .flatten()
                 .map(|item| match item.member {
-                    Member::Slot(i) => DrawPriority::Authored(
-                        slot_orders
-                            .get(i)
-                            .copied()
-                            .unwrap_or(self.rig.slots[i].draw_order),
-                    ),
+                    Member::Slot(i) => {
+                        if order.is_some_and(|k| k.values.contains_key(&self.rig.slots[i].id)) {
+                            DrawPriority::Authored(slot_orders[i])
+                        } else {
+                            DrawPriority::Setup(self.rig.slots[i].draw_order)
+                        }
+                    }
                     Member::Mesh(i) => DrawPriority::mesh(
                         mesh_priorities.get(i).copied().flatten(),
                         self.meshes[i].data.order,

@@ -57,6 +57,135 @@ fn character_drives_bone_and_slider_inputs_in_snapshot_and_package() {
     }
 }
 
+fn bind_child(doc: &DocumentState, parent: &str, child: &str, time: f32) -> DocumentState {
+    use zipzi_core::function::*;
+    let mut edit = doc.builder();
+    let owner = &doc.motion_source(parent).unwrap().function_id;
+    edit.edit_function_batch(vec![
+        FunctionEdit::AddCall {
+            owner: owner.clone(),
+            id: "child".into(),
+            function: doc.motion_source(child).unwrap().function_id.clone(),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Seconds,
+                    value: time,
+                },
+            }],
+        },
+        FunctionEdit::ApplyPreset {
+            owner: owner.clone(),
+            call: "child".into(),
+            source_instance: Some(child.into()),
+            presets: None,
+        },
+    ])
+    .unwrap();
+    edit.freeze().unwrap().state
+}
+
+#[test]
+fn nested_source_offsets_and_sequences_are_bound_in_snapshot_and_package() {
+    let tmp = tempfile::tempdir().unwrap();
+    for sequence in [false, true] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let source = if sequence {
+            Model::import_spine(&root.join("spine_compat/dating/sequence.json")).unwrap()
+        } else {
+            let input = tmp.path().join("weighted.json");
+            std::fs::copy(root.join("playback/weighted.json"), &input).unwrap();
+            std::fs::copy(
+                root.join("spine_compat/dating/dating.atlas"),
+                input.with_extension("atlas"),
+            )
+            .unwrap();
+            std::fs::copy(
+                root.join("spine_compat/dating/tile.png"),
+                tmp.path().join("tile.png"),
+            )
+            .unwrap();
+            Model::import_spine(&input).unwrap()
+        };
+        let original = source.document();
+        let (parent, child) = if sequence {
+            ("hide", "seq")
+        } else {
+            ("idle", "motion")
+        };
+        let parent = &original.skeletal_motion_by_name(parent).unwrap().id;
+        let child = &original.skeletal_motion_by_name(child).unwrap().id;
+        let mut baseline = MotionEditingPreview::new(original);
+        baseline.sample(Some(parent), 0.).unwrap();
+        let before = baseline.evaluate_drawables().unwrap();
+        let doc = bind_child(original, parent, child, 0.5);
+        let snapshot = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
+        let direct = snapshot.compile_playback().unwrap();
+        let game = GameModel::from_bytes(
+            &Model::from_snapshot(&snapshot)
+                .bake(&Default::default())
+                .unwrap()
+                .bytes,
+        )
+        .unwrap();
+        let mut preview = MotionEditingPreview::new(&doc);
+        for model in [&direct, &game.model] {
+            let mut actor = model.instance();
+            let motion = model.motion(parent).unwrap();
+            actor.select(motion).unwrap();
+            for t in [0., 0.25, 0.5, 0.] {
+                preview.sample(Some(parent), t).unwrap();
+                let expected = preview.evaluate_drawables().unwrap();
+                let frame = actor.sample(t).unwrap();
+                let mut draws = frame.draws();
+                if sequence && t >= 0.5 {
+                    assert!(draws.next().is_none());
+                    continue;
+                }
+                let draw = draws.next().unwrap();
+                let d = &expected.drawables[0];
+                if t == 0. {
+                    let base = &before.drawables[0];
+                    if sequence {
+                        assert!(base.uvs != d.uvs || base.texture_asset_id != d.texture_asset_id);
+                    } else {
+                        assert_ne!(base.positions, d.positions);
+                    }
+                }
+                assert_eq!(draw.positions, &*d.positions);
+                assert_eq!(draw.uvs, &*d.uvs);
+                assert_eq!(draw.texture_id, d.texture_asset_id);
+            }
+            let layer = |weight| zipzi_rust::Layer {
+                motion,
+                weight,
+                time: 0.,
+                mode: MixMode::Override,
+            };
+            let frame = actor.sample_layers(&[layer(0.5)]).unwrap();
+            let draw = frame.draws().next().unwrap();
+            preview.sample(Some(parent), 0.).unwrap();
+            let expected = preview.evaluate_drawables().unwrap();
+            if sequence {
+                assert_eq!(draw.uvs, &*expected.drawables[0].uvs);
+                assert_eq!(draw.texture_id, expected.drawables[0].texture_asset_id);
+            } else {
+                for ((got, base), end) in draw
+                    .positions
+                    .iter()
+                    .zip(before.drawables[0].positions.iter())
+                    .zip(expected.drawables[0].positions.iter())
+                {
+                    assert_eq!(
+                        *got,
+                        Vec2::new((base.x + end.x) * 0.5, (base.y + end.y) * 0.5)
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn adding_unrelated_motion_keeps_existing_registration_id() {
     let tmp = tempfile::tempdir().unwrap();
@@ -605,8 +734,23 @@ fn stepped_order_overrides_parameter_order_until_the_reset_key() {
         binding_name: "order".into(),
         channels: Arc::new(channels),
     });
+    let mut parent = motion.clone();
+    parent.name = "parent".into();
+    parent.id = id(18);
+    parent.skeletal = None;
     doc.create_authored_motion(motion).unwrap();
+    doc.create_authored_motion(parent).unwrap();
+    use zipzi_core::function::{FunctionEdit, StepTarget, StepValue};
+    doc.edit_function_batch(vec![FunctionEdit::SetStep {
+        id: "mesh-step".into(),
+        axis: id(13),
+        property: StepTarget::MeshOrder { mesh: id(3) },
+        coordinate: 1.,
+        value: StepValue::Order { value: -1 },
+    }])
+    .unwrap();
     let doc = doc.freeze().unwrap().state;
+    let doc = bind_child(&doc, &id(18), &id(9), 0.5);
     let mut preview = MotionEditingPreview::new(&doc);
     let snapshot = Snapshot::new(doc.clone(), snapshot.resources().clone()).unwrap();
     let model = snapshot.compile_playback().unwrap();
@@ -649,6 +793,32 @@ fn stepped_order_overrides_parameter_order_until_the_reset_key() {
         for (time, weight, first) in [(0., 1., 3), (0.75, 0.49, 3), (0.75, 0.5, 5)] {
             let frame = actor
                 .sample_layers(&[layer(0.25, 1.), layer(time, weight)])
+                .unwrap();
+            assert_eq!(frame.draws().next().unwrap().id, id(first));
+        }
+        actor.set_parameter(&id(13), Some(1.)).unwrap();
+        assert_eq!(actor.sample(0.).unwrap().draws().next().unwrap().id, id(3));
+        actor.clear_overrides();
+        let nested = actor.model().motion(&id(18)).unwrap();
+        actor.select(nested).unwrap();
+        preview.sample(Some(&id(18)), 0.).unwrap();
+        let frame = preview.evaluate_drawables().unwrap();
+        assert_eq!(
+            frame
+                .drawables
+                .iter()
+                .min_by_key(|d| d.render_order)
+                .unwrap()
+                .id,
+            id(3)
+        );
+        assert_eq!(actor.sample(0.).unwrap().draws().next().unwrap().id, id(3));
+        for (weight, first) in [(0.49, 5), (0.5, 3)] {
+            let frame = actor
+                .sample_layers(&[zipzi_rust::Layer {
+                    motion: nested,
+                    ..layer(0., weight)
+                }])
                 .unwrap();
             assert_eq!(frame.draws().next().unwrap().id, id(first));
         }

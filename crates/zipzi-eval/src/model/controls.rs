@@ -110,7 +110,8 @@ pub(super) struct Inputs {
 pub(super) struct Values {
     pub scene: scene::Frame,
     pub parameters: Vec<f32>,
-    pub motion: crate::function::RigWrites,
+    motion: crate::function::RigWrites,
+    pub layer_calls: Vec<calls::Writes>,
     pub character: crate::function::RigWrites,
     bone_bases: Vec<BoneLocal>,
     ports: Vec<Option<f32>>,
@@ -135,6 +136,17 @@ fn index<'a>(ids: impl Iterator<Item = &'a String>) -> Result<HashMap<String, us
 }
 fn find(map: &HashMap<String, usize>, id: &str) -> Result<usize, Status> {
     map.get(id).copied().ok_or_else(|| invalid(id))
+}
+impl ControlInput {
+    pub fn needs_geometry(&self) -> bool {
+        use zipzi_contract::function::playback::Statement;
+        self.functions.values().any(|script| {
+            script
+                .statements
+                .iter()
+                .any(|s| matches!(s, Statement::Sample { .. }))
+        })
+    }
 }
 impl Expression {
     fn bind(
@@ -240,6 +252,8 @@ impl ControlPlan {
         motions: &[MotionInput],
         topology: &Topology,
         rig: &Skeleton,
+        groups: &[Vec<DrawingItem>],
+        targets: Option<&GeometryTargets>,
         prior: Option<&Self>,
     ) -> Result<Option<Box<Self>>, Status> {
         if !input.pose_fade.is_finite()
@@ -319,7 +333,15 @@ impl ControlPlan {
                     &parameters,
                     bones,
                     &meshes,
-                    (id == "character").then_some((topology, rig)),
+                    Some(&calls::Bindings {
+                        character: id == "character",
+                        targets,
+                        topology,
+                        rig,
+                        geometry,
+                        groups,
+                        meshes: &meshes,
+                    }),
                     prior.and_then(|old| Some((old.input.functions.get(id)?, old.calls.get(id)?))),
                 )?,
             );
@@ -567,16 +589,14 @@ impl ControlPlan {
     }
     /// Run nested motion calls at the slider coordinate. A slider reads
     /// skeletal exports only and does not own a clock or an event cursor.
-    pub fn slider_bones<'a>(
+    pub fn slider_outputs<'a>(
         &self,
         motion: &MotionPlan,
         time: f32,
         values: &'a mut Values,
         mask: &[bool],
-    ) -> Result<&'a [crate::function::BoneWrite], Status> {
-        let Some(plan) = self.calls.get(motion.id()) else {
-            return Ok(&[]);
-        };
+    ) -> Result<&'a calls::Writes, Status> {
+        let plan = &self.calls[motion.id()];
         values.motion.clear();
         plan.execute(
             &self.input.functions[motion.id()],
@@ -592,7 +612,7 @@ impl ControlPlan {
             &mut 1.,
             Some(mask),
         )?;
-        Ok(&values.motion.bones)
+        Ok(&values.motion.steps)
     }
     pub fn parameter(&self, id: &str) -> Result<usize, Status> {
         find(&self.parameters, id)
@@ -662,6 +682,9 @@ impl Values {
     ) -> Result<(), Status> {
         self.scene.changes.clear();
         self.motion.clear();
+        for layer in &mut self.layer_calls {
+            layer.clear();
+        }
         self.character.clear();
         self.parameters.clear();
         self.parameters
@@ -784,6 +807,10 @@ impl Values {
                 }
             }
             if let Some(code) = c.calls.get(&m.id) {
+                if self.layer_calls.len() <= layer {
+                    self.layer_calls.resize_with(layer + 1, Default::default);
+                }
+                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
                 code.execute(
                     &c.input.functions[&m.id],
                     l.time,
@@ -798,6 +825,7 @@ impl Values {
                     &mut self.model,
                     None,
                 )?;
+                std::mem::swap(&mut self.layer_calls[layer], &mut self.motion.steps);
             }
             if has_effects {
                 motion.write_unkeyed(&c.input.parameters, &mut self.parameters, l.weight);

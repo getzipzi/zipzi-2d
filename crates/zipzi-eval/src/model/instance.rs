@@ -364,20 +364,8 @@ impl Instance {
         let index = plan.discrete.partition_point(|d| d.time <= time) - 1;
         let d = &plan.discrete[index];
         let layers = self.state.skins.as_deref().unwrap_or(&p.topology.setup);
-        let layout = if self.state.skins.is_none() && self.state.overrides.is_empty() {
-            &d.layout
-        } else {
-            if self.custom.as_ref().is_none_or(|v| v.0 != index) {
-                self.custom = Some((
-                    index,
-                    p.layout(d, layers, &self.state.overrides, Some(&plan.tracks))?,
-                ));
-            }
-            &self.custom.as_ref().unwrap().1
-        };
         let w = &mut self.workspace;
         w.mixed = None;
-        w.sample(p, plan, time);
         if let Some(c) = &p.controls {
             let selected = self.state.motion.map(|motion| Layer {
                 motion,
@@ -396,6 +384,22 @@ impl Instance {
                     history.as_deref_mut().map(History::control_state),
                 )?;
         }
+        w.sample(p, plan, time);
+        let owned;
+        let layout = if let Some(discrete) = w.character_discrete(p, d) {
+            owned = p.layout(&discrete, layers, &self.state.overrides, None)?;
+            &owned
+        } else if self.state.skins.is_none() && self.state.overrides.is_empty() {
+            &d.layout
+        } else {
+            if self.custom.as_ref().is_none_or(|v| v.0 != index) {
+                self.custom = Some((
+                    index,
+                    p.layout(d, layers, &self.state.overrides, Some(&plan.tracks))?,
+                ));
+            }
+            &self.custom.as_ref().unwrap().1
+        };
         w.override_bones(&self.state);
         w.solve(p, plan, layout, layers, &self.active, time, history)?;
         if !publish {
@@ -522,7 +526,63 @@ impl InstanceState {
         self.motion.map_or(&p.rest, |h| &p.motions[h.index])
     }
 }
+impl MotionPlan {
+    fn samples<'a>(
+        &'a self,
+        time: f32,
+        calls: Option<&'a calls::Writes>,
+    ) -> impl Iterator<Item = (Channel, usize, f32)> + 'a {
+        let nested = calls.map_or(&[][..], |writes| writes.scalars.as_slice());
+        self.tracks
+            .samples(time, |_| true)
+            .filter(move |&(_, c, i, _)| !nested.iter().any(|&(key, j, _)| key == c && i == j))
+            .map(|(_, c, i, v)| (c, i, v))
+            .chain(nested.iter().copied())
+    }
+}
 impl Workspace {
+    /// Character writes sit below authored motion keys and manual choices.
+    /// Keep using the interval layout if a character only changes a sequence.
+    fn character_discrete(&self, p: &Program, d: &Discrete) -> Option<Discrete> {
+        let values = self.output.controls.as_ref()?;
+        let steps = &values.character.steps;
+        let nested = values.layer_calls.first().filter(|_| self.mixed.is_none());
+        if steps.attachments.is_empty()
+            && steps.priorities.is_empty()
+            && nested.is_none_or(|v| v.attachments.is_empty() && !v.order_written)
+        {
+            return None;
+        }
+        let mut choices = d.choices.clone();
+        for &(slot, key) in &steps.attachments {
+            if !d.written.contains(&slot) {
+                choices[slot] = key;
+            }
+        }
+        if let Some(writes) = nested {
+            for &(slot, key) in &writes.attachments {
+                choices[slot] = key;
+            }
+        }
+        let mut orders = d.orders.clone();
+        if let Some(writes) = nested.filter(|w| w.order_written) {
+            writes.replace_order(p, &mut orders);
+        }
+        for &(item, value) in steps.priorities.iter().rev() {
+            if matches!(orders[item], DrawPriority::Setup(_)) {
+                orders[item] = DrawPriority::Authored(value);
+            }
+        }
+        Some(Discrete {
+            time: d.time,
+            choices,
+            orders,
+            written: vec![],
+            order_written: false,
+            layout: Layout::default(),
+        })
+    }
+
     fn sample(&mut self, p: &Program, plan: &MotionPlan, time: f32) {
         let setup = p.topology.tree.setup();
         self.locals.clear();
@@ -533,12 +593,22 @@ impl Workspace {
             self.color_weights.clear();
             self.color_weights.resize(p.topology.colors.len(), [0.; 7]);
         }
-        if p.sliders || driven || !plan.tracks.color_slots.is_empty() {
+        let calls = self
+            .output
+            .controls
+            .as_ref()
+            .and_then(|v| v.layer_calls.first())
+            .filter(|_| !plan.id().is_empty());
+        if p.sliders
+            || driven
+            || !plan.tracks.color_slots.is_empty()
+            || calls.is_some_and(|v| !v.scalars.is_empty())
+        {
             self.colors.clone_from(&p.topology.colors);
         }
         self.channels.clear();
         self.channels.resize_with(p.steps.len(), Default::default);
-        for (_, channel, i, v) in plan.tracks.samples(time, |_| true) {
+        for (channel, i, v) in plan.samples(time, calls) {
             match channel {
                 Channel::Bone(c) => c.set(&mut self.locals[i], c.compose(c.value(setup[i]), v)),
                 Channel::Constraint(c) => self.channels[i].set(c, Some(v)),
@@ -629,13 +699,11 @@ impl Workspace {
                         let nested = if let (Some(controls), Some(values), Some(mask)) =
                             (&p.controls, &mut self.output.controls, selected)
                         {
-                            controls.slider_bones(motion, time, values, mask)?
+                            Some(controls.slider_outputs(motion, time, values, mask)?)
                         } else {
-                            &[]
+                            None
                         };
-                        let calls = nested
-                            .iter()
-                            .map(|&(j, ch, value, ..)| (Channel::Bone(ch), j, value));
+                        let calls = nested.into_iter().flat_map(|w| w.scalars.iter().copied());
                         let samples = motion
                             .tracks
                             .samples(time, |_| true)
@@ -678,6 +746,9 @@ impl Workspace {
                                 self.slider_images.insert(i, frame);
                             }
                         }
+                        if let Some(outputs) = nested {
+                            self.slider_images.extend(outputs.images.iter().copied());
+                        }
                         pose.propagate(step.binding.bones.iter().copied().filter(|&j| active[j]));
                     }
                     ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. } => {
@@ -697,6 +768,10 @@ impl Workspace {
                         p.points(
                             plan,
                             self.mixed.as_deref(),
+                            self.output
+                                .controls
+                                .as_ref()
+                                .and_then(|v| v.layer_calls.first()),
                             step.binding.target,
                             j,
                             time,
@@ -741,6 +816,7 @@ impl Program {
         &self,
         plan: &MotionPlan,
         mixed: Option<&layers::Mixed>,
+        nested: Option<&calls::Writes>,
         i: usize,
         j: usize,
         time: f32,
@@ -751,6 +827,8 @@ impl Program {
         let slot = &self.topology.slots[i];
         let deform = if let Some(m) = mixed {
             m.controls.get(&(i, j)).map(Vec::as_slice)
+        } else if let Some(values) = nested.and_then(|w| w.offset(calls::Offset::Control(i, j))) {
+            Some(values)
         } else if let Some((n, keys)) = plan.controls.get(&(i, j)) {
             crate::deformation::sample_packed_into(keys, time, *n, offsets)?
                 .then_some(offsets.as_slice())

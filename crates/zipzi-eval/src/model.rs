@@ -13,6 +13,7 @@ use zipzi_contract::{
     model::{Mesh, SpaceParentId},
 };
 mod batch;
+pub(crate) mod calls;
 mod controls;
 pub use batch::{advance_batch, CompositeDraw, DrawBatch, FrameBuffers, Material};
 pub use controls::ControlInput;

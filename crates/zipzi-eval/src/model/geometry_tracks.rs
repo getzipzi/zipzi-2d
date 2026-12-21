@@ -126,17 +126,17 @@ impl GeometryTargets {
         table
     }
 
-    pub(super) fn matches(&self, program: &Program) -> bool {
+    pub(super) fn matches(&self, meshes: &[MeshInput], rig: &Skeleton) -> bool {
         let mut controls = 0;
         let mut linked = 0;
-        self.meshes.len() == program.meshes.len()
-            && program.meshes.iter().enumerate().all(|(i, g)| {
-                let mesh = &g.data.mesh;
+        self.meshes.len() == meshes.len()
+            && meshes.iter().enumerate().all(|(i, g)| {
+                let mesh = &g.mesh;
                 self.meshes
                     .get(&mesh.id)
                     .is_some_and(|m| m.index == i && (m.frames, m.points) == counts(mesh))
             })
-            && program.rig.slots.iter().enumerate().all(|(i, s)| {
+            && rig.slots.iter().enumerate().all(|(i, s)| {
                 s.members.iter().enumerate().all(|(j, m)| {
                     if let Some(c) = m.control() {
                         controls += 1;
@@ -169,9 +169,50 @@ impl GeometryTargets {
             None => Ok(self.mesh(id)?.points),
         }
     }
-    fn drawables(&self, id: &str) -> Result<impl Iterator<Item = usize> + '_, Status> {
+    pub(super) fn drawables(&self, id: &str) -> Result<impl Iterator<Item = usize> + '_, Status> {
         Ok(std::iter::once(self.mesh(id)?.index)
             .chain(self.linked.get(id).into_iter().flatten().copied()))
+    }
+
+    pub(super) fn bind_call(
+        &self,
+        track: &zipzi_contract::function::playback::Track,
+        geometry: &[MeshInput],
+    ) -> Result<calls::Bound, Status> {
+        use calls::{Bound, Offset};
+        use zipzi_contract::function::playback::Track;
+        match track {
+            Track::Source {
+                attachment: id,
+                keys,
+            } => {
+                let n = self.points(id)?;
+                prepare::validate_source(id, keys, n)?;
+                let targets = if let Some(&(slot, member, _)) = self.controls.get(id) {
+                    vec![Offset::Control(slot, member)]
+                } else {
+                    self.drawables(id)?
+                        .map(|i| {
+                            if counts(&geometry[i].mesh).1 != n {
+                                return Err(invalid(id));
+                            }
+                            Ok(Offset::Source(i))
+                        })
+                        .collect::<Result<_, _>>()?
+                };
+                Ok(Bound::Source(n, targets))
+            }
+            Track::Native { mesh: id, keys } => {
+                let mesh = self.mesh(id)?;
+                let binding = mesh.native(&geometry[mesh.index].mesh);
+                if !prepare::sorted(keys, |k| k.time) {
+                    return Err(invalid(id));
+                }
+                binding.validate(keys)?;
+                Ok(Bound::Native(mesh.index, binding))
+            }
+            _ => unreachable!(),
+        }
     }
 
     pub fn needed(data: &SkeletalChannels) -> bool {

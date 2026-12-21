@@ -305,7 +305,15 @@ impl Workspace {
         } else {
             layout
         };
-        if self.mixed.is_none() && layout.clips.is_empty() && plan.mesh_deforms.is_empty() {
+        if self.mixed.is_none()
+            && layout.clips.is_empty()
+            && plan.mesh_deforms.is_empty()
+            && out
+                .controls
+                .as_ref()
+                .and_then(|v| v.layer_calls.first())
+                .is_none_or(|w| w.offsets().next().is_none())
+        {
             if p.controls.is_none() {
                 self.draw_layout::<false, false>(p, plan, layout, time)
             } else {
@@ -355,6 +363,7 @@ impl Workspace {
                 p.points(
                     plan,
                     self.mixed.as_deref(),
+                    out.controls.as_ref().and_then(|v| v.layer_calls.first()),
                     slot,
                     j,
                     time,
@@ -393,7 +402,11 @@ impl Workspace {
                 if p.sliders
                     || self.mixed.is_some()
                     || !plan.tracks.color_slots.is_empty()
-                    || (CONTROLS && p.controls.as_ref().is_some_and(|c| c.character_colors))
+                    || (CONTROLS
+                        && (p.controls.as_ref().is_some_and(|c| c.character_colors)
+                            || out.controls.as_ref().is_some_and(|v| {
+                                v.layer_calls.first().is_some_and(|w| !w.scalars.is_empty())
+                            })))
                 {
                     &self.colors
                 } else {
@@ -414,10 +427,16 @@ impl Workspace {
                 let sample = if let Some(mixed) = &self.mixed {
                     mixed.images.get(&index).copied()
                 } else {
-                    plan.sequences
-                        .get(&index)
-                        .and_then(|(len, k)| curve::sequence_frame(*len, k, time))
+                    out.controls
+                        .as_ref()
+                        .and_then(|v| v.layer_calls.first()?.image(index))
+                        .or_else(|| {
+                            plan.sequences
+                                .get(&index)
+                                .and_then(|(len, k)| curve::sequence_frame(*len, k, time))
+                        })
                 };
+                let sample = sample.or_else(|| out.controls.as_ref()?.character.steps.image(index));
                 m.sequence_index(self.slider_images.get(&index).copied().or(sample))
                     .unwrap_or(0)
             } else {
@@ -453,6 +472,12 @@ impl Workspace {
                     offsets[1] = bound
                         .sample_into(keys, time, &mut self.native)
                         .then_some(self.native.as_slice());
+                }
+            }
+            if DYNAMIC && self.mixed.is_none() {
+                if let Some(w) = out.controls.as_ref().and_then(|v| v.layer_calls.first()) {
+                    offsets[0] = w.offset(calls::Offset::Source(index)).or(offsets[0]);
+                    offsets[1] = w.offset(calls::Offset::Native(index)).or(offsets[1]);
                 }
             }
             if let Some(skin) = &g.skin {

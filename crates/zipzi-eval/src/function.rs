@@ -1,4 +1,4 @@
-//! Lower demanded numeric ports into an ordered, portable call list.
+//! Lower demanded ports into an ordered, portable call list.
 //! Every occurrence owns its arguments. Only completed ports can be read.
 use std::collections::{BTreeMap, HashMap};
 use zipzi_contract::{function::*, model::Status};
@@ -119,6 +119,7 @@ fn child(path: &str, id: &str) -> String {
 struct Lower<'a> {
     graph: &'a FunctionGraph,
     script: Script,
+    tracks: HashMap<String, &'a FunctionDef>,
     ready: HashSet<String>,
     visiting: HashSet<String>,
 }
@@ -193,6 +194,11 @@ impl<'a> Lower<'a> {
                     inputs.insert(p.id.clone(), slot);
                 }
                 let src = self.output(&Scope { body, inputs, path }, output)?;
+                if let Source::Output(port) = &src {
+                    if let Some(&track) = self.tracks.get(port) {
+                        self.tracks.insert(id.clone(), track);
+                    }
+                }
                 (Operator::Pass, vec![src])
             }
             FunctionDef::Constant(c) => (Operator::Pass, vec![Source::Constant(c.value)]),
@@ -212,6 +218,14 @@ impl<'a> Lower<'a> {
                 Operator::Timeline(curve.clone()),
                 vec![argument(self, Timeline::INPUT)?],
             ),
+            def @ FunctionDef::Steps(_) => {
+                self.tracks.insert(id.clone(), def);
+                (Operator::Pass, vec![argument(self, StepTrack::INPUT)?])
+            }
+            def @ FunctionDef::Timeline(_) => {
+                self.tracks.insert(id.clone(), def);
+                (Operator::Pass, vec![argument(self, Timeline::INPUT)?])
+            }
             FunctionDef::Table(table) => {
                 let (_, cells) = table.scalar(output).ok_or_else(|| unsupported(&id))?;
                 let exact = table.sampling == Sampling::Exact;
@@ -297,10 +311,92 @@ pub fn lower<'a>(
     let mut l = Lower {
         graph,
         script: Default::default(),
+        tracks: HashMap::new(),
         ready: HashSet::new(),
         visiting: HashSet::new(),
     };
     for (app, mode) in applications {
+        let source = l.output(&s, &app.output_id)?;
+        if let Source::Output(port) = &source {
+            if let Some(&def) = l.tracks.get(port) {
+                use playback::Track;
+                let track = match (&app.target, def) {
+                    (
+                        Target::Timeline {
+                            channel: TimelineTarget::DrawOrder,
+                        },
+                        FunctionDef::Timeline(Timeline::DrawOrder(keys)),
+                    ) => Track::DrawOrder { keys: keys.clone() },
+                    (
+                        Target::Timeline {
+                            channel: TimelineTarget::SourceDeform { attachment },
+                        },
+                        FunctionDef::Timeline(Timeline::SourceDeform(keys)),
+                    ) => Track::Source {
+                        attachment: attachment.clone(),
+                        keys: keys.clone(),
+                    },
+                    (
+                        Target::Property {
+                            key: PropertyKey::MeshGeometry { mesh },
+                            ..
+                        },
+                        FunctionDef::Timeline(Timeline::MeshDeform(keys)),
+                    ) => Track::Native {
+                        mesh: mesh.clone(),
+                        keys: keys.clone(),
+                    },
+                    (
+                        Target::Property {
+                            key: PropertyKey::Selection { member: target },
+                            ..
+                        },
+                        FunctionDef::Steps(track),
+                    ) => Track::Steps {
+                        target: target.clone(),
+                        track: track.clone(),
+                    },
+                    (
+                        Target::Property {
+                            key:
+                                PropertyKey::Selection {
+                                    member: StepTarget::Attachment { slot },
+                                },
+                            ..
+                        },
+                        FunctionDef::Timeline(Timeline::Attachment(keys)),
+                    ) => Track::Attachment {
+                        slot: slot.clone(),
+                        keys: keys.clone(),
+                    },
+                    (
+                        Target::Property {
+                            key:
+                                PropertyKey::Selection {
+                                    member: StepTarget::Sequence { mesh },
+                                },
+                            ..
+                        },
+                        FunctionDef::Timeline(Timeline::Sequence(keys)),
+                    ) => Track::Sequence {
+                        mesh: mesh.clone(),
+                        keys: keys.clone(),
+                    },
+                    _ => {
+                        return Err(unsupported(format!(
+                            "{root}/{} output {} target {:?}",
+                            app.id, app.output_id, app.target
+                        )))
+                    }
+                };
+                l.script.statements.push(Statement::Sample {
+                    id: app.id.clone(),
+                    source,
+                    track: Box::new(track),
+                });
+                continue;
+            }
+        }
         let target = match &app.target {
             Target::Property { key, .. } => key.clone(),
             Target::Expression {
@@ -311,7 +407,6 @@ pub fn lower<'a>(
             },
             _ => return Err(unsupported(format!("application {}", app.id))),
         };
-        let source = l.output(&s, &app.output_id)?;
         let weight = app
             .weight()
             .map(|arg| l.arg(&s, arg))
@@ -359,6 +454,7 @@ pub(crate) fn demand<'a>(
                 require(source);
                 require(weight);
             }
+            Statement::Sample { source, .. } => require(source),
             Statement::Read(port) if requested => port.inputs.iter().for_each(require),
             _ => continue,
         }
@@ -391,6 +487,7 @@ struct Read {
 enum Action {
     Read(Arc<Read>),
     Write(Slot, Slot, Destination),
+    Sample(Slot, Box<crate::model::calls::Bound>),
 }
 enum Destination {
     Parameter(usize),
@@ -415,12 +512,14 @@ pub(crate) struct RigWrites {
     pub bones: Vec<BoneWrite>,
     pub constraints: Vec<(usize, zipzi_contract::skeleton::ConstraintChannel, f32)>,
     pub colors: Vec<(usize, zipzi_contract::skeleton::SlotColorChannel, f32)>,
+    pub steps: crate::model::calls::Writes,
 }
 impl RigWrites {
     pub fn clear(&mut self) {
         self.bones.clear();
         self.constraints.clear();
         self.colors.clear();
+        self.steps.clear();
     }
 }
 
@@ -440,7 +539,7 @@ impl Plan {
         params: &HashMap<String, usize>,
         bones: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
-        character: Option<(&crate::model::Topology, &zipzi_contract::skeleton::Skeleton)>,
+        bindings: Option<&crate::model::calls::Bindings>,
         prior: Option<(&Script, &Self)>,
     ) -> Result<Self, Status> {
         let previous: HashMap<_, _> = prior
@@ -473,6 +572,10 @@ impl Plan {
                 _ => Err(missing("constant")),
             };
             actions.push(match step {
+                Statement::Sample { id, source, track } => {
+                    let bindings = bindings.ok_or_else(|| unsupported(format!("track {id}")))?;
+                    Action::Sample(slot(source)?, Box::new(bindings.bind(id, track)?))
+                }
                 Statement::Read(p) => {
                     let args = p.inputs.iter().map(slot).collect::<Result<Vec<_>, _>>()?;
                     if let Some(&(old, read)) = previous.get(p.id.as_str()) {
@@ -606,7 +709,8 @@ impl Plan {
                             constraint,
                             channel,
                         } => {
-                            let (topology, rig) = character.ok_or_else(|| unsupported(id))?;
+                            let crate::model::calls::Bindings { topology, rig, .. } =
+                                bindings.ok_or_else(|| unsupported(id))?;
                             let i = topology.scalar_target(
                                 zipzi_contract::skeleton::Channel::Constraint(*channel),
                                 constraint,
@@ -616,7 +720,8 @@ impl Plan {
                             Destination::Constraint(i, *channel)
                         }
                         PropertyKey::SlotColor { slot, channel } => {
-                            let (topology, rig) = character.ok_or_else(|| unsupported(id))?;
+                            let crate::model::calls::Bindings { topology, rig, .. } =
+                                bindings.ok_or_else(|| unsupported(id))?;
                             let i = topology.scalar_target(channel.into_channel(), slot)?;
                             if !channel.available(&rig.slots[i]) {
                                 return Err(missing(id));
@@ -677,6 +782,11 @@ impl Plan {
             }
             let read = |slot: Slot| slot.read(time, values, scratch);
             match (step, action) {
+                (Statement::Sample { track, .. }, Action::Sample(src, binding)) => {
+                    if let Some(x) = read(*src) {
+                        binding.sample(track, x, &mut rig.steps)?;
+                    }
+                }
                 (Statement::Read(p), Action::Read(op)) => {
                     let Read {
                         args,
@@ -767,6 +877,25 @@ impl Plan {
                     }
                     let w = w * weight;
                     let mode = motion.as_ref().map_or(*mode, |layer| layer.mode);
+                    if selected.is_some() || motion.is_some() {
+                        use zipzi_contract::skeleton::Channel;
+                        let target = match *dest {
+                            Destination::Bone(i, c) => Some((Channel::Bone(c), i)),
+                            Destination::Constraint(i, c) => Some((Channel::Constraint(c), i)),
+                            Destination::Color(i, c) => Some((c.into_channel(), i)),
+                            _ => None,
+                        };
+                        if let Some((channel, index)) = target {
+                            if selected.is_some() {
+                                // A slider applies each contribution in order against the live pose.
+                                rig.steps.scalars.push((channel, index, x));
+                            } else {
+                                // A motion keeps its last write before layer mixing.
+                                rig.steps.scalar(channel, index, x);
+                            }
+                            continue;
+                        }
+                    }
                     match *dest {
                         Destination::Parameter(i) => {
                             if let Some(layer) = motion.as_deref_mut() {
@@ -914,7 +1043,7 @@ mod tests {
         .unwrap();
         assert_eq!(values, [0.7]);
         assert_eq!(ports, [None, Some(0.25), Some(0.25)]);
-        assert_eq!(writes.bones[0].2, 0.25);
+        assert_eq!(writes.steps.scalars[0].2, 0.25);
     }
 
     #[test]

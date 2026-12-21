@@ -16,11 +16,12 @@ pub fn prepare_model(
 ) -> Result<CompiledModel, Status> {
     let rig = doc.prepared_rig().map_err(Clone::clone)?;
     let evaluation = doc.prepared_evaluation().map_err(Clone::clone)?;
-    let targets = input
-        .motions
-        .iter()
-        .any(|m| GeometryTargets::needed(&m.channels))
-        .then(|| evaluation.geometry_targets(doc));
+    let targets = (input.controls.needs_geometry()
+        || input
+            .motions
+            .iter()
+            .any(|m| GeometryTargets::needed(&m.channels)))
+    .then(|| evaluation.geometry_targets(doc));
     input.prepare_with_bindings(prior, rig.map(|r| r.binding()), targets)
 }
 
@@ -81,6 +82,7 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
             if app.bone_channel().is_none()
                 && zipzi_core::function::constraint_input(app).is_none()
                 && app.slot_color().is_none()
+                && app.target.selection().is_none()
             {
                 return Err(unsupported(format!("character output {}", app.id)));
             }

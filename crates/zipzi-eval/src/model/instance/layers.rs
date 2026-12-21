@@ -52,20 +52,18 @@ impl Workspace {
                 // Only the last active character writer participates.
                 self.color_weights[i][j] = 1.;
             }
-            for &(i, c, v, w, mode) in &values.motion.bones {
-                let current = c.value(self.locals[i]);
-                let value = c.compose(c.value(state.model.0.topology.tree.setup()[i]), v);
-                c.set(
-                    &mut self.locals[i],
-                    Blend { weight: w, mode }.bone(c, current, value, v),
-                );
-            }
         }
         for &(i, c, value) in &state.bones {
             c.set(&mut self.locals[i], value);
         }
     }
-    fn blend(&mut self, p: &Program, layer: Layer, discrete: &mut Discrete) -> Result<(), Status> {
+    fn blend(
+        &mut self,
+        p: &Program,
+        ordinal: usize,
+        layer: Layer,
+        discrete: &mut Discrete,
+    ) -> Result<(), Status> {
         let plan = &p.motions[layer.motion.index];
         let mix = Blend {
             weight: layer.weight,
@@ -76,7 +74,12 @@ impl Workspace {
             return Ok(());
         }
         let mixed = self.mixed.as_mut().unwrap();
-        for (_, channel, i, v) in plan.tracks.samples(time, |_| true) {
+        let calls = self
+            .output
+            .controls
+            .as_ref()
+            .and_then(|v| v.layer_calls.get(ordinal));
+        for (channel, i, v) in plan.samples(time, calls) {
             match channel {
                 Channel::Bone(c) => {
                     let x = c.value(self.locals[i]);
@@ -106,6 +109,7 @@ impl Workspace {
             let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
             for &i in &d.written {
                 discrete.choices[i] = d.choices[i];
+                discrete.written.push(i);
             }
             if d.order_written {
                 discrete.orders.clone_from(&d.orders);
@@ -115,22 +119,48 @@ impl Workspace {
                     mixed.images.insert(i, frame);
                 }
             }
+            if let Some(calls) = calls {
+                for &(slot, choice) in &calls.attachments {
+                    discrete.written.push(slot);
+                    discrete.choices[slot] = choice;
+                }
+                mixed.images.extend(calls.images.iter().copied());
+                if calls.order_written {
+                    calls.replace_order(p, &mut discrete.orders);
+                }
+            }
         }
+        use calls::Offset;
+        let written = |k| calls.is_some_and(|writes| writes.offset(k).is_some());
         for (&i, d) in &plan.mesh_deforms {
             if let Some((n, keys)) = &d.source {
-                if crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)? {
+                if !written(Offset::Source(i))
+                    && crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
+                {
                     mix.offsets(mixed.source.entry(i).or_default(), &self.source);
                 }
             }
             if let Some((bound, keys)) = &d.native {
-                if bound.sample_into(keys, time, &mut self.native) {
+                if !written(Offset::Native(i)) && bound.sample_into(keys, time, &mut self.native) {
                     mix.offsets(mixed.native.entry(i).or_default(), &self.native);
                 }
             }
         }
         for (&(i, j), (n, keys)) in &plan.controls {
-            if crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)? {
+            if !written(Offset::Control(i, j))
+                && crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
+            {
                 mix.offsets(mixed.controls.entry((i, j)).or_default(), &self.source);
+            }
+        }
+        if let Some(writes) = calls {
+            for (key, offsets) in writes.offsets() {
+                let target = match key {
+                    Offset::Control(i, j) => mixed.controls.entry((i, j)).or_default(),
+                    Offset::Source(i) => mixed.source.entry(i).or_default(),
+                    Offset::Native(i) => mixed.native.entry(i).or_default(),
+                };
+                mix.offsets(target, offsets);
             }
         }
         Ok(())
@@ -185,8 +215,20 @@ impl Instance {
         let p = &model.0;
         let skins = self.state.skins.as_deref().unwrap_or(&p.topology.setup);
         let w = &mut self.workspace;
-        let owned;
-        let (plan, time, layout) = if let [Layer {
+        if let Some(c) = &p.controls {
+            w.output
+                .controls
+                .get_or_insert_with(Default::default)
+                .evaluate(
+                    p,
+                    c,
+                    &self.state.inputs,
+                    layers,
+                    history.as_deref_mut().map(History::control_state),
+                )?;
+        }
+        let blended;
+        let (plan, time, d) = if let [Layer {
             motion,
             time,
             weight: 1.,
@@ -198,13 +240,7 @@ impl Instance {
             let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
             w.mixed = None;
             w.sample(p, plan, time);
-            let layout = if self.state.skins.is_none() && self.state.overrides.is_empty() {
-                &d.layout
-            } else {
-                owned = p.layout(d, skins, &self.state.overrides, Some(&plan.tracks))?;
-                &owned
-            };
-            (plan, time, layout)
+            (plan, time, d)
         } else {
             let rest = &p.rest.discrete[0];
             let mut discrete = Discrete {
@@ -218,24 +254,28 @@ impl Instance {
             w.sample(p, &p.rest, 0.);
             w.colors.clone_from(&p.topology.colors);
             w.mixed = Some(Default::default());
-            for &layer in layers {
-                w.blend(p, layer, &mut discrete)?;
+            for (ordinal, &layer) in layers.iter().enumerate() {
+                w.blend(p, ordinal, layer, &mut discrete)?;
             }
-            owned = p.layout(&discrete, skins, &self.state.overrides, None)?;
-            (&p.rest, 0., &owned)
+            blended = discrete;
+            (&p.rest, 0., &blended)
         };
-        if let Some(c) = &p.controls {
-            w.output
-                .controls
-                .get_or_insert_with(Default::default)
-                .evaluate(
-                    p,
-                    c,
-                    &self.state.inputs,
-                    layers,
-                    history.as_deref_mut().map(History::control_state),
-                )?;
-        }
+        let owned;
+        let layout = if let Some(discrete) = w.character_discrete(p, d) {
+            owned = p.layout(&discrete, skins, &self.state.overrides, None)?;
+            &owned
+        } else if w.mixed.is_none() && self.state.skins.is_none() && self.state.overrides.is_empty()
+        {
+            &d.layout
+        } else {
+            owned = p.layout(
+                d,
+                skins,
+                &self.state.overrides,
+                w.mixed.is_none().then_some(&plan.tracks),
+            )?;
+            &owned
+        };
         w.override_bones(&self.state);
         w.solve(p, plan, layout, skins, &self.active, time, history)?;
         if publish {
