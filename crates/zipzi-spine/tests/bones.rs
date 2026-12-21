@@ -23,6 +23,48 @@ fn with_rig(source: &str) -> DocumentState {
     import_setup_bones(&mut builder, PART.into(), source).unwrap();
     builder.freeze().unwrap().state
 }
+
+#[test]
+#[ignore = "requires the official Spine 4.3 C# runtime and .NET SDK 10"]
+fn export_loads_in_spine_csharp() {
+    let doc = with_rig(
+        r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"},{"name":"arm","parent":"root"}]}"#,
+    );
+    let export = zipzi_spine::export::build(&doc).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("skeleton.json");
+    std::fs::write(&path, export.skeleton).unwrap();
+    let status = std::process::Command::new("dotnet")
+        .args(["run", "--file", "tests/support/SpineLoad.cs", "--"])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn export_skeleton_hash_tracks_content() {
+    let rig = |x| {
+        with_rig(
+            &serde_json::json!({
+                "skeleton": {"spine": "4.3.26"},
+                "bones": [{"name":"root"}, {"name":"arm", "parent":"root", "x":x}]
+            })
+            .to_string(),
+        )
+    };
+    let hash = |doc: &DocumentState| {
+        let export = zipzi_spine::export::build(doc).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&export.skeleton).unwrap();
+        json["skeleton"]["hash"].as_str().unwrap().to_owned()
+    };
+    let doc = rig(1);
+    let first = hash(&doc);
+    assert!(!first.is_empty());
+    assert_eq!(first, hash(&doc));
+    assert_ne!(first, hash(&rig(2)));
+}
+
 fn assert_pose(p: &BoneWorld, expected: [f64; 6], tolerance: f64) {
     let actual = [
         p.x_axis[0],
@@ -1074,6 +1116,9 @@ fn spine_42_preserves_recovered_no_scale_rotation_for_later_constraints() {
             let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
             assert_eq!(exported.format, "spine-4.2");
             assert_eq!(json["skeleton"]["spine"], "4.2.43");
+            assert!(json["skeleton"]["hash"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty()));
             assert_eq!(json["transform"][0]["target"], "target");
             doc = import(&exported.skeleton);
         }

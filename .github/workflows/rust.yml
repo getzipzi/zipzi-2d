@@ -57,6 +57,21 @@ jobs:
         run: cargo test -p zipzi-moc3 --no-default-features --test safety_tests --locked
       - name: Regression tests
         run: uv run --locked python tools/workspace/cargo_domain.py sdk test --locked
+      - uses: actions/checkout@v7
+        if: runner.os == 'Linux'
+        with:
+          repository: EsotericSoftware/spine-runtimes
+          ref: 1ad4e94bc3f16f4908a87a97d31e0de657f1788a
+          path: third_party/spine-runtimes
+          sparse-checkout: spine-csharp
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        if: runner.os == 'Linux'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Load exported Spine JSON with spine-csharp 4.3
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p zipzi-spine --test bones export_loads_in_spine_csharp -- --ignored --exact
       - name: Distribution notice consistency
         run: uv run --locked python tools/packaging/verify_artifacts.py
       - name: WGPU blend reference

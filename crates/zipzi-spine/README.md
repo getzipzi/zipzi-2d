@@ -15,3 +15,11 @@ The file importer and SDK `Commands::import_spine` accept original atlas pixels 
 ```sh
 cargo test --locked -p zipzi-spine
 ```
+
+The SDK CI Linux job also loads an exported skeleton with official spine-csharp 4.3.
+To run it locally, install .NET SDK 10 and check out EsotericSoftware/spine-runtimes
+at the revision pinned in `.github/workflows/rust.yml` under `third_party/spine-runtimes`.
+
+```sh
+cargo test --locked -p zipzi-spine --test bones export_loads_in_spine_csharp -- --ignored --exact
+```

@@ -9,9 +9,11 @@ mod workspace;
 
 pub use workspace::{estimate_workspace, inspection_workspace, preflight_workspace};
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use geometry::Layout;
 use icu_normalizer::ComposingNormalizer;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use zipzi_core::{
     skeleton::*,
@@ -783,6 +785,12 @@ fn encode(
     let playback = animation::encode(&map, &mut data, issues, check)?;
     check()?;
     *stage = "encoding";
+    // spine-csharp reads hash unconditionally. Include the separately encoded
+    // transform mappings in stable constraint-name order, preserving mapping order.
+    let mappings = properties.iter().collect::<BTreeMap<_, _>>();
+    let content =
+        serde_json::to_vec(&(&data, mappings)).map_err(|e| problem("skeleton", &e.to_string()))?;
+    data["skeleton"]["hash"] = json!(STANDARD.encode(Sha256::digest(content)));
     let skeleton = if legacy {
         constraints::encode_legacy_42(rig, data)?
     } else {
