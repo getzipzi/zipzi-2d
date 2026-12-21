@@ -60,7 +60,7 @@
 
 ### 2D 有序约束与后代更新
 
-`4ad21541f` 已接通 [Eval 的约束调度](../../../crates/zipzi-eval/src/constraints/schedule.rs)。Core 在回调中提供编辑态输入、函数输出和跟踪，紧凑实例提供索引化通道。两端沿用不同的 Function 和 Slider 输出来源，后续由阶段 5、6 继续迁移。
+`4ad21541f` 已接通 [Eval 的约束调度](../../../crates/zipzi-eval/src/constraints/schedule.rs)。Core 在回调中提供编辑态输入、函数输出和跟踪，紧凑实例提供索引化通道。两端沿用不同的 Function 和 Slider 输出来源，后续由阶段 5、6 继续迁移。见[调度复验与性能缺口](results.md#阶段-2d-约束调度复验)。
 
 合并 [PreparedRig::solve](../../../crates/zipzi-core/src/skeleton/rig.rs)、[Solver::apply](../../../crates/zipzi-core/src/skeleton/constraints.rs) 与 [Workspace::solve](../../../crates/zipzi-eval/src/model/instance.rs)。Eval 统一编排目标索引、皮肤启用、输入优先级、跳过步骤的状态处理和后代更新。Core 只在指定步骤提供尚待阶段 5、6 迁移的状态输入和观察记录，移除独立约束循环。独立包只接受已具备执行能力的步骤。
 
