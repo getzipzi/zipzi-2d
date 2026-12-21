@@ -13,6 +13,8 @@
 
 ### 逐步核对调度
 
+`320d7e2ba` 已统一普通通道混合、权重、激活截止和跨圈区间。见[录制轨迹和组合测试](results.md#阶段-5-混合打断与物理复验)。
+
 从 [Animation 混合](../../../crates/zipzi-animation/src/skeletal.rs)和[动作调度](../../../crates/zipzi-animation/src/motion_runtime.rs)追到 Eval 的[分层](../../../crates/zipzi-eval/src/model/instance/layers.rs)与[时间线](../../../crates/zipzi-eval/src/model/instance/timeline.rs)。逐项标出已共用的规则，移除仍由两端独立计算的权重、写入顺序与事件区间。保留各入口的时间策略和输出选择。
 
 用一条包含排队、打断、同刻指令、物理重置和换皮的输入序列，按[四种时间操作](playback.md#四种时间操作)分别断言。局部采样检查无副作用，实时推进固定更新序列，绝对推进与跳转对照冷重放。覆盖网格点、相邻浮点和分数尾帧。每步记录激活时间、层权重、覆盖与释放、积分状态、帧内事件和实际交付的事件。在中间子步取消后重试，再从快照恢复，按各操作的提交边界检查漏发与重发。
