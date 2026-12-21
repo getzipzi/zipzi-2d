@@ -81,11 +81,11 @@ fn remesh_interior_with_control(
         let uv = source.uvs[slots[&id]];
         [uv.x as f64, uv.y as f64]
     });
-    let reverse = cross(original_uv[0], original_uv[1], original_uv[2]) > 0.;
+    let reverse = cross(original_uv[0], original_uv[1], original_uv[2]) < 0.;
     let points: Vec<Point> = source
         .uvs
         .iter()
-        .map(|p| snap([p.x as f64 * width as f64, (1. - p.y as f64) * height as f64]))
+        .map(|p| snap([p.x as f64 * width as f64, p.y as f64 * height as f64]))
         .collect();
     let mut mesh = Mesh {
         points: points.clone(),
@@ -242,10 +242,7 @@ fn remesh_interior_with_control(
                     return Err(MeshError::Limit);
                 }
                 let id = allocator.allocate(&result).map_err(|_| MeshError::Limit)?;
-                let uv = Vec2::new(
-                    (p[0] / width as f64) as f32,
-                    (1. - p[1] / height as f64) as f32,
-                );
+                let uv = Vec2::new((p[0] / width as f64) as f32, (p[1] / height as f64) as f32);
                 result.vertex_ids.push(id);
                 result.uvs.push(uv);
                 result.positions.push(map.position(uv));

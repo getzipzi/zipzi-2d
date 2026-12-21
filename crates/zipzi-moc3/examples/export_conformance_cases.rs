@@ -559,7 +559,7 @@ fn export_case(
                 },
                 masks: d.masks,
                 positions: d.positions,
-                uvs: d.uvs.to_vec(),
+                uvs: d.uvs.iter().map(|p| Vec2::new(p.x, 1. - p.y)).collect(),
                 indices: d.indices.to_vec(),
                 opacity: d.opacity,
                 multiply_color: d.multiply_color,

@@ -14,9 +14,9 @@ pub(super) fn pad_texture(
     let mut bounds = [0.0_f64, 0.0, w, h];
     for uv in &geometry.uvs {
         bounds[0] = bounds[0].min(uv.x as f64 * w);
-        bounds[1] = bounds[1].min((1. - uv.y as f64) * h);
+        bounds[1] = bounds[1].min(uv.y as f64 * h);
         bounds[2] = bounds[2].max(uv.x as f64 * w);
-        bounds[3] = bounds[3].max((1. - uv.y as f64) * h);
+        bounds[3] = bounds[3].max(uv.y as f64 * h);
     }
     let pad = |distance: f64| {
         if distance > 0.0 {

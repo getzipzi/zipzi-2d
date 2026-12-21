@@ -23,7 +23,7 @@ impl MeshGenerationPreview {
                 .iter()
                 .map(|p| Vec2::new(p.x - a.x, p.y - c.y))
                 .collect(),
-            // DrawableFrame uses runtime UVs (Y up), just like PreparedEvaluation.
+            // DrawableFrame uses runtime UVs (Y down), just like PreparedEvaluation.
             uvs: g.uvs.iter().copied().collect::<Vec<_>>().into(),
             indices: g
                 .triangles

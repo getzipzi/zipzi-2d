@@ -188,7 +188,8 @@ pub struct Mesh {
     pub vertex_ids: Vec<VertexId>,
     /// Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
     pub base_positions: Vec<Vec2>,
-    /// Texture UV pairs ordered by vertex_ids; keep one UV for each position.
+    /// Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention
+    /// (`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position.
     pub uvs: Vec<Vec2>,
     /// Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]

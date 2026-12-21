@@ -87,7 +87,7 @@ pub fn rectangle_grid_geometry(
     for (p, (x, y)) in source
         .uvs
         .iter()
-        .zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
+        .zip([(0., 1.), (1., 1.), (1., 0.), (0., 0.)])
     {
         if (p.x - x).abs() > 1e-6 || (p.y - y).abs() > 1e-6 {
             return Err(invalid("rectangle grid requires canonical corner UVs"));
@@ -182,10 +182,10 @@ pub fn rectangle_mesh(
         vertex_ids: vec![0, 1, 2, 3],
         base_positions: vec![min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)],
         uvs: vec![
-            Vec2::new(0.0, 0.0),
-            Vec2::new(1.0, 0.0),
-            Vec2::new(1.0, 1.0),
             Vec2::new(0.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(0.0, 0.0),
         ],
         triangles: vec![[0, 1, 2], [0, 2, 3]],
         ..Mesh::default()

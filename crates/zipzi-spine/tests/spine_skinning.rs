@@ -59,10 +59,10 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
         asset_id: ASSET.into(),
         trim_bounds: [0.25, 0.25, 0.75, 0.75],
         uvs: [
-            Vec2::new(0.8, 0.2),
-            Vec2::new(0.8, 0.6),
-            Vec2::new(0.4, 0.6),
-            Vec2::new(0.4, 0.2),
+            Vec2::new(0.8, 0.8),
+            Vec2::new(0.8, 0.4),
+            Vec2::new(0.4, 0.4),
+            Vec2::new(0.4, 0.8),
         ],
     };
     let regions = HashMap::from([("test".into(), region)]);
@@ -93,7 +93,7 @@ fn five_binds_keep_their_points_original_mass_and_vertex_ids() {
         .is_ok());
     let d = &frame.drawables[0];
     assert_eq!(&*d.indices, &[2, 0, 1]);
-    assert!((d.uvs[0].x - 0.4).abs() < 1e-6 && (d.uvs[0].y - 0.2).abs() < 1e-6);
+    assert!((d.uvs[0].x - 0.4).abs() < 1e-6 && (d.uvs[0].y - 0.8).abs() < 1e-6);
     assert!((d.positions[0].x - 11.5).abs() < 1e-5 && (d.positions[0].y - 1.5).abs() < 1e-5);
     assert_eq!(d.positions, doc.mesh(&d.id).unwrap().base_positions);
     let mut locals = doc
@@ -234,7 +234,7 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
                     repeat: false,
                     asset_id: ASSET.into(),
                     trim_bounds: r.trim,
-                    uvs: r.uv.map(|[x, y]| Vec2::new(x, y)),
+                    uvs: r.uv.map(|[x, y]| Vec2::new(x, 1. - y)),
                 },
             )
         })
@@ -347,7 +347,7 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
                     );
                     assert!(
                         (f64::from(uv.x) - m.uv[2 * i]).abs() < 2e-6
-                            && (f64::from(uv.y) - m.uv[2 * i + 1]).abs() < 2e-6,
+                            && (1. - f64::from(uv.y) - m.uv[2 * i + 1]).abs() < 2e-6,
                         "UV {} vertex {i}",
                         m.placeholder
                     );

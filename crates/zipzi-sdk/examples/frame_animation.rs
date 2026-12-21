@@ -27,8 +27,8 @@ fn main() -> Result<(), Status> {
             texture_asset_id: images[0].clone(),
             geometry: MeshGeometry {
                 vertex_ids: vec![1, 2, 3],
-                positions: xy.clone(),
-                uvs: xy,
+                positions: xy,
+                uvs: vec![Vec2::new(0., 1.), Vec2::new(1., 1.), Vec2::new(0., 0.)],
                 triangles: vec![[1, 2, 3]],
                 meshing: None,
             },

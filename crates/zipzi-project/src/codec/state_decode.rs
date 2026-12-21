@@ -168,6 +168,24 @@ pub(super) fn decode_wire<
             .push(super::decode::mesh_from_wire(m, version)?);
     }
     input.skeletal.slots = super::sequence::decode(doc.skeletal.slots, &mut input.meshes)?;
+    // Legacy UVs measured V from the bottom. Reflect only texture coordinates,
+    // after slot sequences have been attached. Faces retain their model winding.
+    for mesh in &mut input.meshes {
+        for uv in mesh.uvs.iter_mut().chain(
+            mesh.sequence
+                .iter_mut()
+                .flat_map(|s| &mut s.frames)
+                .flat_map(|f| &mut f.uvs),
+        ) {
+            uv.y = 1. - uv.y;
+        }
+        if let Some(meshing) = &mut mesh.meshing {
+            // Preserve the canonical first ID and positive signed UV area.
+            if let Some((_, rest)) = meshing.boundary.split_first_mut() {
+                rest.reverse();
+            }
+        }
+    }
     if version < 48 {
         let slots = rig
             .as_ref()

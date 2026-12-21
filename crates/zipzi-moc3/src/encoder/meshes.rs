@@ -127,7 +127,7 @@ impl<'a> Moc3EncoderContext<'a> {
 
             for p in d.uvs.iter() {
                 self.l.scalar("uv_src.xy", p.x)?;
-                self.l.scalar("uv_src.xy", p.y)?;
+                self.l.scalar("uv_src.xy", 1. - p.y)?;
             }
             let idx_field = self.l.field("idx_src.idx")?;
             for &v in d.indices.iter() {

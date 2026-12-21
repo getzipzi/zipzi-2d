@@ -27,6 +27,14 @@ a historical file leaves it unchanged and allows immediate editing. Save
 and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
+The v53 header requires `"texture_origin": "top_left"`. Texture coordinates
+increase rightward and downward. Pixel centers are at
+`((x + 0.5) / width, (y + 0.5) / height)`. Model coordinates remain Y-up.
+The historical reader reflects V for each mesh and sequence frame and reverses
+the manual UV boundary after its first vertex to preserve positive signed UV
+area. Vertex IDs, triangle indices and Warp parameters remain unchanged.
+Unmarked development v53 files require offline conversion.
+
 All Function data uses the same native document layout. The [v53 codec](src/codec/functions.rs)
 reads the complete layout, including the required `function_catalog` and
 stage registrations. Intermediate development layouts have no reader.

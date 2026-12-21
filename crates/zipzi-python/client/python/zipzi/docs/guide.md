@@ -314,6 +314,12 @@ generated Mesh values. For mixed kinds, inspect each `address` and decode its
 canonical domain records use the empty string; unresolved imported references
 are explicit variants and must not be treated as existing object IDs.
 
+Texture UVs start at the top left. U increases to the right and V increases
+downward. Model Y increases upward. For a full image of size `W × H`, the
+model point `(x, y)` measured from the bottom left maps to `(x / W, 1 - y / H)`.
+Use `((column + 0.5) / W, (row + 0.5) / H)` for a pixel center counted from
+the top left. Keep model triangle indices unchanged when converting UVs.
+
 Mesh creation takes `MeshCreateSpec.geometry` and a texture asset ID string.
 A queried `Mesh` exposes `vertex_ids`, `base_positions`, `uvs` and `triangles`
 directly; it has no `geometry` attribute. Its texture is a typed reference:

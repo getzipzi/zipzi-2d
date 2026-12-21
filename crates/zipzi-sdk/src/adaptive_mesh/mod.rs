@@ -389,7 +389,7 @@ impl MeshSettings {
     }
 }
 
-/// Pure, deterministic generation. Alpha is top-down; output positions and UVs are bottom-up.
+/// Pure, deterministic generation. Alpha is top-down; positions are bottom-up and UVs are top-down.
 pub fn generate_mesh(
     width: u32,
     height: u32,
@@ -682,7 +682,7 @@ pub fn generate_mesh_with_control(
         .map(|i| {
             Vec2::new(
                 mesh.points[i][0] as f32 / width as f32,
-                mesh.points[i][1] as f32 / height as f32,
+                1. - mesh.points[i][1] as f32 / height as f32,
             )
         })
         .collect();
@@ -717,7 +717,7 @@ pub fn generate_mesh_with_control(
         uvs: mesh
             .points
             .iter()
-            .map(|p| Vec2::new(p[0] as f32 / width as f32, p[1] as f32 / height as f32))
+            .map(|p| Vec2::new(p[0] as f32 / width as f32, 1. - p[1] as f32 / height as f32))
             .collect(),
         vertex_ids: (0..mesh.points.len() as u32).collect(),
         triangles: mesh.triangles.iter().map(|t| t.map(|i| i as u32)).collect(),

@@ -172,6 +172,9 @@ fn cropped_mesh_has_valid_editable_topology() {
     )
     .unwrap();
     validate(&out);
+    for (p, uv) in out.geometry.positions.iter().zip(&out.geometry.uvs) {
+        assert_eq!(*uv, Vec2::new(p.x / 64., 1. - p.y / 64.));
+    }
     assert!(out
         .geometry
         .uvs

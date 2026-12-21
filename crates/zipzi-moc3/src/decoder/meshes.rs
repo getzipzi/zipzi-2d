@@ -138,7 +138,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 )?;
                 uvs.push(Vec2::new(
                     u,
-                    if self.inspection.canvas.flag & 1 == 0 {
+                    if self.inspection.canvas.flag & 1 != 0 {
                         1. - v_val
                     } else {
                         v_val

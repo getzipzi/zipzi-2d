@@ -38,10 +38,10 @@ impl SceneSnapshot {
         };
         reference.runtime_id = reference.id.clone();
         let corners = [
-            zipzi_core::Vec2::new(0., 0.),
-            zipzi_core::Vec2::new(1., 0.),
-            zipzi_core::Vec2::new(1., 1.),
             zipzi_core::Vec2::new(0., 1.),
+            zipzi_core::Vec2::new(1., 1.),
+            zipzi_core::Vec2::new(1., 0.),
+            zipzi_core::Vec2::new(0., 0.),
         ];
         reference.positions = corners
             .iter()

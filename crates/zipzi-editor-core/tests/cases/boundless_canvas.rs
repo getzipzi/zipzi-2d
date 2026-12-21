@@ -230,9 +230,9 @@ fn fit_ignores_a_distant_mesh_sampling_only_transparent_atlas_texels() -> anyhow
             // The opaque texel is inside the UV bounding box but outside the triangle.
             mesh.triangles.truncate(1);
             mesh.uvs[..3].copy_from_slice(&[
-                Vec2::new(0.2, 0.8),
-                Vec2::new(0.85, 0.8),
-                Vec2::new(0.2, 0.15),
+                Vec2::new(0.2, 0.2),
+                Vec2::new(0.85, 0.2),
+                Vec2::new(0.2, 0.85),
             ]);
             support::insert_fixture_mesh(edit, mesh)
         },

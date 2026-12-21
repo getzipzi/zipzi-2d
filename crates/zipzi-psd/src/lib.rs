@@ -681,10 +681,10 @@ impl Builder {
                 point(left, top),
             ],
             uvs: vec![
-                Vec2::new(0.0, 0.0),
-                Vec2::new(1.0, 0.0),
-                Vec2::new(1.0, 1.0),
                 Vec2::new(0.0, 1.0),
+                Vec2::new(1.0, 1.0),
+                Vec2::new(1.0, 0.0),
+                Vec2::new(0.0, 0.0),
             ],
             triangles: vec![[1, 2, 3], [1, 3, 4]],
             appearance: Appearance {

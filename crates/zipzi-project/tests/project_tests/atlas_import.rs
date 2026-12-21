@@ -124,7 +124,7 @@ fn fixture(tmp: &TestDirectory) -> (DocumentState, Vec<u8>, TextureData) {
 
 fn sample(image: &TextureData, uv: [f64; 2]) -> [f64; 4] {
     let x = uv[0] * image.width as f64 - 0.5;
-    let y = (1. - uv[1]) * image.height as f64 - 0.5;
+    let y = uv[1] * image.height as f64 - 0.5;
     let pixel = |x: f64, y: f64| {
         let x = x.clamp(0., (image.width - 1) as f64) as usize;
         let y = y.clamp(0., (image.height - 1) as f64) as usize;

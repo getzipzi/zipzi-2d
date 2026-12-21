@@ -264,7 +264,7 @@ fn document_samples(doc: &DocumentState, samples: &[Vec<f32>]) -> serde_json::Va
                             BlendMode::Multiplicative => 2,
                         },
                         "positions": d.positions.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
-                        "uvs": d.uvs.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                        "uvs": d.uvs.iter().map(|p| [p.x, 1. - p.y]).collect::<Vec<_>>(),
                         "indices": d.indices.as_ref(),
                         "mask_indices": d.masks.iter().map(|id| mesh_slots[id.as_str()]).collect::<Vec<_>>(),
                         "multiply_color": d.multiply_color,

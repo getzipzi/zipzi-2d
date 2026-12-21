@@ -16,8 +16,8 @@ placement/import scale.
 - Keyforms use the same space as their target's base data. BlendShape deltas
   are vectors in that space: scale/reflect them, never translate them.
 - Angles are degrees, positive counterclockwise in model space. Preserve turns.
-- UVs have their origin at the bottom-left, independent of geometry axes.
-  Render backends convert UVs to their image-row convention at upload.
+- Texture UVs have their origin at the top-left, independent of geometry axes.
+  V increases downwards. Render backends sample these coordinates directly.
 - Triangle indices use the same winding in document geometry and evaluated
   frames. Backends handle the target camera's reflection consistently.
 

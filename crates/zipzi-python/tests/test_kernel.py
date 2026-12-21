@@ -831,7 +831,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             lo, _, hi, _ = original.base_positions
             for uv, point in zip(saved.uvs, saved.base_positions, strict=True):
                 self.assertAlmostEqual(point.x, lo.x + (hi.x - lo.x) * uv.x, places=5)
-                self.assertAlmostEqual(point.y, lo.y + (hi.y - lo.y) * uv.y, places=5)
+                self.assertAlmostEqual(point.y, lo.y + (hi.y - lo.y) * (1.0 - uv.y), places=5)
             self.assertEqual(session.info()['history']['undo_steps'], 1)
             session.undo()
             self.assertEqual(session.query(scope['query']).records(v.Mesh), (original,))
@@ -870,7 +870,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             x0, y0, x1, y1 = info['base_bounds']
             for uv, point in zip(layer.uvs, layer.base_positions, strict=True):
                 self.assertAlmostEqual(point.x, x0 - 1 + (x1 - x0 + 2) * uv.x, places=5)
-                self.assertAlmostEqual(point.y, y0 - 1 + (y1 - y0 + 2) * uv.y, places=5)
+                self.assertAlmostEqual(point.y, y0 - 1 + (y1 - y0 + 2) * (1.0 - uv.y), places=5)
             self.assertLess(min(p.x for p in layer.base_positions), x0)
             self.assertGreater(max(p.x for p in layer.base_positions), x1)
             with session.image_blob(layer.texture_asset_id.object_id, source=session.source) as image:
@@ -1284,7 +1284,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(record().base_positions, original.base_positions)
             for old, new in zip(original.uvs, record().uvs, strict=True):
                 self.assertAlmostEqual(new.x, (old.x + 1) / 4)
-                self.assertAlmostEqual(new.y, old.y / 3)
+                self.assertAlmostEqual(new.y, (old.y + 2) / 3)
             padded = record()
             session.undo()
             self.assertEqual((record(), pixels()), (original, bytes([255]) * 4))

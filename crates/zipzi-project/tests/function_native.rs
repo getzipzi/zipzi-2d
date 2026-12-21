@@ -169,6 +169,15 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             .load(&input, || true)
             .unwrap_or_else(|e| panic!("v{version} {e:?}"));
         assert_eq!(old.document_version, version);
+        for mesh in wire["document"]["meshes"].as_array().unwrap() {
+            let opened = old.document.mesh(mesh["id"].as_str().unwrap()).unwrap();
+            let uvs = mesh["uvs"].as_array().unwrap();
+            assert_eq!(uvs.len(), opened.uvs.len());
+            for (source, uv) in uvs.iter().zip(&opened.uvs) {
+                assert_eq!(uv.x, source[0].as_f64().unwrap() as f32);
+                assert_eq!(uv.y, 1. - source[1].as_f64().unwrap() as f32);
+            }
+        }
         let data = old.document.function_data().unwrap();
         stages::check_copy(&old);
         io.save(&old.document, &old.resources, &copy, None, || true)

@@ -28,7 +28,7 @@ pub(crate) struct MeshBuffers {
 impl MeshBuffers {
     pub fn quad(device: &wgpu::Device) -> Self {
         let positions: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        let uvs: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
         let pos_bytes = bytemuck::cast_slice(&positions);
         let uv_bytes = bytemuck::cast_slice(&uvs);

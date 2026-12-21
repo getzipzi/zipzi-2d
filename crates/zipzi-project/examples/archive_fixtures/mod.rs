@@ -80,8 +80,10 @@ fn geometry(document: &mut Document) -> super::Result<()> {
             for x in 0..SIDE {
                 mesh.vertex_ids.push(y * SIDE + x);
                 mesh.base_positions.push(Vec2::new(x as f32, y as f32));
-                mesh.uvs
-                    .push(Vec2::new(x as f32 / SIDE as f32, y as f32 / SIDE as f32));
+                mesh.uvs.push(Vec2::new(
+                    x as f32 / SIDE as f32,
+                    1. - y as f32 / SIDE as f32,
+                ));
             }
         }
         for y in 0..SIDE - 1 {

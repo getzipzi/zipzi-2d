@@ -8,7 +8,7 @@ use zipzi_core::state::DocumentBuilder;
 use zipzi_core::{Appearance, BlendMode, Mesh, PartId, Status, Vec2};
 
 /// An image region in a document texture. Corners are bottom left, bottom right,
-/// top right and top left. UVs are in native texture coordinates (V up).
+/// top right and top left. UVs are in native texture coordinates (V down).
 #[derive(Debug, Clone)]
 pub struct ResolvedRegion {
     pub asset_id: String,
@@ -25,10 +25,10 @@ impl ResolvedRegion {
     }
 
     const WHOLE_UVS: [Vec2; 4] = [
-        Vec2 { x: 0., y: 0. },
-        Vec2 { x: 1., y: 0. },
-        Vec2 { x: 1., y: 1. },
         Vec2 { x: 0., y: 1. },
+        Vec2 { x: 1., y: 1. },
+        Vec2 { x: 1., y: 0. },
+        Vec2 { x: 0., y: 0. },
     ];
 
     pub fn whole_image(asset_id: String) -> Self {

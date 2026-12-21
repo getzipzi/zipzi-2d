@@ -194,7 +194,7 @@ fn unbounded_margins_cover_edge_artwork_without_flattening_the_ring() {
     }
     for (p, uv) in mesh.positions.iter().zip(&mesh.uvs) {
         assert_eq!(uv.x, p.x / 40.);
-        assert_eq!(uv.y, p.y / 60.);
+        assert_eq!(uv.y, 1. - p.y / 60.);
     }
     assert!(mesh.triangles.iter().all(|t| {
         let [a, b, c] = t.map(|i| mesh.positions[i as usize]);

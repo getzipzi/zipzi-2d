@@ -13407,7 +13407,7 @@
           "skip": false
         },
         {
-          "doc": "Texture UV pairs ordered by vertex_ids; keep one UV for each position.",
+          "doc": "Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention\n(`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position.",
           "name": "uvs",
           "rust_name": "uvs",
           "shape": {
@@ -14340,7 +14340,7 @@
         },
         {
           "default": null,
-          "doc": "Texture UV coordinates ordered by vertex_ids.",
+          "doc": "Texture UV coordinates ordered by vertex_ids in Zipzi's native Y-down UV convention:\n`u = 0` is left, `u = 1` is right, `v = 0` is top, and `v = 1` is bottom.",
           "name": "uvs",
           "shape": {
             "item": {

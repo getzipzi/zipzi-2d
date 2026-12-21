@@ -546,7 +546,7 @@ pub(super) fn sample_interior(layout: EdgeLayout) -> Result<InteriorSites, Statu
             let point = vertex.position();
             Vec2::new(
                 point.x as f32 / width as f32,
-                point.y as f32 / height as f32,
+                1. - point.y as f32 / height as f32,
             )
         })
         .collect();
@@ -605,7 +605,7 @@ pub(super) fn triangulate_constrained(sites: InteriorSites) -> Result<MeshGeomet
         positions.push(position);
         uvs.push(Vec2::new(
             position.x / width as f32,
-            position.y / height as f32,
+            1. - position.y / height as f32,
         ));
     }
     let mut output = Vec::new();

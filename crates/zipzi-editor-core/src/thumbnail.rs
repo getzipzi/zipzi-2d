@@ -86,7 +86,7 @@ impl MeshTextureRegion {
             }
             for p in triangles.iter_mut().flatten() {
                 p.x = (p.x - min[0] + (size - width) * 0.5) / size;
-                p.y = (p.y - min[1] + (size - height) * 0.5) / size;
+                p.y = (max[1] - p.y + (size - height) * 0.5) / size;
             }
             // Keep hidden objects recognizable. Only the source texel's
             // alpha and the static color factors belong to this preview.
@@ -102,12 +102,15 @@ impl MeshTextureRegion {
                 triangles: triangles.into(),
             });
         }
-        // Mesh UVs are bottom-up; decoded texture pixels are top-down.
+        // Mesh UVs and decoded pixels are top-down.
+        if (0..2).any(|i| f64::from(max[i] - min[i]) <= f64::EPSILON) {
+            return None;
+        }
         let bounds = [
             (min[0] as f64 * texture.width as f64).floor() as u32,
-            ((1. - max[1] as f64) * texture.height as f64).floor() as u32,
+            (min[1] as f64 * texture.height as f64).floor() as u32,
             (max[0] as f64 * texture.width as f64).ceil() as u32,
-            ((1. - min[1] as f64) * texture.height as f64).ceil() as u32,
+            (max[1] as f64 * texture.height as f64).ceil() as u32,
         ];
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return None;
@@ -131,7 +134,7 @@ impl MeshTextureRegion {
             let points = triangle.map(|uv| {
                 [
                     (uv.x as f64 * self.texture.width as f64 - left as f64) * scale_x,
-                    ((1. - uv.y as f64) * self.texture.height as f64 - top as f64) * scale_y,
+                    (uv.y as f64 * self.texture.height as f64 - top as f64) * scale_y,
                 ]
             });
             let [a, b, c] = points;
@@ -273,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_bottom_up_uvs_without_neighbor_bleed_and_preserves_aspect() {
+    fn crops_top_down_uvs_without_neighbor_bleed_and_preserves_aspect() {
         let mut pixels = vec![0; 4 * 4 * 4];
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.copy_from_slice(&[0, 0, 255, 255]);
@@ -281,7 +284,7 @@ mod tests {
         // Top-right 2x1 region is red; everything else is blue.
         pixels[8..16].copy_from_slice(&[255, 0, 0, 255, 255, 0, 0, 255]);
         let source = texture(4, 4, pixels);
-        let region = rectangle(&source, &[Vec2::new(0.5, 0.75), Vec2::new(1., 1.)]).unwrap();
+        let region = rectangle(&source, &[Vec2::new(0.5, 0.), Vec2::new(1., 0.25)]).unwrap();
         let image = region.rgba();
         for y in 0..40 {
             for x in 0..40 {

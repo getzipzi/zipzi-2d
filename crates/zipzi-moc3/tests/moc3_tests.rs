@@ -307,7 +307,7 @@ fn verify_with_purism(doc: &DocumentState, artifact: &Moc3Artifact, preview: &Pr
                     near(p.y, d.positions[j].y / ppu, ppu);
                 }
                 near(uv.x, d.uvs[j].x, 1.0);
-                near(uv.y, d.uvs[j].y, 1.0);
+                near(uv.y, 1. - d.uvs[j].y, 1.0);
             }
 
             let idx_slice = *draw_indices.add(i);

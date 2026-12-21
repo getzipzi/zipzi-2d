@@ -68,10 +68,10 @@ pub fn quad(id: &str, texture: &str, rect: [f32; 4]) -> Drawable {
             Vec2::new(x, y - h),
         ],
         uvs: Arc::from([
-            Vec2::new(0., 0.),
-            Vec2::new(1., 0.),
-            Vec2::new(1., 1.),
             Vec2::new(0., 1.),
+            Vec2::new(1., 1.),
+            Vec2::new(1., 0.),
+            Vec2::new(0., 0.),
         ]),
         indices: Arc::from([0, 1, 2, 0, 2, 3]),
         ..Default::default()

@@ -191,8 +191,8 @@ fn sample(texture: &DecodedImage, u: f32, v: f32) -> [f32; 4] {
         return [0.0; 4];
     }
     let x = (u.clamp(0.0, 1.0) * texture.width as f32 - 0.5).clamp(0.0, (texture.width - 1) as f32);
-    // Zipzi UVs have a bottom-left origin; PNG rows have a top-left origin.
-    let y = ((1.0 - v).clamp(0.0, 1.0) * texture.height as f32 - 0.5)
+    // Texture UVs and PNG rows share the top-left origin.
+    let y = (v.clamp(0.0, 1.0) * texture.height as f32 - 0.5)
         .clamp(0.0, (texture.height - 1) as f32);
     let (x0, y0) = (x.floor() as u32, y.floor() as u32);
     let (x1, y1) = (
@@ -235,8 +235,8 @@ mod tests {
             height: 2,
             rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
         };
-        assert_eq!(sample(&texture, 0.0, 1.0), [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(sample(&texture, 0.0, 0.0), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(sample(&texture, 0.0, 0.0), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(sample(&texture, 0.0, 1.0), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
@@ -272,10 +272,10 @@ mod tests {
                 Vec2::new(0., -1.),
             ],
             uvs: vec![
-                Vec2::new(0., 1.),
-                Vec2::new(1., 1.),
-                Vec2::new(1., 0.),
                 Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(1., 1.),
+                Vec2::new(0., 1.),
             ]
             .into(),
             indices: vec![0, 1, 2, 0, 2, 3].into(),

@@ -1213,7 +1213,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         assert_eq!(first.indices.is_empty(), !shown);
         assert!(last.visible && first.render_order < last.render_order);
         assert_eq!(last.positions[0], zipzi_core::Vec2::new(-2., -3.));
-        assert_eq!(last.uvs[0], zipzi_core::Vec2::new(0.5, 0.75));
+        assert_eq!(last.uvs[0], zipzi_core::Vec2::new(0.5, 0.25));
     }
     let mut edit = doc.document().builder();
     let mut tip = rig.bones[1].clone();

@@ -682,9 +682,9 @@ fn alpha_preview_maps_source_pixels_and_survives_regeneration_history_and_save()
     // The opaque L is in the upper left. The low-alpha island is excluded.
     for (p, uv) in geometry.positions.iter().zip(&geometry.uvs) {
         assert!((p.x - (24. + 208. * uv.x)).abs() < 0.001);
-        assert!((p.y - (24. + 208. * uv.y)).abs() < 0.001);
+        assert!((p.y - (24. + 208. * (1. - uv.y))).abs() < 0.001);
         assert!(uv.x >= 8. / 96. - 1e-6 && uv.x <= 66. / 96. + 1e-6);
-        assert!(uv.y >= 1. - 42. / 64. - 1e-6 && uv.y <= 1. - 6. / 64. + 1e-6);
+        assert!(uv.y >= 6. / 64. - 1e-6 && uv.y <= 42. / 64. + 1e-6);
     }
     for face in &geometry.triangles {
         let [a, b, c] = face.map(|id| {
@@ -1427,7 +1427,7 @@ fn manual_mesh_source_padding_preserves_texels_and_allows_outline_outside_origin
     assert!((extended.base_positions[0].x - outside.x).abs() < 1e-4);
     assert!((extended.base_positions[0].y - outside.y).abs() < 1e-4);
     assert!(extended.uvs[0].x * (image.width as f32) < 4.);
-    assert!(extended.uvs[0].y * (image.height as f32) < 4.);
+    assert!((1. - extended.uvs[0].y) * (image.height as f32) < 4.);
     assert!(
         extended
             .uvs
@@ -2329,14 +2329,14 @@ fn manual_mesh_uv_plane_keeps_non_square_pixels_and_restores_model_camera() -> a
         g.vertices[0].1,
         ModelPoint {
             x: 0.1 * t.texture.width as f32,
-            y: 0.1 * t.texture.height as f32
+            y: 0.9 * t.texture.height as f32
         }
     );
     assert_ne!(t.texture.width, t.texture.height);
     assert_eq!(preview.scene.viewport_frame.drawables.len(), 1);
     assert_eq!(
         preview.scene.viewport_frame.drawables[0].uvs[0],
-        Vec2::new(0., 0.)
+        Vec2::new(0., 1.)
     );
     assert_ne!(editor.viewport_view(binding).unwrap(), original);
     editor.dispatch(editor.command(CommandId::ManualSourceView))?;
@@ -2767,7 +2767,7 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
             .mesh(&mesh().id)
             .unwrap()
             .clone();
-        assert!((dragged.uvs[0].x - 0.2).hypot(dragged.uvs[0].y - 0.2) < 1e-4);
+        assert!((dragged.uvs[0].x - 0.2).hypot(dragged.uvs[0].y - 0.8) < 1e-4);
         assert_eq!(
             editor.document().unwrap().history_lengths(),
             (history.0 + 1, 0)
@@ -2785,7 +2785,7 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
             .unwrap()
             .clone();
         assert_eq!(inserted.vertex_ids.len(), 5, "{:?}", editor.canvas_notice());
-        let expected_uv = Vec2::new(0.84, 0.34);
+        let expected_uv = Vec2::new(0.84, 0.66);
         assert!(
             (inserted.uvs[4].x - expected_uv.x).hypot(inserted.uvs[4].y - expected_uv.y) < 2e-4
         );

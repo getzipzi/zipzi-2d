@@ -169,7 +169,8 @@ class Mesh(Value):
     sequence: Image frames and optional per-frame geometry in mesh vertex order.
     vertex_ids: Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     base_positions: Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
-    uvs: Texture UV pairs ordered by vertex_ids; keep one UV for each position.
+    uvs: Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention
+    (`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position.
     texture_repeat: Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy.
     triangles: Triangle triples of stable vertex IDs; preserve winding and do not substitute position-
     array offsets.
@@ -308,7 +309,8 @@ class MeshGeometry(Value):
     vertex_ids: Stable vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     positions: Absolute XY coordinates in the mesh authoring space (model space without a deformation
     parent, otherwise the parent's local/parameter space), ordered by vertex_ids.
-    uvs: Texture UV coordinates ordered by vertex_ids.
+    uvs: Texture UV coordinates ordered by vertex_ids in Zipzi's native Y-down UV convention:
+    `u = 0` is left, `u = 1` is right, `v = 0` is top, and `v = 1` is bottom.
     triangles: Triangle entries reference vertex_ids values, never offsets into positions.
     meshing: Optional canonical UV boundary and retained internal structure edges.
     """

@@ -22,7 +22,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             triangles_flat.push(t[2]);
         }
         let base_positions: Vec<[f32; 2]> = m.base_positions.iter().map(|p| [p.x, p.y]).collect();
-        let uvs: Vec<[f32; 2]> = m.uvs.iter().map(|p| [p.x, p.y]).collect();
+        let uvs: Vec<[f32; 2]> = m.uvs.iter().map(|p| [p.x, 1. - p.y]).collect();
 
         meshes_wire.push(MeshWire {
             id: m.id.clone(),
@@ -33,7 +33,10 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             base_positions,
             uvs,
             triangles: triangles_flat,
-            meshing: m.meshing.clone(),
+            meshing: m.meshing.clone().map(|mut topology| {
+                topology.boundary[1..].reverse();
+                topology
+            }),
             skinning: m.skinning.clone(),
             part_id: m.part_id.clone(),
             geometry_parent: Present::from_parent(m.parent_id.as_ref()),
@@ -321,6 +324,15 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
                     .iter()
                     .map(|id| document.get_mesh(id).unwrap().clone())
                     .collect();
+                for frame in meshes
+                    .iter_mut()
+                    .filter_map(|m| m.sequence.as_mut())
+                    .flat_map(|s| &mut s.frames)
+                {
+                    for uv in &mut frame.uvs {
+                        uv.y = 1. - uv.y;
+                    }
+                }
                 let slots = super::sequence::encode(std::mem::take(&mut rest.slots), &mut meshes);
                 super::sequence::LegacyRecords {
                     slots,

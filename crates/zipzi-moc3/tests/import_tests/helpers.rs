@@ -164,7 +164,7 @@ impl PurismModelInstance {
                     let uvs = (0..vc)
                         .map(|v| {
                             let p = *uv_ptr.add(v);
-                            Vec2::new(p.x, p.y)
+                            Vec2::new(p.x, 1. - p.y)
                         })
                         .collect();
                     let index_count = *csmGetDrawableIndexCounts(self.model).add(i) as usize;

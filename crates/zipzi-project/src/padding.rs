@@ -1,4 +1,4 @@
-//! Transparent image borders. Pixel rows have top-left origin and UVs have bottom-left origin.
+//! Transparent image borders. Pixel rows have top-left origin and UVs have top-left origin.
 use crate::TextureData;
 use zipzi_core::{state::ConversionControl, Status, Vec2};
 
@@ -29,10 +29,10 @@ impl PaddedTexture {
             return Err(Status::error("INVALID_UV", "Nonfinite source UV"));
         }
         let [w, h] = self.source.map(f64::from);
-        let [left, bottom] = self.offset.map(f64::from);
+        let [left, top] = self.offset.map(f64::from);
         for uv in uvs {
             uv.x = ((f64::from(uv.x) * w + left) / f64::from(self.image.width)) as f32;
-            uv.y = ((f64::from(uv.y) * h + bottom) / f64::from(self.image.height)) as f32;
+            uv.y = ((f64::from(uv.y) * h + top) / f64::from(self.image.height)) as f32;
         }
         Ok(())
     }
@@ -84,7 +84,7 @@ impl PaddedTexture {
         control.check()?;
         Ok(Some(Self {
             source: [texture.width, texture.height],
-            offset: [left, bottom],
+            offset: [left, top],
             image: TextureData {
                 width,
                 height,
@@ -115,7 +115,7 @@ mod tests {
         assert_eq!((padded.width, padded.height), (5, 8));
         assert_eq!(&padded.rgba[44..48], &src.rgba[..4]);
         assert_eq!(&padded.rgba[64..68], &src.rgba[4..]);
-        assert_eq!(uv, [Vec2::new(0.2, 0.5), Vec2::new(0.4, 0.75)]);
+        assert_eq!(uv, [Vec2::new(0.2, 0.25), Vec2::new(0.4, 0.5)]);
         let before = uv;
         assert!(pad_texture_rgba(&src, &mut uv, [u32::MAX; 4], 256, &Default::default()).is_err());
         assert_eq!(before, uv);

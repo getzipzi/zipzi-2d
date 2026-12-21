@@ -243,7 +243,7 @@ def psd_layer_remesh(
             mesh, = page.records(v.Mesh)
             contour = v.MeshGeometry(
                 vertex_ids=mesh.vertex_ids, triangles=mesh.triangles, meshing=mesh.meshing, uvs=mesh.uvs,
-                positions=tuple(v.Vec2(x=uv.x * width, y=uv.y * height) for uv in mesh.uvs),
+                positions=tuple(v.Vec2(x=uv.x * width, y=(1.0 - uv.y) * height) for uv in mesh.uvs),
             )
             filled = yield partial(session.runtime.generate_mesh, width, height, stage=stage,
                                    geometry=contour, settings=settings)
@@ -359,7 +359,7 @@ def create_scene(session: zipzi.Session) -> tuple[str, str, str]:
     geometry = v.MeshGeometry(
         vertex_ids=(0, 1, 2),
         positions=points,
-        uvs=points,
+        uvs=tuple(v.Vec2(x=p.x, y=1.0 - p.y) for p in points),
         triangles=((0, 1, 2),),
     )
     with session.runtime.blob(4) as upload:

@@ -1002,7 +1002,7 @@ fn native_elbow_frames_match_official_export_playback() {
         frame.drawables.sort_by_key(|d| d.render_order);
         let slots: Vec<_> = frame.drawables.iter().filter(|d| d.visible).map(|d| {
             let mut vertices: Vec<_> = d.uvs.iter().zip(&d.positions)
-                .map(|(uv, p)| [uv.x, 1. - uv.y, p.x, p.y]).collect();
+                .map(|(uv, p)| [uv.x, uv.y, p.x, p.y]).collect();
             vertices.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
             json!({"attachment": elbow.document.mesh(&d.id).unwrap().name, "vertices": vertices})
         }).collect();

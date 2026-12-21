@@ -263,7 +263,7 @@ fn document_samples(doc: &DocumentState, samples: &[Vec<f32>]) -> serde_json::Va
             "double_sided": d.double_sided, "inverted_mask": d.inverted_mask,
             "blend_mode": match d.blend_mode { BlendMode::Normal => 0, BlendMode::Additive => 1, BlendMode::Multiplicative => 2 },
             "positions": d.positions.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(),
-            "uvs": d.uvs.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(),
+            "uvs": d.uvs.iter().map(|p| [p.x, 1. - p.y]).collect::<Vec<_>>(),
             "indices": d.indices.as_ref(), "mask_indices": d.masks.iter().map(|id| mesh_slots[id.as_str()]).collect::<Vec<_>>(),
             "multiply_color": d.multiply_color, "screen_color": d.screen_color,
         })).collect::<Vec<_>>()

@@ -2237,9 +2237,15 @@ fn sequence_has_one_owner_in_v48_and_v53_and_rejects_duplicate_tables() {
         "INVALID_PROJECT"
     );
     let legacy = legacy_wire::v48(&bytes);
+    let mut old_table = table.clone();
+    for frame in old_table["frames"].as_array_mut().unwrap() {
+        for uv in frame["uvs"].as_array_mut().unwrap() {
+            uv["y"] = json!(1.0 - uv["y"].as_f64().unwrap());
+        }
+    }
     assert_eq!(
         legacy["document"]["slots"][0]["members"][0]["Mesh"]["sequence"],
-        table
+        old_table
     );
     let mut bytes = replace_project_json(&bytes, &legacy);
     for _ in 0..3 {

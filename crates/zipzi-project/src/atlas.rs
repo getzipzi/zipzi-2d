@@ -177,10 +177,7 @@ impl Crop {
         let mut min = [f64::INFINITY; 2];
         let mut max = [f64::NEG_INFINITY; 2];
         for uv in uvs {
-            let p = [
-                uv.x as f64 * width as f64,
-                (1. - uv.y as f64) * height as f64,
-            ];
+            let p = [uv.x as f64 * width as f64, uv.y as f64 * height as f64];
             for axis in 0..2 {
                 min[axis] = min[axis].min(p[axis]);
                 max[axis] = max[axis].max(p[axis]);
@@ -202,9 +199,7 @@ impl Crop {
     fn rebase(&self, uvs: &mut [Vec2], width: u32, height: u32) {
         for uv in uvs {
             uv.x = ((uv.x as f64 * width as f64 - self.left as f64) / self.width as f64) as f32;
-            uv.y = (1.
-                - ((1. - uv.y as f64) * height as f64 - self.top as f64) / self.height as f64)
-                as f32;
+            uv.y = ((uv.y as f64 * height as f64 - self.top as f64) / self.height as f64) as f32;
         }
     }
     fn extract(&self, mesh: &Mesh, uvs: &[Vec2], texture: &TextureData) -> Result<Vec<u8>, Status> {
@@ -220,7 +215,7 @@ impl Crop {
             .zip(uvs.iter().map(|uv| {
                 [
                     uv.x as f64 * texture.width as f64,
-                    (1. - uv.y as f64) * texture.height as f64,
+                    uv.y as f64 * texture.height as f64,
                 ]
             }))
             .collect();
@@ -309,7 +304,7 @@ mod tests {
 
     fn sample(image: &TextureData, uv: Vec2) -> [f64; 4] {
         let x = uv.x as f64 * image.width as f64 - 0.5;
-        let y = (1. - uv.y as f64) * image.height as f64 - 0.5;
+        let y = uv.y as f64 * image.height as f64 - 0.5;
         let (fx, fy) = (x - x.floor(), y - y.floor());
         let pixel = |dx: f64, dy: f64, channel| {
             let x = (x.floor() + dx).clamp(0., (image.width - 1) as f64) as usize;

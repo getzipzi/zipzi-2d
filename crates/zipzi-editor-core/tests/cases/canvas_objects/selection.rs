@@ -570,8 +570,8 @@ fn texture_alpha_picking_matches_renderer_v_orientation_for_surfaces_and_masks()
 -> anyhow::Result<()> {
     let (mut doc, _dir) = support::sample_document_with_two_layers()?;
     let mut source = pixel_scene(&mut doc)?;
-    // Decoded pixels are top-down; Drawable UVs are bottom-up. A horizontally
-    // asymmetric texture alone cannot expose a missing V conversion.
+    // Decoded pixels and Drawable UVs are top-down. A horizontally
+    // asymmetric texture alone cannot expose a V inversion.
     let mut textures = source.textures.to_vec();
     textures.push(SceneTexture {
         asset_id: "vertical-cutout".into(),
@@ -591,7 +591,7 @@ fn texture_alpha_picking_matches_renderer_v_orientation_for_surfaces_and_masks()
             .iter()
             .map(|p| {
                 let p = zipzi_editor_core::ModelPoint { x: p.x, y: p.y };
-                Vec2::new((p.x - 24.) / 208., 1. - (p.y - 24.) / 208.)
+                Vec2::new((p.x - 24.) / 208., (p.y - 24.) / 208.)
             })
             .collect();
     }

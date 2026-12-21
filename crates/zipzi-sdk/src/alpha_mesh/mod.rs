@@ -126,7 +126,7 @@ pub(super) fn limit() -> Status {
 /// Generate deterministic, counterclockwise triangles covering the foreground.
 ///
 /// Positions use pixel-edge coordinates, origin at the image's bottom left, +Y
-/// upward. UVs are (x / width, y / height). By default margins are clipped to the
+/// upward. UVs are (x / width, 1 - y / height). By default margins are clipped to the
 /// image and UVs stay in [0, 1]. With clip_to_image=false, callers must provide
 /// transparent texture padding and remap UVs before rendering. No component is
 /// removed unless remove_faint_islands is enabled. Filled pixels represent unit

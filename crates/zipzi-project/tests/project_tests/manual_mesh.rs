@@ -60,3 +60,24 @@ fn manual_mesh_json_preserves_structure_and_exact_faces() {
         "UNSUPPORTED_VERSION"
     );
 }
+
+#[test]
+fn legacy_uvs_and_boundary_upgrade_once_without_reversing_faces() {
+    let original = document();
+    let current = fixture_bytes(&original);
+    let legacy = crate::legacy_wire::v48(&current);
+    let mesh = &legacy["document"]["meshes"][0];
+    assert_eq!(mesh["uvs"][0], serde_json::json!([0.0, 1.0]));
+    assert_eq!(
+        mesh["meshing"]["boundary"],
+        serde_json::json!([2, 8, 12, 5])
+    );
+    let upgraded = resaved_native(&replace_project_json(&current, &legacy));
+    let mut wire = project_json(&upgraded);
+    assert_eq!(wire["texture_origin"], "top_left");
+    let reopened = load_native(&upgraded).unwrap();
+    let id = &original.mesh_order()[0];
+    assert_eq!(reopened.mesh(id), original.mesh(id));
+    wire.as_object_mut().unwrap().remove("texture_origin");
+    assert!(load_native(&replace_project_json(&upgraded, &wire)).is_err());
+}

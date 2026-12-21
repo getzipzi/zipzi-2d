@@ -21,11 +21,18 @@ use zipzi_core::{
 mod stages;
 
 #[derive(Serialize, Deserialize)]
+enum TextureOrigin {
+    #[serde(rename = "top_left")]
+    TopLeft,
+}
+
+#[derive(Serialize, Deserialize)]
 struct Project {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
     format: String,
     format_version: u64,
+    texture_origin: TextureOrigin,
     document: stages::Staged,
 }
 
@@ -142,6 +149,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         extra: Default::default(),
         format: "zipzi-project".into(),
         format_version: super::CURRENT_DOCUMENT_VERSION,
+        texture_origin: TextureOrigin::TopLeft,
         document: stages::encode(document, state)?,
     })
     .map_err(invalid)?;

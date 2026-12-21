@@ -460,10 +460,10 @@ fn psd_roundtrip_preserves_native_resolution_pixels_without_resampling_drift() {
         Vec2::new(0., -8.),
     ];
     mesh.uvs = vec![
-        Vec2::new(0., 1.),
-        Vec2::new(1., 1.),
-        Vec2::new(1., 0.),
         Vec2::new(0., 0.),
+        Vec2::new(1., 0.),
+        Vec2::new(1., 1.),
+        Vec2::new(0., 1.),
     ];
     mesh.triangles = vec![[1, 2, 3], [1, 3, 4]];
     builder.replace_mesh(mesh).unwrap();

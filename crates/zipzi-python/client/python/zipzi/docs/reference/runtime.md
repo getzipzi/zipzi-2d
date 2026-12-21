@@ -153,7 +153,7 @@ def generate_mesh(self, width: int, height: int, *, alpha: bytes=b'', stage: Lit
     ...
 ```
 
-Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
+Generate Y-up positions from the bottom left and normalized Y-down UVs from the top left.
 
 Edges and full take one top-down alpha byte per pixel. Interior fills an
 existing contour supplied as geometry. The soft_alpha preset keeps faint

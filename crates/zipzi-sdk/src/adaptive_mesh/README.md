@@ -15,7 +15,7 @@ The upstream files are `core/AdaptiveMeshGenerator.kt`, `core/AlphaEdgePreproces
 
 `generate_mesh(width, height, alpha, settings, stage)` is a deterministic CPU-only
 operation. Alpha is one byte per pixel, top-down. Positions use image pixels with
-bottom-left origin; UVs are normalized to the source image. It never modifies
+bottom-left origin; UVs use normalized top-left image coordinates. It never modifies
 pixels or the document. Settings have independent edge layout and interior fill
 strategies; each fill strategy retains its own controls.
 

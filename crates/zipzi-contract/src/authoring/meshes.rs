@@ -12,7 +12,8 @@ pub struct MeshGeometry {
     /// Absolute XY coordinates in the mesh authoring space (model space without a deformation
     /// parent, otherwise the parent's local/parameter space), ordered by vertex_ids.
     pub positions: Vec<Vec2>,
-    /// Texture UV coordinates ordered by vertex_ids.
+    /// Texture UV coordinates ordered by vertex_ids in Zipzi's native Y-down UV convention:
+    /// `u = 0` is left, `u = 1` is right, `v = 0` is top, and `v = 1` is bottom.
     pub uvs: Vec<Vec2>,
     /// Triangle entries reference vertex_ids values, never offsets into positions.
     pub triangles: Vec<[VertexId; 3]>,

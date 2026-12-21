@@ -21,10 +21,10 @@ pub(crate) fn quad(id: &str, texture: &str) -> Drawable {
             Vec2::new(0.0, -64.0),
         ],
         uvs: Arc::from([
-            Vec2::new(0.0, 0.0),
-            Vec2::new(1.0, 0.0),
-            Vec2::new(1.0, 1.0),
             Vec2::new(0.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(0.0, 0.0),
         ]),
         indices: Arc::from([0, 1, 2, 0, 2, 3]),
         ..Default::default()

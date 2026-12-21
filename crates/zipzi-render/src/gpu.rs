@@ -27,7 +27,7 @@ pub fn mesh_vertices(drawable: &Drawable) -> impl Iterator<Item = [f32; 4]> + '_
         .positions
         .iter()
         .zip(drawable.uvs.iter())
-        .map(|(p, uv)| [p.x, p.y, uv.x, 1.0 - uv.y])
+        .map(|(p, uv)| [p.x, p.y, uv.x, uv.y])
 }
 
 /// Append converted geometry directly into a packed GPU staging buffer.
