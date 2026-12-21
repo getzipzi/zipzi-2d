@@ -175,6 +175,18 @@ fn ik_slider_transform_use_one_order_and_one_current_pose() {
         assert_eq!(trace.solvers[1].target.as_ref().unwrap().world.origin[0], x);
         assert_eq!(pose.worlds[3].origin[0], x + 2.);
         assert_eq!(pose.worlds[5].origin[0], (x + 2.) * 0.5);
+        let prepared = doc.prepared_rig().unwrap().unwrap();
+        assert_eq!(
+            pose.worlds,
+            prepared.pose_worlds(Default::default()).unwrap()
+        );
+        let input = zipzi_animation::playback::model_input(&doc).unwrap();
+        let frozen = zipzi_animation::playback::prepare_model(&doc, input.clone(), None).unwrap();
+        for model in [frozen, input.prepare().unwrap()] {
+            let mut actor = model.instance();
+            actor.sample(0.).unwrap();
+            assert_eq!(actor.worlds(), pose.worlds, "reverse {reverse}");
+        }
         let sources = doc
             .function_sources(&doc.rig().unwrap().bones[5].id)
             .unwrap();

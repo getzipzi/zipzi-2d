@@ -1,10 +1,12 @@
 //! Shared activation and math for a validated, indexed pose.
 use super::*;
 use std::collections::BTreeMap;
+mod schedule;
+pub use schedule::{solve, Binding, PhysicsInput, Simulation};
 /// A manual slider reads time from channels. Like an ordered function it
 /// has no source bone, even if the bound target field contains index zero.
 #[inline]
-pub fn active(
+fn active(
     constraint: &RigConstraint,
     source: usize,
     active_bones: &[bool],
@@ -119,6 +121,13 @@ pub struct Pose<'a> {
 impl Pose<'_> {
     fn parent(&self, i: usize) -> BoneWorld {
         self.tree.parents[i].map_or(IDENTITY, |p| self.worlds[p])
+    }
+    /// Make a completed batch of local writes visible to the next step.
+    pub fn propagate(&mut self, changed: impl IntoIterator<Item = usize>) {
+        for i in changed {
+            self.update(i);
+            self.descendants(i);
+        }
     }
     pub fn update(&mut self, i: usize) {
         self.worlds[i] = self.tree.world_for_local(i, self.locals[i], self.worlds);
@@ -567,7 +576,7 @@ pub fn terminal_path<T>(
 }
 
 /// Bind a spatial constraint after the bone and slot tables are fixed.
-pub fn bind_constraint(
+fn bind_constraint(
     c: &RigConstraint,
     tree: &BoneTree,
     ids: &HashMap<String, usize>,
@@ -620,7 +629,7 @@ pub fn bind_constraint(
 
 /// Validate the ordered solver record before either authoring or playback binding.
 /// The document separately checks ownership, port types and library references.
-pub fn validate_rotation_step(c: &RigConstraint, rig: &Skeleton) -> Result<(), Status> {
+fn validate_rotation_step(c: &RigConstraint, rig: &Skeleton) -> Result<(), Status> {
     use std::collections::HashSet;
     let invalid = || Status::error("INVALID_FUNCTION_STEP", &c.id);
     let ConstraintKind::Function {

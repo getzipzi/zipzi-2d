@@ -125,6 +125,7 @@ struct Program {
 #[derive(Clone, Debug)]
 pub struct Topology {
     constraint_indices: Arc<HashMap<String, usize>>,
+    pub constraints: Arc<[constraints::Binding]>,
     pub slot_indices: Arc<HashMap<String, usize>>,
     pub mesh_members: Arc<[Option<(usize, usize)>]>,
     pub bind_worlds: Vec<BoneWorld>,
@@ -138,9 +139,7 @@ pub struct Topology {
 struct Step {
     solver: Option<Box<solver::Rotations>>,
     slider: Option<usize>,
-    target: usize,
-    bones: Vec<usize>,
-    skins: Vec<usize>,
+    binding: constraints::Binding,
 }
 #[derive(Clone, Debug)]
 pub struct SlotBinding {

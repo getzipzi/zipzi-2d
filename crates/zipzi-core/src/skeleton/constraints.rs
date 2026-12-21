@@ -31,9 +31,7 @@ pub(super) struct Solver {
     slider: Option<Box<slider::Slider>>,
     function: Option<Box<function::Step>>,
     data: RigConstraint,
-    target: usize,
-    bones: Vec<usize>,
-    skins: Vec<String>,
+    binding: math::Binding,
 }
 impl Solver {
     pub(super) fn writes_appearance(&self) -> bool {
@@ -48,20 +46,19 @@ impl Solver {
     pub(super) fn compile(
         c: &RigConstraint,
         rig: &Skeleton,
-        tree: &BoneTree,
+        bound: &math::Binding,
         ids: &HashMap<String, usize>,
         slots: &HashMap<String, usize>,
         program: Option<&(std::sync::Arc<crate::function::FunctionProgram>, f32)>,
         functions: Option<&std::sync::Arc<crate::function::FunctionProgram>>,
         doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
-        let index = |id: &str| {
-            ids.get(id)
-                .copied()
-                .ok_or_else(|| Status::error("INVALID_CONSTRAINT", id))
-        };
+        let mut binding = bound.clone();
+        let mut data = c.clone();
+        let mut function = None;
+        let mut slider = None;
         if matches!(c.kind, ConstraintKind::Function { .. }) {
-            let step = function::Step::bind(
+            function = Some(Box::new(function::Step::bind(
                 c,
                 rig,
                 ids,
@@ -69,108 +66,46 @@ impl Solver {
                     .ok_or_else(|| Status::error("MISSING_FUNCTION", &c.target))?
                     .clone(),
                 doc,
-            )?;
-            return Ok(Self {
-                function: Some(Box::new(step)),
-                slider: None,
-                target: 0,
-                data: c.clone(),
-                bones: c.bones.iter().map(|b| index(b)).collect::<Result<_, _>>()?,
-                skins: rig
-                    .skin_constraints
-                    .iter()
-                    .filter(|(_, v)| v.contains(&c.id))
-                    .map(|(k, _)| k.clone())
-                    .collect(),
-            });
-        }
-        if let ConstraintKind::Slider { source, .. } = &c.kind {
+            )?));
+        } else if let ConstraintKind::Slider { .. } = &c.kind {
             let (program, duration) =
                 program.ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &c.name))?;
-            let target = match source {
-                SliderSource::Manual => 0,
-                SliderSource::Bone {
-                    bone,
-                    from,
-                    to,
-                    scale,
-                    max,
-                    ..
-                } => {
-                    if ![from, to, scale].iter().all(|v| v.is_finite())
-                        || max.is_some_and(|v| !v.is_finite())
-                    {
-                        return Err(Status::error("INVALID_SLIDER_MAPPING", &c.name));
-                    }
-                    index(bone)?
-                }
-            };
-            if !c.bones.is_empty()
-                || c.setup.iter().any(|(ch, v)| {
-                    !matches!(ch, ConstraintChannel::Mix | ConstraintChannel::Time)
-                        || !v.is_finite()
-                })
-            {
-                return Err(Status::error("INVALID_SLIDER", &c.name));
-            }
-            let mut data = c.clone();
-            let slider =
-                slider::Slider::bind(&mut data, rig, ids, slots, program.clone(), *duration, doc)?;
-            let bones = data
+            slider = Some(Box::new(slider::Slider::bind(
+                &mut data,
+                rig,
+                ids,
+                slots,
+                program.clone(),
+                *duration,
+                doc,
+            )?));
+            binding.bones = data
                 .bones
                 .iter()
-                .map(|b| index(b))
+                .map(|id| {
+                    ids.get(id)
+                        .copied()
+                        .ok_or_else(|| Status::error("INVALID_CONSTRAINT", id))
+                })
                 .collect::<Result<_, _>>()?;
-            let skins = rig
-                .skin_constraints
-                .iter()
-                .filter(|(_, v)| v.contains(&c.id))
-                .map(|(s, _)| s.clone())
-                .collect();
-            return Ok(Self {
-                function: None,
-                slider: Some(Box::new(slider)),
-                target,
-                data,
-                bones,
-                skins,
-            });
         }
-        let (target, bones) = math::bind_constraint(c, tree, ids, slots)?;
-        let skins = rig
-            .skin_constraints
-            .iter()
-            .filter(|(_, v)| v.contains(&c.id))
-            .map(|(s, _)| s.clone())
-            .collect();
         Ok(Self {
-            data: c.clone(),
-            function: None,
-            slider: None,
-            target,
-            bones,
-            skins,
+            function,
+            slider,
+            data,
+            binding,
         })
     }
     fn active(&self, pose: RigPoseInput<'_>, rig: &PreparedRig, active: &[bool]) -> bool {
-        let source = if matches!(self.data.kind, ConstraintKind::Path { .. }) {
-            rig.slot_bone(self.target)
-        } else {
-            self.target
-        };
-        math::active(&self.data, source, active, || {
-            self.skins.iter().any(|v| {
-                (pose.skin_id.is_none()
-                    && pose.channels.is_none_or(|c| c.skins.is_empty())
-                    && rig.setup_skins().contains(v))
-                    || Some(v.as_str()) == pose.skin_id
-                    || pose.channels.is_some_and(|ch| ch.skins.contains(v))
-            })
-        })
+        if !self.data.skin_required {
+            return self.binding.enabled(&self.data, active, &[]);
+        }
+        rig.skin_layers(pose)
+            .is_ok_and(|layers| self.binding.enabled(&self.data, active, &layers))
     }
 
     fn ik_mix(&self, tree: &BoneTree, values: &Values<'_>) -> Option<f64> {
-        math::ik_mix(&self.bones, tree, values)
+        math::ik_mix(&self.binding.bones, tree, values)
     }
 
     fn bone_effect(
@@ -216,7 +151,7 @@ impl Solver {
                 }
             }
             ConstraintKind::Path { rotation, .. }
-                if rig.has_path(self.target, selected[self.target]) =>
+                if rig.has_path(self.binding.target, selected[self.binding.target]) =>
             {
                 for (channel, property) in [
                     (C::MixRotate, TransformProperty::Rotate),
@@ -252,7 +187,7 @@ impl Solver {
             }
             return;
         }
-        for (pos, &i) in self.bones.iter().enumerate() {
+        for (pos, &i) in self.binding.bones.iter().enumerate() {
             if !active[i]
                 || self
                     .function
@@ -275,18 +210,18 @@ impl Solver {
     ) {
         // Modeling evaluates constraints without a physics history.
         if matches!(self.data.kind, ConstraintKind::Physics(_))
-            || !self.bones.iter().any(|&i| needed[i])
+            || !self.binding.bones.iter().any(|&i| needed[i])
             || !self
                 .bone_effect(Default::default(), rig, selected, active, None)
                 .active
         {
             return;
         }
-        for &bone in &self.bones {
+        for &bone in self.binding.bones.iter() {
             rig.mark_ancestors(bone, needed);
         }
         if matches!(self.data.kind, ConstraintKind::Path { .. }) {
-            rig.mark_path_inputs(self.target, selected, needed);
+            rig.mark_path_inputs(self.binding.target, selected, needed);
         } else if let Some(step) = &self.function {
             for i in step.bones() {
                 rig.mark_ancestors(i, needed);
@@ -298,8 +233,12 @@ impl Solver {
                 ..
             }
         ) {
-            rig.mark_ancestors(self.target, needed);
+            rig.mark_ancestors(self.binding.target, needed);
         }
+    }
+
+    pub(super) fn bound(&self) -> (&RigConstraint, &math::Binding) {
+        (&self.data, &self.binding)
     }
 
     pub(super) fn apply(
@@ -315,15 +254,6 @@ impl Solver {
         paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
-        if !self.active(pose, rig, active) {
-            if let Some(t) = functions {
-                t.disabled.push(self.data.id.clone());
-            }
-            if let (Some(step), ConstraintKind::Physics(_)) = (simulation, &self.data.kind) {
-                step.state.skip_constraint(&self.data.id);
-            }
-            return Ok(());
-        }
         // Consume this position once. Later writes cannot rerun an earlier
         // solver or leak into the next sample.
         let pending = s.pending.remove(&self.data.id);
@@ -365,7 +295,7 @@ impl Solver {
             world: s.kinematics.worlds[i],
         };
         let capture = functions.is_some() && crate::function::is_solver_call(&self.data.kind);
-        let driven = self.bones.as_slice();
+        let driven = self.binding.bones.as_ref();
         let before = if capture {
             if driven.len() > 4096 {
                 return Err(Status::error(
@@ -374,7 +304,7 @@ impl Solver {
                 ));
             }
             Some((
-                (!self.is_path()).then(|| sample(s, self.target)),
+                (!self.is_path()).then(|| sample(s, self.binding.target)),
                 driven.iter().map(|&i| sample(s, i)).collect(),
             ))
         } else {
@@ -387,7 +317,7 @@ impl Solver {
             ConstraintKind::Function { .. } => {
                 applied = self.function.as_ref().unwrap().apply(
                     &self.data,
-                    &self.bones,
+                    &self.binding.bones,
                     s,
                     active,
                     functions.as_deref_mut(),
@@ -406,7 +336,8 @@ impl Solver {
                     return Ok(());
                 }
                 let slider = self.slider.as_ref().expect("bound slider");
-                let (input, mapped) = slider.time(s, self.target, source, &values, *looping);
+                let (input, mapped) =
+                    slider.time(s, self.binding.target, source, &values, *looping);
                 if let Some(t) = functions
                     .as_deref_mut()
                     .filter(|_| matches!(source, SliderSource::Manual))
@@ -428,7 +359,7 @@ impl Solver {
                     *looping,
                 )?;
             }
-            ConstraintKind::Physics(config) => {
+            ConstraintKind::Physics(_) => {
                 let mix = values.get(ConstraintChannel::Mix, 1.);
                 if let Some(t) = functions.as_deref_mut() {
                     let running = simulation.is_some()
@@ -444,87 +375,73 @@ impl Solver {
                         None,
                     );
                 }
-                if mix == 0. {
-                    if let Some(step) = simulation {
-                        step.state.skip_constraint(&self.data.id);
-                    }
-                    return Ok(());
-                }
-                let i = self.target;
-                let before = s.kinematics.worlds[i];
-                if let Some(step) = simulation {
-                    let state = step.state.spring(&self.data.id);
-                    let offset = state.advance(
-                        &mut s.kinematics.worlds[i],
-                        s.kinematics.lengths[i].into(),
-                        config,
-                        &values,
-                        step.time,
-                        |_, count| {
-                            if let Some(t) = functions.as_deref_mut() {
-                                for (ch, setup) in self.data.setup_channels() {
-                                    if ch.simulation_input() {
-                                        observe(
-                                            t,
-                                            ch,
-                                            setup,
-                                            values.get(ch, setup.into()) as f32,
-                                            count != 0,
-                                            Some(count),
-                                        );
-                                    }
+                let (input, output) = match simulation {
+                    Some(step) => (
+                        math::PhysicsInput::Advance(step.state, step.time),
+                        Some(&mut *step.output),
+                    ),
+                    None => (
+                        math::PhysicsInput::Display(
+                            pose.channels
+                                .and_then(|ch| ch.physics.get(&self.data.id).copied()),
+                        ),
+                        None,
+                    ),
+                };
+                let Some(offset) = self.binding.physics(
+                    &self.data,
+                    &mut s.kinematics,
+                    &values,
+                    input,
+                    |_, count| {
+                        if let Some(t) = functions.as_deref_mut() {
+                            for (ch, setup) in self.data.setup_channels() {
+                                if ch.simulation_input() {
+                                    observe(
+                                        t,
+                                        ch,
+                                        setup,
+                                        values.get(ch, setup.into()) as f32,
+                                        count != 0,
+                                        Some(count),
+                                    );
                                 }
                             }
-                        },
-                    )?;
-                    step.output.insert(self.data.id.clone(), offset);
-                } else if let Some(offset) =
-                    pose.channels.and_then(|c| c.physics.get(&self.data.id))
-                {
-                    offset.apply(&mut s.kinematics.worlds[i], config, mix);
-                } else {
+                        }
+                    },
+                )?
+                else {
                     return Ok(());
-                }
-                if s.kinematics.worlds[i] != before {
-                    s.kinematics.recover_local(i);
-                    s.kinematics.descendants(i);
+                };
+                if let Some(out) = output {
+                    out.insert(self.data.id.clone(), offset);
                 }
             }
-            ConstraintKind::Path {
-                position_percent,
-                spacing,
-                rotation,
-                offset,
-            } => {
+            ConstraintKind::Path { .. } => {
                 applied = false;
                 let captured = paths.map(|paths| {
-                    let path =
-                        rig.path_input(self.target, selected, s.kinematics.worlds, &self.data.id);
+                    let path = rig.path_input(
+                        self.binding.target,
+                        selected,
+                        s.kinematics.worlds,
+                        &self.data.id,
+                    );
                     paths.push_mut(path)
                 });
-                if let Some((vertices, kind, slot_world)) =
-                    rig.control_points(self.target, selected, s.kinematics.worlds, pose.channels)?
-                {
-                    if let ControlKind::Path {
-                        closed,
-                        constant_speed,
-                        lengths,
-                    } = kind
-                    {
-                        applied = path::apply(
-                            &mut path::Workspace::default(),
+                if let Some((vertices, kind, _)) = rig.control_points(
+                    self.binding.target,
+                    selected,
+                    s.kinematics.worlds,
+                    pose.channels,
+                )? {
+                    if matches!(kind, ControlKind::Path { .. }) {
+                        applied = self.binding.path(
+                            &self.data,
                             &mut s.kinematics,
-                            &self.bones,
-                            &vertices,
-                            *closed,
-                            *constant_speed,
-                            lengths,
-                            *position_percent,
-                            *spacing,
-                            *rotation,
-                            *offset,
-                            slot_world,
                             &values,
+                            kind,
+                            &vertices,
+                            &mut path::Workspace::default(),
                         );
                         if let Some(t) = functions.as_deref_mut().filter(|_| applied) {
                             t.path_points += vertices.len();
@@ -542,39 +459,23 @@ impl Solver {
                     }
                 }
             }
-            ConstraintKind::Ik { scale_y } => {
-                let mix = self.ik_mix(s.kinematics.tree, &values);
-                if let Some(t) = functions.as_deref_mut() {
-                    observe(
-                        t,
-                        ConstraintChannel::Mix,
-                        1.,
-                        values.get(ConstraintChannel::Mix, 1.) as f32,
-                        mix.is_some(),
-                        None,
-                    );
+            ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. } => {
+                applied = self.binding.spatial(&self.data, &mut s.kinematics, &values);
+                if matches!(self.data.kind, ConstraintKind::Ik { .. }) {
+                    if let Some(t) = functions.as_deref_mut() {
+                        observe(
+                            t,
+                            ConstraintChannel::Mix,
+                            1.,
+                            values.get(ConstraintChannel::Mix, 1.) as f32,
+                            applied,
+                            None,
+                        );
+                    }
+                    if !applied {
+                        return Ok(());
+                    }
                 }
-                let Some(mix) = mix else {
-                    return Ok(());
-                };
-                math::apply_ik(
-                    &mut s.kinematics,
-                    &self.bones,
-                    self.target,
-                    mix,
-                    &values,
-                    *scale_y,
-                );
-            }
-            ConstraintKind::Transform { .. } => {
-                applied = math::apply_transform(
-                    &mut s.kinematics,
-                    &self.bones,
-                    self.target,
-                    &self.data.kind,
-                    self.data.legacy_spine_42,
-                    &values,
-                );
             }
         }
         if let Some(t) = functions.as_deref_mut().filter(|_| {
@@ -647,7 +548,7 @@ impl Solver {
                 ConstraintKind::Ik { .. } => {
                     add(C::Mix, 1.);
                     add(C::Stretch, 0.);
-                    if self.bones.len() == 2 {
+                    if self.binding.bones.len() == 2 {
                         add(C::BendPositive, 1.);
                         add(C::Softness, 0.);
                     } else {
@@ -667,7 +568,8 @@ impl Solver {
                     }
                     (
                         "path",
-                        selected[self.target].map(|i| rig.member_id(self.target, i).to_owned()),
+                        selected[self.binding.target]
+                            .map(|i| rig.member_id(self.binding.target, i).to_owned()),
                     )
                 }
                 ConstraintKind::Transform { mappings, .. } => {
@@ -718,12 +620,17 @@ pub(super) struct Pose<'a> {
     pub kinematics: math::Pose<'a>,
     pub incoming: Option<&'a RigPoseChannels>,
     pub driven: Option<&'a CharacterInputs>,
-    pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
+    pub pending: &'a mut HashMap<String, BTreeMap<ConstraintChannel, f32>>,
 }
 
 pub(in crate::skeleton) struct PhysicsStep<'a> {
     pub state: &'a mut SkeletalPhysics,
     pub time: f64,
     pub output: &'a mut HashMap<String, BonePhysicsOffset>,
+}
+impl math::Simulation for PhysicsStep<'_> {
+    fn springs(&mut self) -> &mut SkeletalPhysics {
+        self.state
+    }
 }
 pub use zipzi_eval::physics::{BonePhysicsOffset, SkeletalPhysics, Spring};

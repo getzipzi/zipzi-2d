@@ -32,12 +32,10 @@ pub(super) struct Scratch {
 
 impl Rotations {
     pub fn bind(
-        rig: &Skeleton,
         c: &RigConstraint,
         bones: &HashMap<String, usize>,
         controls: &mut ControlInput,
     ) -> Result<Self, Status> {
-        constraints::validate_rotation_step(c, rig)?;
         let ConstraintKind::Function {
             inputs, outputs, ..
         } = &c.kind
@@ -166,10 +164,7 @@ impl Rotations {
         for &(i, _, v, _, _) in &s.writes {
             pose.locals[i].rotation = v;
         }
-        for &(i, ..) in &s.writes {
-            pose.update(i);
-            pose.descendants(i);
-        }
+        pose.propagate(s.writes.iter().map(|&(i, ..)| i));
         Ok(())
     }
 }

@@ -30,7 +30,6 @@ impl Step {
             unreachable!()
         };
         let invalid = || Status::error("INVALID_FUNCTION_STEP", &c.id);
-        zipzi_eval::constraints::validate_rotation_step(c, rig)?;
         let owner = rig.bone_part(&c.bones[0]).ok_or_else(invalid)?;
         for bone in c
             .bones
@@ -205,10 +204,7 @@ impl Step {
         for &(i, v) in &writes {
             s.kinematics.locals[i].rotation = v;
         }
-        for &(i, _) in &writes {
-            s.kinematics.update(i);
-            s.kinematics.descendants(i);
-        }
+        s.kinematics.propagate(writes.iter().map(|&(i, _)| i));
         if let (Some(t), Some(record)) = (trace, record) {
             t.bone_count += outputs.len() + inputs.len();
             t.function_steps.push(record);

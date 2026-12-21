@@ -71,17 +71,14 @@ impl ModelInput {
         };
         let tree = &topology.tree;
         let bones = tree.indices();
-        let slot_indices = &topology.slot_indices;
-        let mut steps = vec![];
-        for c in &rig.constraints {
+        let mut steps = Vec::with_capacity(rig.constraints.len());
+        for (c, base) in rig.constraints.iter().zip(topology.constraints.iter()) {
+            let mut binding = base.clone();
             let mut solver = None;
             let mut slider = None;
-            let (target, bones) = if matches!(c.kind, ConstraintKind::Function { .. }) {
-                let plan = solver::Rotations::bind(&rig, c, bones, &mut controls)?;
-                let driven = c.bones.iter().map(|id| bones[id.as_str()]).collect();
-                solver = Some(Box::new(plan));
-                (0, driven)
-            } else if let ConstraintKind::Slider { source, .. } = &c.kind {
+            if matches!(c.kind, ConstraintKind::Function { .. }) {
+                solver = Some(Box::new(solver::Rotations::bind(c, bones, &mut controls)?));
+            } else if let ConstraintKind::Slider { .. } = &c.kind {
                 let m = *motion_ids
                     .get(c.target.as_str())
                     .ok_or_else(|| invalid(&c.target))?;
@@ -95,21 +92,6 @@ impl ModelInput {
                 {
                     return Err(unsupported(format!("slider {}: invalid outputs", c.id)));
                 }
-                let driver = match source {
-                    SliderSource::Manual => 0,
-                    SliderSource::Bone {
-                        bone,
-                        from,
-                        to,
-                        scale,
-                        ..
-                    } => {
-                        if ![from, to, scale].iter().all(|v| v.is_finite()) {
-                            return Err(invalid(&c.id));
-                        }
-                        *bones.get(bone.as_str()).ok_or_else(|| invalid(bone))?
-                    }
-                };
                 let mut touched = vec![];
                 for t in &data.scalars {
                     match t.channel {
@@ -138,33 +120,18 @@ impl ModelInput {
                     return Err(invalid(&c.id));
                 }
                 slider = Some(m);
-                (driver, touched)
-            } else {
-                constraints::bind_constraint(c, tree, bones, slot_indices)?
-            };
-            let skins = rig
-                .skins
-                .iter()
-                .enumerate()
-                .filter_map(|(i, s)| {
-                    rig.skin_constraints
-                        .get(&s.id)
-                        .is_some_and(|v| v.contains(&c.id))
-                        .then_some(i)
-                })
-                .collect();
+                binding.bones = touched.into();
+            }
             steps.push(Step {
                 solver,
                 slider,
-                target,
-                bones,
-                skins,
+                binding,
             });
         }
         let terminal = constraints::terminal_path(
             &rig.constraints.iter().zip(&steps).collect::<Vec<_>>(),
             tree,
-            |(c, s)| (&c.kind, s.target, &s.bones),
+            |(c, s)| (&c.kind, s.binding.target, &s.binding.bones),
         );
         let controls = controls::ControlPlan::prepare(
             controls,

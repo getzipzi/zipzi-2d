@@ -195,8 +195,11 @@ impl PreparedRig {
         &self.topology().bind_worlds
     }
 
-    pub(super) fn setup_skins(&self) -> &[String] {
-        self.topology().skin.setup()
+    pub(super) fn skin_layers(&self, pose: RigPoseInput<'_>) -> Result<Vec<usize>, Status> {
+        self.topology().skin.layers(
+            pose.skin_id,
+            pose.channels.map_or(&[], |c| c.skins.as_slice()),
+        )
     }
 
     /// The caller has verified that bone identities, order and other rig inputs
@@ -400,12 +403,13 @@ impl PreparedRig {
         let solvers = rig
             .constraints
             .iter()
-            .filter(|c| !projection || !ordered(c))
-            .map(|c| {
+            .zip(topology.constraints.iter())
+            .filter(|(c, _)| !projection || !ordered(c))
+            .map(|(c, step)| {
                 super::constraints::Solver::compile(
                     c,
                     rig,
-                    bones,
+                    step,
                     bone_indices,
                     slot_indices,
                     slider_programs.get(&c.target),
@@ -505,11 +509,7 @@ impl PreparedRig {
     }
     /// Setup and layer-specific bone activation, in native bone order.
     pub fn active_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
-        let layers = pose.channels.map_or(&[][..], |c| c.skins.as_slice());
-        Ok(self
-            .topology()
-            .skin
-            .active(&self.topology().skin.layers(pose.skin_id, layers)?))
+        Ok(self.topology().skin.active(&self.skin_layers(pose)?))
     }
     /// Bones directly controlled by a mixed-in constraint in this pose.
     pub fn constrained_bones(&self, pose: RigPoseInput<'_>) -> Result<Vec<bool>, Status> {
@@ -871,34 +871,48 @@ impl PreparedRig {
         input: RigPoseInput<'_>,
         worlds: &mut Vec<BoneWorld>,
         locals: &mut Vec<BoneLocal>,
-        mut simulation: Option<&mut super::constraints::PhysicsStep>,
+        simulation: Option<&mut super::constraints::PhysicsStep>,
         mut functions: Option<&mut super::RigFunctionTrace>,
         mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         mut paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
         let base = input.locals.unwrap_or(self.topology().tree.setup());
-        self.topology().tree.evaluate_into(base, worlds)?;
-        if !self.layout.solvers.is_empty() {
-            locals.clear();
-            locals.extend_from_slice(base);
-            let mut pose = super::constraints::Pose {
-                incoming: input.channels,
-                driven: input.character_inputs,
-                pending: Default::default(),
-                kinematics: zipzi_eval::constraints::Pose {
-                    terminal_path: false,
-                    tree: &self.topology().tree,
-                    lengths: &self.topology().lengths,
-                    authored_locals: base,
-                    locals,
-                    worlds,
-                },
-            };
-            let selected = self.pose_members(input)?;
-            let active = self.active_bones(input)?;
-            let mut traced_bones = 0;
-            for (position, solver) in self.layout.solvers.iter().enumerate() {
+        let topology = self.topology();
+        if self.layout.solvers.is_empty() {
+            return topology.tree.evaluate_into(base, worlds);
+        }
+        let selected = self.pose_members(input)?;
+        let layers = self.skin_layers(input)?;
+        let active = topology.skin.active(&layers);
+        let mut pending = HashMap::new();
+        let mut traced_bones = 0;
+        zipzi_eval::constraints::solve(
+            &topology.tree,
+            &topology.lengths,
+            base,
+            locals,
+            worlds,
+            self.layout.solvers.iter().map(|s| s.bound()),
+            &active,
+            &layers,
+            None,
+            simulation,
+            |position, kinematics, simulation| {
+                let solver = &self.layout.solvers[position];
+                let Some(kinematics) = kinematics else {
+                    if let Some(t) = functions.as_deref_mut() {
+                        t.position = position;
+                        t.disabled.push(solver.bound().0.id.clone());
+                    }
+                    return Ok(());
+                };
+                let mut pose = super::constraints::Pose {
+                    incoming: input.channels,
+                    driven: input.character_inputs,
+                    pending: &mut pending,
+                    kinematics,
+                };
                 if let Some(t) = functions.as_deref_mut() {
                     t.position = position;
                 }
@@ -909,7 +923,7 @@ impl PreparedRig {
                     self,
                     &selected,
                     &active,
-                    simulation.as_deref_mut(),
+                    simulation,
                     functions.as_deref_mut(),
                     trace.as_deref_mut(),
                     paths.as_deref_mut(),
@@ -924,21 +938,9 @@ impl PreparedRig {
                         ));
                     }
                 }
-            }
-            if worlds.iter().any(|w| {
-                w.origin
-                    .iter()
-                    .chain(&w.x_axis)
-                    .chain(&w.y_axis)
-                    .any(|v| !v.is_finite())
-            }) {
-                return Err(Status::error(
-                    "INVALID_BONE_POSE",
-                    "Non-finite constrained transform",
-                ));
-            }
-        }
-        Ok(())
+                Ok(())
+            },
+        )
     }
     fn can_use_setup_worlds(&self, input: RigPoseInput<'_>, trace: bool, paths: bool) -> bool {
         input.locals.is_none()

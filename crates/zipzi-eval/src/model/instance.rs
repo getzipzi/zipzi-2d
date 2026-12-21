@@ -1,5 +1,5 @@
 use super::*;
-use constraints::{Pose, Values};
+use constraints::Values;
 use output::Output;
 mod layers;
 mod timeline;
@@ -34,6 +34,11 @@ struct History {
     previous: Option<crate::time::Position<f64>>,
     time: f64,
     tick: u32,
+}
+impl constraints::Simulation for History {
+    fn springs(&mut self) -> &mut crate::physics::SkeletalPhysics {
+        &mut self.springs
+    }
 }
 impl History {
     fn control_state(&mut self) -> (f64, bool, &mut controls::History) {
@@ -564,239 +569,164 @@ impl Workspace {
         time: f32,
         mut history: Option<&mut History>,
     ) -> Result<(), Status> {
-        p.topology
-            .tree
-            .evaluate_into(&self.locals, &mut self.output.worlds)?;
-        if p.steps.is_empty() {
-            return Ok(());
-        }
-        self.scratch.clone_from(&self.locals);
-        let mut pose = Pose {
-            tree: &p.topology.tree,
-            locals: &mut self.scratch,
-            worlds: &mut self.output.worlds,
-            lengths: &p.topology.lengths,
-            authored_locals: &self.locals,
-            terminal_path: false,
-        };
         if let Some(h) = history.as_deref_mut().filter(|h| !h.display) {
             h.offsets.clear();
             h.offsets.resize(p.steps.len(), None);
         }
-        for (i, (c, step)) in p.rig.constraints.iter().zip(&p.steps).enumerate() {
-            let b = if matches!(c.kind, ConstraintKind::Path { .. }) {
-                p.topology.slots[step.target].bone
-            } else {
-                step.target
-            };
-            if !constraints::active(c, b, active, || {
-                step.skins.iter().any(|s| layers.contains(s))
-            }) {
-                if let Some(h) = history.as_deref_mut() {
-                    h.springs.skip_constraint(&c.id);
+        constraints::solve(
+            &p.topology.tree,
+            &p.topology.lengths,
+            &self.locals,
+            &mut self.scratch,
+            &mut self.output.worlds,
+            p.rig
+                .constraints
+                .iter()
+                .zip(&p.steps)
+                .map(|(c, s)| (c, &s.binding)),
+            active,
+            layers,
+            p.terminal,
+            history,
+            |i, pose, history| {
+                let Some(mut pose) = pose else { return Ok(()) };
+                let c = &p.rig.constraints[i];
+                let step = &p.steps[i];
+                let b = step.binding.source;
+                if let Some(plan) = &step.solver {
+                    plan.apply(
+                        &mut pose,
+                        active,
+                        self.output
+                            .controls
+                            .as_ref()
+                            .map_or(&[], |v| v.parameters.as_slice()),
+                        self.rotations.get_or_insert_with(Default::default),
+                    )?;
+                    return Ok(());
                 }
-                continue;
-            }
-            if let Some(plan) = &step.solver {
-                plan.apply(
-                    &mut pose,
-                    active,
-                    self.output
-                        .controls
-                        .as_ref()
-                        .map_or(&[], |v| v.parameters.as_slice()),
-                    self.rotations.get_or_insert_with(Default::default),
-                )?;
-                continue;
-            }
-            let values = Values {
-                setup: &c.setup,
-                animated: None,
-                driven: None,
-                indexed: Some(&self.channels[i]),
-            };
-            match &c.kind {
-                ConstraintKind::Slider {
-                    source,
-                    looping,
-                    additive,
-                } => {
-                    let mix = values.get(ConstraintChannel::Mix, 0.) as f32;
-                    if mix == 0. {
-                        continue;
-                    }
-                    let motion = &p.motions[step.slider.unwrap()];
-                    let duration = motion.duration() as f64;
-                    let (_, mapped) =
-                        crate::slider::time(&pose, b, source, &values, *looping, duration);
-                    if !mapped.is_finite() {
-                        return Err(invalid(&c.id));
-                    }
-                    let time = crate::slider::local(mapped, *looping, duration) as f32;
-                    if time < 0. {
-                        continue;
-                    }
-                    for (_, channel, j, value) in motion.tracks.samples(time, |_| true) {
-                        match channel {
-                            Channel::Bone(ch) => {
-                                if active[j] {
-                                    let v = crate::slider::bone(
-                                        ch,
-                                        ch.value(p.topology.tree.setup()[j]),
-                                        ch.value(pose.locals[j]),
-                                        value,
-                                        mix,
-                                        *additive,
-                                    );
-                                    ch.set(&mut pose.locals[j], v);
+                let values = Values {
+                    setup: &c.setup,
+                    animated: None,
+                    driven: None,
+                    indexed: Some(&self.channels[i]),
+                };
+                match &c.kind {
+                    ConstraintKind::Slider {
+                        source,
+                        looping,
+                        additive,
+                    } => {
+                        let mix = values.get(ConstraintChannel::Mix, 0.) as f32;
+                        if mix == 0. {
+                            return Ok(());
+                        }
+                        let motion = &p.motions[step.slider.unwrap()];
+                        let duration = motion.duration() as f64;
+                        let (_, mapped) =
+                            crate::slider::time(&pose, b, source, &values, *looping, duration);
+                        if !mapped.is_finite() {
+                            return Err(invalid(&c.id));
+                        }
+                        let time = crate::slider::local(mapped, *looping, duration) as f32;
+                        if time < 0. {
+                            return Ok(());
+                        }
+                        for (_, channel, j, value) in motion.tracks.samples(time, |_| true) {
+                            match channel {
+                                Channel::Bone(ch) => {
+                                    if active[j] {
+                                        let v = crate::slider::bone(
+                                            ch,
+                                            ch.value(p.topology.tree.setup()[j]),
+                                            ch.value(pose.locals[j]),
+                                            value,
+                                            mix,
+                                            *additive,
+                                        );
+                                        ch.set(&mut pose.locals[j], v);
+                                    }
+                                }
+                                Channel::Constraint(ch) => {
+                                    let current = self.channels[j]
+                                        .get(ch)
+                                        .or_else(|| p.rig.constraints[j].setup.get(&ch).copied())
+                                        .unwrap_or_default();
+                                    let v = crate::slider::control(current, value, mix, *additive);
+                                    if !v.is_finite() {
+                                        return Err(invalid(&c.id));
+                                    }
+                                    self.channels[j].set(ch, Some(v));
+                                }
+                                color => {
+                                    let dst = &mut self.colors[j]
+                                        [SlotColorChannel::from_channel(color).unwrap() as usize];
+                                    *dst = (*dst + (value - *dst) * mix).clamp(0., 1.);
                                 }
                             }
-                            Channel::Constraint(ch) => {
-                                let current = self.channels[j]
-                                    .get(ch)
-                                    .or_else(|| p.rig.constraints[j].setup.get(&ch).copied())
-                                    .unwrap_or_default();
-                                let v = crate::slider::control(current, value, mix, *additive);
-                                if !v.is_finite() {
-                                    return Err(invalid(&c.id));
-                                }
-                                self.channels[j].set(ch, Some(v));
-                            }
-                            color => {
-                                let dst = &mut self.colors[j]
-                                    [SlotColorChannel::from_channel(color).unwrap() as usize];
-                                *dst = (*dst + (value - *dst) * mix).clamp(0., 1.);
+                        }
+                        for (&i, (len, keys)) in &motion.sequences {
+                            if let Some(frame) = curve::sequence_frame(*len, keys, time) {
+                                self.slider_images.insert(i, frame);
                             }
                         }
+                        pose.propagate(step.binding.bones.iter().copied().filter(|&j| active[j]));
                     }
-                    for (&i, (len, keys)) in &motion.sequences {
-                        if let Some(frame) = curve::sequence_frame(*len, keys, time) {
-                            self.slider_images.insert(i, frame);
+                    ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. } => {
+                        step.binding.spatial(c, &mut pose, &values);
+                    }
+                    ConstraintKind::Path { .. } => {
+                        let Some(j) = layout.selected[step.binding.target] else {
+                            return Ok(());
+                        };
+                        let Some(shape) = p.rig.slots[step.binding.target].members[j].control()
+                        else {
+                            return Ok(());
+                        };
+                        if !matches!(shape.kind, ControlKind::Path { .. }) {
+                            return Ok(());
                         }
-                    }
-                    for &j in &step.bones {
-                        if active[j] {
-                            pose.update(j);
-                            pose.descendants(j);
-                        }
-                    }
-                }
-                ConstraintKind::Ik { scale_y } => {
-                    if let Some(mix) = constraints::ik_mix(&step.bones, &p.topology.tree, &values) {
-                        constraints::apply_ik(
+                        p.points(
+                            plan,
+                            self.mixed.as_deref(),
+                            step.binding.target,
+                            j,
+                            time,
+                            pose.worlds,
+                            &mut self.vertices,
+                            &mut self.points,
+                            &mut self.source,
+                        )?;
+                        step.binding.path(
+                            c,
                             &mut pose,
-                            &step.bones,
-                            step.target,
-                            mix,
                             &values,
-                            *scale_y,
+                            &shape.kind,
+                            &self.points,
+                            &mut self.path,
                         );
                     }
-                }
-                ConstraintKind::Transform { .. } => {
-                    constraints::apply_transform(
-                        &mut pose,
-                        &step.bones,
-                        step.target,
-                        &c.kind,
-                        c.legacy_spine_42,
-                        &values,
-                    );
-                }
-                ConstraintKind::Path {
-                    position_percent,
-                    spacing,
-                    rotation,
-                    offset,
-                } => {
-                    let Some(j) = layout.selected[step.target] else {
-                        continue;
-                    };
-                    let Some(shape) = p.rig.slots[step.target].members[j].control() else {
-                        continue;
-                    };
-                    let ControlKind::Path {
-                        closed,
-                        constant_speed,
-                        lengths,
-                    } = &shape.kind
-                    else {
-                        continue;
-                    };
-                    p.points(
-                        plan,
-                        self.mixed.as_deref(),
-                        step.target,
-                        j,
-                        time,
-                        pose.worlds,
-                        &mut self.vertices,
-                        &mut self.points,
-                        &mut self.source,
-                    )?;
-                    pose.terminal_path = p.terminal == Some(i);
-                    let slot = pose.worlds[b];
-                    constraints::path::apply(
-                        &mut self.path,
-                        &mut pose,
-                        &step.bones,
-                        &self.points,
-                        *closed,
-                        *constant_speed,
-                        lengths,
-                        *position_percent,
-                        *spacing,
-                        *rotation,
-                        *offset,
-                        slot,
-                        &values,
-                    );
-                }
-                ConstraintKind::Physics(config) => {
-                    let Some(h) = history.as_deref_mut() else {
-                        continue;
-                    };
-                    if values.get(ConstraintChannel::Mix, 1.) == 0. {
-                        h.springs.skip_constraint(&c.id);
-                        continue;
-                    }
-                    let before = pose.worlds[b];
-                    if h.display {
-                        if let Some(offset) = h.offsets[i] {
-                            offset.apply(
-                                &mut pose.worlds[b],
-                                config,
-                                values.get(ConstraintChannel::Mix, 1.),
-                            );
+                    ConstraintKind::Physics(_) => {
+                        let Some(h) = history else {
+                            return Ok(());
+                        };
+                        let input = if h.display {
+                            constraints::PhysicsInput::Display(h.offsets[i])
+                        } else {
+                            constraints::PhysicsInput::Advance(&mut h.springs, h.time)
+                        };
+                        let offset =
+                            step.binding
+                                .physics(c, &mut pose, &values, input, |_, _| {})?;
+                        if !h.display {
+                            h.offsets[i] = offset;
                         }
-                    } else {
-                        h.offsets[i] = Some(h.springs.spring(&c.id).advance(
-                            &mut pose.worlds[b],
-                            pose.lengths[b].into(),
-                            config,
-                            &values,
-                            h.time,
-                            |_, _| {},
-                        )?);
                     }
-                    if before != pose.worlds[b] {
-                        pose.recover_local(b);
-                        pose.descendants(b);
-                    }
+                    _ => unreachable!(),
                 }
-                _ => unreachable!(),
-            }
-        }
-        if pose.worlds.iter().any(|w| {
-            w.origin
-                .iter()
-                .chain(&w.x_axis)
-                .chain(&w.y_axis)
-                .any(|v| !v.is_finite())
-        }) {
-            return Err(invalid("Nonfinite pose"));
-        }
-        Ok(())
+                Ok(())
+            },
+        )
     }
 }
 impl Program {

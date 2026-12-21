@@ -326,10 +326,7 @@ impl Slider {
                 _ => return Err(Status::error("INVALID_SLIDER_OUTPUT", id)),
             }
         }
-        for i in touched {
-            s.kinematics.update(i);
-            s.kinematics.descendants(i);
-        }
+        s.kinematics.propagate(touched);
         Ok(())
     }
 }

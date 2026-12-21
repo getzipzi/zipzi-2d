@@ -119,7 +119,13 @@ impl Topology {
         let setup = skin.layers(None, &[])?;
 
         let lengths = rig.bones.iter().map(|b| b.length).collect();
+        let constraints = rig
+            .constraints
+            .iter()
+            .map(|c| constraints::Binding::prepare(rig, c, &tree, &slot_indices))
+            .collect::<Result<_, _>>()?;
         Ok(Topology {
+            constraints,
             bind_worlds: tree.evaluate(tree.setup())?,
             tree,
             lengths,
