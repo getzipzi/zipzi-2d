@@ -371,10 +371,10 @@ impl ModelInput {
                     .ok_or_else(|| invalid("Model layout exceeds 256 MiB"))?;
                 plans.push(old.clone());
             } else {
-                plans.push(Arc::new(program.bind(m, &mut budget)?));
+                plans.push(Arc::new(program.bind(m, prepared, &mut budget)?));
             }
         }
-        program.rest = program.bind(program.rest.input.clone(), &mut budget)?;
+        program.rest = program.bind(program.rest.input.clone(), None, &mut budget)?;
         program.motions = plans;
         Ok(CompiledModel(Arc::new(program)))
     }
@@ -386,8 +386,7 @@ impl MotionPlan {
             cost: 0,
             input,
             curves: vec![],
-            animated_colors: false,
-            tracks: vec![],
+            tracks: ScalarPlan::default(),
             discrete: vec![],
             sequences: Default::default(),
             mesh_deforms: Default::default(),
@@ -399,7 +398,12 @@ fn sorted<K>(keys: &[K], time: impl Fn(&K) -> f32) -> bool {
     keys.iter().all(|k| time(k).is_finite()) && keys.is_sorted_by(|a, b| time(a) <= time(b))
 }
 impl Program {
-    fn bind(&self, m: MotionInput, budget: &mut usize) -> Result<MotionPlan, Status> {
+    fn bind(
+        &self,
+        m: MotionInput,
+        prepared: Option<&PreparedSkeleton>,
+        budget: &mut usize,
+    ) -> Result<MotionPlan, Status> {
         let slots = &self.topology.slot_indices;
         let initial_budget = *budget;
         if !m.duration.is_finite()
@@ -423,51 +427,15 @@ impl Program {
                 return Err(invalid(id));
             }
         }
-        let mut tracks = Vec::with_capacity(channels.scalars.len());
-        for t in &channels.scalars {
-            let mut start = t.curve.initial;
-            if !start.time.is_finite() || !start.value.is_finite() {
-                return Err(invalid(&t.id));
-            }
-            let mut segments = Vec::with_capacity(t.curve.segments.len());
-            for seg in t.curve.segments.iter() {
-                if !seg.end.time.is_finite()
-                    || !seg.end.value.is_finite()
-                    || seg.end.time < start.time
-                {
-                    return Err(invalid(&t.id));
-                }
-                let interior: Vec<_> = seg.samples(start).collect();
-                if interior
-                    .iter()
-                    .any(|p| !p.time.is_finite() || !p.value.is_finite())
-                {
-                    return Err(invalid(&t.id));
-                }
-                *budget = budget
-                    .checked_sub(48 + interior.len() * 8)
-                    .ok_or_else(|| invalid("Curve budget exceeded"))?;
-                segments.push(curve::Segment {
-                    end: seg.end,
-                    stepped: seg.stepped,
-                    interior,
-                });
-                start = seg.end;
-            }
-            tracks.push(Track {
-                target: self.topology.scalar_target(t.channel, &t.target)?,
-                channel: t.channel,
-                initial: t.curve.initial,
-                segments,
-            });
-        }
+        let tracks = if let Some(binding) = prepared {
+            binding.bind_scalars(&m.id, channels, budget)?
+        } else {
+            ScalarPlan::compile(&self.topology, channels, budget)?
+        };
         let mut plan = MotionPlan::empty(m);
         if let Some(c) = &self.controls {
             plan.curves = c.bind(&plan.input)?;
         }
-        plan.animated_colors = tracks
-            .iter()
-            .any(|t| !matches!(t.channel, Channel::Bone(_) | Channel::Constraint(_)));
         plan.tracks = tracks;
         let data = &plan.input.channels;
         let mut times = vec![0.];

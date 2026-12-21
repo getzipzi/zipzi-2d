@@ -543,17 +543,13 @@ impl Workspace {
         self.locals.clear();
         self.locals.extend_from_slice(setup);
         self.slider_images.clear();
-        if p.sliders || plan.animated_colors {
+        if p.sliders || plan.tracks.animated_colors {
             self.colors.clone_from(&p.topology.colors);
         }
         self.channels.clear();
         self.channels.resize_with(p.steps.len(), Default::default);
-        for t in &plan.tracks {
-            let i = t.target;
-            let Some(v) = curve::sample_scalar(t.initial, &t.segments, time) else {
-                continue;
-            };
-            match t.channel {
+        for (_, channel, i, v) in plan.tracks.samples(time, |_| true) {
+            match channel {
                 Channel::Bone(c) => c.set(&mut self.locals[i], c.compose(c.value(setup[i]), v)),
                 Channel::Constraint(c) => self.channels[i].set(c, Some(v)),
                 c => {
@@ -645,12 +641,8 @@ impl Workspace {
                     if time < 0. {
                         continue;
                     }
-                    for t in &motion.tracks {
-                        let Some(value) = curve::sample_scalar(t.initial, &t.segments, time) else {
-                            continue;
-                        };
-                        let j = t.target;
-                        match t.channel {
+                    for (_, channel, j, value) in motion.tracks.samples(time, |_| true) {
+                        match channel {
                             Channel::Bone(ch) => {
                                 if active[j] {
                                     let v = crate::slider::bone(

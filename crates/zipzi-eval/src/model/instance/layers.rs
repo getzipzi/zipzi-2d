@@ -62,12 +62,8 @@ impl Workspace {
             return Ok(());
         }
         let mixed = self.mixed.as_mut().unwrap();
-        for t in &plan.tracks {
-            let Some(v) = curve::sample_scalar(t.initial, &t.segments, time) else {
-                continue;
-            };
-            let i = t.target;
-            match t.channel {
+        for (_, channel, i, v) in plan.tracks.samples(time, |_| true) {
+            match channel {
                 Channel::Bone(c) => {
                     let x = c.value(self.locals[i]);
                     let y = c.compose(c.value(p.topology.tree.setup()[i]), v);

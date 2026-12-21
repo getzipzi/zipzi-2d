@@ -87,7 +87,7 @@ pub struct SkeletalClip {
     pub(crate) editing_samples: Option<std::sync::Arc<zipzi_core::function::Samples>>,
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
-    targets: Vec<usize>,
+    scalars: zipzi_eval::model::ScalarPlan,
     call_targets: std::collections::HashMap<String, usize>,
     deforms: std::collections::HashMap<String, BoundDeform>,
     sequence_lengths: std::collections::HashMap<String, usize>,
@@ -256,11 +256,11 @@ impl SkeletalClip {
                 .topology()
                 .scalar_target(channel, target)
         };
-        let targets = clip
-            .scalars
-            .iter()
-            .map(|t| index(t.channel, &t.target))
-            .collect::<Result<_, _>>()?;
+        let scalars = zipzi_eval::model::ScalarPlan::for_clip(
+            prepared.map(|r| r.binding()),
+            &motion.id,
+            &clip,
+        )?;
         let mut call_targets = std::collections::HashMap::new();
         let mut sources: std::collections::HashSet<_> = clip.source_deforms.keys().collect();
         let mut meshes: std::collections::HashSet<_> = clip.deforms.keys().collect();
@@ -345,7 +345,7 @@ impl SkeletalClip {
             channels: clip,
             call_targets,
             source_events: motion.events.clone(),
-            targets,
+            scalars,
             deforms,
             source_point_counts,
             sequence_lengths,
@@ -390,6 +390,15 @@ impl SkeletalClip {
         {
             return false;
         }
+        let Ok(rig) = document.prepared_rig() else {
+            return false;
+        };
+        let Ok(scalars) =
+            zipzi_eval::model::ScalarPlan::for_clip(rig.map(|r| r.binding()), &motion.id, next)
+        else {
+            return false;
+        };
+        self.scalars = scalars;
         self.duration = if has_rig_calls(document, &motion.id) {
             motion.duration
         } else {
@@ -519,17 +528,13 @@ impl SkeletalClip {
                     observe(record, v, Some(before), *component);
                 }
             };
-        for (t, &index) in data.scalars.iter().zip(&self.targets) {
-            if time < t.curve.initial.time
-                || self
-                    .filter
-                    .as_ref()
-                    .is_some_and(|f| !f.includes_track(&t.id))
-            {
-                continue;
-            }
-            let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
-            apply_scalar(&t.id, t.channel, &t.target, index, v);
+        for (ordinal, channel, index, v) in self.scalars.samples(time, |i| {
+            self.filter
+                .as_ref()
+                .is_none_or(|f| f.includes_track(&data.scalars[i].id))
+        }) {
+            let t = &data.scalars[ordinal];
+            apply_scalar(&t.id, channel, &t.target, index, v);
         }
         let calls = if has_rig_calls(&self.document, &self.motion_id) {
             crate::motion_tracks::motion_calls(

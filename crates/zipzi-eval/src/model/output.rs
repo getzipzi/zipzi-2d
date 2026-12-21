@@ -209,7 +209,7 @@ impl Workspace {
         if !p.sliders
             && p.controls.is_none()
             && self.mixed.is_none()
-            && !plan.animated_colors
+            && !plan.tracks.animated_colors
             && plan.mesh_deforms.is_empty()
         {
             if let Some(commands) = &layout.fixed {
@@ -366,7 +366,7 @@ impl Workspace {
                 } else {
                     g.appearance
                 },
-                if p.sliders || self.mixed.is_some() || plan.animated_colors {
+                if p.sliders || self.mixed.is_some() || plan.tracks.animated_colors {
                     &self.colors
                 } else {
                     &p.topology.colors

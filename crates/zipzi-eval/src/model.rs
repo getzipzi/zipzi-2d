@@ -18,7 +18,9 @@ pub use batch::{advance_batch, CompositeDraw, DrawBatch, FrameBuffers, Material}
 pub use controls::ControlInput;
 mod instance;
 mod prepare;
+mod scalars;
 mod solver;
+pub use scalars::ScalarPlan;
 mod topology;
 pub use instance::{Activation, Layer, PlaybackEvent, Timeline, TimelineSnapshot};
 pub use topology::PreparedSkeleton;
@@ -163,6 +165,7 @@ struct Geometry {
     skin: Option<Arc<PreparedSkinning>>,
     deform: Option<Box<BoundDeform>>,
 }
+#[derive(Debug)]
 struct Track {
     target: usize,
     channel: Channel,
@@ -173,8 +176,7 @@ pub struct MotionPlan {
     cost: usize,
     curves: Vec<controls::Curve>,
     input: MotionInput,
-    tracks: Vec<Track>,
-    animated_colors: bool,
+    tracks: ScalarPlan,
     discrete: Vec<Discrete>,
     sequences: HashMap<usize, SharedVec<SequenceKey>>,
     mesh_deforms: HashMap<usize, Deforms>,

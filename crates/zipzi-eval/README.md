@@ -20,6 +20,10 @@ the caller. See the [game example](../zipzi-rust/README.md) for a consumer.
   reusing the bone tree, slot bindings and skins. Mesh identity matters because
   a slot member can hold an index into the mesh table. Changes to bind positions
   invalidate geometry. Reordering the meshes invalidates slot bindings too.
+- [ScalarPlan](src/model/scalars.rs) compiles skeletal curves to indexed
+  tracks. A prepared skeleton caches one source per motion ID and confirms
+  source identity before reuse. The track ordinal lets the full preview
+  select and trace writes. Actors can read the same curves without the cache.
 - A motion plan binds its targets once. Discrete layouts use the setup skins.
   Runtime skin and attachment overrides select another layout on the instance.
   Scalar function reads are matched by call path, operation and operands.

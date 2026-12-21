@@ -96,6 +96,7 @@ pub fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usiz
 }
 
 /// Compact interval, with the Spine control polygon sampled at preparation.
+#[derive(Debug)]
 pub(crate) struct Segment {
     pub end: MotionPoint,
     pub stepped: bool,

@@ -170,6 +170,7 @@ pub struct PreparedSkeleton {
     rig: Arc<Skeleton>,
     pub(super) topology: Arc<Topology>,
     meshes: Arc<[MeshBinding]>,
+    pub(super) scalars: Arc<scalars::ScalarCache>,
 }
 
 impl PreparedSkeleton {
@@ -211,6 +212,7 @@ impl PreparedSkeleton {
             rig: Arc::new(rig.clone()),
             topology: Arc::new(topology),
             meshes: bindings.into(),
+            scalars: Default::default(),
         })
     }
     pub fn rig(&self) -> &Skeleton {

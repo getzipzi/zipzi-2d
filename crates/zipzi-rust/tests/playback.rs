@@ -874,6 +874,81 @@ fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_c
 }
 
 #[test]
+fn filtered_and_observed_sampling_does_not_modify_shared_tracks() {
+    use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
+    let source = playback_fixture("weighted");
+    let doc = source.document();
+    let clip = doc.skeletal_motion_by_name("idle").unwrap();
+    let tracks = &clip.skeletal.as_ref().unwrap().channels.scalars;
+    let selection = ClipSelection {
+        mode: ClipSelectionMode::Exclude,
+        items: tracks
+            .iter()
+            .map(|t| ClipSelectionItem::Track {
+                track: t.id.clone(),
+            })
+            .collect(),
+    };
+    let filter = zipzi_animation::ClipFilter::new(doc, &clip.id, &selection).unwrap();
+    let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
+    preview.sample(Some(&clip.id), 0.).unwrap();
+    let setup = preview.evaluate_drawables().unwrap().drawables[0]
+        .positions
+        .to_vec();
+    preview.sample(Some(&clip.id), 0.5).unwrap();
+    let full = preview.evaluate_drawables().unwrap().drawables[0]
+        .positions
+        .to_vec();
+    assert_ne!(full, setup);
+    let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+    let observed = preview.evaluate_observation(Some(&mut pose), None).unwrap();
+    assert_eq!(observed.drawables[0].positions.as_slice(), full);
+    preview.set_clip_filter(Some(std::sync::Arc::new(filter)));
+    preview.sample(Some(&clip.id), 0.5).unwrap();
+    assert_eq!(
+        preview.evaluate_drawables().unwrap().drawables[0]
+            .positions
+            .as_slice(),
+        setup
+    );
+    preview.set_clip_filter(None);
+    preview.sample(Some(&clip.id), 0.5).unwrap();
+    assert_eq!(
+        preview.evaluate_drawables().unwrap().drawables[0]
+            .positions
+            .as_slice(),
+        full
+    );
+}
+
+#[test]
+fn scalar_binding_replaces_edited_keys_but_keeps_old_readers() {
+    use zipzi_eval::model::ScalarPlan;
+    let source = playback_fixture("weighted");
+    let doc = source.document();
+    let rig = doc.prepared_rig().unwrap().unwrap().binding();
+    let clip = doc.skeletal_motion_by_name("idle").unwrap();
+    let mut channels = clip.skeletal.as_ref().unwrap().channels.clone();
+    let compile = |c: &std::sync::Arc<_>| ScalarPlan::for_clip(Some(rig), &clip.id, c).unwrap();
+    let count = ScalarPlan::build_count();
+    let old = compile(&channels);
+    let _ = compile(&channels);
+    assert_eq!(ScalarPlan::build_count() - count, 1);
+    let tracks = &mut std::sync::Arc::make_mut(&mut channels).scalars;
+    let key = &mut tracks[0].curve.initial;
+    key.time = 0.25;
+    key.value = 0.;
+    let edited = compile(&channels);
+    assert_eq!(ScalarPlan::build_count() - count, 2);
+    assert!(edited.samples(0., |_| true).all(|(n, ..)| n != 0));
+    assert!(old.samples(0., |_| true).any(|(n, ..)| n == 0));
+    assert!(edited
+        .samples(0.25, |_| true)
+        .any(|(n, _, _, v)| n == 0 && v == 0.));
+    assert!(edited.samples(0.25, |n| n != 0).all(|(n, ..)| n != 0));
+}
+
+#[test]
 fn changed_parent_or_weighted_vertex_order_cannot_use_stale_indices() {
     let source = playback_fixture("weighted");
     let doc = source.document();
@@ -937,6 +1012,7 @@ fn full_and_compact_frames_share_one_static_binding_in_either_order() {
                 .to_vec()
         };
         let start = Topology::build_count();
+        let scalar_start = zipzi_eval::model::ScalarPlan::build_count();
         let before = full_first.then(preview);
         let model = snapshot.compile_playback().unwrap();
         let full = before.unwrap_or_else(preview);
@@ -950,6 +1026,10 @@ fn full_and_compact_frames_share_one_static_binding_in_either_order() {
             assert_eq!(actor.sample(0.5).unwrap().positions(), full);
         }
         assert_eq!(Topology::build_count() - start, 1);
+        assert_eq!(
+            zipzi_eval::model::ScalarPlan::build_count() - scalar_start,
+            1
+        );
         let loaded =
             GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes).unwrap();
         assert!(!binding.shares_topology(&loaded.model));
