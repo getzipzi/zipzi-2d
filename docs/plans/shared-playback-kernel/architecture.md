@@ -6,6 +6,8 @@
 
 ## 已有实现与重复工作的边界
 
+下表记录调整计划时的分工。迁移后从各入口到共享实现的调用链、保留职责和验证结果见[逐项复验](acceptance.md#调用与行为)。
+
 | 现有路径 | 已经解决的问题 | 下一步 |
 | --- | --- | --- |
 | Core 的 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [FrameEvaluator](../../../crates/zipzi-core/src/evaluation/evaluator.rs) | 缓存不可变布局、拓扑和选择表，复用工作区，输出带对象身份的完整帧 | 沿用已有准备与失效逻辑。把逐帧所需的索引、数值和求解步骤提取到共享执行层 |

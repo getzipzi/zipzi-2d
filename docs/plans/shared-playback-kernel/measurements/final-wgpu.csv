@@ -1,0 +1,9 @@
+scene,mode,n,vertices_max,vertex_bytes_max,index_bytes_max,evaluate_p50_us,evaluate_p95_us,submit_p50_us,submit_p95_us,complete_p50_us,complete_p95_us
+joy,Editing,63,1617,25872,19008,41,62,259,354,1589,2865
+joy,Result,63,1617,15016,3072,47,89,254,309,1590,1736
+hair,Editing,63,50,800,576,13,43,73,161,1372,2606
+hair,Result,63,50,400,0,20,59,72,139,1375,1529
+slider,Editing,63,0,0,0,6,18,41,118,1315,1430
+slider,Result,63,0,0,0,8,23,38,87,1319,1380
+strands,Editing,63,50,800,576,15,44,83,178,1379,3903
+strands,Result,63,50,400,0,27,58,77,116,1384,2805
