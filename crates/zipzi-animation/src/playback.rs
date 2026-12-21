@@ -15,7 +15,13 @@ pub fn prepare_model(
     prior: Option<&CompiledModel>,
 ) -> Result<CompiledModel, Status> {
     let rig = doc.prepared_rig().map_err(Clone::clone)?;
-    input.prepare_with_skeleton(prior, rig.map(|r| r.binding()))
+    let evaluation = doc.prepared_evaluation().map_err(Clone::clone)?;
+    let targets = input
+        .motions
+        .iter()
+        .any(|m| GeometryTargets::needed(&m.channels))
+        .then(|| evaluation.geometry_targets(doc));
+    input.prepare_with_bindings(prior, rig.map(|r| r.binding()), targets)
 }
 
 pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {

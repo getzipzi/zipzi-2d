@@ -221,7 +221,7 @@ impl Workspace {
                         let sample = plan
                             .sequences
                             .get(&index)
-                            .and_then(|k| curve::sequence_frame(g.images.len(), k, time));
+                            .and_then(|(len, k)| curve::sequence_frame(*len, k, time));
                         out.images[index] = g.data.mesh.sequence_index(sample).unwrap_or(0);
                     }
                 }
@@ -388,7 +388,7 @@ impl Workspace {
                 } else {
                     plan.sequences
                         .get(&index)
-                        .and_then(|k| curve::sequence_frame(g.images.len(), k, time))
+                        .and_then(|(len, k)| curve::sequence_frame(*len, k, time))
                 };
                 m.sequence_index(self.slider_images.get(&index).copied().or(sample))
                     .unwrap_or(0)
@@ -423,11 +423,8 @@ impl Workspace {
                         crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
                             .then_some(self.source.as_slice());
                 }
-                if let Some(keys) = &d.native {
-                    offsets[1] = g
-                        .deform
-                        .as_ref()
-                        .unwrap()
+                if let Some((bound, keys)) = &d.native {
+                    offsets[1] = bound
                         .sample_into(keys, time, &mut self.native)
                         .then_some(self.native.as_slice());
                 }

@@ -842,12 +842,12 @@ fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_c
     let binding = source.document().prepared_rig().unwrap().unwrap().binding();
     let original = input
         .clone()
-        .prepare_with_skeleton(None, Some(binding))
+        .prepare_with_bindings(None, Some(binding), None)
         .unwrap();
     assert!(binding.shares_topology(&original));
     input.meshes.swap(0, 1);
     let model = input
-        .prepare_with_skeleton(Some(&original), Some(binding))
+        .prepare_with_bindings(Some(&original), Some(binding), None)
         .unwrap();
     assert!(!binding.shares_topology(&model));
     assert!(!original.shares_topology(&model));
@@ -949,6 +949,90 @@ fn scalar_binding_replaces_edited_keys_but_keeps_old_readers() {
 }
 
 #[test]
+fn native_deform_binding_follows_vertex_and_influence_order_without_rebuilding_static_geometry() {
+    use std::sync::Arc;
+    use zipzi_contract::{
+        model::Vec2,
+        skeleton::{DeformKey, MeshInfluenceOffset},
+    };
+    let source = playback_fixture("weighted");
+    let doc = source.document();
+    let mut input = zipzi_animation::playback::model_input(doc).unwrap();
+    let original = zipzi_animation::playback::prepare_model(doc, input.clone(), None).unwrap();
+    let mesh = &input.meshes[0].mesh;
+    let weighted = mesh
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertices
+        .iter()
+        .find(|v| v.influences.len() == 2)
+        .unwrap();
+    let track = DeformKey {
+        id: "native".into(),
+        time: 0.25,
+        offset: 0,
+        values: Default::default(),
+        interpolation: None,
+        vertex_offsets: None,
+        influence_offsets: Some(
+            vec![MeshInfluenceOffset {
+                vertex_id: weighted.vertex_id,
+                influence_id: weighted.influences[0].id,
+                offset: Vec2 { x: 8., y: 0. },
+            }]
+            .into(),
+        ),
+    };
+    for m in &mut input.motions {
+        Arc::make_mut(&mut m.channels)
+            .deforms
+            .insert(mesh.id.clone(), vec![track.clone()].into());
+    }
+    let targets = doc.prepared_evaluation().unwrap().geometry_targets(doc);
+    let bind = |i: usize| {
+        targets
+            .bind(&input.motions[i].channels, |i| &input.meshes[i].mesh)
+            .unwrap()
+    };
+    assert!(Arc::ptr_eq(&bind(0).native()[0], &bind(1).native()[0]));
+    let model =
+        zipzi_animation::playback::prepare_model(doc, input.clone(), Some(&original)).unwrap();
+    assert!(model.shares_geometry(&original));
+    let frame = |m: &zipzi_eval::model::CompiledModel, name: &str, t: f32| {
+        let mut actor = m.instance();
+        actor.select(m.motion_by_name(name).unwrap()).unwrap();
+        actor.sample(t).unwrap().positions().to_vec()
+    };
+    let reference = frame(&model, "motion", 0.5);
+    assert_ne!(reference, frame(&original, "motion", 0.5));
+    assert_eq!(frame(&model, "motion", 0.), frame(&original, "motion", 0.));
+    for reorder_vertices in [false, true] {
+        let mut edited = input.clone();
+        let mesh = &mut edited.meshes[0].mesh;
+        if reorder_vertices {
+            mesh.vertex_ids.swap(0, 1);
+        } else {
+            let skin = Arc::make_mut(mesh.skinning.as_mut().unwrap());
+            let vertex = skin
+                .vertices
+                .iter_mut()
+                .find(|v| v.influences.len() == 2)
+                .unwrap();
+            vertex.influences.swap(0, 1);
+        }
+        let cold = edited.clone().prepare().unwrap();
+        let reused = zipzi_animation::playback::prepare_model(doc, edited, Some(&model)).unwrap();
+        for name in ["idle", "motion"] {
+            for time in [0., 0.25, 0.5, 1., 0.125] {
+                assert_eq!(frame(&reused, name, time), frame(&cold, name, time));
+            }
+        }
+        assert_eq!(frame(&model, "motion", 0.5), reference);
+    }
+}
+
+#[test]
 fn changed_parent_or_weighted_vertex_order_cannot_use_stale_indices() {
     let source = playback_fixture("weighted");
     let doc = source.document();
@@ -956,7 +1040,7 @@ fn changed_parent_or_weighted_vertex_order_cannot_use_stale_indices() {
     let input = zipzi_animation::playback::model_input(doc).unwrap();
     let old = input
         .clone()
-        .prepare_with_skeleton(None, Some(binding))
+        .prepare_with_bindings(None, Some(binding), None)
         .unwrap();
     let mut unchanged = old.instance();
     unchanged
@@ -972,7 +1056,7 @@ fn changed_parent_or_weighted_vertex_order_cannot_use_stale_indices() {
         }
         let cold = edited.clone().prepare().unwrap();
         let model = edited
-            .prepare_with_skeleton(Some(&old), Some(binding))
+            .prepare_with_bindings(Some(&old), Some(binding), None)
             .unwrap();
         assert_eq!(binding.shares_topology(&model), !parent_edit);
         assert_eq!(binding.shared_mesh_bindings(&model), 0);
@@ -1003,15 +1087,19 @@ fn full_and_compact_frames_share_one_static_binding_in_either_order() {
                 .unwrap();
         let source = Model::from_snapshot(&snapshot);
         let doc = source.document();
-        let id = &doc.skeletal_motion_by_name("idle").unwrap().id;
+        let id = &doc.skeletal_motion_by_name("motion").unwrap().id;
+        let idle = &doc.skeletal_motion_by_name("idle").unwrap().id;
         let preview = || {
             let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
+            preview.sample(Some(idle), 0.5).unwrap();
+            preview.evaluate_drawables().unwrap();
             preview.sample(Some(id), 0.5).unwrap();
             preview.evaluate_drawables().unwrap().drawables[0]
                 .positions
                 .to_vec()
         };
         let start = Topology::build_count();
+        let geometry_start = zipzi_eval::model::GeometryTargets::build_count();
         let scalar_start = zipzi_eval::model::ScalarPlan::build_count();
         let before = full_first.then(preview);
         let model = snapshot.compile_playback().unwrap();
@@ -1026,6 +1114,10 @@ fn full_and_compact_frames_share_one_static_binding_in_either_order() {
             assert_eq!(actor.sample(0.5).unwrap().positions(), full);
         }
         assert_eq!(Topology::build_count() - start, 1);
+        assert_eq!(
+            zipzi_eval::model::GeometryTargets::build_count() - geometry_start,
+            1
+        );
         assert_eq!(
             zipzi_eval::model::ScalarPlan::build_count() - scalar_start,
             1

@@ -674,10 +674,8 @@ impl Workspace {
                             }
                         }
                     }
-                    for (&i, keys) in &motion.sequences {
-                        if let Some(frame) =
-                            curve::sequence_frame(p.meshes[i].images.len(), keys, time)
-                        {
+                    for (&i, (len, keys)) in &motion.sequences {
+                        if let Some(frame) = curve::sequence_frame(*len, keys, time) {
                             self.slider_images.insert(i, frame);
                         }
                     }
@@ -826,8 +824,8 @@ impl Program {
         let shape = self.rig.slots[i].members[j].control().unwrap();
         let deform = if let Some(m) = mixed {
             m.controls.get(&(i, j)).map(Vec::as_slice)
-        } else if let Some(keys) = plan.controls.get(&(i, j)) {
-            crate::deformation::sample_packed_into(keys, time, shape.deform_point_count(), offsets)?
+        } else if let Some((n, keys)) = plan.controls.get(&(i, j)) {
+            crate::deformation::sample_packed_into(keys, time, *n, offsets)?
                 .then_some(offsets.as_slice())
         } else {
             None

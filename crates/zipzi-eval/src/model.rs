@@ -16,6 +16,8 @@ mod batch;
 mod controls;
 pub use batch::{advance_batch, CompositeDraw, DrawBatch, FrameBuffers, Material};
 pub use controls::ControlInput;
+mod geometry_tracks;
+pub use geometry_tracks::{CallTarget, GeometryTargets, GeometryTracks};
 mod instance;
 mod prepare;
 mod scalars;
@@ -163,7 +165,6 @@ struct Geometry {
     images: Vec<usize>,
     parent: Option<usize>,
     skin: Option<Arc<PreparedSkinning>>,
-    deform: Option<Box<BoundDeform>>,
 }
 #[derive(Debug)]
 struct Track {
@@ -178,14 +179,14 @@ pub struct MotionPlan {
     input: MotionInput,
     tracks: ScalarPlan,
     discrete: Vec<Discrete>,
-    sequences: HashMap<usize, SharedVec<SequenceKey>>,
+    sequences: HashMap<usize, (usize, SharedVec<SequenceKey>)>,
     mesh_deforms: HashMap<usize, Deforms>,
-    controls: HashMap<(usize, usize), SharedVec<DeformKey>>,
+    controls: HashMap<(usize, usize), (usize, SharedVec<DeformKey>)>,
 }
 #[derive(Default)]
 struct Deforms {
     source: Option<(usize, SharedVec<DeformKey>)>,
-    native: Option<SharedVec<DeformKey>>,
+    native: Option<(Arc<BoundDeform>, SharedVec<DeformKey>)>,
 }
 struct Discrete {
     time: f32,

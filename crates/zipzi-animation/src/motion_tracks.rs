@@ -19,6 +19,7 @@ pub(crate) fn motion_calls<'a>(
     overrides: Option<&'a zipzi_core::function::Samples>,
 ) -> Result<
     Vec<(
+        usize,
         &'a zipzi_core::function::Application,
         Cow<'a, zipzi_core::function::FunctionSample>,
     )>,
@@ -27,13 +28,17 @@ pub(crate) fn motion_calls<'a>(
     if let Some(samples) = overrides {
         return Ok(document
             .function_applications(clip)
-            .filter_map(|app| Some((app, Cow::Borrowed(samples.get(&app.output_id)?))))
+            // Preserve the application index even when editing suppresses
+            // an earlier output from the same motion.
+            .enumerate()
+            .filter_map(|(i, app)| Some((i, app, Cow::Borrowed(samples.get(&app.output_id)?))))
             .collect());
     }
     Ok(document
         .sample_motion_calls(clip, time)?
         .into_iter()
-        .map(|(app, sample)| (app, Cow::Owned(sample)))
+        .enumerate()
+        .map(|(i, (app, sample))| (i, app, Cow::Owned(sample)))
         .collect())
 }
 
@@ -62,7 +67,7 @@ pub(crate) fn apply_motion_tracks(
     let called = || {
         calls
             .iter()
-            .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
+            .filter_map(|(_, app, sample)| Some((&app.target, sample.scalar()?)))
     };
     let mode = document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&clip.id));
     let offset = mode.for_delta(zipzi_core::function::Contribution::Offset);
@@ -110,7 +115,7 @@ pub(crate) fn apply_motion_tracks(
             }
         }
     }
-    for (app, sample) in &calls {
+    for (_, app, sample) in &calls {
         if let (
             Target::Property {
                 key: K::WarpPoints { deformer },
@@ -175,7 +180,7 @@ pub(crate) fn apply_motion_tracks(
             model(&track.id, runtime_id, sample(track));
         }
     }
-    for (app, sample) in &calls {
+    for (_, app, sample) in &calls {
         let Some(value) = sample.scalar() else {
             continue;
         };
@@ -367,7 +372,7 @@ pub(crate) fn apply_motion_tracks(
             MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
         }
     }
-    for (app, sample) in &calls {
+    for (_, app, sample) in &calls {
         let Some(value) = sample.scalar() else {
             continue;
         };
@@ -491,7 +496,7 @@ pub(crate) fn apply_motion_tracks(
                 );
             }
         }
-        for (app, sample) in &calls {
+        for (_, app, sample) in &calls {
             let Some(value) = sample.scalar() else {
                 continue;
             };

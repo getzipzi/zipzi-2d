@@ -20,13 +20,14 @@ impl ModelInput {
     /// Shared buffers are admitted only after checking their complete inputs.
     /// Every published model receives a fresh handle generation.
     pub fn prepare_reusing(self, prior: Option<&CompiledModel>) -> Result<CompiledModel, Status> {
-        self.prepare_with_skeleton(prior, None)
+        self.prepare_with_bindings(prior, None, None)
     }
 
-    pub fn prepare_with_skeleton(
+    pub fn prepare_with_bindings(
         self,
         prior: Option<&CompiledModel>,
         prepared: Option<&PreparedSkeleton>,
+        geometry_targets: Option<&GeometryTargets>,
     ) -> Result<CompiledModel, Status> {
         let Self {
             mut controls,
@@ -188,12 +189,7 @@ impl ModelInput {
                 && p.mask_sources == mask_sources
                 && p.meshes.len() == meshes.len()
                 && p.meshes.iter().zip(&mut meshes).all(|(g, m)| {
-                    if g.base != m.mesh.base_positions
-                        || g.deform.is_some()
-                            != motions
-                                .iter()
-                                .any(|v| v.channels.deforms.contains_key(&m.mesh.id))
-                    {
+                    if g.base != m.mesh.base_positions {
                         return false;
                     }
                     let base = std::mem::take(&mut m.mesh.base_positions);
@@ -268,10 +264,6 @@ impl ModelInput {
                     )?)),
                     (None, None) => None,
                 };
-                let deform = motions
-                    .iter()
-                    .any(|v| v.channels.deforms.contains_key(&m.id))
-                    .then(|| BoundDeform::bind(m));
                 let sequence = m.sequence.is_some();
                 let appearance = m.appearance;
                 let base = std::mem::take(&mut data.mesh.base_positions);
@@ -285,7 +277,6 @@ impl ModelInput {
                     images,
                     parent,
                     skin,
-                    deform: deform.map(Box::new),
                 });
             }
         }
@@ -363,6 +354,20 @@ impl ModelInput {
             .flat_map(|p| p.motions.iter())
             .map(|m| (m.id(), m))
             .collect();
+        let owned;
+        let targets = if motions.iter().any(|m| GeometryTargets::needed(&m.channels)) {
+            if let Some(t) = geometry_targets.filter(|t| t.matches(&program)) {
+                Some(t)
+            } else {
+                owned = GeometryTargets::new(
+                    Some(&program.rig),
+                    program.meshes.iter().map(|g| &g.data.mesh),
+                );
+                Some(&owned)
+            }
+        } else {
+            None
+        };
         let mut plans = Vec::with_capacity(motions.len());
         for m in motions {
             if let Some(&old) = previous.get(m.id.as_str()).filter(|plan| plan.input == m) {
@@ -371,10 +376,10 @@ impl ModelInput {
                     .ok_or_else(|| invalid("Model layout exceeds 256 MiB"))?;
                 plans.push(old.clone());
             } else {
-                plans.push(Arc::new(program.bind(m, prepared, &mut budget)?));
+                plans.push(Arc::new(program.bind(m, prepared, targets, &mut budget)?));
             }
         }
-        program.rest = program.bind(program.rest.input.clone(), None, &mut budget)?;
+        program.rest = program.bind(program.rest.input.clone(), None, None, &mut budget)?;
         program.motions = plans;
         Ok(CompiledModel(Arc::new(program)))
     }
@@ -394,7 +399,7 @@ impl MotionPlan {
         }
     }
 }
-fn sorted<K>(keys: &[K], time: impl Fn(&K) -> f32) -> bool {
+pub(super) fn sorted<K>(keys: &[K], time: impl Fn(&K) -> f32) -> bool {
     keys.iter().all(|k| time(k).is_finite()) && keys.is_sorted_by(|a, b| time(a) <= time(b))
 }
 impl Program {
@@ -402,6 +407,7 @@ impl Program {
         &self,
         m: MotionInput,
         prepared: Option<&PreparedSkeleton>,
+        targets: Option<&GeometryTargets>,
         budget: &mut usize,
     ) -> Result<MotionPlan, Status> {
         let slots = &self.topology.slot_indices;
@@ -514,63 +520,8 @@ impl Program {
             d.layout = self.layout(&d, &self.topology.setup, &[])?;
             plan.discrete.push(d);
         }
-        let mut sources = HashSet::new();
-        for (i, g) in self.meshes.iter().enumerate() {
-            let mesh = &g.data.mesh;
-            let source = self.topology.mesh_members[i]
-                .map_or(mesh.id.as_str(), |(slot, member)| {
-                    self.rig.slots[slot].members[member].deform_source()
-                });
-            if let Some(track) = data.sequences.get(source) {
-                if !sorted(&track.keys, |k| k.time) {
-                    return Err(invalid(source));
-                }
-                plan.sequences.insert(i, track.keys.clone());
-            }
-            let mut deforms = Deforms::default();
-            if let Some(track) = data.source_deforms.get(source) {
-                sources.insert(source);
-                let n = mesh
-                    .skinning
-                    .as_ref()
-                    .map_or(mesh.vertex_ids.len(), |s| s.influence_count());
-                validate_source(source, &track.keys, n)?;
-                deforms.source = Some((n, track.keys.clone()));
-            }
-            if let Some(track) = data.deforms.get(&mesh.id) {
-                let bound = g.deform.as_ref().ok_or_else(|| invalid(&mesh.id))?;
-                if !sorted(&track.keys, |k| k.time) {
-                    return Err(invalid(&mesh.id));
-                }
-                bound.validate(&track.keys)?;
-                deforms.native = Some(track.keys.clone());
-            }
-            if deforms.native.is_some() || deforms.source.is_some() {
-                plan.mesh_deforms.insert(i, deforms);
-            }
-        }
-        for (i, s) in self.rig.slots.iter().enumerate() {
-            for (j, member) in s.members.iter().enumerate() {
-                if let Some(shape) = member.control() {
-                    if let Some(track) = data.source_deforms.get(member.target_id()) {
-                        sources.insert(member.target_id());
-                        validate_source(
-                            member.target_id(),
-                            &track.keys,
-                            shape.deform_point_count(),
-                        )?;
-                        plan.controls.insert((i, j), track.keys.clone());
-                    }
-                }
-            }
-        }
-        if sources.len() != data.source_deforms.len()
-            || data
-                .deforms
-                .keys()
-                .any(|id| !self.meshes.iter().any(|g| g.data.mesh.id == *id))
-        {
-            return Err(invalid("Unresolved deform source"));
+        if let Some(targets) = targets.filter(|_| GeometryTargets::needed(data)) {
+            targets.attach(&mut plan, &self.meshes)?;
         }
         plan.cost = initial_budget - *budget;
         Ok(plan)
@@ -682,7 +633,7 @@ impl Program {
         }
     }
 }
-fn validate_source(id: &str, keys: &[DeformKey], n: usize) -> Result<(), Status> {
+pub(super) fn validate_source(id: &str, keys: &[DeformKey], n: usize) -> Result<(), Status> {
     if !sorted(keys, |k| k.time)
         || keys.iter().any(|k| {
             k.offset.saturating_add(k.values.len()) > 2 * n

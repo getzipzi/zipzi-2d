@@ -53,6 +53,7 @@ pub struct PreparedEvaluation {
 /// Mesh topology, selection grids and draw ordering are independent of bone setup values.
 #[derive(Debug)]
 pub(super) struct EvaluationLayout {
+    geometry_targets: std::sync::OnceLock<zipzi_eval::model::GeometryTargets>,
     pub(super) scene: Arc<crate::document::SceneProjection>,
     pub(super) parts: Vec<String>,
     pub(super) part_slots: HashMap<String, usize>,
@@ -94,6 +95,17 @@ impl EvaluationLayout {
     }
 }
 impl PreparedEvaluation {
+    pub fn geometry_targets(
+        &self,
+        doc: &impl EvaluationModel,
+    ) -> &zipzi_eval::model::GeometryTargets {
+        self.layout.geometry_targets.get_or_init(|| {
+            zipzi_eval::model::GeometryTargets::new(
+                doc.rig(),
+                doc.mesh_order().iter().map(|id| doc.get_mesh(id).unwrap()),
+            )
+        })
+    }
     pub(crate) fn with_rig(&self, rig: crate::skeleton::PreparedRig) -> Self {
         Self {
             rig: Some(Arc::new(rig)),
@@ -368,6 +380,7 @@ impl PreparedEvaluation {
                 .push((id.clone(), slot));
         }
         let layout = EvaluationLayout {
+            geometry_targets: Default::default(),
             scene: doc.scene_projection(),
             glue_vertices: doc
                 .glue_order()

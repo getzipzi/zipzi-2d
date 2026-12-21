@@ -101,8 +101,8 @@ impl Workspace {
             if d.order_written {
                 discrete.orders.clone_from(&d.orders);
             }
-            for (&i, k) in &plan.sequences {
-                if let Some(frame) = curve::sequence_frame(p.meshes[i].images.len(), k, time) {
+            for (&i, (len, k)) in &plan.sequences {
+                if let Some(frame) = curve::sequence_frame(*len, k, time) {
                     mixed.images.insert(i, frame);
                 }
             }
@@ -113,23 +113,14 @@ impl Workspace {
                     offsets(mixed.source.entry(i).or_default(), &self.source, layer);
                 }
             }
-            if let Some(keys) = &d.native {
-                if p.meshes[i]
-                    .deform
-                    .as_ref()
-                    .unwrap()
-                    .sample_into(keys, time, &mut self.native)
-                {
+            if let Some((bound, keys)) = &d.native {
+                if bound.sample_into(keys, time, &mut self.native) {
                     offsets(mixed.native.entry(i).or_default(), &self.native, layer);
                 }
             }
         }
-        for (&(i, j), keys) in &plan.controls {
-            let n = p.rig.slots[i].members[j]
-                .control()
-                .unwrap()
-                .deform_point_count();
-            if crate::deformation::sample_packed_into(keys, time, n, &mut self.source)? {
+        for (&(i, j), (n, keys)) in &plan.controls {
+            if crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)? {
                 offsets(
                     mixed.controls.entry((i, j)).or_default(),
                     &self.source,
