@@ -84,8 +84,7 @@ struct Active {
     serial: u64,
     input: Activation,
     start: f64,
-    end: Option<f64>,
-    fades: (f32, f32),
+    lifetime: crate::time::Lifetime,
     previous: Option<Position<f64>>,
 }
 #[derive(Clone)]
@@ -589,24 +588,18 @@ impl Checkpoint {
         self.cursors.clear();
         while let Some(c) = commands.get(self.next).filter(|c| c.at <= time) {
             for old in self.active.iter_mut().filter(|a| a.input.lane == c.lane) {
-                let end = crate::time::game_advance(time, crate::time::key_time(old.fades.1));
-                old.end = Some(old.end.map_or(end, |e| e.min(end)));
+                old.lifetime
+                    .interrupt(time, old.input.fades_enabled, c.start.is_some());
             }
             if let Some(input) = c.start {
                 let m = &p.motions[input.motion.index].input;
-                let fades = if input.fades_enabled {
-                    crate::mixing::fades((input.fade_in, input.fade_out), (m.fade_in, m.fade_out))
-                } else {
-                    (0., 0.)
-                };
+                let fades =
+                    crate::mixing::fades((input.fade_in, input.fade_out), (m.fade_in, m.fade_out));
                 self.active.push(Active {
                     serial: c.serial,
                     input,
                     start: time,
-                    end: (!m.looping).then(|| {
-                        crate::time::game_advance(time, crate::time::key_time(m.duration))
-                    }),
-                    fades,
+                    lifetime: crate::time::Lifetime::start(time, m.duration, m.looping, fades),
                     previous: None,
                 });
             }
@@ -618,7 +611,7 @@ impl Checkpoint {
             let local = crate::time::game_elapsed(a.start, time);
             let pos = playback_position(local, m.playback_period(), m.looping())?;
             let previous = a.previous;
-            let cycles = pos.cycle.saturating_sub(previous.map_or(0, |p| p.cycle));
+            let interval = crate::time::Interval::game(previous, pos, m.playback_period());
             if !m.input.events.is_empty()
                 && (delivery.pending.is_some() || delivery.frame.is_some())
             {
@@ -628,64 +621,45 @@ impl Checkpoint {
                     .iter()
                     .find(|v| v.0 == a.serial)
                     .map(|v| v.1);
-                if cycles > 100_000 {
+                if interval.cycles() > 100_000 {
                     return Err(invalid("Event cycle limit"));
                 }
-                for cycle in pos.cycle - cycles..=pos.cycle {
-                    for (j, e) in m.input.events.iter().enumerate() {
-                        let after = |position: Option<Position<f64>>| {
-                            position.map_or(cycle > 0 || e.time > 0., |q| {
-                                cycle > q.cycle
-                                    || cycle == q.cycle && crate::time::key_time(e.time) > q.local
-                            })
-                        };
-                        if e.fires_in_motion_preview() && after(previous) && !after(Some(pos)) {
-                            let record = (a.serial, i, cycle, j);
-                            if let Some(frame) = &mut delivery.frame {
-                                append_event(frame, record)?;
-                            }
-                            if let Some(pending) = &mut delivery.pending {
-                                if after(prior) {
-                                    append_event(pending, record)?;
-                                }
-                            }
+                for (cycle, j) in
+                    interval.events(&m.input.events, crate::time::EventOrigin::Scheduled)
+                {
+                    let record = (a.serial, i, cycle, j);
+                    if let Some(frame) = &mut delivery.frame {
+                        append_event(frame, record)?;
+                    }
+                    if let Some(pending) = &mut delivery.pending {
+                        if prior.is_none_or(|q| {
+                            cycle > q.cycle
+                                || cycle == q.cycle
+                                    && crate::time::key_time(m.input.events[j].time) > q.local
+                        }) {
+                            append_event(pending, record)?;
                         }
                     }
                 }
             }
             if let Some(h) = &mut self.history {
                 for (id, track) in &m.input.channels.physics_resets {
-                    if crate::physics::reset_crossed(
-                        &track.keys,
-                        previous.map(|q| q.local as f32),
-                        pos.local as f32,
-                        cycles,
-                        m.playback_period(),
-                    ) {
+                    if interval.resets(&track.keys) {
                         h.springs.reset_constraint(id);
                     }
                 }
             }
             let elapsed = local - previous.map_or(0., |p| p.origin);
-            let (enter, exit) = crate::mixing::envelope(
-                true,
-                elapsed as f32,
-                a.end.map(|t| (t - time) as f32),
-                a.fades,
-            );
+            let envelope =
+                a.lifetime
+                    .envelope(time, elapsed as f32, a.input.fades_enabled, a.input.weight);
             self.layers.push(Layer {
                 motion: a.input.motion,
                 mode: a.input.mode,
-                weight: a.input.weight * enter * exit,
+                weight: envelope.contribution(),
                 time: pos.sample(m.playback_period()),
             });
-            self.settings.inputs.fades.push(crate::mixing::Envelope {
-                enabled: a.input.fades_enabled,
-                elapsed: elapsed as f32,
-                remaining: a.end.map(|t| (t - time) as f32),
-                spans: a.fades,
-                weight: a.input.weight,
-            });
+            self.settings.inputs.fades.push(envelope);
             self.cursors.push((
                 a.serial,
                 Position {
@@ -695,7 +669,7 @@ impl Checkpoint {
             ));
             a.previous = Some(pos);
         }
-        self.active.retain(|a| a.end.is_none_or(|e| e > time));
+        self.active.retain(|a| a.lifetime.continues(time));
         Ok(())
     }
 }

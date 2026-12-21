@@ -7,11 +7,12 @@ use crate::{
     AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
 };
 use std::collections::BTreeMap;
+use zipzi_eval::time::{key_time, Lifetime};
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 
 use zipzi_core::{
     document::{MotionClip, MotionTrack},
-    state::{DocumentState, MotionSource},
+    state::DocumentState,
 };
 #[derive(Clone)]
 struct Activation {
@@ -33,11 +34,9 @@ struct Playing {
     activation: usize,
     id: String,
     start_time: f32,
-    fade_in_start: f32,
-    end_time: Option<f32>,
+    lifetime: Lifetime,
     previous_offset: f32,
     preview_event_count: usize,
-    fades: (f32, f32),
     loop_index: u64,
 }
 
@@ -307,11 +306,7 @@ impl MotionRuntime {
             && self.activations[self.next_activation].time <= time
         {
             for old in &mut self.playing {
-                let fade_out = if fades_enabled { old.fades.1 } else { 0. };
-                old.end_time = Some(
-                    old.end_time
-                        .map_or(time + fade_out, |end| end.min(time + fade_out)),
-                );
+                old.lifetime.interrupt(key_time(time), fades_enabled, true);
             }
             let clip = document
                 .motion_source(&self.activations[self.next_activation].motion_id)
@@ -320,11 +315,14 @@ impl MotionRuntime {
                 activation: self.next_activation,
                 id: self.activations[self.next_activation].motion_id.clone(),
                 start_time: time,
-                fade_in_start: time,
-                end_time: (!clip.looping()).then_some(time + clip.duration()),
+                lifetime: Lifetime::start(
+                    key_time(time),
+                    clip.duration(),
+                    clip.looping(),
+                    self.activations[self.next_activation].fades,
+                ),
                 previous_offset: 0.0,
                 preview_event_count: clip.preview_events().count(),
-                fades: self.activations[self.next_activation].fades,
                 loop_index: 0,
             });
             self.next_activation += 1;
@@ -332,7 +330,6 @@ impl MotionRuntime {
         let motion_updated = !self.playing.is_empty();
         for (index, playing) in self.playing.iter_mut().enumerate() {
             let clip = document.motion(&playing.id).expect("scheduled motion");
-            let (fade_in, fade_out) = playing.fades;
             let cycle = clip.playback_period();
             let position =
                 zipzi_eval::time::preview_position(playing.start_time, time, cycle, clip.looping);
@@ -345,13 +342,13 @@ impl MotionRuntime {
                 loop_index: playing.loop_index.saturating_add(completed),
                 cycle_origin,
             });
-            let (in_weight, out_weight) = zipzi_eval::mixing::envelope(
+            let envelope = playing.lifetime.envelope(
+                key_time(time),
+                elapsed(playing.start_time, time),
                 fades_enabled,
-                time - playing.fade_in_start,
-                playing.end_time.map(|end| end - time),
-                (fade_in, fade_out),
+                1.,
             );
-            let weight = in_weight * out_weight;
+            let weight = envelope.contribution();
             self.pose_weights.push(weight);
             if let Some(t) = trace.as_deref_mut() {
                 t.pose_activations.push(playing.activation);
@@ -364,22 +361,7 @@ impl MotionRuntime {
                 None,
                 |track| sample_track(track, &curves[&track.id], offset, clip),
                 weight,
-                |track| {
-                    if !fades_enabled {
-                        return 1.0;
-                    }
-                    let in_weight = match track.fade_in {
-                        Some(fade) if fade > 0.0 => ease((time - playing.fade_in_start) / fade),
-                        Some(_) => 1.0,
-                        None => in_weight,
-                    };
-                    let out_weight = match (track.fade_out, playing.end_time) {
-                        (Some(fade), Some(end)) if fade > 0.0 => ease((end - time) / fade),
-                        (Some(_), _) => 1.0,
-                        (None, _) => out_weight,
-                    };
-                    in_weight * out_weight
-                },
+                |track| envelope.track(track, weight),
                 snapshot,
                 Some(&mut self.motion_parameters),
                 trace.as_deref_mut().map(|t| (t, playing.activation)),
@@ -387,24 +369,23 @@ impl MotionRuntime {
             let source = document
                 .motion_source(&playing.id)
                 .expect("scheduled motion");
+            let previous = (index < previously_playing).then_some(playing.previous_offset);
+            let interval = zipzi_eval::time::Interval::preview(previous, position, cycle);
             if playing.preview_event_count != 0 {
-                let mut before = playing.previous_offset;
-                // Events and reset keys must see the same loop and local
-                // endpoint as curve sampling, including multi-cycle advances.
-                for _ in 0..completed {
-                    fire_events(source, before, cycle, &mut snapshot.fired_events);
-                    before = -f32::EPSILON;
+                for (_, i) in
+                    interval.events(source.events(), zipzi_eval::time::EventOrigin::Scheduled)
+                {
+                    let event = &source.events()[i];
+                    snapshot.fired_events.push(MotionEventFired {
+                        motion_id: source.id.clone(),
+                        event_id: event.id.clone(),
+                        value: event.value.clone(),
+                    });
                 }
-                fire_events(source, before, offset, &mut snapshot.fired_events);
             }
             if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
-                let previous = (index < previously_playing).then_some(playing.previous_offset);
                 for (id, track) in &skeletal.timelines.channels().physics_resets {
-                    let keys = &track.keys;
-                    // A wrap can cross both the previous loop's tail and the new loop's head.
-                    let crossed = zipzi_eval::physics::reset_crossed(
-                        keys, previous, offset, completed, cycle,
-                    );
+                    let crossed = interval.resets(&track.keys);
                     if crossed {
                         self.springs.reset_constraint(id);
                         if let Some(t) = trace.as_deref_mut() {
@@ -425,18 +406,10 @@ impl MotionRuntime {
             if completed != 0 {
                 playing.loop_index = playing.loop_index.saturating_add(completed);
                 playing.start_time = cycle_origin;
-                playing.fade_in_start = cycle_origin;
-            }
-            if !clip.looping && offset >= clip.duration {
-                playing.end_time = Some(time);
             }
         }
-        self.playing.retain(|item| {
-            item.end_time.is_none_or(|end| end >= time)
-                && document.motion(&item.id).is_some_and(|clip| {
-                    clip.looping || elapsed(item.start_time, time) < clip.duration
-                })
-        });
+        self.playing
+            .retain(|item| item.lifetime.continues(key_time(time)));
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
             blink.apply(
                 document,
@@ -447,18 +420,6 @@ impl MotionRuntime {
         }
         snapshot.active_motions = self.playing.iter().map(|item| item.id.clone()).collect();
         Ok(model_written)
-    }
-}
-
-fn fire_events(clip: &MotionSource, before: f32, after: f32, result: &mut Vec<MotionEventFired>) {
-    for event in clip.preview_events() {
-        if event.time > before && event.time <= after {
-            result.push(MotionEventFired {
-                motion_id: clip.id.clone(),
-                event_id: event.id.clone(),
-                value: event.value.clone(),
-            });
-        }
     }
 }
 
@@ -473,5 +434,3 @@ fn sample_track(track: &MotionTrack, curve: &CompiledCurve, time: f32, clip: &Mo
         clip.restricted_beziers,
     )
 }
-
-use zipzi_eval::mixing::ease;

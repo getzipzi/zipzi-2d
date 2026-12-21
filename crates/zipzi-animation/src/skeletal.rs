@@ -966,23 +966,16 @@ impl<'a> SkeletalSample<'a> {
         if w == 0. {
             return;
         }
-        let lerp = |a: f32, b: f32| {
-            if w == 1. {
-                b
-            } else {
-                MixMode::Override.apply(a, b, w)
-            }
-        };
-        use zipzi_core::function::Contribution;
+        let mix = zipzi_eval::mixing::Blend { weight: w, mode };
         for (i, c, raw) in other.written {
             let x = c.value(self.locals[i]);
             let y = c.value(other.locals[i]);
-            let value = zipzi_eval::mixing::bone(c, x, y, raw, w, mode);
+            let value = mix.bone(c, x, y, raw);
             c.set(&mut self.locals[i], value);
         }
         let a = &mut self.channels;
         let b = other.channels;
-        if w >= 0.5 {
+        if mix.discrete() {
             for selection in other.slots {
                 self.slots.retain(|old| old.slot_id != selection.slot_id);
                 self.slots.push(selection);
@@ -1006,16 +999,16 @@ impl<'a> SkeletalSample<'a> {
                 if weight == 0. {
                     continue;
                 }
-                old[i] = lerp(old[i], weight);
+                old[i] = mix.scalar(old[i], weight);
                 if i < 4 {
                     let color = a.colors.entry(slot.id.clone()).or_insert(slot.color);
-                    color[i] = lerp(color[i], b.colors[&slot.id][i]);
+                    color[i] = mix.scalar(color[i], b.colors[&slot.id][i]);
                 } else {
                     let color = a
                         .dark_colors
                         .entry(slot.id.clone())
                         .or_insert(slot.dark_color.unwrap_or_default());
-                    color[i - 4] = lerp(color[i - 4], b.dark_colors[&slot.id][i - 4]);
+                    color[i - 4] = mix.scalar(color[i - 4], b.dark_colors[&slot.id][i - 4]);
                 }
             }
         }
@@ -1024,10 +1017,7 @@ impl<'a> SkeletalSample<'a> {
             (&mut a.source_deforms, b.source_deforms),
         ] {
             for (id, values) in right {
-                let old = left.entry(id).or_insert_with(|| vec![0.; values.len()]);
-                for (x, y) in old.iter_mut().zip(values) {
-                    *x = mode.for_delta(Contribution::Offset).apply(*x, y, w);
-                }
+                mix.offsets(left.entry(id).or_default(), &values);
             }
         }
         for c in rig.into_iter().flat_map(|rig| &rig.constraints) {
@@ -1040,19 +1030,7 @@ impl<'a> SkeletalSample<'a> {
                     continue;
                 };
                 let x = *old.get(key).unwrap_or(&base);
-                use zipzi_core::skeleton::ConstraintChannel::*;
-                old.insert(
-                    *key,
-                    if matches!(key, BendPositive | Stretch | Compress) {
-                        if w >= 0.5 {
-                            y
-                        } else {
-                            x
-                        }
-                    } else {
-                        lerp(x, y)
-                    },
-                );
+                old.insert(*key, mix.constraint(*key, x, y));
             }
         }
         a.physics.extend(b.physics);

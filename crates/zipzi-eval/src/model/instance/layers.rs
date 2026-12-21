@@ -1,8 +1,7 @@
 //! Only channels authored by a layer participate. Resolve attachments and
 //! constraint targets after mixing, before generating any vertices.
 use super::*;
-use crate::mixing::{bone, lerp};
-use zipzi_contract::function::Contribution;
+use crate::mixing::Blend;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
@@ -22,14 +21,6 @@ pub(crate) struct Mixed {
     pub controls: HashMap<(usize, usize), Vec<f32>>,
 }
 
-fn offsets(target: &mut Vec<f32>, values: &[f32], layer: Layer) {
-    let mode = layer.mode.for_delta(Contribution::Offset);
-    target.resize(values.len(), 0.);
-    for (x, &y) in target.iter_mut().zip(values) {
-        *x = mode.apply(*x, y, layer.weight);
-    }
-}
-
 impl Workspace {
     pub(super) fn override_bones(&mut self, state: &InstanceState) {
         if let Some(values) = &self.output.controls {
@@ -47,7 +38,10 @@ impl Workspace {
             for &(i, c, v, w, mode) in &values.bones {
                 let current = c.value(self.locals[i]);
                 let value = c.compose(c.value(state.model.0.topology.tree.setup()[i]), v);
-                c.set(&mut self.locals[i], bone(c, current, value, v, w, mode));
+                c.set(
+                    &mut self.locals[i],
+                    Blend { weight: w, mode }.bone(c, current, value, v),
+                );
             }
         }
         for &(i, c, value) in &state.bones {
@@ -56,9 +50,12 @@ impl Workspace {
     }
     fn blend(&mut self, p: &Program, layer: Layer, discrete: &mut Discrete) -> Result<(), Status> {
         let plan = &p.motions[layer.motion.index];
-        let w = layer.weight;
+        let mix = Blend {
+            weight: layer.weight,
+            mode: layer.mode,
+        };
         let time = layer.time.min(plan.duration());
-        if w == 0. {
+        if mix.weight == 0. {
             return Ok(());
         }
         let mixed = self.mixed.as_mut().unwrap();
@@ -67,33 +64,24 @@ impl Workspace {
                 Channel::Bone(c) => {
                     let x = c.value(self.locals[i]);
                     let y = c.compose(c.value(p.topology.tree.setup()[i]), v);
-                    c.set(&mut self.locals[i], bone(c, x, y, v, w, layer.mode));
+                    c.set(&mut self.locals[i], mix.bone(c, x, y, v));
                 }
                 Channel::Constraint(c) => {
                     let Some(&base) = p.rig.constraints[i].setup.get(&c) else {
                         continue;
                     };
                     let x = self.channels[i].get(c).unwrap_or(base);
-                    use ConstraintChannel::*;
-                    let y = if matches!(c, BendPositive | Stretch | Compress) {
-                        if w >= 0.5 {
-                            v
-                        } else {
-                            x
-                        }
-                    } else {
-                        lerp(x, v, w)
-                    };
+                    let y = mix.constraint(c, x, v);
                     self.channels[i].set(c, Some(y));
                 }
                 c => {
                     let color =
                         &mut self.colors[i][SlotColorChannel::from_channel(c).unwrap() as usize];
-                    *color = lerp(*color, v.clamp(0., 1.), w);
+                    *color = mix.scalar(*color, v.clamp(0., 1.));
                 }
             }
         }
-        if w >= 0.5 {
+        if mix.discrete() {
             let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
             for &i in &d.written {
                 discrete.choices[i] = d.choices[i];
@@ -110,22 +98,18 @@ impl Workspace {
         for (&i, d) in &plan.mesh_deforms {
             if let Some((n, keys)) = &d.source {
                 if crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)? {
-                    offsets(mixed.source.entry(i).or_default(), &self.source, layer);
+                    mix.offsets(mixed.source.entry(i).or_default(), &self.source);
                 }
             }
             if let Some((bound, keys)) = &d.native {
                 if bound.sample_into(keys, time, &mut self.native) {
-                    offsets(mixed.native.entry(i).or_default(), &self.native, layer);
+                    mix.offsets(mixed.native.entry(i).or_default(), &self.native);
                 }
             }
         }
         for (&(i, j), (n, keys)) in &plan.controls {
             if crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)? {
-                offsets(
-                    mixed.controls.entry((i, j)).or_default(),
-                    &self.source,
-                    layer,
-                );
+                mix.offsets(mixed.controls.entry((i, j)).or_default(), &self.source);
             }
         }
         Ok(())

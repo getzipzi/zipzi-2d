@@ -174,6 +174,102 @@ fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
 }
 
 #[test]
+fn physics_timeline_restores_skin_layers_and_pending_delivery_after_cancellation() {
+    use zipzi_core::skeleton::BoneChannel;
+    use zipzi_rust::{Activation, Timeline};
+    let root = fixture().join("dating");
+    let tmp = tempfile::tempdir().unwrap();
+    for file in ["tile.png", "timed-tracks.atlas"] {
+        fs::copy(root.join(file), tmp.path().join(file)).unwrap();
+    }
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("timed-tracks.json")).unwrap()).unwrap();
+    data["events"] = serde_json::json!({"tap":{}});
+    data["animations"]["shift"]["events"] = serde_json::json!([{"time":0.5,"name":"tap"}]);
+    data["skins"].as_array_mut().unwrap().push(serde_json::json!({"name":"alt","attachments":{"sprite":{"tile":{"path":"tile0","width":4,"height":2}}}}));
+    let path = tmp.path().join("timed-tracks.json");
+    fs::write(&path, data.to_string()).unwrap();
+    let src = Model::import_spine(&path).unwrap();
+    let snap = zipzi_sdk::Snapshot::new(src.document().clone(), src.resources().clone()).unwrap();
+    let loaded = GameModel::from_bytes(&src.bake(&Default::default()).unwrap().bytes)
+        .unwrap()
+        .model;
+    let tick = |n: u32| f64::from(n) / 60.;
+    for model in [snap.compile_playback().unwrap(), loaded] {
+        let mut t = model.timeline();
+        let h = model.motion_by_name("shift").unwrap();
+        let alt = model.skins().find(|(_, s)| s.name == "alt").unwrap().0;
+        let root = &model.bones()[0].id;
+        let mut a = Activation::immediate(h);
+        let first = t.schedule(0., a).unwrap();
+        a.lane = 1;
+        a.weight = 0.5;
+        let second = t.schedule(tick(16), a).unwrap();
+        t.set_bone(tick(20), root, BoneChannel::X, Some(7.))
+            .unwrap();
+        t.set_bone(tick(24), root, BoneChannel::X, None).unwrap();
+        t.set_skins(tick(31), Some(&[alt])).unwrap();
+        t.set_skins(tick(40), None).unwrap();
+        t.stop(tick(46), 1).unwrap();
+        let mut cold = t.fork().unwrap();
+        let mut stepped = t.fork().unwrap();
+        let compare = |x: &Timeline, y: &Timeline| {
+            assert_eq!(x.worlds(), y.worlds());
+            assert_eq!(x.frame().positions(), y.frame().positions());
+            assert_eq!(
+                x.frame().draws().map(|d| d.id).collect::<Vec<_>>(),
+                y.frame().draws().map(|d| d.id).collect::<Vec<_>>()
+            );
+            let layers = |t: &Timeline| {
+                t.layers()
+                    .iter()
+                    .map(|l| (l.time, l.weight))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(layers(x), layers(y));
+            assert_eq!(
+                x.frame_events().map(|e| e.activation).collect::<Vec<_>>(),
+                y.frame_events().map(|e| e.activation).collect::<Vec<_>>()
+            );
+        };
+        t.advance_to(tick(23) + 0.003).unwrap();
+        let checkpoint = t.snapshot();
+        let saved = t.fork().unwrap();
+        assert!(t.advance_to_with_progress(tick(48), |n, _| n < 36).is_err());
+        compare(&t, &saved);
+        assert_eq!(t.time(), saved.time());
+        let mut seen = vec![];
+        for n in 1..=50 {
+            stepped.advance_to(tick(n)).unwrap();
+            seen.extend(stepped.events().map(|e| (n, e.activation)));
+            if n == 20 {
+                assert_eq!(stepped.worlds()[0].origin[0], 7.);
+            }
+            if n == 47 {
+                assert_eq!(stepped.layers().len(), 1);
+            }
+            if [24, 30, 31, 39, 40, 46, 47, 50].contains(&n) {
+                cold.seek(tick(n)).unwrap();
+                assert_eq!(cold.events().count(), 0);
+                compare(&stepped, &cold);
+            }
+        }
+        assert_eq!(seen, [(31, first), (46, second)]);
+        for _ in 0..2 {
+            t.advance_to(tick(50)).unwrap();
+            assert_eq!(
+                t.events().map(|e| e.activation).collect::<Vec<_>>(),
+                [first, second]
+            );
+            compare(&t, &stepped);
+            t.restore(&checkpoint).unwrap();
+            compare(&t, &saved);
+            assert_eq!(t.events().count(), 0);
+        }
+    }
+}
+
+#[test]
 fn live_output_and_recycling_match_reference() {
     let model = Model::import_spine(&fixture().join("dating/timed-tracks.json")).unwrap();
     let id = &model

@@ -237,18 +237,3 @@ pub fn reset_in_range(
     let start = previous.map_or(0, |time| keys.partition_point(|key| key.time <= time));
     keys.get(start).is_some_and(|key| key.time <= through)
 }
-
-pub fn reset_crossed(
-    keys: &[PhysicsResetKey],
-    previous: Option<f32>,
-    through: f32,
-    cycles: u64,
-    period: f32,
-) -> bool {
-    if cycles == 0 {
-        reset_in_range(keys, previous, through)
-    } else {
-        reset_in_range(keys, previous, period)
-            || reset_in_range(keys, None, if cycles > 1 { period } else { through })
-    }
-}

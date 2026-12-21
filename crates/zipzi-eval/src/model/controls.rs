@@ -668,7 +668,7 @@ impl Values {
                 let weight = inputs
                     .fades
                     .get(layer)
-                    .map_or(l.weight, |fade| fade.track(t));
+                    .map_or(l.weight, |fade| fade.track(t, l.weight));
                 let v = sample(t, b);
                 if !v.is_finite() {
                     return Err(invalid(&t.id));

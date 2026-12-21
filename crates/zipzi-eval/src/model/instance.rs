@@ -472,16 +472,9 @@ impl Instance {
     fn integrate(&mut self, t: f64, h: &mut History, publish: bool) -> Result<(), Status> {
         let plan = self.plan();
         let pos = crate::time::playback_position(t, plan.playback_period(), plan.looping())?;
-        let previous = h.previous.map(|p| p.local as f32);
-        let cycles = pos.cycle - h.previous.map_or(0, |p| p.cycle);
+        let interval = crate::time::Interval::game(h.previous, pos, plan.playback_period());
         for (id, track) in &plan.input.channels.physics_resets {
-            if crate::physics::reset_crossed(
-                &track.keys,
-                previous,
-                pos.local as f32,
-                cycles,
-                plan.playback_period(),
-            ) {
+            if interval.resets(&track.keys) {
                 h.springs.reset_constraint(id);
             }
         }
@@ -499,30 +492,21 @@ impl Instance {
         let previous = self.state.elapsed.map(position).transpose()?;
         let end = position(t)?;
         let mut pending = vec![];
-        let start = previous.map_or(0, |p| p.cycle);
+        let interval = crate::time::Interval::game(previous, end, plan.playback_period());
         if plan
             .input
             .events
             .iter()
             .any(MotionEvent::fires_in_motion_preview)
         {
-            if end.cycle - start > 100_000 {
+            if interval.cycles() > 100_000 {
                 return Err(Status::error("RESOURCE_LIMIT", "Too many event cycles"));
             }
-            for cycle in start..=end.cycle {
-                for (i, e) in plan.input.events.iter().enumerate() {
-                    if e.fires_in_motion_preview()
-                        && previous.is_none_or(|p| {
-                            cycle > p.cycle || crate::time::key_time(e.time) > p.local
-                        })
-                        && (cycle < end.cycle || crate::time::key_time(e.time) <= end.local)
-                    {
-                        if pending.len() >= 100_000 {
-                            return Err(Status::error("RESOURCE_LIMIT", "Too many events"));
-                        }
-                        pending.push((cycle, i));
-                    }
+            for (cycle, i) in interval.events(&plan.input.events, crate::time::EventOrigin::Raw) {
+                if pending.len() >= 100_000 {
+                    return Err(Status::error("RESOURCE_LIMIT", "Too many events"));
                 }
+                pending.push((cycle, i));
             }
         }
         self.play_to(t, true)?;

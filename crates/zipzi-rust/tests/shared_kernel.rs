@@ -87,6 +87,84 @@ fn track_document(looping: bool, fade: f32, mode: MixMode, duration: f32) -> Doc
 }
 
 #[test]
+fn interrupted_motion_samples_its_last_step_once_and_releases_its_event_cursor() {
+    let source = serde_json::json!({
+        "Version":3,
+        "Meta":{"Duration":1,"Fps":30,"Loop":true,"AreBeziersRestricted":true,
+            "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":3,"TotalUserDataSize":3},
+        "Curves":[{"Target":"Parameter","Id":"ParamY","Segments":[0,0.1,0,1,0.9]}],
+        "UserData":[{"Time":0,"Value":"a"},{"Time":0.25,"Value":"b"},{"Time":0.5,"Value":"c"}]
+    });
+    let doc = import_motion3(&document(), &id(9), "loop", &source.to_string())
+        .unwrap()
+        .candidate;
+    let snapshot = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+    let direct = snapshot.compile_playback().unwrap();
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    for model in [direct, loaded] {
+        for grid in [false, true] {
+            let mut preview = MotionPreview::new(&doc);
+            preview.set_motion_fades_enabled(false);
+            let mut t = model.timeline();
+            let activation = Activation::immediate(model.motion(&id(9)).unwrap());
+            let start = if grid { 1. / 60. } else { 0. };
+            for time in [0., 0.25 + start, 0.25 + start] {
+                preview.schedule_motion(&id(9), time as f32).unwrap();
+                t.schedule(time, activation).unwrap();
+            }
+            let mut previous = 0.;
+            // At 0.5 realtime performs the first update after replacement.
+            // The canonical grid already released both old clocks at tick 17.
+            let tail = if grid {
+                (0.5, 1, &["b"][..])
+            } else {
+                (0.5, 3, &["c", "b", "b"][..])
+            };
+            for (elapsed, count, expected) in [
+                (0., 1, &[][..]),
+                (0.25, 3, &["b"][..]),
+                tail,
+                (0.75, 1, &["c"][..]),
+            ] {
+                let time = start + elapsed;
+                let full = if grid {
+                    t.advance_to(time).unwrap();
+                    preview.seek(time as f32).unwrap()
+                } else {
+                    t.advance(time - previous).unwrap();
+                    preview.advance((time - previous) as f32).unwrap()
+                };
+                previous = time;
+                assert_eq!(t.positions().count(), count, "compact at {time}");
+                assert_eq!(full.motion_positions.len(), count, "preview at {time}");
+                assert_eq!(
+                    full.active_motions.len(),
+                    if elapsed == 0.25 { 3 } else { 1 }
+                );
+                assert_eq!(
+                    t.events()
+                        .map(|e| e.event.value.as_str())
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+                assert_eq!(
+                    full.fired_events
+                        .iter()
+                        .map(|e| e.value.as_str())
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+                assert!((t.parameter(&id(3)).unwrap() - full.parameters[&id(3)]).abs() < 1e-5);
+            }
+        }
+    }
+}
+
+#[test]
 fn grid_duration_releases_the_motion_after_its_last_sample() {
     let doc = track_document(false, 0., MixMode::Override, 0.1);
     let model = zipzi_animation::playback::model_input(&doc)
