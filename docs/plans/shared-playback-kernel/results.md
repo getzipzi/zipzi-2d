@@ -115,6 +115,13 @@ Weighted SDK 冷编译及单键编辑的首轮 P95 比值分别为 1.103、1.101
 - [增量样例](../../../crates/zipzi-eval/src/model/controls/reuse.rs)接入只被未选端口使用的输入，逐帧对照冷编译并确认该输入不产生读取。沿用上一批，另跑 `cargo test --locked -p zipzi-sdk --test authoring -- function_timeline:: function_properties::`。324 项通过，8 项默认跳过。80 份输入中，原先成功的 223 条动作摘要一致。源变化 2 份、原有导入失败 3 份。
 - [配对计时](measurements/6b-ports.json)七例相对起点 P50 为 0.866 至 1.029，分段 P95 为 0.811 至 1.021。相对 `4e4adbde9` 为 0.985 至 1.015、0.951 至 1.023。SDK 编辑 P95 反序 1.363，扩大到每组 400 次后 1.106，正序 1.046。9 对每组 1,000 次后编辑 P95 正反序分别为 1.007 和 0.993，冷编译为 0.993 和 1.060，600 步重放为 1.006 和 1.002。冷编译与编辑 P50 均为 1.000。
 
+## 阶段 6A 共享控制轨道
+
+`63ecdd663`。[Eval 的根动作循环](../../../crates/zipzi-eval/src/motion_controls.rs)统一直接键和调用输出。两端共用模型透明度、眨眼与口型、逐键参数、未写入成员、部件优先级、网格和 Warp 偏移。[完整预览](../../../crates/zipzi-animation/src/motion_tracks.rs)按对象 ID 提供存储、筛选、诊断与来源跟踪。[紧凑播放](../../../crates/zipzi-eval/src/model/controls.rs)提供预绑定索引、姿势和历史。普通曲线每次只采样一次，效果组用位集标记已写入成员，自动眨眼仍读完整成员表。
+
+- [共享参数的部件与口型](../../../crates/zipzi-rust/tests/shared_kernel.rs)分别核对原公式、完整预览、直接编译和游戏回读。X 得到 0.8 × 0.5 + 0.25，Y 最后由子动作部件写入 0.75，释放后仍保留。沿用端口组并增加 `cargo test --locked -p zipzi-project --test function_native`。393 项通过，8 项默认忽略。80 份输入里原先成功的 223 条动作摘要一致。源变化 2 份、既有导入失败 3 份。
+- [七例配对](measurements/6a-controls.json)相对起点 P50 为 0.871 至 1.035，分段 P95 为 0.877 至 1.035。相对 `de9442b45` 为 0.969 至 1.0034、0.980 至 1.062。SDK 冷编译和编辑 P95 反序首轮超过 1.10，600 步回放正序为 1.101。9 对每组 1,000 次后冷编译 P95 正反序为 1.000、0.992，编辑为 1.000、1.000，回放为 1.014、1.022。各组的分配中位数不变。
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。
