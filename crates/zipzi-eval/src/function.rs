@@ -532,6 +532,18 @@ enum Destination {
     Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
     Opacity,
 }
+/// Compare the actual read blocks, separately from the values flowing through
+/// them. Paths include call occurrences, so two invocations never alias.
+#[derive(Debug, Default)]
+pub struct PortChanges<'a> {
+    pub retained: Vec<&'a str>,
+    pub rebuilt: Vec<&'a str>,
+    pub removed: Vec<&'a str>,
+    /// Current readers for which a rebuilt input can change the output,
+    /// including downstream operations whose implementation is unchanged.
+    pub affected: Vec<&'a str>,
+}
+
 pub(crate) struct Plan {
     actions: Vec<Action>,
 }
@@ -832,6 +844,44 @@ impl Plan {
                 *i = slot(*i);
             }
         }
+    }
+    /// Compute this diagnostic on demand, outside preparation and playback.
+    pub(crate) fn changes<'a>(
+        old: Option<(&'a Script, &'a Plan)>,
+        new: Option<(&'a Script, &'a Plan)>,
+    ) -> PortChanges<'a> {
+        fn reads<'p>(
+            pair: Option<(&'p Script, &'p Plan)>,
+        ) -> impl Iterator<Item = (&'p Port, &'p Arc<Read>)> {
+            pair.into_iter()
+                .flat_map(|(s, p)| s.statements.iter().zip(&p.actions))
+                .filter_map(|(s, a)| match (s, a) {
+                    (Statement::Read(port), Action::Read(op)) => Some((port, op)),
+                    _ => None,
+                })
+        }
+        let mut prior: HashMap<_, _> = reads(old).map(|(p, op)| (p.id.as_str(), op)).collect();
+        let mut report = PortChanges::default();
+        let mut affected = HashSet::new();
+        for (port, op) in reads(new) {
+            let id = port.id.as_str();
+            let retained = prior.remove(id).is_some_and(|old| Arc::ptr_eq(old, op));
+            if retained {
+                report.retained.push(id);
+            } else {
+                report.rebuilt.push(id);
+            }
+            if !retained || port.inputs.iter().any(|s|matches!(s,Source::Output(upstream) if affected.contains(upstream.as_str()))){
+                affected.insert(id);
+                report.affected.push(id);
+            }
+        }
+        report.removed.extend(
+            reads(old)
+                .map(|(p, _)| p.id.as_str())
+                .filter(|id| prior.contains_key(id)),
+        );
+        report
     }
     pub fn shared_reads(&self, other: &Self) -> usize {
         let reads = |a: &Action| match a {

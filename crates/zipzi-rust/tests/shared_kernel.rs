@@ -1479,3 +1479,95 @@ fn linked_part_wins_after_both_effects_and_updates_the_persistent_parameter() {
         }
     }
 }
+
+#[test]
+fn replacing_pixels_keeps_motion_blocks_but_retires_the_old_resource_after_readers() {
+    let store = ResourceStore::default();
+    let mut s = session();
+    image(&mut s, &store, [1, 2, 3, 255]);
+    let mut builder = s.snapshot().document().builder();
+    let mut motion = track_document(false, 0., MixMode::Override, 1.)
+        .motion(&id(9))
+        .unwrap()
+        .clone();
+    motion.tracks.clear();
+    motion.track_order.clear();
+    builder.create_authored_motion(motion).unwrap();
+    let snapshot = Snapshot::new(
+        builder.freeze().unwrap().state,
+        s.snapshot().resources().clone(),
+    )
+    .unwrap();
+    drop(s);
+    let plan = snapshot.compile_motion_playback(&id(9)).unwrap();
+    let handle = plan.motion(&id(9)).unwrap();
+    let mut actor = plan.instance();
+    actor.select(handle).unwrap();
+    let pending = (
+        actor.sample(0.25).unwrap().retain(),
+        snapshot.resources().clone(),
+    );
+    let asset = snapshot.document().asset(&id(4)).unwrap().clone();
+    let old = Arc::downgrade(&pending.1.read_texture(&asset).unwrap().rgba);
+    let reader = snapshot.clone();
+    let mut s = AuthoringSession::new(snapshot);
+    image(&mut s, &store, [4, 5, 6, 255]);
+    let next = s.snapshot();
+    let updated = next.compile_motion_playback(&id(9)).unwrap();
+    let texture = next
+        .resources()
+        .read_texture(next.document().asset(&id(4)).unwrap())
+        .unwrap();
+    assert_eq!(&*texture.rgba, &[4, 5, 6, 255]);
+    let new = Arc::downgrade(&texture.rgba);
+    drop(texture);
+    assert!(!next.resources().shares_image_table(&pending.1));
+    assert!(updated.plan(handle).is_err());
+    assert!(updated.shares_topology(&plan));
+    assert!(updated.shares_geometry(&plan));
+    assert!(updated.shares_motion(&plan, &id(9)));
+    let cold = Snapshot::new(next.document().clone(), next.resources().clone())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    for model in [cold, updated] {
+        let mut a = model.instance();
+        a.select(model.motion(&id(9)).unwrap()).unwrap();
+        assert_eq!(
+            a.sample(0.25).unwrap().positions(),
+            pending.0.view().positions()
+        );
+    }
+    s.undo(s.version()).unwrap();
+    assert!(s
+        .snapshot()
+        .compile_motion_playback(&id(9))
+        .unwrap()
+        .plan(handle)
+        .is_ok());
+    drop(s);
+    assert!(new.upgrade().is_none());
+    std::thread::spawn(move || {
+        let view = reader
+            .resources()
+            .read_texture(reader.document().asset(&id(4)).unwrap())
+            .unwrap();
+        assert_eq!(&*view.rgba, &[1, 2, 3, 255]);
+        assert!(reader
+            .compile_motion_playback(&id(9))
+            .unwrap()
+            .plan(handle)
+            .is_ok());
+    })
+    .join()
+    .unwrap();
+    assert_eq!(
+        &*pending.1.read_texture(&asset).unwrap().rgba,
+        &[1, 2, 3, 255]
+    );
+    assert_eq!(pending.0.view().draws().next().unwrap().texture_id, id(4));
+    assert!(old.upgrade().is_some());
+    drop(pending);
+    assert!(old.upgrade().is_none());
+    assert_eq!(store.budget().usage().total_bytes(), 0);
+}

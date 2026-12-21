@@ -603,6 +603,15 @@ impl ControlPlan {
     pub fn parameter(&self, id: &str) -> Result<usize, Status> {
         find(&self.parameters, id)
     }
+    pub fn motion_calls(
+        &self,
+        id: &str,
+    ) -> Option<(
+        &zipzi_contract::function::playback::Script,
+        &crate::function::Plan,
+    )> {
+        Some((self.input.functions.get(id)?, self.calls.get(id)?))
+    }
     pub fn has_linked_expressions(&self) -> bool {
         self.expressions.iter().any(|e| e.links.is_some())
     }

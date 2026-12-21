@@ -256,6 +256,16 @@ impl CompiledModel {
     pub fn shares_geometry(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0.meshes, &other.0.meshes)
     }
+    /// Compare linked motion inputs across a publication. This describes
+    /// immutable port reuse only. Checkpoints still belong to one generation.
+    pub fn motion_port_changes<'a>(
+        &'a self,
+        prior: &'a Self,
+        id: &str,
+    ) -> crate::function::PortChanges<'a> {
+        let calls = |model: &'a Self| model.0.controls.as_ref()?.motion_calls(id);
+        crate::function::Plan::changes(calls(prior), calls(self))
+    }
     /// Number of identical per-occurrence reads retained across an expression edit.
     pub fn shared_expression_ports(&self, other: &Self, id: &str) -> usize {
         fn plan<'a>(model: &'a CompiledModel, id: &str) -> Option<&'a crate::function::Plan> {

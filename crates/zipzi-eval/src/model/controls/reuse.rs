@@ -196,13 +196,29 @@ fn indirect_motion_edits_keep_unrelated_calls_and_reject_stale_history() {
         (0.5, 0.75, false, [true, false, false]),
         (0.5, 0.75, true, [false, true, false]),
         (1., 0.75, true, [true, false, false]),
+        (1., 0.75, false, [false, true, false]),
     ] {
         let source = input(end, second, rewire);
         let fresh = source.clone().prepare().unwrap();
         let updated = source.prepare_reusing(Some(&prior)).unwrap();
         assert!(updated.shares_geometry(&prior));
         for (id, changed) in ["a", "b", "unrelated"].into_iter().zip(affected) {
+            let changes = updated.motion_port_changes(&prior, id);
+            assert_eq!(changes.affected.is_empty(), !changed, "{id}: {changes:?}");
+            if id == "b" && changed && rewire {
+                assert_eq!(changes.removed.len(), 2, "{changes:?}");
+                assert_eq!(changes.rebuilt.len(), 1);
+            }
+            if id == "a" && changed {
+                assert!(changes.removed.is_empty());
+                assert!(changes.affected.len() > changes.rebuilt.len());
+                if end == 0.5 && second == 0.75 && !rewire {
+                    assert_eq!(changes.rebuilt.len(), 1);
+                    assert!(changes.affected.iter().all(|id| id.starts_with("a/1:y/")));
+                }
+            }
             let retained = shared(&prior, &updated, id);
+            assert_eq!(changes.retained.len(), retained);
             assert_eq!(retained < shared(&prior, &prior, id), changed, "{id}");
             if id == "a" {
                 assert!(retained > 0);
