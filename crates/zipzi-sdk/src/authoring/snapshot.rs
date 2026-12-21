@@ -1,6 +1,15 @@
 use super::*;
+use zipzi_animation::playback::{self, CompiledModel};
 use zipzi_core::state::DocumentState;
 use zipzi_project::ResourceView;
+
+#[derive(Debug, Default)]
+struct PlaybackCache {
+    full: std::sync::OnceLock<Result<CompiledModel, Status>>,
+    // Bound the viewport cache to the last selection. In-flight actors
+    // keep older immutable plans alive without pinning the whole library.
+    selected: std::sync::Mutex<Option<(String, CompiledModel)>>,
+}
 
 /// A validated model/resource pair. Resource ownership cannot be separated by callers.
 #[derive(Debug, Clone)]
@@ -8,9 +17,7 @@ pub struct Snapshot {
     document: DocumentState,
     resources: ResourceView,
     base_playback: zipzi_animation::playback::WeakModel,
-    playback: std::sync::Arc<
-        std::sync::OnceLock<Result<zipzi_animation::playback::CompiledModel, Status>>,
-    >,
+    playback: std::sync::Arc<PlaybackCache>,
 }
 impl Snapshot {
     pub fn new(document: DocumentState, resources: ResourceView) -> Result<Self, Status> {
@@ -36,9 +43,19 @@ impl Snapshot {
                 resources: self.resources.clone(),
                 base_playback: self
                     .playback
+                    .full
                     .get()
                     .and_then(|v| v.as_ref().ok())
-                    .map_or_else(|| self.base_playback.clone(), |v| v.downgrade()),
+                    .map(|v| v.downgrade())
+                    .or_else(|| {
+                        self.playback
+                            .selected
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .map(|(_, m)| m.downgrade())
+                    })
+                    .unwrap_or_else(|| self.base_playback.clone()),
                 playback: Default::default(),
             });
         }
@@ -48,6 +65,7 @@ impl Snapshot {
     /// Compile the immutable playback model without an export or game dependency.
     pub fn compile_playback(&self) -> Result<zipzi_animation::playback::CompiledModel, Status> {
         self.playback
+            .full
             .get_or_init(|| {
                 let input = zipzi_animation::playback::model_input(&self.document)?;
                 zipzi_animation::playback::prepare_model(
@@ -57,6 +75,33 @@ impl Snapshot {
                 )
             })
             .clone()
+    }
+
+    /// Compile the clip and rig dependencies for a plain viewport.
+    /// Other motion roots and expression schedules require compile_playback.
+    pub fn compile_motion_playback(&self, id: &str) -> Result<CompiledModel, Status> {
+        let previous = {
+            let cache = self.playback.selected.lock().unwrap();
+            if let Some((clip, model)) = cache.as_ref() {
+                if clip == id {
+                    return Ok(model.clone());
+                }
+            }
+            cache.as_ref().map(|(_, model)| model.clone())
+        };
+        let prior = previous
+            .or_else(|| self.playback.full.get()?.as_ref().ok().cloned())
+            .or_else(|| self.base_playback.upgrade());
+        let input = playback::motion_input(&self.document, id)?;
+        let model = playback::prepare_model(&self.document, input, prior.as_ref())?;
+        let mut cache = self.playback.selected.lock().unwrap();
+        if let Some((clip, existing)) = cache.as_ref() {
+            if clip == id {
+                return Ok(existing.clone());
+            }
+        }
+        *cache = Some((id.into(), model.clone()));
+        Ok(model)
     }
 
     pub fn document(&self) -> &DocumentState {

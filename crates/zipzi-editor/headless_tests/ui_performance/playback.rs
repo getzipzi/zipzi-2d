@@ -31,6 +31,7 @@ fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestApp
         w.click("animation-play-pause", cx);
         assert!(h.editor(cx).animation().unwrap().playing);
         let mut evaluator = AnimationEvaluator::default();
+        let mut last = None;
         for time in [0.1, 0.22, 0.35] {
             h.view.update(cx, |v, cx| {
                 v.editor.advance_animation_clock(time);
@@ -43,6 +44,7 @@ fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestApp
                     .evaluate_pending(&mut evaluator)
                     .unwrap();
                 assert_eq!(work.identity.time, time);
+                let snapshot = work.result.as_ref().unwrap().snapshot.clone();
                 v.receive_animation_result(work, cx);
                 let queued = v
                     .presentation
@@ -55,6 +57,7 @@ fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestApp
                     panic!("expected a render-only frame")
                 };
                 assert!(!frame.view().positions().is_empty());
+                last = Some((snapshot, frame));
                 let pose = queued.animation.as_ref().unwrap();
                 assert!(pose.geometry.is_none() && pose.drawable_frame.is_none());
                 v.receive_viewport_frame(
@@ -87,6 +90,24 @@ fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestApp
             let result = work.result.unwrap();
             assert!(result.geometry.is_some() && result.scene.runtime_frame().is_some());
             assert_eq!(result.snapshot.time, 0.35);
+            let (snapshot, retained) = last.as_ref().unwrap();
+            assert_eq!(&result.snapshot, snapshot);
+            let frame = result.scene.runtime_frame().unwrap();
+            let mut visible: Vec<_> = frame
+                .drawables
+                .iter()
+                .filter(|d| d.enabled && d.renderable && d.opacity > 0.)
+                .collect();
+            visible.sort_by_key(|d| d.render_order);
+            let draws = retained.view().draws();
+            assert_eq!(draws.len(), visible.len());
+            for (draw, authored) in draws.zip(visible) {
+                assert_eq!(draw.id, authored.id);
+                assert_eq!(draw.texture_id, authored.texture_asset_id);
+                assert_eq!(draw.positions, authored.positions.as_slice());
+                assert_eq!(draw.uvs, &*authored.uvs);
+                assert_eq!(draw.indices, &*authored.indices);
+            }
         });
     });
 }

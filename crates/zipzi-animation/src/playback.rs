@@ -26,6 +26,20 @@ pub fn prepare_model(
 }
 
 pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
+    collect_input(doc, None)
+}
+
+/// A plain viewport request has one motion, no expression triggers and
+/// the whole rig. Child exports are lowered through their calling ports;
+/// sliders also read the direct tracks of their own source motions.
+pub fn motion_input(doc: &DocumentState, motion: &str) -> Result<ModelInput, Status> {
+    if doc.motion(motion).is_none() {
+        return Err(Status::error("MISSING_MOTION", motion));
+    }
+    collect_input(doc, Some(motion))
+}
+
+fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInput, Status> {
     use zipzi_core::evaluation::EvaluationModel;
     let rig = doc.rig().cloned().unwrap_or_default();
     let (meshes, groups) = doc
@@ -39,10 +53,10 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
             zipzi_core::skeleton::ConstraintKind::Function { .. }
         )
     });
+    let expressions = doc.expression_order().iter().filter(|_| selected.is_none());
     let stages = if ordered.clone().next().is_some()
-        || doc
-            .expression_order()
-            .iter()
+        || expressions
+            .clone()
             .any(|id| doc.expression_calls(id).next().is_some())
     {
         Some(
@@ -101,7 +115,16 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
         }
     }
     let mut motions = vec![];
-    for id in doc.motion_order() {
+    let requested = |id: &str| {
+        selected.is_none_or(|clip| {
+            clip == id
+                || rig.constraints.iter().any(|c| {
+                    matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Slider { .. })
+                        && c.target == id
+                })
+        })
+    };
+    for id in doc.motion_order().iter().filter(|id| requested(id)) {
         let m = doc
             .motion(id)
             .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
@@ -147,6 +170,7 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
                 .map(|entry| (Some(g.id.clone()), entry.clone()))
         })
         .chain(doc.motion_roots().iter().map(|v| (None, v.clone())))
+        .filter(|(_, entry)| requested(&entry.clip_id))
         .collect();
     if !doc.transform_order().is_empty()
         || !doc.glue_order().is_empty()
@@ -156,7 +180,7 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
         || !doc.parameter_order().is_empty()
         || !controls.functions.is_empty()
         || motions.iter().any(|m| !m.scalar_tracks.is_empty())
-        || !doc.expression_order().is_empty()
+        || expressions.clone().next().is_some()
         || doc.pose().is_some()
         || doc.physics().is_some()
     {
@@ -229,7 +253,7 @@ pub fn model_input(doc: &DocumentState) -> Result<ModelInput, Status> {
                 controls.part_parameters.insert(id.clone(), p.id.clone());
             }
         }
-        for id in doc.expression_order() {
+        for id in expressions {
             let e = doc.expression_payload(id).ok_or_else(|| unsupported(id))?;
             if doc.expression_calls(id).next().is_some() {
                 let graph = stages.as_ref().ok_or_else(|| unsupported(id))?.graph();

@@ -114,22 +114,11 @@ impl Session {
         {
             return Ok(None);
         }
-        // Compact playback compiles the whole model. An unsupported output
-        // elsewhere in it must not disable an otherwise playable selection.
-        match request
+        request
             .source
             .playback(motion, request.identity.preview_mode, request.motion_fades)
-        {
-            Ok(playback) => Ok(Some(playback)),
-            Err(error)
-                if error
-                    .downcast_ref::<zipzi_core::Status>()
-                    .is_some_and(|status| status.code == "UNSUPPORTED_PLAYBACK_MODEL") =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(error),
-        }
+            .map(Some)
+            .map_err(|error| error.context(format!("Compile viewport motion {}", motion.clip_id)))
     }
 }
 
@@ -143,7 +132,8 @@ impl AnimationPlayback {
         let model = request.source.document();
         let id = &request.motion.as_ref().unwrap().clip_id;
         let clip = model.motion(id).unwrap();
-        self.sample_with_progress(time, progress)?;
+        self.sample_with_progress(time, progress)
+            .map_err(|error| error.context(format!("Sample viewport motion {id} at {time}")))?;
         let (view, position, active) = match &self.clock {
             PlaybackClock::Local(actor) => (
                 actor.frame(),

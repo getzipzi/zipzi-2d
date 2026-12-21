@@ -29,8 +29,21 @@ impl AnimationSource {
         fades: bool,
     ) -> Result<AnimationPlayback> {
         use zipzi_animation::playback::Activation;
-        let model = self.evaluation_snapshot().compile_playback()?;
+        let model = self
+            .evaluation_snapshot()
+            .compile_motion_playback(&motion.clip_id)?;
         let handle = model.motion(&motion.clip_id)?;
+        let registration = motion
+            .entry
+            .as_ref()
+            .map(|id| model.registration(id))
+            .transpose()?;
+        ensure!(
+            registration
+                .as_ref()
+                .is_none_or(|entry| entry.motion == handle),
+            "Motion registration changed"
+        );
         let clock = match mode {
             AnimationPreviewMode::Editing => {
                 let mut actor = model.instance();
@@ -38,12 +51,7 @@ impl AnimationSource {
                 PlaybackClock::Local(actor)
             }
             AnimationPreviewMode::Result => {
-                let mut activation = if let Some(entry) = &motion.entry {
-                    model.registration(entry)?
-                } else {
-                    Activation::new(handle)
-                };
-                ensure!(activation.motion == handle, "Motion registration changed");
+                let mut activation = registration.unwrap_or_else(|| Activation::new(handle));
                 activation.fades_enabled = fades;
                 let mut timeline = model.timeline();
                 timeline.schedule(0., activation)?;

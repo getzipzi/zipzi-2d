@@ -343,11 +343,37 @@ fn check_viewport(name: &str) {
             req.motion_fades,
         )
         .unwrap();
-    let result = AnimationEvaluator::default()
-        .evaluate_viewport(&req, |_, _| true)
-        .unwrap();
+    let mut worker = AnimationEvaluator::default();
+    let result = worker.evaluate_viewport(&req, |_, _| true).unwrap();
     assert_eq!(result.snapshot, reference.snapshot);
-    assert!(matches!(result.scene, ViewportScene::Playback { .. }));
+    let ViewportScene::Playback { frame, .. } = result.scene else {
+        panic!("expected compact playback for {name}")
+    };
+    let positions = frame.view().positions().to_vec();
+    let clip = &req.motion.as_ref().unwrap().clip_id;
+    let mut broken = req.clone();
+    broken.identity.time = f32::NAN;
+    let err = worker
+        .evaluate_viewport(&broken, |_, _| true)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains(clip));
+    assert!(err.downcast_ref::<zipzi_core::Status>().is_some());
+    let mut invalid_registration = req.clone();
+    invalid_registration.motion.as_mut().unwrap().entry = Some("removed-registration".into());
+    let err = worker
+        .evaluate_viewport(&invalid_registration, |_, _| true)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains(clip));
+    assert!(err.downcast_ref::<zipzi_core::Status>().is_some());
+    let retry = worker.evaluate_viewport(&req, |_, _| true).unwrap();
+    assert_eq!(retry.snapshot, reference.snapshot);
+    assert_eq!(frame.view().positions(), positions);
+    let ViewportScene::Playback { frame, .. } = retry.scene else {
+        panic!("expected playback after retry")
+    };
+    assert_eq!(frame.view().positions(), positions);
 }
 
 #[test]

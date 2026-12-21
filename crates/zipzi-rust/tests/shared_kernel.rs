@@ -120,7 +120,19 @@ fn nested_source_offsets_and_sequences_are_bound_in_snapshot_and_package() {
         let before = baseline.evaluate_drawables().unwrap();
         let doc = bind_child(original, parent, child, 0.5);
         let snapshot = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
+        let focused = snapshot.compile_motion_playback(parent).unwrap();
+        let cached = snapshot.compile_motion_playback(parent).unwrap();
+        let selected = focused.motion(parent).unwrap();
+        assert_eq!(focused.motions().count(), 1);
+        assert!(focused.motion(child).is_err());
+        assert!(cached.plan(selected).is_ok());
+        let child_only = snapshot.compile_motion_playback(child).unwrap();
+        assert!(child_only.plan(selected).is_err());
+        assert!(focused.shares_topology(&child_only));
+        assert!(focused.shares_geometry(&child_only));
         let direct = snapshot.compile_playback().unwrap();
+        assert!(direct.motion(child).is_ok());
+        assert!(direct.plan(selected).is_err());
         let game = GameModel::from_bytes(
             &Model::from_snapshot(&snapshot)
                 .bake(&Default::default())
@@ -129,7 +141,7 @@ fn nested_source_offsets_and_sequences_are_bound_in_snapshot_and_package() {
         )
         .unwrap();
         let mut preview = MotionEditingPreview::new(&doc);
-        for model in [&direct, &game.model] {
+        for model in [&focused, &direct, &game.model] {
             let mut actor = model.instance();
             let motion = model.motion(parent).unwrap();
             actor.select(motion).unwrap();
