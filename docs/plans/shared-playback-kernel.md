@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | [0](shared-playback-kernel/migration.md#阶段-0-固定基线和整模阻塞清单) | 已有模型清单、参考摘要和反向测试 | 保留原有 223 条成功动作的分母，按源摘要核对输入，单列导入失败、源变化和缺测 |
 | [1](shared-playback-kernel/migration.md#阶段-1-确定共享接口和时间语义) | 已有整模接口、句柄和四种时间操作 | 对照全部时间边界和失败语义，核对编辑与正式播放各自的输入策略 |
-| [2](shared-playback-kernel/migration.md#阶段-2-迁移骨架准备与变形) | 已切换静态布局、标量与几何目标、离散选择和有序约束 | 核对求解与跟踪，合并控制点和网格变形，复验分配与性能 |
+| [2](shared-playback-kernel/migration.md#阶段-2-迁移骨架准备与变形) | 已切换静态布局、标量与几何目标、离散选择、有序约束、控制点和网格变形 | [2E 复验](shared-playback-kernel/results.md#阶段-2e-变形与颜色复验)已覆盖分配和七例性能，随混合、Function 迁移复核调用与跟踪 |
 | [3](shared-playback-kernel/migration.md#阶段-3-验证整模播放和裁剪) | 已接入多实例、换装和几何裁切 | 每次更换布局后重测非默认皮肤、链接网格、隐藏路径和原始顶点身份 |
 | [4](shared-playback-kernel/migration.md#阶段-4-切换整模文件和游戏入口) | 已切换工具、整模包和游戏入口 | 复核最终交付包的独立加载、动作互换、稳定身份、资源预算和七例性能 |
 | [5](shared-playback-kernel/integration.md#阶段-5-混合输入和物理步进) | 已有分层、事件、物理和恢复 | 合并剩余混合与调度规则，逐步核对打断、换皮、取消及恢复的轨迹 |

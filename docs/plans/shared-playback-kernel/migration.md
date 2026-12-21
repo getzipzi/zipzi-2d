@@ -68,6 +68,8 @@
 
 ### 2E 变形、路径与蒙皮
 
+`211ff92ae` 已迁移网格与路径控制点，修复参数形变覆盖序列帧位置的问题。见[变形、分配和性能结果](results.md#阶段-2e-变形与颜色复验)。
+
 统一 [Core 的 control_points 和 skin_mesh](../../../crates/zipzi-core/src/skeleton/rig.rs)、[Eval 的 points](../../../crates/zipzi-eval/src/model/instance.rs) 与[网格输出](../../../crates/zipzi-eval/src/model/output.rs)。先核对无变形的刚性与加权网格，再依次接入 `source_deforms` 和原生 `deforms`。编译时把顶点与影响点 ID 映射到连续槽位，区分源附件与链接网格，沿用既有影响点顺序。共用偏移选取、空间换算、叠加与蒙皮顺序。路径控制点必须在对应约束读取前就绪。
 
 分别核对源顶点、裁切后几何和路径点。变形结束或换附件时清除上次写入，无变形网格不建偏移表。双骨 IK 候选使用有界栈存储，路径控制点、弧长与姿态数组复用工作区。先核对数值，再单独计数预热后的分配。

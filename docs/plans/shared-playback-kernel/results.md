@@ -52,6 +52,24 @@ Weighted SDK 冷编译及单键编辑的首轮 P95 比值分别为 1.103、1.101
 
 **性能缺口**　相对起点，windmill-ess 的 P50 正反序分别为 1.055、1.064。仅取此例加长至 9 对、每次 1,800 轮，同程序对照 0.994，起点对照 1.064、1.048。加长后反序仍接近复测线，保留为待修复项。该动画的颜色轨道只涉及 96 个槽中的 3 个，原路径会逐帧重算所有绘制项。下一批一起复测稀疏颜色更新。
 
+## 阶段 2E 变形与颜色复验
+
+`211ff92ae`。Core、Animation、紧凑帧共用 [Eval 的网格和控制点计算](../../../crates/zipzi-eval/src/skinning.rs)。网格按序列帧、参数形变相对初态的位移、源附件偏移、网格偏移的顺序求值。加权网格仍用影响点，在骨骼局部累加偏移。Core 保留编辑期绑定替换和错误报告。紧凑帧继续直接追加无形变的绑定点。路径和裁剪复用控制点工作区。
+
+- [刚性序列回归](../../../crates/zipzi-rust/tests/shared_kernel.rs)中，序列帧给出 X=10，形变贡献 3，修复前紧凑帧只得到 3。现在完整帧、冻结快照和独立包依次得到 13、10、11.5。[颜色用例](../../../crates/zipzi-rust/tests/playback.rs)覆盖初始透明、淡入、换图、隐藏和逆序采样，核对剩余可见顶点范围、UV 和透明度。
+- [测试入口](verification.md)中阶段 2D 的 237 项、上述两项与 `cargo test --locked -p zipzi-sdk --test authoring mesh_deform_motion::` 的 13 项通过。含两项手动开启的本地角色检查。Release 清单仍为 80 份输入，原有 223 条动作帧摘要一致，两份源变化，无新增回归。
+- [七例配对结果](measurements/2e-deform.json)中，相对起点 P50 比值 0.858 至 1.014，分段 P95 为 0.846 至 0.958。相对上版分别为 0.889 至 1.001、0.887 至 1.013。windmill-ess 复用预计算指令并只更新受影响的颜色，P50 相对起点为 0.957，相对上版为 0.889。
+- SDK 单键编辑 P95 首轮和反序比值为 1.176、1.245。加长为每方向 9 对，每个样本交错运行 10 个 `sdk_cost` 进程共 400 次测量，先用候选对自身测噪声。单键编辑 P50 / P95 比值为同版 1.012 / 1.065、正序 0.994 / 1.050、反序 1.000 / 0.920。40 次的小样本结果和长测均保留。冷编译增加 312 字节，编辑增加 1 次分配、224 字节，600 步重放从 26 次、2,796 字节降到 24 次、2,604 字节。小工程缓存命中仍零分配。
+
+`inventory` 各动作按 61 个时刻预热再重复同序列，spineboy-pro/run、双骨 IK 的 raptor-pro/walk、路径约束的 tank-pro/drive、stretchyman-pro/sneak、windmill-ess/animation 及下表四项均为零堆分配。实际裁剪仍会分配，例如 spineboy-pro/portal 共 9,609 次。用 `paths` 将 Weighted 和本地角色的 `idle`、`motion` 依次传入，列出[三次独立运行](measurements/2e-paths.tsv)的中位数。Weighted 放在临时目录，配套 dating.atlas 改为同名并带上 tile.png。小样本波动明显，动作间可见几何也不同，差值不能直接当作变形成本。
+
+| 模型 / 动作 | 复用完整帧 µs | 紧凑帧 µs | 实例私有堆字节 |
+| --- | ---: | ---: | ---: |
+| Weighted / idle | 0.810 | 0.052 | 562 |
+| Weighted / motion | 1.471 | 0.174 | 1,298 |
+| char000202 / idle | 70.668 | 27.686 | 149,989 |
+| char000202 / motion | 95.795 | 32.583 | 156,453 |
+
 ## 已切换的入口
 
 - [Animation](../../../crates/zipzi-animation/src/playback.rs) 冻结工程输入。[SDK Snapshot](../../../crates/zipzi-sdk/src/authoring/snapshot.rs) 和 [游戏加载器](../../../crates/zipzi-rust/src/wire.rs) 均经 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 绑定目标、选择布局并生成执行计划。默认游戏依赖树和 Render 的正常依赖均排除 Core。
