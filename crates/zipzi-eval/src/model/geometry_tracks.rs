@@ -155,6 +155,9 @@ impl GeometryTargets {
             && linked == self.linked.values().map(Vec::len).sum::<usize>()
     }
 
+    pub(super) fn mesh_index(&self, id: &str) -> Option<usize> {
+        self.meshes.get(id).map(|m| m.index)
+    }
     fn mesh(&self, id: &str) -> Result<&MeshTarget, Status> {
         self.meshes
             .get(id)
@@ -172,7 +175,14 @@ impl GeometryTargets {
     }
 
     pub fn needed(data: &SkeletalChannels) -> bool {
-        !(data.deforms.is_empty() && data.source_deforms.is_empty() && data.sequences.is_empty())
+        !data.deforms.is_empty()
+            || !data.source_deforms.is_empty()
+            || !data.sequences.is_empty()
+            || data
+                .draw_order
+                .keys
+                .iter()
+                .any(|k| !k.mesh_values.is_empty())
     }
 
     pub fn bind<'a>(

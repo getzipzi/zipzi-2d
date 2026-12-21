@@ -324,6 +324,129 @@ fn image(s: &mut AuthoringSession, store: &ResourceStore, bytes: [u8; 4]) {
 }
 
 #[test]
+fn stepped_order_overrides_parameter_order_until_the_reset_key() {
+    use zipzi_core::{
+        skeleton::{DrawOrderKey, SkeletalChannels, SkeletalMotion},
+        BindingAxis, BindingAxisEditing, MeshBinding,
+    };
+    let mut s = session();
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let snapshot = s.snapshot();
+    let mut doc = snapshot.document().builder();
+    let mut mesh = snapshot.document().mesh(&id(3)).unwrap().clone();
+    mesh.id = id(5);
+    mesh.runtime_id = "second".into();
+    mesh.name = "second".into();
+    mesh.draw_order = Some(1.);
+    doc.create_mesh(mesh).unwrap();
+    doc.create_parameter(Parameter {
+        id: id(13),
+        runtime_id: "ParamY".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let axis = BindingAxis::new(id(13), vec![0., 1.]);
+    doc.create_binding(MeshBinding {
+        id: id(14),
+        mesh_id: id(3),
+        columns: axis
+            .samples
+            .iter()
+            .map(|_| {
+                (
+                    snapshot
+                        .document()
+                        .mesh(&id(3))
+                        .unwrap()
+                        .base_positions
+                        .clone(),
+                    Default::default(),
+                    Some(4.),
+                )
+            })
+            .collect(),
+        axes: vec![axis],
+    })
+    .unwrap();
+    let mut motion = track_document(false, 0., MixMode::Override, 1.)
+        .motion(&id(9))
+        .unwrap()
+        .clone();
+    motion.tracks.clear();
+    let mut channels = SkeletalChannels::default();
+    channels.draw_order.id = id(15);
+    channels.draw_order.keys = vec![
+        DrawOrderKey {
+            id: id(16),
+            time: 0.25,
+            values: Default::default(),
+            mesh_values: [(id(3), 0)].into(),
+        },
+        DrawOrderKey {
+            id: id(17),
+            time: 0.75,
+            values: Default::default(),
+            mesh_values: Default::default(),
+        },
+    ]
+    .into();
+    motion.skeletal = Some(SkeletalMotion {
+        binding_name: "order".into(),
+        channels: Arc::new(channels),
+    });
+    doc.create_authored_motion(motion).unwrap();
+    let doc = doc.freeze().unwrap().state;
+    let mut preview = MotionEditingPreview::new(&doc);
+    let snapshot = Snapshot::new(doc.clone(), snapshot.resources().clone()).unwrap();
+    let model = snapshot.compile_playback().unwrap();
+    let baked = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&baked.bytes).unwrap();
+    let mut actors = [&model, &game.model].map(|model| {
+        let mut actor = model.instance();
+        actor.select(model.motion(&id(9)).unwrap()).unwrap();
+        actor
+    });
+    for (time, first) in [(0., 5), (0.25, 3), (0.5, 3), (0.75, 5), (0.125, 5)] {
+        preview.sample(Some(&id(9)), time).unwrap();
+        let frame = preview.evaluate_drawables().unwrap();
+        let expected = frame
+            .drawables
+            .iter()
+            .min_by_key(|d| d.render_order)
+            .unwrap();
+        assert_eq!(expected.id, id(first), "preview at {time}");
+        for actor in &mut actors {
+            assert_eq!(
+                actor.sample(time).unwrap().draws().next().unwrap().id,
+                expected.id,
+                "compact at {time}"
+            );
+        }
+    }
+    for actor in &mut actors {
+        let motion = actor.model().motion(&id(9)).unwrap();
+        let layer = |time, weight| zipzi_rust::Layer {
+            motion,
+            time,
+            weight,
+            mode: MixMode::Override,
+        };
+        // Before the first key the upper layer makes no write. The empty
+        // key restores parameter control only at the discrete threshold.
+        for (time, weight, first) in [(0., 1., 3), (0.75, 0.49, 3), (0.75, 0.5, 5)] {
+            let frame = actor
+                .sample_layers(&[layer(0.25, 1.), layer(time, weight)])
+                .unwrap();
+            assert_eq!(frame.draws().next().unwrap().id, id(first));
+        }
+    }
+}
+
+#[test]
 fn part_channel_without_pose_does_not_dim_the_artwork() {
     let mut s = session();
     image(&mut s, &ResourceStore::default(), [255; 4]);

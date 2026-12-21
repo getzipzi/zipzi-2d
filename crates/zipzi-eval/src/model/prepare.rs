@@ -475,38 +475,54 @@ impl Program {
         *budget = budget
             .checked_sub(count * 64)
             .ok_or_else(|| invalid("Model layout exceeds 256 MiB"))?;
+        let mut slot_orders = vec![];
+        let mut mesh_priorities = vec![];
         for time in times {
             let mut written = vec![];
-            let mut choices: Vec<_> = self.topology.slots.iter().map(|s| s.setup).collect();
-            for track in &data.attachments {
-                if let Some(key) = track.key_at(time) {
-                    let index = slots[&track.slot];
+            let mut choices = vec![];
+            self.topology.setup_choices(&mut choices);
+            let order = sample_discrete(
+                data,
+                time,
+                |_| true,
+                |track, key| {
+                    let (index, choice) = self
+                        .topology
+                        .attachment(&track.slot, key.placeholder_id.as_deref())
+                        .expect("validated attachment");
                     written.push(index);
-                    choices[index] = key
-                        .placeholder_id
-                        .as_ref()
-                        .map(|id| self.topology.slots[index].choices[id]);
-                }
+                    choices[index] = choice;
+                },
+            );
+            if let Some(key) = order {
+                self.topology
+                    .slot_orders(&self.rig, [&key.values], &mut slot_orders)?;
+                mesh_orders(
+                    self.meshes.len(),
+                    |id| {
+                        let i = targets?.mesh_index(id)?;
+                        self.meshes[i].slot.is_none().then_some(i)
+                    },
+                    [&key.mesh_values],
+                    &mut mesh_priorities,
+                )?;
             }
-            let order = curve::at(&data.draw_order.keys, time, |k| k.time)
-                .map(|i| &data.draw_order.keys[i]);
             let orders = self
                 .groups
                 .iter()
                 .flatten()
-                .map(|item| {
-                    let value = match item.member {
-                        Member::Slot(i) => order
-                            .and_then(|o| o.values.get(&self.rig.slots[i].id))
+                .map(|item| match item.member {
+                    Member::Slot(i) => DrawPriority::Authored(
+                        slot_orders
+                            .get(i)
                             .copied()
                             .unwrap_or(self.rig.slots[i].draw_order),
-                        Member::Mesh(i) => order
-                            .and_then(|o| o.mesh_values.get(&self.meshes[i].data.mesh.id))
-                            .copied()
-                            .unwrap_or(self.meshes[i].data.order),
-                        Member::Group(_) => item.order,
-                    };
-                    (value, item.tie)
+                    ),
+                    Member::Mesh(i) => DrawPriority::mesh(
+                        mesh_priorities.get(i).copied().flatten(),
+                        self.meshes[i].data.order,
+                    ),
+                    Member::Group(_) => DrawPriority::Setup(item.order),
                 })
                 .collect();
             let mut d = Discrete {
@@ -533,13 +549,28 @@ impl Program {
         skins: &[usize],
         overrides: &[(usize, Option<usize>)],
     ) -> Result<Layout, Status> {
-        let mut choices = d.choices.clone();
-        for &(slot, key) in overrides {
-            choices[slot] = key;
-        }
-        self.topology.resolve(&mut choices, skins);
+        let selected = if !overrides.is_empty()
+            && skins == self.topology.setup
+            && d.layout.selected.len() == d.choices.len()
+        {
+            // A manual write on a precomputed interval only changes the
+            // overridden slots. Mixed layers do not have a cached selection.
+            let mut selected = d.layout.selected.clone();
+            for &(i, key) in overrides {
+                selected[i] = self
+                    .topology
+                    .skin
+                    .resolve(self.topology.slots[i].bone, key, skins);
+            }
+            selected
+        } else {
+            let mut choices = d.choices.clone();
+            self.topology
+                .select(&mut choices, skins, overrides.iter().copied().map(Ok), None)?;
+            choices
+        };
         let mut layout = Layout {
-            selected: choices,
+            selected,
             ..Default::default()
         };
         if self.controls.as_ref().is_some_and(|c| c.dynamic_order) {
@@ -552,7 +583,7 @@ impl Program {
     pub(super) fn rank(
         &self,
         layout: &mut Layout,
-        priorities: &[(i32, usize)],
+        priorities: &[DrawPriority],
         dynamic: &[Option<i32>],
         group_order: &[Option<i32>],
     ) {
@@ -564,17 +595,13 @@ impl Program {
                 let mut ranked: Vec<_> = g
                     .iter()
                     .map(|item| {
-                        let &(mut value, mut tie) = order.next().unwrap();
-                        if let Member::Group(i) = item.member {
-                            if let Some(Some(v)) = group_order.get(i) {
-                                value = *v;
-                            }
-                        }
-                        if let Member::Mesh(i) = item.member {
-                            if let Some(Some(sampled)) = dynamic.get(i) {
-                                value = *sampled;
-                            }
-                        }
+                        let animated = match item.member {
+                            Member::Group(i) => group_order.get(i).copied().flatten(),
+                            Member::Mesh(i) => dynamic.get(i).copied().flatten(),
+                            Member::Slot(_) => None,
+                        };
+                        let value = order.next().unwrap().resolve(animated);
+                        let mut tie = item.tie;
                         if let Member::Slot(i) = item.member {
                             if let Some(choice) = layout.selected[i] {
                                 if let Some((_, t)) =

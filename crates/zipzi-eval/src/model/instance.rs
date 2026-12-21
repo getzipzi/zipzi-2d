@@ -187,23 +187,18 @@ impl Instance {
     }
     pub fn set_attachment(&mut self, slot: &str, choice: Option<&str>) -> Result<(), Status> {
         let p = &self.state.model.0;
-        let i = p
-            .rig
-            .slots
-            .iter()
-            .position(|s| s.id == slot)
-            .ok_or_else(|| invalid(slot))?;
-        let key = choice
-            .map(|id| {
-                p.topology.slots[i]
-                    .choices
-                    .get(id)
-                    .copied()
-                    .ok_or_else(|| invalid(id))
-            })
-            .transpose()?;
-        self.state.overrides.retain(|v| v.0 != i);
-        self.state.overrides.push((i, key));
+        let (i, key) = p
+            .topology
+            .attachment(slot, choice)
+            .map_err(|e| invalid(e.message))?;
+        if let Some((_, current)) = self.state.overrides.iter_mut().find(|v| v.0 == i) {
+            if *current == key {
+                return Ok(());
+            }
+            *current = key;
+        } else {
+            self.state.overrides.push((i, key));
+        }
         self.custom = None;
         Ok(())
     }

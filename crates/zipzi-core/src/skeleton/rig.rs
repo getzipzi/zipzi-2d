@@ -475,8 +475,7 @@ impl PreparedRig {
         choices: Option<&mut Vec<Option<usize>>>,
     ) -> Result<(), Status> {
         let skins = self.topology().skin.layers(skin_id, layers)?;
-        selected.clear();
-        selected.extend(self.topology().slots.iter().map(|s| s.setup));
+        self.topology().setup_choices(selected);
         let lower = driven
             .into_iter()
             .flat_map(|d| &d.slots)
@@ -484,28 +483,10 @@ impl PreparedRig {
                 slot_id: slot,
                 placeholder_id: placeholder.as_deref(),
             });
-        for selection in lower.chain(slots.iter().copied()) {
-            let &slot = self
-                .topology()
-                .slot_indices
-                .get(selection.slot_id)
-                .ok_or_else(|| Status::error("MISSING_RIG_SLOT", selection.slot_id))?;
-            selected[slot] = selection
-                .placeholder_id
-                .map(|id| {
-                    self.topology().slots[slot]
-                        .choices
-                        .get(id)
-                        .copied()
-                        .ok_or_else(|| Status::error("INVALID_RIG_PLACEHOLDER", id))
-                })
-                .transpose()?;
-        }
-        if let Some(choices) = choices {
-            choices.clone_from(selected);
-        }
-        self.topology().resolve(selected, &skins);
-        Ok(())
+        let overrides = lower
+            .chain(slots.iter().copied())
+            .map(|s| self.topology().attachment(s.slot_id, s.placeholder_id));
+        self.topology().select(selected, &skins, overrides, choices)
     }
 
     pub fn pose_worlds(&self, input: RigPoseInput<'_>) -> Result<Vec<BoneWorld>, Status> {
@@ -1149,25 +1130,16 @@ impl PreparedRig {
         channels: Option<&RigPoseChannels>,
         out: &mut Vec<i32>,
     ) -> Result<(), Status> {
-        out.clear();
-        out.extend(self.binding.rig().slots.iter().map(|slot| slot.draw_order));
-        for orders in [
-            driven.map(|d| &d.slot_order),
-            channels.map(|c| &c.draw_order),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            for (id, value) in orders {
-                let slot = self
-                    .topology()
-                    .slot_indices
-                    .get(id)
-                    .ok_or_else(|| Status::error("INVALID_DRAW_ORDER", id))?;
-                out[*slot] = *value;
-            }
-        }
-        Ok(())
+        self.topology().slot_orders(
+            self.binding.rig(),
+            [
+                driven.map(|d| &d.slot_order),
+                channels.map(|c| &c.draw_order),
+            ]
+            .into_iter()
+            .flatten(),
+            out,
+        )
     }
 
     pub(crate) fn apply(

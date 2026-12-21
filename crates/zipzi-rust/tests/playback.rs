@@ -424,6 +424,29 @@ fn model_roundtrip_swaps_weighted_motion_and_retains_independent_instances() {
 }
 
 #[test]
+fn attachment_override_wins_over_hide_and_rejects_foreign_placeholders_atomically() {
+    let source = reach();
+    let model = source.compile(&Default::default()).unwrap();
+    let hand = &model.slots()[0];
+    let tile = hand.setup_placeholder_id.as_deref();
+    assert!(tile.is_some());
+    let mut actor = model.instance();
+    actor
+        .select(model.motion_by_name("reach").unwrap())
+        .unwrap();
+    assert_eq!(actor.sample(1.).unwrap().draws().len(), 0);
+    actor.set_attachment(&hand.id, tile).unwrap();
+    assert_eq!(actor.sample(1.).unwrap().draws().len(), 1);
+    assert!(actor.set_attachment(&hand.id, Some("missing")).is_err());
+    assert_eq!(actor.sample(1.).unwrap().draws().len(), 1);
+    actor.set_attachment(&hand.id, None).unwrap();
+    assert_eq!(actor.sample(0.).unwrap().draws().len(), 0);
+    actor.clear_overrides();
+    assert_eq!(actor.sample(0.).unwrap().draws().len(), 1);
+    assert_eq!(actor.sample(1.).unwrap().draws().len(), 0);
+}
+
+#[test]
 fn empty_skin_and_attachment_overrides_are_local() {
     let source = playback_fixture("empty-skin");
     let model = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes)

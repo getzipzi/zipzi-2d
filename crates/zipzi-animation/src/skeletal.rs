@@ -531,19 +531,19 @@ impl SkeletalClip {
                 );
             }
         };
-        let mut slots: Vec<_> = data
-            .attachments
-            .iter()
-            .filter(|t| self.filter.as_ref().is_none_or(|f| f.includes_track(&t.id)))
-            .filter_map(|t| {
-                let key = t.key_at(time)?;
+        let mut slots = Vec::new();
+        let order = zipzi_eval::model::sample_discrete(
+            data,
+            time,
+            |id| self.filter.as_ref().is_none_or(|f| f.includes_track(id)),
+            |t, key| {
                 record(&|| DiscreteWrite::attachment(&t.id, &t.slot, time, key));
-                Some(SlotSelection {
+                slots.push(SlotSelection {
                     slot_id: &t.slot,
                     placeholder_id: key.placeholder_id.as_deref(),
-                })
-            })
-            .collect();
+                });
+            },
+        );
         let mut draw_order_written = false;
         let mut apply_order =
             |record: &mut dyn FnMut(&dyn Fn() -> DiscreteWrite),
@@ -580,13 +580,8 @@ impl SkeletalClip {
                     });
                 }
             };
-        let order = &data.draw_order.keys;
-        if let Some(i) = at(order, time, |k| k.time).filter(|_| {
-            self.filter
-                .as_ref()
-                .is_none_or(|f| f.includes_track(&data.draw_order.id))
-        }) {
-            apply_order(&mut record, &data.draw_order.id, time, &order[i]);
+        if let Some(key) = order {
+            apply_order(&mut record, &data.draw_order.id, time, key);
         }
         for ((id, track), &len) in data.sequences.iter().zip(self.geometry.lengths()) {
             if self

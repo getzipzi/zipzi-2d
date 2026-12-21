@@ -16,6 +16,8 @@ mod batch;
 mod controls;
 pub use batch::{advance_batch, CompositeDraw, DrawBatch, FrameBuffers, Material};
 pub use controls::ControlInput;
+mod discrete;
+pub use discrete::{mesh_orders, sample_discrete, DrawPriority};
 mod geometry_tracks;
 pub use geometry_tracks::{CallTarget, GeometryTargets, GeometryTracks};
 mod instance;
@@ -193,12 +195,12 @@ struct Discrete {
     written: Vec<usize>,
     order_written: bool,
     choices: Vec<Option<usize>>,
-    orders: Vec<(i32, usize)>,
+    orders: Vec<DrawPriority>,
     layout: Layout,
 }
 #[derive(Default, Clone)]
 struct Layout {
-    priorities: Vec<(i32, usize)>,
+    priorities: Vec<DrawPriority>,
     selected: Vec<Option<usize>>,
     fixed: Option<Arc<[output::Command]>>,
     sequences: Vec<usize>,

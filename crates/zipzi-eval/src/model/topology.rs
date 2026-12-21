@@ -142,12 +142,6 @@ impl Topology {
         .copied()
         .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", target))
     }
-
-    pub fn resolve(&self, choices: &mut [Option<usize>], skins: &[usize]) {
-        for (slot, key) in self.slots.iter().zip(choices) {
-            *key = self.skin.resolve(slot.bone, *key, skins);
-        }
-    }
 }
 
 #[derive(Debug)]

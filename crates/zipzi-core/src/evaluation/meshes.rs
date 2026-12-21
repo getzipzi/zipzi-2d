@@ -461,16 +461,16 @@ pub(super) fn evaluate(
             order = 0.0;
         }
 
-        d.draw_order = slot_order
-            .or_else(|| {
-                state
-                    .frame
-                    .mesh_draw_orders
-                    .get(mesh_index)
-                    .copied()
-                    .flatten()
-            })
-            .unwrap_or_else(|| sampled_order(order));
+        let authored = slot_order.or_else(|| {
+            state
+                .frame
+                .mesh_draw_orders
+                .get(mesh_index)
+                .copied()
+                .flatten()
+        });
+        d.draw_order =
+            zipzi_eval::model::DrawPriority::mesh(authored, sampled_order(order)).resolve(None);
         d.opacity = appearance.opacity;
         d.visible &= d.opacity != 0.0;
         for c in 0..3 {
