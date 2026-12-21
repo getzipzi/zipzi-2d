@@ -97,7 +97,7 @@ impl DocumentBuilder {
                     .iter()
                     .find(|a| a.id == binding)
                     .ok_or_else(|| Status::error("MISSING_APPLICATION", &binding))?;
-                let (_, def, port) = p.output_source(&root.function_id, &app.output_id)?;
+                let (def, port) = p.output_leaf(&root.function_id, &app.output_id)?;
                 if !p
                     .output_readers()
                     .private_to(def, port, CHARACTER_INSTANCE, &binding)

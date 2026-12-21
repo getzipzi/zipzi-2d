@@ -2290,22 +2290,16 @@ fn face_independent_joint_opacity_inserts_only_the_selected_table() -> anyhow::R
     e.add_joint_property(id, view(&e).source(), &channel, Y)?;
     let v = view(&e);
     assert_eq!(v.rows[1].size, 9);
-    let address = v
-        .cell(1)
-        .unwrap()
-        .coordinates()
-        .iter()
-        .map(|c| (c.axis.clone(), c.sample.clone()))
-        .collect();
-    let plan = e
-        .document()
-        .unwrap()
-        .plan_function(FunctionEdit::SetScalarCell {
-            output: "value".into(),
-            function: v.rows[1].definition.clone(),
-            samples: address,
-            value: -0.5,
-        })?;
+    let scalar = v
+        .stored_scalar(&e.document().unwrap().skeletal_document(), 1)
+        .unwrap();
+    assert!(!scalar.is_absolute());
+    assert_eq!(scalar.value, 0.);
+    assert!(matches!(
+        scalar.edit(-0.5),
+        FunctionEdit::SetScalarCell { .. }
+    ));
+    let plan = e.document().unwrap().plan_function(scalar.edit(-0.5))?;
     e.execute_function(id, &plan)?;
     assert_eq!(e.preview()?.scene.runtime_frame.drawables[0].opacity, 0.25);
     e.locate_function_input(id, 0.)?;
@@ -2781,6 +2775,8 @@ fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Resul
     assert_eq!(split.rows.len(), 2);
     assert_eq!(split.rows[0].members.len(), 8);
     assert_eq!(split.rows[1].binding, opacity.application);
+    assert!(split.rows[1].can_rejoin);
+    assert!(split.stored_scalar(&doc.skeletal_document(), 1).is_none());
     let plan = split.cell(1).unwrap();
     assert_eq!((plan.row().size, plan.new_size()), (9, 16));
     doc.write_grid_cell(&plan, None)?;
@@ -2808,6 +2804,14 @@ fn face_private_opacity_reopens_keys_and_combines_with_motion() -> anyhow::Resul
     let keyed = doc.parameter_timeline().unwrap();
     assert_eq!((keyed.rows[0].size, keyed.rows[1].size), (9, 16));
     assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
+    assert!(!keyed.rows[1].can_rejoin);
+    let scalar = keyed.stored_scalar(&doc.skeletal_document(), 1).unwrap();
+    assert!(scalar.is_absolute());
+    assert_eq!(scalar.value, 0.75);
+    assert!(
+        matches!(scalar.edit(0.25), FunctionEdit::SetColumnScalar { application, .. }
+        if application == opacity.application)
+    );
     doc.write_grid_cell(&keyed.cell(1).unwrap(), Some(0.25))?;
     assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.25);
     doc.undo()?;

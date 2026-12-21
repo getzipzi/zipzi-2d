@@ -11,20 +11,9 @@ use zipzi_core::function::{
 struct Calls<'a> {
     model: &'a DocumentState,
     program: &'a FunctionProgram,
-    root: HashMap<&'a str, &'a Call>,
 }
 
 impl<'a> Calls<'a> {
-    fn call(&self, path: &[&'a Call], id: &str) -> Option<&'a Call> {
-        let Some(parent) = path.last() else {
-            return self.root.get(id).copied();
-        };
-        let FunctionDef::Composite(body) = self.program.definition(&parent.function_id)? else {
-            return None;
-        };
-        body.calls.iter().find(|call| call.id == id)
-    }
-
     fn trace(
         &self,
         first: &'a Call,
@@ -43,12 +32,10 @@ impl<'a> Calls<'a> {
             let Some(def) = self.program.definition(&call.function_id) else {
                 continue;
             };
-            if let FunctionDef::Composite(body) = def {
-                if let Some(edge) = body.outputs.iter().find(|e| e.id == port)
-                    && let Some(child) = self.call(&path, &edge.call_id)
-                {
+            if matches!(def, FunctionDef::Composite(_)) {
+                if let Ok((child, output)) = self.program.output_call(&call.function_id, port) {
                     path.push(child);
-                    pending.push((path, &edge.output_id, direct));
+                    pending.push((path, output, direct));
                 }
                 continue;
             }
@@ -77,7 +64,8 @@ impl<'a> Calls<'a> {
                 }
                 match arg {
                     Argument::Output { call_id, output_id } => {
-                        if let Some(producer) = self.call(parents, call_id) {
+                        let scope = parents.last().map_or(ROOT, |c| c.function_id.as_str());
+                        if let Some(producer) = self.program.call(scope, call_id) {
                             let mut next = parents.to_vec();
                             next.push(producer);
                             pending.push((next, output_id, false));
@@ -138,20 +126,8 @@ impl Builder {
         let Some(program) = model.function_program() else {
             return;
         };
-        let Some(FunctionDef::Composite(body)) = program.definition(ROOT) else {
-            return;
-        };
-        let calls = Calls {
-            model,
-            program,
-            root: body.calls.iter().map(|c| (c.id.as_str(), c)).collect(),
-        };
-        let outputs = body
-            .outputs
-            .iter()
-            .map(|e| (e.id.as_str(), e))
-            .collect::<HashMap<_, _>>();
-        let properties = crate::timeline::parameter_sources(model, None);
+        let calls = Calls { model, program };
+        let properties = crate::timeline::parameter_sources(model, None, &program.output_readers());
         let scalars = properties
             .properties
             .iter()
@@ -173,10 +149,7 @@ impl Builder {
             let Some(target) = target else {
                 continue;
             };
-            let Some(export) = outputs.get(app.output_id.as_str()) else {
-                continue;
-            };
-            let Some(first) = calls.call(&[], &export.call_id) else {
+            let Ok((first, port)) = program.output_call(ROOT, &app.output_id) else {
                 continue;
             };
             let scalar = scalars.get(app.id.as_str());
@@ -218,9 +191,10 @@ impl Builder {
                             .get(target.id.as_str())
                             .copied()
                             .unwrap_or(&group.application.output_id);
-                        program.output_path(ROOT, domain).is_ok_and(|path| {
-                            program.output_path(ROOT, &app.output_id).ok() == Some(path)
-                        })
+                        matches!(
+                            program.shared_output_ports(ROOT, domain, &app.output_id),
+                            Ok(Some(_))
+                        )
                     });
             let mut project = |call, port, row, label: &str| {
                 let source = self.source(target.clone(), row);
@@ -281,7 +255,7 @@ impl Builder {
                 });
             };
             if !grouped {
-                project(first, export.output_id.as_str(), Some(row.clone()), &label);
+                project(first, port, Some(row.clone()), &label);
             }
             let weight = format!("{label} · Weight");
             match app.weight() {
@@ -290,7 +264,7 @@ impl Builder {
                     self.axis(source, axis, [], &weight, None);
                 }
                 Some(Argument::Output { call_id, output_id }) => {
-                    if let Some(call) = calls.call(&[], call_id) {
+                    if let Some(call) = program.call(ROOT, call_id) {
                         project(call, output_id, Some(row), &weight);
                     }
                 }

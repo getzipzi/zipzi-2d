@@ -67,6 +67,7 @@ pub(super) fn row(
         binding: id.into(),
         kind: Kind::Steps,
         extracted: !local,
+        can_rejoin: false,
         call: call.id.clone(),
         definition: call.function_id.clone(),
         output: StepTrack::OUTPUT.into(),

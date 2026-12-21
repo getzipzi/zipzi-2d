@@ -1,5 +1,6 @@
 use super::deltas::{self, DeltaVector};
 use super::*;
+mod table;
 
 pub use zipzi_contract::document::{BlendAuthoringEdit, BlendTableOperation};
 
@@ -255,108 +256,7 @@ impl Model<'_> {
                 if check_locks {
                     self.authoring_unlocked(&id)?;
                 }
-                let mut table = old.clone();
-                let mut rebase = false;
-                match &operation {
-                    BlendTableOperation::Insert { sample } => {
-                        if !valid_uuid(&sample.id) || self.contains_id(&sample.id) {
-                            return Err(Status::error("DUPLICATE_ID", &sample.id));
-                        }
-                        if !sample.value.is_finite() || table.keys.contains(&sample.value) {
-                            return Err(Status::error("INVALID_KEYS", &id));
-                        }
-                        if table.samples.is_empty() {
-                            table.base_sample_id = sample.id.clone();
-                        }
-                        table.samples.push(sample.clone());
-                    }
-                    BlendTableOperation::Move { sample_id, value } => {
-                        if old
-                            .samples
-                            .iter()
-                            .any(|s| s.id == *sample_id && s.value != *value)
-                        {
-                            losses.push(format!(
-                                "{id}: sample {sample_id} changes parameter placement"
-                            ));
-                        }
-                        table
-                            .samples
-                            .iter_mut()
-                            .find(|s| s.id == *sample_id)
-                            .ok_or_else(|| Status::error("MISSING_SAMPLE", sample_id))?
-                            .value = *value;
-                    }
-                    BlendTableOperation::Delete {
-                        sample_id,
-                        replacement_base,
-                    } => {
-                        let i = table
-                            .samples
-                            .iter()
-                            .position(|s| s.id == *sample_id)
-                            .ok_or_else(|| Status::error("MISSING_SAMPLE", sample_id))?;
-                        if table.samples.len() == 1 {
-                            return Err(Status::error(
-                                "LAST_BLEND_SAMPLE",
-                                "Clear the parameter/table explicitly",
-                            ));
-                        }
-                        if *sample_id == table.base_sample_id {
-                            table.base_sample_id = replacement_base.clone().ok_or_else(|| {
-                                Status::error("BASE_REPLACEMENT_REQUIRED", sample_id)
-                            })?;
-                            rebase = true;
-                        }
-                        table.samples.remove(i);
-                        losses.push(format!(
-                            "{id}: removed sample {sample_id} and its interpolation slice"
-                        ));
-                    }
-                    BlendTableOperation::SetBase { sample_id } => {
-                        if !table.samples.iter().any(|s| s.id == *sample_id) {
-                            return Err(Status::error("MISSING_SAMPLE", sample_id));
-                        }
-                        rebase = table.base_sample_id != *sample_id;
-                        table.base_sample_id = sample_id.clone();
-                    }
-                    BlendTableOperation::SetParameter { parameter_id } => {
-                        if table.parameter_id != *parameter_id {
-                            losses.push(format!("{id}: driver/availability changes"));
-                        }
-                        table.parameter_id = parameter_id.clone()
-                    }
-                    BlendTableOperation::RemapParameter {
-                        parameter_id,
-                        policy,
-                    } => {
-                        if table.parameter_id != *parameter_id {
-                            losses.push(format!("{id}: driver parameter placement changes"));
-                        }
-                        let previous = self
-                            .get_parameter(&old.parameter_id)
-                            .ok_or_else(|| Status::error("MISSING_PARAMETER", &old.parameter_id))?;
-                        let next = self
-                            .get_parameter(parameter_id)
-                            .ok_or_else(|| Status::error("MISSING_PARAMETER", parameter_id))?;
-                        if *policy == ParameterRangePolicy::MapKeyValues {
-                            for sample in &mut table.samples {
-                                sample.value = super::range::map_value(
-                                    sample.value,
-                                    previous.minimum,
-                                    previous.maximum,
-                                    next.minimum,
-                                    next.maximum,
-                                );
-                            }
-                        }
-                        table.parameter_id = parameter_id.clone();
-                    }
-                }
-                table.samples.sort_by(|a, b| a.value.total_cmp(&b.value));
-                table.keys.clear();
-                self.normalize_table(&mut table)?;
-                self.validate_blend_key_table(&table).into_result()?;
+                let (table, rebase) = self.edit_blend_table(old, &operation, &mut losses)?;
                 if table == *old {
                     cost = self.conversion_report_cost(&[id.clone()], cost, limits)?;
                     let report = ConversionReport::between(
@@ -408,42 +308,22 @@ impl Model<'_> {
                     bytes,
                     limits,
                 )?;
+                let samples = table::SampleMap::new(old, &table);
                 for b in users {
                     control.checkpoint()?;
                     if check_locks {
                         self.authoring_unlocked(&b.id)?;
                     }
-                    let mut next = b.clone();
                     let n = self.delta_width(b.target_kind, &b.target_id)?;
                     let offset = if rebase {
-                        let i = old
-                            .samples
-                            .iter()
-                            .position(|s| s.id == table.base_sample_id)
-                            .ok_or_else(|| {
-                                Status::error("MISSING_SAMPLE", &table.base_sample_id)
-                            })?;
-                        if i == old.base_key_idx {
-                            DeltaVector::zero(n)
-                        } else {
-                            deltas::pack(&b.keyforms, i)
-                        }
+                        Some(samples.rebase_offset(b, n)?)
                     } else {
-                        DeltaVector::zero(n)
+                        None
                     };
-                    if rebase {
-                        let masks: std::collections::HashSet<_> = old
-                            .samples
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| *i != old.base_key_idx)
-                            .map(|(i, _)| deltas::pack(&b.keyforms, i).colors)
-                            .collect();
-                        if masks.len() > 1 {
-                            return Err(Status::error("OPTIONAL_CHANNEL_NOT_REPRESENTABLE", &b.id));
-                        }
-                    }
-                    if rebase && offset.values.iter().any(|v| *v != 0.) {
+                    if let Some(offset) = offset
+                        .as_ref()
+                        .filter(|d| d.values.iter().any(|v| *v != 0.))
+                    {
                         if !self.blend_binding_active(b) {
                             return Err(Status::error("PENDING_REBASE_NOT_REPRESENTABLE", &b.id));
                         }
@@ -457,42 +337,9 @@ impl Model<'_> {
                                 &b.id,
                             ));
                         }
-                        self.rebase_target(&mut writes, b, &offset, control, check_locks)?;
+                        self.rebase_target(&mut writes, b, offset, control, check_locks)?;
                     }
-                    let mut forms = Vec::new();
-                    for s in &table.samples {
-                        control.checkpoint()?;
-                        let mut v = if let Some(i) = old.samples.iter().position(|k| k.id == s.id) {
-                            if i == old.base_key_idx {
-                                DeltaVector::zero(n)
-                            } else {
-                                deltas::pack(&b.keyforms, i)
-                            }
-                        } else if old.samples.is_empty() {
-                            DeltaVector::zero(n)
-                        } else {
-                            deltas::sample(old, &b.keyforms, s.value)?
-                        };
-                        if rebase {
-                            for (x, d) in v.values.iter_mut().zip(&offset.values) {
-                                *x -= d;
-                            }
-                            if offset.colors != 0 {
-                                v.colors = offset.colors;
-                            }
-                        }
-                        if s.id == table.base_sample_id {
-                            v.values.fill(0.);
-                        }
-                        if v.values.iter().any(|v| !v.is_finite()) {
-                            return Err(Status::error("NON_FINITE", &b.id));
-                        }
-                        forms.push((s.id.clone(), v));
-                    }
-                    next.keyforms = deltas::unpack(b.target_kind, forms);
-                    if !rebase {
-                        deltas::retain_existing(&b.keyforms, &mut next.keyforms);
-                    }
+                    let next = samples.remap(b, n, offset.as_ref(), control)?;
                     affected.extend([b.id.clone(), b.target_id.clone()]);
                     writes.bindings.push(next);
                 }

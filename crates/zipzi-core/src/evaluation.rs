@@ -1,6 +1,7 @@
 use zipzi_core::SceneTrackEvaluation;
 pub(crate) mod bones;
 pub use bones::{bone_world_at, sample_character_inputs, two_bone_ik_bend_at};
+mod appearance;
 mod blend_edit;
 mod drawing;
 pub mod pose_edit;
@@ -212,7 +213,7 @@ pub fn authoring_mesh_positions(
                 if !matches!(sample.value, SampleValue::Shape) {
                     continue;
                 }
-                let (_, _, port) = program.output_source(CHARACTER_INSTANCE, &app.output_id)?;
+                let (_, port) = program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
                 if let (Some(FunctionDef::Table(grid)), Some(sel)) =
                     (program.definition(&sample.definition), sample.selection)
                 {
@@ -231,7 +232,9 @@ pub fn authoring_mesh_positions(
                 }
             }
             if let Some((values, sel)) = offset {
-                meshes::apply_deform(m, values, &sel, &mut positions)?;
+                // Inspection can run without a prepared renderer or rig.
+                let slots = prepared::index_vertices(m);
+                meshes::apply_deform(id, &slots, values, &sel, &mut positions)?;
             }
         }
     }

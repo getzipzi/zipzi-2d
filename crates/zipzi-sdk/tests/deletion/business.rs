@@ -111,6 +111,76 @@ fn texture_requires_explicit_resolution_and_attachment_cleanup_keeps_users() {
     assert!(s.snapshot().document().asset(&id(2)).is_some());
 }
 #[test]
+fn repeated_sequence_images_share_one_relation_and_cannot_be_cleared() {
+    use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame};
+    let mut s = fixture();
+    s.edit("sequence", |e| {
+        crate::support::insert_image(
+            e,
+            crate::support::image_fixture(
+                &id(70),
+                "replacement",
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/asymmetric-2x2.png"),
+            )?,
+        )?;
+        e.edit_mesh_sequence(
+            &id(10),
+            MeshSequenceEdit {
+                frames: vec![
+                    MeshSequenceFrame::Image {
+                        asset: id(2),
+                        uvs: None,
+                        positions: None
+                    };
+                    2
+                ],
+                setup: Some(0),
+                redirects: vec![],
+            },
+        )
+    })
+    .unwrap();
+    let doc = s.snapshot().document();
+    assert_eq!(
+        doc.references_to(&id(2))
+            .iter()
+            .filter(|mesh| **mesh == id(10))
+            .count(),
+        1
+    );
+    let mut request = roots(vec![DeletionTarget::Texture(id(2))]);
+    request.texture_replacements.insert(id(2), None);
+    let (report, _) = analyze(&s, &request).unwrap();
+    assert_eq!(
+        report
+            .rewritten
+            .iter()
+            .filter(|r| r.owner.id == id(10) && r.field == DeletionField::Texture)
+            .count(),
+        1
+    );
+    let decision = report
+        .decisions
+        .iter()
+        .find(|d| d.object.id == id(2))
+        .unwrap();
+    assert_eq!(
+        decision.reason,
+        DeletionDecisionReason::TextureReplacementRequired
+    );
+    assert!(!decision.choices.contains(&DeletionChoice::ClearTexture));
+    request.texture_replacements.insert(id(2), Some(id(70)));
+    apply(&mut s, &request);
+    let doc = s.snapshot().document();
+    assert_eq!(doc.mesh(&id(10)).unwrap().texture_asset_id, id(70));
+    let frames = &doc.mesh_sequence(&id(10)).unwrap().frames;
+    assert_eq!(frames.len(), 2);
+    assert!(frames.iter().all(|frame| frame.asset == id(70)));
+    assert!(doc.references_to(&id(2)).is_empty());
+}
+
+#[test]
 fn deleting_motion_removes_registrations_but_keeps_other_business_assets() {
     let mut s = scene::tree();
     scene::animation(&mut s);
@@ -422,7 +492,67 @@ fn parameter_physics_cleanup_and_invalid_chain_choices_honor_channel_locks() {
     assert_eq!(s.snapshot().content_id(), before.content_id());
 }
 #[test]
-fn physics_node_replacement_preserves_output_and_rejects_deleted_or_root_destinations() {
+fn deleting_a_node_and_its_output_needs_no_replacement_and_undo_restores_both() {
+    let mut s = fixture();
+    physics(&mut s);
+    let before = s.snapshot().document().clone();
+    let group = &before.physics().as_ref().unwrap().data.settings[0];
+    let target = |kind, id: &str| {
+        DeletionTarget::Record(DeletionObject {
+            kind,
+            id: id.to_owned(),
+            owner_id: None,
+        })
+    };
+    let mut request = roots(vec![target(
+        DeletionKind::PhysicsNode,
+        &group.vertices[1].id,
+    )]);
+    let (cascade, _) = analyze(&s, &request).unwrap();
+    assert!(cascade.decisions.is_empty());
+    assert!(cascade
+        .removed
+        .iter()
+        .any(|r| r.object.kind == DeletionKind::PhysicsOutput
+            && r.object.id == group.outputs[0].id
+            && r.reason == DeletionReason::Dependency));
+
+    // A retained output must point to a surviving node in the same group.
+    request
+        .physics_node_replacements
+        .insert(group.vertices[1].id.clone(), id(999));
+    let (report, _) = analyze(&s, &request).unwrap();
+    assert!(report
+        .decisions
+        .iter()
+        .any(|d| d.reason == DeletionDecisionReason::PhysicsNodeReplacementRequired));
+    assert!(prepare_deletion(&s, &request).is_err());
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+
+    request
+        .roots
+        .push(target(DeletionKind::PhysicsOutput, &group.outputs[0].id));
+    let (review, _) = analyze(&s, &request).unwrap();
+    assert!(review.decisions.is_empty());
+    let (outcome, prepared) = prepare_deletion(&s, &request).unwrap();
+    assert_eq!(outcome.report, review);
+    s.publish(prepared).unwrap();
+    let asset = s.snapshot().document().physics().as_ref().unwrap();
+    assert_eq!(asset.data.meta.output_count, 0);
+    assert_eq!(asset.data.meta.vertex_count, 2);
+    let remaining = &asset.data.settings[0];
+    assert_eq!(remaining.inputs, group.inputs);
+    assert!(remaining.outputs.is_empty());
+    assert_eq!(
+        remaining.vertices,
+        [group.vertices[0].clone(), group.vertices[2].clone()]
+    );
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+}
+
+#[test]
+fn physics_node_replacement_preserves_output_and_rejects_deleted_destinations() {
     let mut s = fixture();
     physics(&mut s);
     let group = &s

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::drawing::DrawGroup;
 use crate::evaluation::{EvaluationModel, GridAxes};
@@ -27,6 +27,24 @@ pub(super) struct StaticGeometry {
     pub(super) frames: Vec<(usize, Arc<[Vec2]>)>,
     pub(super) uvs: Arc<[Vec2]>,
     pub(super) indices: Arc<[u32]>,
+    // Only deformed meshes need the ID index. A different vertex order
+    // creates a new evaluation layout even when the vertex count is unchanged.
+    vertex_slots: OnceLock<HashMap<crate::VertexId, usize>>,
+}
+
+impl StaticGeometry {
+    pub(super) fn vertex_slots(&self, mesh: &crate::Mesh) -> &HashMap<crate::VertexId, usize> {
+        self.vertex_slots.get_or_init(|| index_vertices(mesh))
+    }
+}
+
+pub(super) fn index_vertices(mesh: &crate::Mesh) -> HashMap<crate::VertexId, usize> {
+    mesh.vertex_ids
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, id)| (id, i))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -143,6 +161,7 @@ impl PreparedEvaluation {
                 })
                 .collect::<Result<_, Status>>()?;
             geometry.push(StaticGeometry {
+                vertex_slots: OnceLock::new(),
                 frames,
                 uvs: uvs.into(),
                 indices: indices.into(),
@@ -419,5 +438,50 @@ impl PreparedEvaluation {
             layout: Arc::new(layout),
             group_bounds,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::state::{DocumentState, OwnedDocument};
+    use crate::{Mesh, Vec2};
+
+    #[test]
+    fn deform_index_follows_topology_and_reuses_position_only_edits() {
+        let id = "aa000000-0000-4000-8000-000000000001";
+        let positions = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+        let doc = DocumentState::from_owned(OwnedDocument {
+            id: "aa000000-0000-4000-8000-000000000002".into(),
+            meshes: vec![Mesh {
+                id: id.into(),
+                runtime_id: "mesh".into(),
+                vertex_ids: vec![42, 7, 99],
+                uvs: positions.clone(),
+                base_positions: positions,
+                triangles: vec![[42, 7, 99]],
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+        let geometry = &doc.prepared_evaluation().unwrap().layout.geometry[0];
+        assert!(geometry.vertex_slots.get().is_none());
+        let mut mesh = doc.mesh(id).unwrap().clone();
+        let original = geometry.vertex_slots(&mesh);
+        assert_eq!(original[&7], 1);
+        mesh.base_positions[0].x = -1.;
+        let mut edit = doc.builder();
+        edit.replace_mesh(mesh.clone()).unwrap();
+        let moved = edit.freeze().unwrap().state;
+        let cached = &moved.prepared_evaluation().unwrap().layout.geometry[0];
+        assert!(std::ptr::eq(original, cached.vertex_slots(&mesh)));
+        mesh.vertex_ids.swap(0, 1);
+        let mut edit = moved.builder();
+        edit.replace_mesh(mesh.clone()).unwrap();
+        let reordered = edit.freeze().unwrap().state;
+        let fresh = &reordered.prepared_evaluation().unwrap().layout.geometry[0];
+        assert!(fresh.vertex_slots.get().is_none());
+        assert_eq!(fresh.vertex_slots(&mesh)[&7], 0);
+        assert_eq!(original[&7], 1);
     }
 }

@@ -923,9 +923,38 @@ fn occurrence_pages_preserve_repeated_local_names_and_multiple_roots() {
         ]
     );
     assert!(locations("Performance").is_empty());
+    for id in p.graph().functions.keys() {
+        assert_eq!(p.location_count(id), p.locations(id).count(), "{id}");
+        assert_eq!(p.caller_count(id), p.call_sites(id).count(), "{id}");
+    }
+    assert_eq!(p.caller_count("Blink"), 3);
+    assert_eq!(p.location_count("Blink"), 4);
+    assert_eq!(p.location_count("missing"), 0);
 }
 
 mod value_inputs;
+
+#[test]
+fn direct_output_call_keeps_the_local_port_and_the_selected_occurrence() {
+    let p = compile(graph());
+    let (call, port) = p.output_call("Pair", "second").unwrap();
+    assert_eq!(
+        (call.id.as_str(), call.function_id.as_str(), port),
+        ("b", "Blink", "lid")
+    );
+    assert_eq!(call.arguments["x"], constant(10. / 30.));
+    let (path, definition, leaf_port) = p.output_source("Pair", "second").unwrap();
+    assert_eq!(path, ["b", "rotate"]);
+    assert_eq!((definition, leaf_port), ("lid", "y"));
+    assert_eq!(
+        p.output_leaf("Pair", "second").unwrap(),
+        (definition, leaf_port)
+    );
+    assert_eq!(
+        p.output_call("Pair", "missing").unwrap_err().code.as_str(),
+        "MISSING_FUNCTION_OUTPUT"
+    );
+}
 
 #[test]
 fn ports_follow_nested_forwarding_and_count_distinct_consumers() {

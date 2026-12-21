@@ -1,6 +1,8 @@
 //! Cross-domain patches are composed against the frozen typed removal set.
 //! None of these known references are converted to unresolved imported values.
+mod physics;
 use super::*;
+use crate::model_validation::meshes::{sequence_texture_ids, texture_ids};
 
 impl Model<'_> {
     pub(crate) fn resolve_motion_registration_deletion(
@@ -99,8 +101,7 @@ impl Model<'_> {
             let replacement = request.texture_replacements.get(&texture.id);
             let required = relations.iter().any(|r| {
                 self.get_mesh(&r.owner.id)
-                    .and_then(|m| m.sequence.as_ref())
-                    .is_some_and(|s| s.frames.iter().any(|f| f.asset == texture.id))
+                    .is_some_and(|mesh| sequence_texture_ids(mesh).any(|id| id == texture.id))
             });
             let valid = replacement.is_some_and(|v| {
                 (!required || v.is_some())
@@ -234,103 +235,7 @@ impl Model<'_> {
                 }
             }
         }
-        let physics_ids: BTreeSet<_> = removed
-            .keys()
-            .filter(|k| {
-                matches!(
-                    k.kind,
-                    DeletionKind::PhysicsInput
-                        | DeletionKind::PhysicsOutput
-                        | DeletionKind::PhysicsNode
-                )
-            })
-            .map(|k| k.id.as_str())
-            .collect();
-        if let Some(asset) = self
-            .physics()
-            .as_ref()
-            .filter(|p| !deleted(DeletionKind::Physics, &p.id))
-        {
-            for group in &asset.data.settings {
-                control.checkpoint()?;
-                if deleted(DeletionKind::PhysicsGroup, &group.id) {
-                    continue;
-                }
-                if !group.entity_ids().any(|id| physics_ids.contains(id)) {
-                    continue;
-                }
-                let mut proposed = group.as_ref().clone();
-                proposed
-                    .inputs
-                    .retain(|c| !deleted(DeletionKind::PhysicsInput, &c.id));
-                proposed
-                    .outputs
-                    .retain(|c| !deleted(DeletionKind::PhysicsOutput, &c.id));
-                proposed
-                    .vertices
-                    .retain(|c| !deleted(DeletionKind::PhysicsNode, &c.id));
-                let retained_nodes: BTreeSet<_> =
-                    proposed.vertices.iter().map(|v| v.id.as_str()).collect();
-                for output in &mut proposed.outputs {
-                    if deleted(DeletionKind::PhysicsNode, &output.node_id) {
-                        if let Some(replacement) = request
-                            .physics_node_replacements
-                            .get(&output.node_id)
-                            .filter(|id| retained_nodes.contains(id.as_str()))
-                        {
-                            output.node_id = replacement.clone();
-                        } else {
-                            report.decisions.push(DeletionDecision {
-                                object: object(DeletionKind::PhysicsNode, &output.node_id),
-                                reason: DeletionDecisionReason::PhysicsNodeReplacementRequired,
-                                choices: vec![
-                                    DeletionChoice::ChoosePhysicsNode,
-                                    DeletionChoice::Cancel,
-                                ],
-                            });
-                        }
-                    }
-                }
-                if proposed != **group {
-                    for input in &group.inputs {
-                        if deleted(DeletionKind::PhysicsInput, &input.id) {
-                            report.effects.push(DeletionEffect::PhysicsChannelRemoved {
-                                object: object(DeletionKind::PhysicsInput, &input.id),
-                                group: object(DeletionKind::PhysicsGroup, &group.id),
-                            });
-                        }
-                    }
-                    for output in &group.outputs {
-                        if deleted(DeletionKind::PhysicsOutput, &output.id) {
-                            report.effects.push(DeletionEffect::PhysicsChannelRemoved {
-                                object: object(DeletionKind::PhysicsOutput, &output.id),
-                                group: object(DeletionKind::PhysicsGroup, &group.id),
-                            });
-                        }
-                    }
-                    let validity = if group
-                        .vertices
-                        .first()
-                        .is_some_and(|v| deleted(DeletionKind::PhysicsNode, &v.id))
-                    {
-                        Err(Status::error("PHYSICS_ROOT_NODE", &group.id))
-                    } else if proposed.vertices.len() < group.vertices.len()
-                        && proposed.vertices.len() < 2
-                    {
-                        Err(Status::error("PHYSICS_CHAIN_TOO_SHORT", &group.id))
-                    } else {
-                        self.validate_native_physics_rig(&proposed)
-                    };
-                    if let Err(status) = validity {
-                        report.decisions.push(DeletionDecision {
-                            object: object(DeletionKind::PhysicsGroup, &group.id),
-                            reason: DeletionDecisionReason::InvalidContainer { code: status.code },
-                            choices: vec![DeletionChoice::DeleteSubtree, DeletionChoice::Cancel],
-                        });
-                    }
-                }
-            }
-        }
+        self.analyze_physics_deletion(request, removed, report, control)?;
         // Removing a drawing role never removes its Part or animation records.
         for key in removed
             .keys()
@@ -410,16 +315,7 @@ impl Model<'_> {
             .meshes
             .shared_map()
             .values()
-            .filter(|mesh| {
-                mesh.texture_asset_id
-                    .resolved_id()
-                    .is_some_and(|id| deleted(DeletionKind::Texture, id))
-                    || mesh.sequence.as_ref().is_some_and(|s| {
-                        s.frames
-                            .iter()
-                            .any(|f| deleted(DeletionKind::Texture, &f.asset))
-                    })
-            })
+            .filter(|mesh| texture_ids(mesh).any(|id| deleted(DeletionKind::Texture, id)))
             .map(|mesh| mesh.id.clone())
             .collect();
         for id in texture_users {
@@ -604,51 +500,7 @@ impl Model<'_> {
                 }
             }
         }
-        if candidate
-            .physics()
-            .as_ref()
-            .is_some_and(|p| deleted(DeletionKind::Physics, &p.id))
-        {
-            physics = None;
-        } else if let Some(asset) = &mut physics {
-            let changed = asset.entity_ids().any(|id| changed_ids.contains(id));
-            if changed {
-                let asset = Arc::make_mut(asset);
-                asset
-                    .data
-                    .settings
-                    .retain(|g| !deleted(DeletionKind::PhysicsGroup, &g.id));
-                for group in &mut asset.data.settings {
-                    if group.entity_ids().any(|id| changed_ids.contains(id)) {
-                        let group = Arc::make_mut(group);
-                        group
-                            .inputs
-                            .retain(|v| !deleted(DeletionKind::PhysicsInput, &v.id));
-                        group
-                            .outputs
-                            .retain(|v| !deleted(DeletionKind::PhysicsOutput, &v.id));
-                        group
-                            .vertices
-                            .retain(|v| !deleted(DeletionKind::PhysicsNode, &v.id));
-                        for output in &mut group.outputs {
-                            if let Some(replacement) = request
-                                .physics_node_replacements
-                                .get(&output.node_id)
-                                .filter(|_| deleted(DeletionKind::PhysicsNode, &output.node_id))
-                            {
-                                output.node_id = replacement.clone();
-                            }
-                        }
-                    }
-                }
-                asset
-                    .data
-                    .meta
-                    .dictionary
-                    .retain(|g| !deleted(DeletionKind::PhysicsGroup, &g.id));
-                asset.reconcile_counts();
-            }
-        }
+        physics::apply(&mut physics, request, &changed_ids, deleted)?;
         let retained_folder = |parent: Option<&str>| {
             let mut parent = parent.map(str::to_owned);
             while let Some(id) = parent

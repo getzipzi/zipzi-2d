@@ -58,12 +58,7 @@ impl Model<'_> {
         }
         for m in self.content.mesh_order {
             let mesh = self.content.meshes.get(m).unwrap();
-            if mesh.texture_asset_id == id
-                || mesh
-                    .sequence
-                    .as_ref()
-                    .is_some_and(|s| s.frames.iter().any(|f| f.asset == id))
-            {
+            if meshes::texture_ids(mesh).any(|asset| asset == id) {
                 refs.push(m.clone());
             }
         }

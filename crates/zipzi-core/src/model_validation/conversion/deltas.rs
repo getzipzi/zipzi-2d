@@ -12,16 +12,22 @@ impl DeltaVector {
         }
     }
 }
+// Checking optional channel compatibility must not copy the geometry.
+pub(super) fn color_mask(forms: &DeltaKeyforms, slot: usize) -> u8 {
+    let (multiply, screen) = match forms {
+        DeltaKeyforms::Mesh(f) => (f[slot].multiply, f[slot].screen),
+        DeltaKeyforms::Warp(f) => (f[slot].multiply, f[slot].screen),
+        DeltaKeyforms::Rotation(f) => (f[slot].multiply, f[slot].screen),
+        DeltaKeyforms::Offscreen(f) => (f[slot].multiply, f[slot].screen),
+        DeltaKeyforms::Part(_) | DeltaKeyforms::Glue(_) => return 0,
+    };
+    u8::from(multiply.is_some()) | (u8::from(screen.is_some()) << 1)
+}
+
 pub(super) fn pack(forms: &DeltaKeyforms, slot: usize) -> DeltaVector {
     let mut v = Vec::new();
-    let mut colors = 0;
-    let mut color = |multiply: Option<[f32; 3]>, screen: Option<[f32; 3]>, v: &mut Vec<f32>| {
-        if multiply.is_some() {
-            colors |= 1;
-        }
-        if screen.is_some() {
-            colors |= 2;
-        }
+    let colors = color_mask(forms, slot);
+    let color = |multiply: Option<[f32; 3]>, screen: Option<[f32; 3]>, v: &mut Vec<f32>| {
         v.extend(multiply.unwrap_or([0.; 3]));
         v.extend(screen.unwrap_or([0.; 3]));
     };
@@ -158,10 +164,10 @@ pub(super) fn sample(
     table: &BlendShapeKeyTable,
     forms: &DeltaKeyforms,
     value: f32,
+    width: usize,
 ) -> Result<DeltaVector, Status> {
     let weights = super::grid_plan::segment(&table.samples, value)?.weights();
-    let n = pack(forms, 0).values.len();
-    let mut out = DeltaVector::zero(n);
+    let mut out = DeltaVector::zero(width);
     let mut chosen = None;
     for &(i, w) in weights.slice() {
         if i == table.base_key_idx {
@@ -227,31 +233,44 @@ impl Model<'_> {
     }
 }
 
-/// Ordinary table edits retain each existing authored form, including optional
-/// channels and the non-contributing base entry. Only generated/rebased forms
-/// need a numeric reconstruction.
-pub(super) fn retain_existing(source: &DeltaKeyforms, result: &mut DeltaKeyforms) {
-    macro_rules! retain {
-        ($source:expr, $result:expr) => {{
-            let old: std::collections::HashMap<_, _> =
-                $source.iter().map(|f| (f.sample_id.as_str(), f)).collect();
-            for f in $result {
-                if let Some(previous) = old.get(f.sample_id.as_str()) {
-                    *f = (*previous).clone();
-                }
-            }
-        }};
+/// Keep the exact authored data for each retained slot, including the inactive
+/// base form and optional channels. Only new samples have generated values.
+pub(super) fn merge_samples(
+    source: &DeltaKeyforms,
+    inserted: DeltaKeyforms,
+    old_slots: &[Option<usize>],
+    control: &ConversionControl,
+) -> Result<DeltaKeyforms, Status> {
+    fn merge<T: Clone>(
+        source: &[T],
+        inserted: Vec<T>,
+        slots: &[Option<usize>],
+        control: &ConversionControl,
+    ) -> Result<Vec<T>, Status> {
+        let mut inserted = inserted.into_iter();
+        let mut result = Vec::with_capacity(slots.len());
+        for slot in slots {
+            control.checkpoint()?;
+            result.push(match *slot {
+                Some(i) => source[i].clone(),
+                None => inserted.next().expect("one generated form per new slot"),
+            });
+        }
+        debug_assert!(inserted.next().is_none());
+        Ok(result)
     }
-    match (source, result) {
-        (DeltaKeyforms::Mesh(a), DeltaKeyforms::Mesh(b)) => retain!(a, b),
-        (DeltaKeyforms::Warp(a), DeltaKeyforms::Warp(b)) => retain!(a, b),
-        (DeltaKeyforms::Rotation(a), DeltaKeyforms::Rotation(b)) => retain!(a, b),
-        (DeltaKeyforms::Part(a), DeltaKeyforms::Part(b)) => retain!(a, b),
-        (DeltaKeyforms::Glue(a), DeltaKeyforms::Glue(b)) => retain!(a, b),
-        (DeltaKeyforms::Offscreen(a), DeltaKeyforms::Offscreen(b)) => retain!(a, b),
+    use DeltaKeyforms::*;
+    Ok(match (source, inserted) {
+        (Mesh(a), Mesh(b)) => Mesh(merge(a, b, old_slots, control)?),
+        (Warp(a), Warp(b)) => Warp(merge(a, b, old_slots, control)?),
+        (Rotation(a), Rotation(b)) => Rotation(merge(a, b, old_slots, control)?),
+        (Part(a), Part(b)) => Part(merge(a, b, old_slots, control)?),
+        (Glue(a), Glue(b)) => Glue(merge(a, b, old_slots, control)?),
+        (Offscreen(a), Offscreen(b)) => Offscreen(merge(a, b, old_slots, control)?),
         _ => unreachable!("validated target kind is unchanged"),
-    }
+    })
 }
+
 pub(super) fn remap_ids(source: &DeltaKeyforms, ids: &[BindingSample]) -> DeltaKeyforms {
     let mut result = source.clone();
     macro_rules! remap {

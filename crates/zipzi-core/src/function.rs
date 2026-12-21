@@ -147,7 +147,14 @@ struct Route<'a> {
 
 type Routes<'a> = HashMap<(&'a str, &'a str), Route<'a>>;
 
+#[derive(Debug, Default)]
+struct FunctionUses {
+    callers: usize,
+    locations: usize,
+}
+
 struct LinkedGraph<'a> {
+    uses: HashMap<&'a str, FunctionUses>,
     controls: program::ControlPlan,
     routes: Routes<'a>,
     schedules: HashMap<String, Schedule>,
@@ -209,22 +216,6 @@ fn routes<'a>(
 ) -> Result<LinkedGraph<'a>, Status> {
     let mut order = Vec::new();
     let mut schedules = HashMap::new();
-    // Playback limits come from instances. An uninstantiated composite keeps
-    // its signature and calls, but has no playback interval or import metadata.
-    // Follow nested calls as well, without recursing through unvalidated input.
-    let mut active = HashSet::new();
-    let mut stack: Vec<_> = graph
-        .instances
-        .values()
-        .map(|i| i.function_id.as_str())
-        .collect();
-    while let Some(id) = stack.pop() {
-        if active.insert(id) {
-            if let Some(FunctionDef::Composite(c)) = graph.functions.get(id) {
-                stack.extend(c.calls.iter().map(|call| call.function_id.as_str()));
-            }
-        }
-    }
     let mut pending = HashMap::new();
     let mut callers: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut curves = BTreeMap::new();
@@ -387,6 +378,21 @@ fn routes<'a>(
     if let Some(id) = pending.keys().min() {
         return Err(schedule::cycle(graph, &pending, id));
     }
+    // Each instance starts a path. Walk callers before callees to count every
+    // occurrence without expanding shared subgraphs. Unused library definitions
+    // have direct callers but no playback interval or import metadata.
+    let mut uses = HashMap::<&str, FunctionUses>::new();
+    for root in graph.instances.values() {
+        uses.entry(&root.function_id).or_default().locations += 1;
+    }
+    for &(id, body) in order.iter().rev() {
+        let paths = uses.get(id).map_or(0, |u| u.locations);
+        for call in &body.calls {
+            let usage = uses.entry(&call.function_id).or_default();
+            usage.callers += 1;
+            usage.locations = usage.locations.saturating_add(paths);
+        }
+    }
     // Resolve forwarded timeline units after bounding the graph, before
     // checking any sibling that consumes a scalar output.
     let units = schedule::timeline_units(graph, &schedules)?;
@@ -400,7 +406,7 @@ fn routes<'a>(
             &mut routes,
             &mut curves,
             ranges.get(id).copied(),
-            active.contains(id),
+            uses.get(id).is_some_and(|u| u.locations != 0),
         )
         .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
         let needs = requirements::Requirements::build(graph, &schedules, id, c)?;
@@ -411,6 +417,7 @@ fn routes<'a>(
         validate_curve(id, curve, limits.end, limits.restricted)?;
     }
     Ok(LinkedGraph {
+        uses,
         controls: program::ControlPlan::compile(graph, &schedules, &routes, &units)?,
         routes,
         schedules,

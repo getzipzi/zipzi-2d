@@ -59,60 +59,7 @@ pub struct ShapeMember {
     pub shared: bool,
 }
 
-fn mesh_field(key: &zipzi_core::function::PropertyKey) -> Option<(&str, &'static str)> {
-    use zipzi_core::function::PropertyKey as K;
-    Some(match key {
-        K::MeshAppearance { mesh, channel } => (mesh, channel.label()),
-        K::MeshGeometry { mesh } => (mesh, "Positions"),
-        K::MeshOrder { mesh } => (mesh, "Draw order"),
-        _ => return None,
-    })
-}
-
-fn describe_shared_layout(
-    index: &crate::ObjectIndex,
-    apps: &HashMap<&str, &zipzi_core::function::Application>,
-    uses: Vec<zipzi_core::function::Reader<'_>>,
-    members: usize,
-) -> Option<Arc<str>> {
-    use zipzi_core::function::{Reader, Target};
-    if uses.len() <= members + 1 {
-        return None;
-    }
-    let mut names = BTreeMap::<&str, Vec<_>>::new();
-    let mut labels = Vec::new();
-    for reader in uses {
-        let Reader::Application {
-            instance: CHARACTER_INSTANCE,
-            application,
-        } = reader
-        else {
-            labels.push(format!("{reader:?}"));
-            continue;
-        };
-        match &apps[application].target {
-            Target::MeshDomain { mesh_id } => {
-                names.entry(mesh_id).or_default();
-            }
-            Target::Property { key, .. } if let Some((mesh, field)) = mesh_field(key) => {
-                names.entry(mesh).or_default().push(field);
-            }
-            target => labels.push(format!("{application} · {target:?}")),
-        }
-    }
-    for (mesh, mut fields) in names {
-        fields.sort();
-        let target = ObjectRef::new(ObjectKind::Mesh, mesh);
-        let name = index.name(&target);
-        labels.push(if fields.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{name} · {}", fields.join(", "))
-        });
-    }
-    labels.sort();
-    Some(labels.join(" · ").into())
-}
+mod rows;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridRow {
@@ -123,6 +70,7 @@ pub struct GridRow {
     pub binding: String,
     pub kind: ParameterGridKind,
     pub extracted: bool,
+    pub can_rejoin: bool,
     pub call: String,
     pub definition: String,
     pub output: String,
@@ -308,6 +256,45 @@ impl GridCellEdit {
     }
 }
 
+/// A stored scalar and its stable edit address. Absolute columns are owned by
+/// their application, while an additive table is addressed by definition and port.
+#[derive(Clone)]
+pub struct GridScalar {
+    pub value: f32,
+    samples: BTreeMap<String, String>,
+    target: ScalarTarget,
+}
+
+#[derive(Clone)]
+enum ScalarTarget {
+    Column(String),
+    Appearance { function: String, output: String },
+}
+
+impl GridScalar {
+    pub fn is_absolute(&self) -> bool {
+        matches!(self.target, ScalarTarget::Column(_))
+    }
+
+    pub fn edit(&self, value: f32) -> zipzi_core::function::FunctionEdit {
+        use zipzi_core::function::FunctionEdit;
+        let samples = self.samples.clone();
+        match &self.target {
+            ScalarTarget::Column(application) => FunctionEdit::SetColumnScalar {
+                application: application.clone(),
+                samples,
+                value,
+            },
+            ScalarTarget::Appearance { function, output } => FunctionEdit::SetScalarCell {
+                function: function.clone(),
+                output: output.clone(),
+                samples,
+                value,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ParameterTimeline {
     pub groups: Arc<[super::ParameterGroup]>,
@@ -359,6 +346,44 @@ impl ParameterTimeline {
             .iter()
             .enumerate()
             .any(|(i, s)| i != self.rows[row].horizontal && s.is_none())
+    }
+
+    pub fn stored_scalar(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        index: usize,
+    ) -> Option<GridScalar> {
+        use zipzi_core::function::{FunctionDef, GridLayout};
+        let row = self.rows.get(index)?;
+        if self.linked_preview || !self.has_keyform(index) {
+            return None;
+        }
+        let target = match row.kind {
+            ParameterGridKind::Column(Some(_)) => ScalarTarget::Column(row.binding.clone()),
+            ParameterGridKind::Appearance(_) => ScalarTarget::Appearance {
+                function: row.definition.clone(),
+                output: row.output.clone(),
+            },
+            _ => return None,
+        };
+        let FunctionDef::Table(table) = model.function_definition(&row.definition)? else {
+            return None;
+        };
+        let (_, values) = table.scalar(&row.output)?;
+        let samples = row
+            .axes
+            .iter()
+            .zip(&self.samples[index])
+            .map(|(axis, slot)| Some((axis.id.clone(), axis.samples.get((*slot)?)?.id.clone())))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let slot = GridLayout::new(&table.axes)
+            .resolve_address(&samples, values.len())
+            .ok()?;
+        Some(GridScalar {
+            value: values[slot],
+            samples,
+            target,
+        })
     }
 
     pub fn cell(&self, index: usize) -> Option<GridCellEdit> {
@@ -562,360 +587,11 @@ impl Document {
             .as_ref()
             .is_none_or(|cached| cached.revision != source.version.revision)
         {
-            let index = snapshot.object_index();
-            let mut members = HashMap::<String, Vec<ShapeMember>>::new();
-            let mut layout_impact = HashMap::new();
-            if let Some(program) = model.function_program() {
-                let readers = program.output_readers();
-                let apps = &program.instances()[CHARACTER_INSTANCE].applications;
-                let by_id = apps
-                    .iter()
-                    .map(|a| (a.id.as_str(), a))
-                    .collect::<HashMap<_, _>>();
-                // The domain and the group's members are local. Describe
-                // additional readers once per layout, including hidden rows.
-                for id in model.binding_order() {
-                    let group = model.mesh_shape(id)?;
-                    let def = &group.call.function_id;
-                    layout_impact.entry(def).or_insert_with(|| {
-                        describe_shared_layout(
-                            &index,
-                            &by_id,
-                            readers.consumers(def, None),
-                            group.ports.0.len(),
-                        )
-                    });
-                }
-                for app in apps {
-                    let Some(key) = app.target.mesh_absolute() else {
-                        continue;
-                    };
-                    let Some(mesh) = key.object() else { continue };
-                    let Some(group) = model.mesh_shape_for_target(mesh) else {
-                        continue;
-                    };
-                    let (path, leaf, port) = program
-                        .output_source(CHARACTER_INSTANCE, &app.output_id)
-                        .ok()?;
-                    if leaf != group.call.function_id {
-                        continue;
-                    }
-                    let Some(domain) = by_id.get(group.application.id.as_str()) else {
-                        continue;
-                    };
-                    if path
-                        != program
-                            .output_path(CHARACTER_INSTANCE, &domain.output_id)
-                            .ok()?
-                    {
-                        continue;
-                    }
-                    let Some((_, label)) = mesh_field(key) else {
-                        continue;
-                    };
-                    members
-                        .entry(group.application.id.clone())
-                        .or_default()
-                        .push(ShapeMember {
-                            label: label.into(),
-                            application: app.id.clone(),
-                            property: key.clone(),
-                            output: port.into(),
-                            shared: !readers.private_to(leaf, port, CHARACTER_INSTANCE, &app.id),
-                        });
-                }
-            }
-            let mut rows = index
-                .bindings
-                .iter()
-                .filter_map(|binding| {
-                    let id = &binding.reference.id;
-                    let source = OrdinaryGridSource::resolve(model, &binding.reference, None)?;
-                    if !source
-                        .call
-                        .arguments
-                        .values()
-                        .any(|p| p.input() == Some(&session.parameter))
-                    {
-                        return None;
-                    }
-                    // The native projection preserves the grid for its owning
-                    // tools. A remapped or fixed input isn't that grid's axis.
-                    let mut extracted = false;
-                    if let Some(program) = model.function_program() {
-                        let domain = program.instances()[CHARACTER_INSTANCE]
-                            .applications
-                            .iter()
-                            .find(|a| a.id == *id)?;
-                        let path = program
-                            .output_path(CHARACTER_INSTANCE, &domain.output_id)
-                            .ok()?;
-                        if path.len() > 1 {
-                            extracted = true;
-                            let edge = model
-                                .function_calls(CHARACTER_INSTANCE)
-                                .find(|a| a.id == path[0])?;
-                            if source
-                                .call
-                                .arguments
-                                .values()
-                                .filter_map(|a| a.input())
-                                .any(|p| edge.arguments.get(p).and_then(|v| v.input()) != Some(p))
-                            {
-                                return None;
-                            }
-                        }
-                    }
-                    let axes: Vec<_> = binding
-                        .axes
-                        .iter()
-                        .filter(|a| !a.parameter_id.is_empty())
-                        .cloned()
-                        .collect();
-                    let horizontal = axes
-                        .iter()
-                        .position(|a| a.parameter_id == session.parameter)?;
-                    let mut children = members.remove(id).unwrap_or_default();
-                    if model.function_program().is_none()
-                        && let Some(shape) = model.mesh_shape(id)
-                    {
-                        for (e, a) in shape.ports.edges(id, &binding.target.id) {
-                            let key = a.target.property_key()?;
-                            use zipzi_core::function::PropertyKey as K;
-                            let label = match &key {
-                                K::MeshAppearance { channel, .. } => channel.label(),
-                                K::MeshGeometry { .. } => "Positions",
-                                K::MeshOrder { .. } => "Draw order",
-                                _ => continue,
-                            };
-                            children.push(ShapeMember {
-                                application: a.id,
-                                label: label.into(),
-                                property: key,
-                                shared: shape
-                                    .ports
-                                    .0
-                                    .values()
-                                    .filter(|v| **v == e.output_id)
-                                    .count()
-                                    > 1,
-                                output: e.output_id,
-                            });
-                        }
-                    }
-                    children.sort_by_key(|m| match &m.property {
-                        zipzi_core::function::PropertyKey::MeshAppearance { channel, .. } => {
-                            *channel as usize
-                        }
-                        zipzi_core::function::PropertyKey::MeshGeometry { .. } => 7,
-                        _ => 8,
-                    });
-                    if matches!(
-                        binding.target.kind,
-                        ObjectKind::Part | ObjectKind::Glue | ObjectKind::Deformer
-                    ) {
-                        for property in model.scene_fields(&binding.target.id) {
-                            let label = property
-                                .scene_scalar()
-                                .map_or("Control points", |f| f.label);
-                            children.push(ShapeMember {
-                                property,
-                                label: label.into(),
-                                application: id.clone(),
-                                output: source.output.to_owned(),
-                                shared: extracted,
-                            });
-                        }
-                    }
-                    Some(GridRow {
-                        layout_impact: layout_impact
-                            .get(&source.call.function_id)
-                            .cloned()
-                            .flatten(),
-                        members: children,
-                        target: binding.target.clone(),
-                        label: if binding.target.kind == ObjectKind::Glue {
-                            format!("{} · Strength", index.name(&binding.target))
-                        } else {
-                            index.name(&binding.target).to_owned()
-                        },
-                        binding: id.clone(),
-                        kind: ParameterGridKind::Ordinary,
-                        extracted,
-                        call: source.call.id.clone(),
-                        definition: source.call.function_id.clone(),
-                        output: source.output.to_owned(),
-                        axes,
-                        horizontal,
-                        size: source.size,
-                    })
-                })
-                .collect::<Vec<_>>();
-            let sources =
-                super::parameter_properties::parameter_sources(model, Some(&session.parameter));
-            if let Some(program) = model.function_program() {
-                use zipzi_core::function::FunctionDef;
-                // A normal shape call can also feed an independent property.
-                // Such calls live in the assembled root, outside the extra wiring.
-                let FunctionDef::Composite(root) = program.definition(CHARACTER_INSTANCE)? else {
-                    return None;
-                };
-                let calls = root
-                    .calls
-                    .iter()
-                    .map(|call| (&call.id, call))
-                    .collect::<HashMap<_, _>>();
-                for app in model.function_applications(CHARACTER_INSTANCE) {
-                    if let Some(property) = app.target.selection() {
-                        let path = program
-                            .output_path(CHARACTER_INSTANCE, &app.output_id)
-                            .ok()?;
-                        let [id] = path.as_slice() else { continue };
-                        let call = *calls.get(id)?;
-                        if !matches!(
-                            model.function_definition(&call.function_id),
-                            Some(FunctionDef::Steps(_))
-                        ) {
-                            continue;
-                        }
-                        if let Some(row) = super::steps::row(
-                            &model,
-                            property,
-                            &app.id,
-                            call,
-                            &session.parameter,
-                            sources.local_applications.contains(app.id.as_str()),
-                        ) {
-                            rows.push(row);
-                        }
-                        continue;
-                    }
-                    use zipzi_core::function::PropertyKey as K;
-                    let column = if let Some(key) = app.target.mesh_absolute() {
-                        if rows
-                            .iter()
-                            .any(|row| row.members.iter().any(|m| m.application == app.id))
-                        {
-                            continue;
-                        }
-                        Some(key)
-                    } else {
-                        None
-                    };
-                    let Some(mesh) = column
-                        .and_then(K::object)
-                        .or_else(|| app.mesh_deform())
-                        .or_else(|| app.mesh_appearance().map(|(mesh, _)| mesh))
-                    else {
-                        continue;
-                    };
-                    let path = program
-                        .output_path(CHARACTER_INSTANCE, &app.output_id)
-                        .ok()?;
-                    let [id] = path.as_slice() else { continue };
-                    let call = *calls.get(id)?;
-                    let (axes, kind, output, size, label) =
-                        match (program.definition(&call.function_id), app.mesh_appearance()) {
-                            (Some(FunctionDef::Table(g)), None) if column.is_some() => {
-                                let (channel, label) = match column.unwrap() {
-                                    K::MeshAppearance { channel, .. } => {
-                                        (Some(*channel), channel.label())
-                                    }
-                                    K::MeshGeometry { .. } => (None, "Positions"),
-                                    K::MeshOrder { .. } => (None, "Draw order"),
-                                    _ => continue,
-                                };
-                                let (_, _, port) = program
-                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
-                                    .ok()?;
-                                (
-                                    &*g.axes,
-                                    ParameterGridKind::Column(channel),
-                                    port,
-                                    g.outputs[port].cells(),
-                                    label.to_string(),
-                                )
-                            }
-                            (Some(FunctionDef::Table(g)), None) => {
-                                let (_, _, port) = program
-                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
-                                    .ok()?;
-                                (
-                                    &*g.axes,
-                                    ParameterGridKind::Deform,
-                                    port,
-                                    g.offsets(port)?.len(),
-                                    "Deform".to_string(),
-                                )
-                            }
-                            (Some(FunctionDef::Table(g)), Some((_, c))) => {
-                                let (_, _, port) = program
-                                    .output_source(CHARACTER_INSTANCE, &app.output_id)
-                                    .ok()?;
-                                (
-                                    &*g.axes,
-                                    ParameterGridKind::Appearance(c),
-                                    port,
-                                    g.scalar(port)?.1.len(),
-                                    format!("Δ {}", c.label()),
-                                )
-                            }
-                            _ => continue,
-                        };
-                    let Some(axes) = axes
-                        .iter()
-                        .filter(|a| !a.unassigned)
-                        .map(|a| {
-                            Some(BindingAxis {
-                                id: a.id.clone(),
-                                parameter_id: call.arguments.get(&a.id)?.input()?.into(),
-                                samples: a.samples.clone(),
-                                keys: a.samples.iter().map(|s| s.value).collect(),
-                            })
-                        })
-                        .collect::<Option<Vec<_>>>()
-                    else {
-                        continue;
-                    };
-                    let Some(horizontal) = axes
-                        .iter()
-                        .position(|a| a.parameter_id == session.parameter)
-                    else {
-                        continue;
-                    };
-                    let target = ObjectRef::new(ObjectKind::Mesh, mesh);
-                    rows.push(GridRow {
-                        members: vec![],
-                        layout_impact: None,
-                        label: format!("{} · {}", index.name(&target), label),
-                        target,
-                        binding: app.id.clone(),
-                        kind,
-                        extracted: !sources.local_applications.contains(app.id.as_str())
-                            || (column.is_none() && matches!(program.definition(&call.function_id),
-                                Some(FunctionDef::Table(t)) if t.sampling == zipzi_core::function::Sampling::Ordinary)),
-                        call: id.clone(),
-                        definition: call.function_id.clone(),
-                        output: output.into(),
-                        axes,
-                        horizontal,
-                        size,
-                    });
-                }
-            }
-            let mut by_target = HashMap::<ObjectRef, Vec<usize>>::new();
-            for (index, row) in rows.iter().enumerate() {
-                by_target.entry(row.target.clone()).or_default().push(index);
-            }
-            *cache = Some(GridRows {
-                groups: super::parameter_preview::groups(&index, &sources.properties, &rows),
-                shared: super::shared::rows(model, &index, &rows, &session.parameter).into(),
-                properties: sources.properties.into(),
-                other_bone_curves: Arc::new(sources.other_bone_curves),
-                revision: source.version.revision,
-                rows: rows.into(),
-                by_target,
-            });
+            *cache = Some(GridRows::build(
+                &snapshot,
+                &session.parameter,
+                source.version.revision,
+            )?);
         }
         let cached = cache.as_ref()?;
         let rows = cached.rows.clone();

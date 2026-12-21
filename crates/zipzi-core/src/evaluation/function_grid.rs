@@ -249,7 +249,7 @@ impl<'a> PreparedMeshGrid<'a> {
         )?;
         Ok(MeshSample {
             positions,
-            appearance: selection::blend_appearance(&selected, |i| {
+            appearance: super::appearance::blend_appearance(&selected, |i| {
                 cols.appearance(i, self.mesh.appearance)
             }),
             draw_order: selected

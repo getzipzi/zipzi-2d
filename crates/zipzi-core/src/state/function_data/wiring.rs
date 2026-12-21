@@ -658,8 +658,7 @@ impl DocumentState {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
             }
             if let Target::MeshDomain { mesh_id } = &app.target {
-                let path = program.output_path(CHARACTER_INSTANCE, &app.output_id)?;
-                let leaf = program.definition_at(CHARACTER_INSTANCE, &path)?;
+                let (leaf, _) = program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
                 if self
                     .mesh_shape_for_target(mesh_id)
                     .is_none_or(|grid| grid.call.function_id != leaf)
