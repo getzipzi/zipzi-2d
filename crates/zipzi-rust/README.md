@@ -233,7 +233,11 @@ targets return an error. The full authoring preview provides inspection and trac
 `model_cost` varies the catalogue from zero to 100 motions and animates up
 to 1,024 actors. It checks heap growth, release and warmed-up switching.
 `inventory.py` defaults to the distributable fixtures. Add `--spine-root`
-or `--local` for optional inputs. Compare like-for-like runs using
+or `--local` for optional inputs. The probe preserves the 61 historical
+digests and separately visits discrete keys, resets and events in reverse
+order, including adjacent representable times within the clip. Build the
+same example with `--features sdk` to check a frozen snapshot by source
+motion ID as well as the reloaded package. Compare like-for-like runs using
 `--baseline target/previous/inventory.jsonl`. Keep local reports private.
 `paired.py` reports each P50/P95 ratio and flags candidates for a reversed run.
 

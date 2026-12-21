@@ -14,13 +14,11 @@ fn check(
     model: &Model,
     id: &str,
     compiled: &CompiledModel,
+    handle: zipzi_rust::MotionHandle,
     source_textures: &[usize],
     reference_slots: &[usize],
 ) -> Result<Value, (&'static str, Status)> {
     let doc = model.document();
-    let handle = compiled
-        .motion_by_name(&doc.motion(id).unwrap().name)
-        .map_err(|e| ("lookup", e))?;
     let clip = compiled.plan(handle).unwrap();
     let times: [f32; 61] = std::array::from_fn(|i| clip.duration() * (i as f32 / 60.));
     let start = RESIDENT.load(Relaxed);
@@ -61,7 +59,38 @@ fn check(
     let mut frame = zipzi_core::DrawableFrame::default();
     let mut draws = 0;
     let mut hashes = vec![];
-    for t in times {
+    // Keep the 61 historical digests comparable. Visit discontinuities in
+    // reverse order after the forward pass, including both adjacent floats.
+    let motion = doc.motion(id).unwrap();
+    let mut edges = vec![0., clip.duration(), clip.duration() * 0.37123];
+    edges.extend(motion.events.iter().map(|key| key.time));
+    if let Some(skeletal) = &motion.skeletal {
+        let c = &skeletal.channels;
+        edges.extend(
+            c.attachments
+                .iter()
+                .flat_map(|t| t.keys.iter().map(|k| k.time)),
+        );
+        edges.extend(
+            c.sequences
+                .values()
+                .flat_map(|t| t.keys.iter().map(|k| k.time)),
+        );
+        edges.extend(
+            c.physics_resets
+                .values()
+                .flat_map(|t| t.keys.iter().map(|k| k.time)),
+        );
+        edges.extend(c.draw_order.keys.iter().map(|k| k.time));
+    }
+    let mut extra: Vec<_> = edges
+        .into_iter()
+        .flat_map(|t| [t.next_down(), t, t.next_up()])
+        .filter(|&t| t >= 0. && t <= clip.duration())
+        .collect();
+    extra.sort_by(|a, b| b.total_cmp(a));
+    extra.dedup();
+    for (index, t) in times.into_iter().chain(extra.iter().copied()).enumerate() {
         let worlds = if let Some(reference) = &reference {
             let sample = reference.sample(t).map_err(|e| ("reference", e))?;
             let pose = sample.pose(None);
@@ -87,16 +116,18 @@ fn check(
             actor.sample_editing(t)
         }
         .map_err(|e| ("sample", e))?;
-        draws += view.draws().len();
-        let mut hash = Sha256::new();
-        // Freeze the original probe's field order. Added runtime fields must
-        // not silently invalidate all reference frames.
-        for d in view.draws() {
-            hash.update(format!("Draw {{ mesh: {}, texture: {}, positions: {:?}, uvs: {:?}, indices: {:?}, appearance: {:?}, dark_color: {:?}, blend_mode: {:?}, raw_blend_mode: {:?}, double_sided: {:?}, texture_repeat: {:?} }}",
+        if index < times.len() {
+            draws += view.draws().len();
+            let mut hash = Sha256::new();
+            // Freeze the original probe's field order. Added runtime fields must
+            // not silently invalidate all reference frames.
+            for d in view.draws() {
+                hash.update(format!("Draw {{ mesh: {}, texture: {}, positions: {:?}, uvs: {:?}, indices: {:?}, appearance: {:?}, dark_color: {:?}, blend_mode: {:?}, raw_blend_mode: {:?}, double_sided: {:?}, texture_repeat: {:?} }}",
                 d.mesh,reference_slots[source_textures[d.texture]],d.positions,d.uvs,d.indices,d.appearance,d.dark_color,d.blend_mode,d.raw_blend_mode,d.double_sided,d.texture_repeat));
+            }
+            hash.update(format!("{worlds:?}"));
+            hashes.push(hex(&hash.finalize()));
         }
-        hash.update(format!("{worlds:?}"));
-        hashes.push(hex(&hash.finalize()));
         if let Err(detail) = support::compare(view, &frame, source_textures) {
             let parameters = if mixed {
                 doc.parameter_order()
@@ -146,7 +177,7 @@ fn check(
         return Ok(json!({"stage":"difference","detail":"events"}));
     }
     Ok(
-        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
+        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
     )
 }
 
@@ -209,6 +240,15 @@ fn audit(path: &Path, catalog: Option<&Value>) -> Result<Value, Box<dyn std::err
             assert_eq!(t.sha256, resources[i]);
         }
     }
+    #[cfg(feature = "sdk")]
+    let direct =
+        zipzi_sdk::Snapshot::new(doc.clone(), model.resources().clone())?.compile_playback();
+    #[cfg(feature = "sdk")]
+    let direct_textures: Vec<_> = direct
+        .iter()
+        .flat_map(|c| c.texture_ids())
+        .map(|id| doc.asset_order().iter().position(|r| r == id).unwrap())
+        .collect();
     let mut motions = vec![];
     let mut passed = 0;
     for id in doc.motion_order() {
@@ -216,7 +256,32 @@ fn audit(path: &Path, catalog: Option<&Value>) -> Result<Value, Box<dyn std::err
         let report = compiled
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(|c| check(&model, id, &c.model, &source_textures, &reference_slots))
+            .and_then(|c| {
+                let handle = c
+                    .model
+                    .motion_by_name(&motion.name)
+                    .map_err(|e| ("lookup", e))?;
+                let game = check(
+                    &model,
+                    id,
+                    &c.model,
+                    handle,
+                    &source_textures,
+                    &reference_slots,
+                )?;
+                #[cfg(feature = "sdk")]
+                if matches!(game["stage"].as_str(), Some("ok" | "empty")) {
+                    let sdk = direct.as_ref().map_err(|e| ("sdk_compile", e.clone()))?;
+                    let h = sdk.motion(id).map_err(|e| ("sdk_lookup", e))?;
+                    let result = check(&model, id, sdk, h, &direct_textures, &reference_slots)?;
+                    if game["frames"] != result["frames"] {
+                        return Ok(
+                            json!({"stage":"difference","detail":"SDK vs package", "sdk":result}),
+                        );
+                    }
+                }
+                Ok(game)
+            })
             .unwrap_or_else(|(stage, e)| json!({"stage":stage,"reason":e.message,"code":e.code}));
         if matches!(report["stage"].as_str(), Some("ok" | "empty")) {
             passed += 1;
@@ -283,13 +348,28 @@ fn audit_rejects_attachment_swaps_deleted_events_and_empty_vertices() {
             .bake(&Default::default())
             .unwrap();
         let loaded = zipzi_rust::GameModel::from_bytes(&package.bytes).unwrap();
-        check(&reference, id, &loaded.model, &[0], &[0]).unwrap()
+        check(
+            &reference,
+            id,
+            &loaded.model,
+            loaded.model.motion_by_name("reach").unwrap(),
+            &[0],
+            &[0],
+        )
+        .unwrap()
     };
     let original: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(probe(&original)["stage"], "ok");
     let mut changed = original.clone();
     changed["animations"]["reach"]["events"] = json!([]);
     assert_eq!(probe(&changed)["detail"], "events");
+    // Removing the attachment at .999 still matches every uniform sample.
+    // The immediately preceding float at the original key must catch it.
+    let mut early = original.clone();
+    early["animations"]["reach"]["slots"]["hand"]["attachment"][1]["time"] = json!(0.999);
+    let mismatch = probe(&early);
+    assert_eq!(mismatch["stage"], "difference");
+    assert_eq!(mismatch["time"], json!(1.0_f32.next_down()));
     let mut changed = original;
     changed["animations"]["reach"]["slots"]["hand"]["attachment"] =
         json!([{},{"time":1,"name":"tile"}]);
