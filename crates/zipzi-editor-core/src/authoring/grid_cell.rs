@@ -39,7 +39,10 @@ impl GridCellEdit {
                 .collect::<Vec<_>>();
             if let Some(value) = opacity {
                 ensure!(
-                    channel == Some(zipzi_core::document::MeshAppearanceChannel::Opacity),
+                    channel
+                        == crate::MeshColumn::Appearance(
+                            zipzi_core::document::MeshAppearanceChannel::Opacity
+                        ),
                     "Select Opacity"
                 );
                 edits.push(E::SetColumnScalar {
@@ -233,6 +236,16 @@ impl Document {
         }
         self.commit_parameter_edits("Remove parameter sample", |commands| {
             for row in &plan.rows {
+                if row.after == 0 {
+                    commands.edit_binding_grid(
+                        BindingGridEdit::Delete {
+                            owner: row.binding.id.clone(),
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                    continue;
+                }
                 if let Some((kind, id)) = &row.independent {
                     if *kind == crate::ParameterGridKind::Steps {
                         commands.edit_function(zipzi_core::function::FunctionEdit::RemoveStep {

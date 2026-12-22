@@ -451,7 +451,14 @@ impl FunctionEditor {
             projection.preview_items(&row.id).cloned(),
             cx,
         );
-        let mut item = PropertyRow::timeline(&id, name, row.depth, selected, preview);
+        let mut item = PropertyRow::timeline(
+            &id,
+            self.timeline_icon(&id, row.channel.as_ref(), cx),
+            name,
+            row.depth,
+            selected,
+            preview,
+        );
         item.unkeyed = unkeyed;
         item.disclosure = group.then(|| self.tree_toggle(&id, cx));
         item.color =

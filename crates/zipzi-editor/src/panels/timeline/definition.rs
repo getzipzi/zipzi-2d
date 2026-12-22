@@ -249,7 +249,10 @@ impl FunctionEditor {
                 .iter()
                 .find(|(_, s)| s.path.first() == Some(&edge.id))
                 .and_then(|(_, s)| s.scalar());
-            row = row.child(div().min_w_0().flex_1().truncate().child(name.clone()));
+            row = row.child(track_icon::badge(
+                track_icon::definition(def).text_color(cx.theme().primary),
+            ));
+            let label = div().min_w_0().flex_1().truncate().child(name.clone());
             use function_curve::CurveSource;
             let scalar = match def {
                 FunctionDef::Curve(c) => {
@@ -282,14 +285,34 @@ impl FunctionEditor {
                     t!("timeline.call_uses"),
                     direct_count
                 );
+                let local = matches!(source,CurveSource::Local(c) if c.signature.is_some())
+                    && program.caller_count(&edge.function_id) == 1;
+                let focus = self.focus_local_row(at, &edge.function_id);
                 row = row.child(
-                    value_button(
-                        Button::new(SharedString::from(format!("definition-key-{id}"))),
-                        axis::number(value.into()),
-                        source.has_key(at.at),
-                        cx,
-                    )
-                    .tooltip(format!("{}  K", t!("timeline.keyform")))
+                    label
+                        .id(SharedString::from(format!("definition-label-{id}")))
+                        .when(local && can_key, |label| {
+                            label.cursor_pointer().on_mouse_down(
+                                MouseButton::Left,
+                                move |_, w, cx| {
+                                    focus(w, cx);
+                                },
+                            )
+                        }),
+                );
+                let toggle = self.local_key_button(
+                    format!("definition-toggle-{id}").into(),
+                    at,
+                    &edge.function_id,
+                    source,
+                    local && can_key,
+                );
+                row = row.child(
+                    compact::button(Button::new(SharedString::from(format!(
+                        "definition-key-{id}"
+                    ))))
+                    .label(axis::number(value.into()))
+                    .tooltip(description.clone())
                     .disabled(!can_key)
                     .on_click(move |_, w, cx| {
                         let call = id.clone();
@@ -310,6 +333,7 @@ impl FunctionEditor {
                         );
                     }),
                 );
+                row = row.child(toggle);
                 if let FunctionDef::Curve(curve) = def {
                     row = row.children(function_curve::tools(
                         self.owner.clone(),
@@ -334,7 +358,9 @@ impl FunctionEditor {
                     )
                 });
                 continue;
-            } else if let Some(value) = sampled {
+            }
+            row = row.child(label);
+            if let Some(value) = sampled {
                 row = row.child(value.to_string());
             }
             if address.view.axis.is_none() {

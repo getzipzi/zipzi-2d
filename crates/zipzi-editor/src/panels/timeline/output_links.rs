@@ -19,6 +19,12 @@ pub(super) struct OutputForm {
     routes: Vec<Route>,
     preview: Result<(Preview, String), String>,
 }
+impl OutputForm {
+    pub(super) fn accepts_more_routes(&self) -> bool {
+        !self.routes.is_empty()
+    }
+}
+
 #[derive(Clone)]
 struct Route {
     id: String,

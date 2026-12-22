@@ -90,21 +90,11 @@ impl FunctionEditor {
             axis::number(m.source.duration.into()),
             t!("timeline.seconds_label")
         );
-        let keyed = model
-            .function_program()
-            .and_then(|p| p.definition(&m.driver))
-            .is_some_and(|d| match d {
-                zipzi_core::function::FunctionDef::Curve(c) => {
-                    function_curve::CurveSource::Local(c).has_key(at.at)
-                }
-                _ => false,
-            });
-        let sample = value_button(
-            Button::new(SharedString::from(format!("map-argument-{call}"))),
-            format!("{} s", axis::number(m.seconds.into())),
-            keyed,
-            cx,
-        )
+        let local=model.function_program().is_some_and(|p| p.caller_count(&m.driver)==1 && matches!(p.definition(&m.driver),Some(zipzi_core::function::FunctionDef::Curve(c)) if c.signature.is_some()));
+        let sample = compact::button(Button::new(SharedString::from(format!(
+            "map-argument-{call}"
+        ))))
+        .label(format!("{} s", axis::number(m.seconds.into())))
         .tooltip(t!("timeline.call_map_key"))
         .on_click(move |_, w, cx| {
             let (call, driver, axis) = (call.clone(), driver.clone(), pos.axis().id.clone());
@@ -160,6 +150,7 @@ impl FunctionEditor {
         let owner = self.owner.clone();
         let address = at.clone();
         let call = m.call.clone();
+        let focus = self.focus_local_row(at, &m.driver);
         let label = div()
             .id(SharedString::from(format!("map-name-{call}")))
             .test_support()
@@ -182,7 +173,9 @@ impl FunctionEditor {
                     .child(m.source.name.clone()),
             )
             .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
-                if ev.click_count == 2 {
+                if local && ev.click_count == 1 {
+                    focus(w, cx);
+                } else if ev.click_count == 2 {
                     let _ = owner.update(cx, |o, cx| {
                         if !address.valid(o) || !o.prepare_property_inputs(document, w, cx) {
                             return;
@@ -238,6 +231,13 @@ impl FunctionEditor {
             && let Some(zipzi_core::function::FunctionDef::Curve(curve)) =
                 program.definition(&m.driver)
         {
+            row = row.child(self.local_key_button(
+                format!("map-toggle-{}", m.call).into(),
+                at,
+                &m.driver,
+                curve.into(),
+                local,
+            ));
             row = row.children(function_curve::tools(
                 self.owner.clone(),
                 at,

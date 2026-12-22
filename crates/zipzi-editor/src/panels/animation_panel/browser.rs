@@ -32,14 +32,13 @@ fn section_label(kind: Option<AssetKind>) -> String {
     }
     .into_owned()
 }
-fn icon(kind: Option<AssetKind>) -> IconName {
+fn asset_icon(kind: AssetKind) -> Icon {
     match kind {
-        None => IconName::Grid2x2,
-        Some(Motions) => IconName::Film,
-        Some(Expressions) => IconName::Shapes,
-        Some(Functions) => IconName::GitBranch,
-        Some(Physics) => IconName::SlidersHorizontal,
-        Some(Pose) => IconName::Layers,
+        Motions => Icon::new(IconName::Film),
+        Expressions => Icon::new(IconName::Shapes),
+        Functions => Icon::new(IconName::GitBranch),
+        Physics => crate::authoring::constraints::Solver::Physics.icon(),
+        Pose => Icon::new(IconName::Layers),
     }
 }
 #[derive(Default)]
@@ -698,7 +697,7 @@ impl AnimationPanel {
                                     .test_support()
                                     .flex()
                                     .flex_shrink_0()
-                                    .child(Icon::new(icon(Some(kind))).small()),
+                                    .child(asset_icon(kind).small()),
                             )
                             .child(
                                 div()

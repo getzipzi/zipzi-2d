@@ -853,18 +853,58 @@ impl FunctionEditor {
         })
     }
 
+    pub(super) fn key_commands(
+        mut menu: PopupMenu,
+        panel: WeakEntity<Self>,
+        cx: &App,
+    ) -> PopupMenu {
+        use zipzi_editor_core::CommandId::*;
+        let Some(entity) = panel.upgrade() else {
+            return menu;
+        };
+        let this = entity.read(cx);
+        let Some(target) = this.target(cx) else {
+            return menu;
+        };
+        let Some(owner) = this.owner.upgrade() else {
+            return menu;
+        };
+        let editor = &owner.read(cx).editor;
+        for (id, label) in [
+            (TimelineCopy, t!("menu.copy")),
+            (TimelinePaste, t!("menu.paste")),
+            (TimelineDelete, t!("timeline.delete_source_key")),
+        ] {
+            let command = editor.command_for_timeline(
+                id,
+                target.binding,
+                zipzi_editor_core::CommandSource::Toolbar,
+            );
+            let panel = panel.clone();
+            menu = menu.item(
+                PopupMenuItem::new(label.into_owned())
+                    .disabled(!editor.command_available(command))
+                    .on_click(move |_, w, cx| {
+                        let _ = panel.update(cx, |this, cx| this.user_invocation(command, w, cx));
+                    }),
+            );
+        }
+        menu
+    }
+
     pub(super) fn curve_context_menu(
         m: PopupMenu,
         window: &mut Window,
         cx: &mut Context<PopupMenu>,
         panel: WeakEntity<Self>,
     ) -> PopupMenu {
-        compact::menu(m).item(Self::curve_settings_menu_item(
-            panel,
+        let m = compact::menu(m).item(Self::curve_settings_menu_item(
+            panel.clone(),
             CurvePopoverTarget::Graph,
             window,
             cx,
-        ))
+        ));
+        Self::key_commands(m, panel, cx)
     }
 
     pub(super) fn graph_curve_popup(

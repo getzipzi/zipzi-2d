@@ -253,6 +253,10 @@ impl FunctionEditor {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(clip_preview::column(cx).mr(compact::rem(36.)))
+                    .child(track_icon::badge(
+                        track_icon::property(&member.property)
+                            .text_color(self.track_color(&row.target, cx)),
+                    ))
                     .child(member.label.clone())
                     .child(
                         div()

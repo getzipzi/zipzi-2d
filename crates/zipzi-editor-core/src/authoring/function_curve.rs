@@ -85,7 +85,7 @@ impl Editor {
     pub(crate) fn key_local_curve(&mut self, document: DocumentId) -> Result<()> {
         self.ensure_authoring_session(document, "Function")?;
         let selected = self
-            .call_key_selection()
+            .focused_function_curve()
             .ok_or_else(|| anyhow!("Select a curve"))?;
         let source = &selected.source;
         let projection = self

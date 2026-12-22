@@ -230,7 +230,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
         w.render_frame(cx);
         assert!(w.try_find("grid-cell-dialog").is_none());
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
-        assert_eq!(w.find(key).disabled(), Some(true));
+        assert_ne!(w.find(key).disabled(), Some(true));
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
@@ -238,7 +238,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
-        w.click(format!("axis-switch-{Y}"), cx);
+        w.click(format!("parameter-name-{Y}"), cx);
         h.view.update(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             let p = doc.parameter_timeline().unwrap();
@@ -274,7 +274,7 @@ fn parameter_axis_completes_interpolated_slice_at_existing_axis_key(cx: &mut Tes
     let mut doc = Document::open(&path).unwrap();
     doc.set_preview_parameter(Y, 15.).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    h.in_window(cx, |w, cx| {
+    let (binding, preview) = h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -289,26 +289,54 @@ fn parameter_axis_completes_interpolated_slice_at_existing_axis_key(cx: &mut Tes
         let binding = &axis.rows[0].binding;
         w.click(format!("axis-row-{binding}"), cx);
         w.render_frame(cx);
-        assert_ne!(w.find("grid-cell-key").disabled(), Some(true));
-        w.click("grid-cell-key", cx);
+        assert!(w.try_find("grid-cell-key").is_none());
+        w.press("k", cx);
         w.render_frame(cx);
         let axis = h.document(cx).parameter_timeline().unwrap();
         assert!(axis.has_keyform(0));
         assert_eq!(axis.rows[0].size, 12);
-        assert_eq!(w.find(format!("axis-key-{binding}")).disabled(), Some(true));
-        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
+        assert_ne!(w.find(format!("axis-key-{binding}")).disabled(), Some(true));
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         let preview = axis.removal_at_cursor().unwrap();
         assert_eq!(preview.removed_count(), 4);
         assert_eq!(preview.changes()[0].after, 8);
-        w.click("grid-remove-sample", cx);
+        w.click(format!("axis-key-{binding}"), cx);
         w.render_frame(cx);
         assert!(w.find("grid-remove-confirm").visible());
         w.press("escape", cx);
         w.render_frame(cx);
+        // The clicked sample (0) differs from the preview position.
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.locate_function_input(doc, -15.).unwrap();
+            v.redraw(cx);
+        });
+        (binding.clone(), preview)
+    });
+    let remove = |cx: &mut TestAppContext| {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.right_click(format!("axis-plot-{binding}"), cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.within("popup-menu").click(0usize, cx);
+        });
+        cx.run_until_parked();
+    };
+    remove(cx);
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.find("grid-remove-confirm").visible());
+        assert_eq!(h.document(cx).parameter_timeline().unwrap().cursor, 0.);
+        w.press("escape", cx);
+        w.render_frame(cx);
         assert!(w.try_find("grid-remove-confirm").is_none());
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
-        w.click("grid-remove-sample", cx);
+    });
+    remove(cx);
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.editor
@@ -323,7 +351,9 @@ fn parameter_axis_completes_interpolated_slice_at_existing_axis_key(cx: &mut Tes
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         w.click(format!("axis-row-{binding}"), cx);
         w.render_frame(cx);
-        w.click("grid-remove-sample", cx);
+    });
+    remove(cx);
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("grid-remove-confirm", cx);
         w.render_frame(cx);
@@ -431,7 +461,7 @@ fn parameter_grid_selection_syncs_both_ways_and_keys_once(cx: &mut TestAppContex
                 .iter()
                 .any(|k| k.value == 0.5 && k.partial)
         );
-        w.click("grid-cell-key", cx);
+        w.press("k", cx);
         w.render_frame(cx);
         let completed = h.document(cx).parameter_timeline().unwrap();
         assert!(completed.has_keyform(0) && completed.has_keyform(1));
@@ -481,7 +511,6 @@ fn function_editor_tree_lock_disables_the_diamond_and_blocks_k(cx: &mut TestAppC
         );
         w.click(format!("axis-row-{}", row.binding), cx);
         w.render_frame(cx);
-        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), history);
@@ -527,7 +556,6 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         );
         w.click(format!("axis-row-{}", row.binding), cx);
         w.render_frame(cx);
-        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
         w.press("k", cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), history);
@@ -636,6 +664,20 @@ fn function_editor_toggles_sample_on_diamond_click(cx: &mut TestAppContext) {
         });
         w.render_frame(cx);
         let marker = |frame: f32| format!("function-marker-blink-{}", (frame / 30.).to_bits());
+        assert!(w.try_find(marker(43.)).is_none());
+        w.click("function-label-blink", cx);
+        w.render_frame(cx);
+        for _ in 0..2 {
+            w.press("k", cx);
+            w.render_frame(cx);
+            w.find(marker(43.));
+            assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        }
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
         assert!(w.try_find(marker(43.)).is_none());
         w.click("function-key-blink", cx);
         w.render_frame(cx);
@@ -841,7 +883,12 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
     });
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
-        // K focuses the selected sample value so typing replaces it immediately.
+        // K stores the evaluated sample. Numeric editing is an explicit action.
+        w.press("k", cx);
+        w.render_frame(cx);
+        w.click("function-sample-blink", cx);
+        w.render_frame(cx);
+        w.press("cmd-a", cx);
         w.input("5", cx);
         w.press("enter", cx);
         w.render_frame(cx);
@@ -1157,6 +1204,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
             .unwrap()
             .function_id
             .clone();
+        show_drivers(w, cx);
         w.click(format!("control-add-{turn}"), cx);
         w.render_frame(cx);
         w.click(format!("control-bone-{LID}"), cx);
@@ -1184,6 +1232,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
             .unwrap()
             .id
             .clone();
+        show_drivers(w, cx);
         w.click(format!("open-call-{call}"), cx);
         w.render_frame(cx);
         let plot = w.find(format!("scalar-plot-{curve}")).bounds();
@@ -1217,6 +1266,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
             .function_calls(CHARACTER_INSTANCE)
             .find(|a| a.function_id != turn)
             .unwrap();
+        show_drivers(w, cx);
         w.click(format!("function-port-{}-{eye}", call.id), cx);
         w.render_frame(cx);
         w.click("argument-choice-0", cx);
@@ -1299,6 +1349,12 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
             w.try_find(format!("map-key-{id}-{}", mapping.tracks[0].track))
                 .is_none()
         );
+        w.click(format!("map-toggle-{id}"), cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), (2, 0));
+        w.click(format!("map-toggle-{id}"), cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), (3, 0));
         w.double_click(format!("map-name-{id}"), cx);
         w.render_frame(cx);
         let source = w.find("function-source-bar").bounds();
@@ -1336,7 +1392,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.character_input_cursor(), Some(0.25));
-        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+        assert_eq!(editor.document().unwrap().history_lengths(), (3, 0));
         let model = editor.document().unwrap().skeletal_document();
         let Some(zipzi_core::function::FunctionDef::Curve(curve)) = model
             .function_program()
@@ -1387,7 +1443,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
                         "{} at {value}",
                         pose.locals[0].rotation
                     );
-                    assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0));
                 });
             }
             drop(observer);
@@ -1402,7 +1458,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
                 assert!(!v.editor.document().unwrap().has_pending_edit());
                 if !cancel {
                     assert!(seconds(v) < previous);
-                    assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), (4, 0));
                     v.editor.execute(EditorCommand::Undo).unwrap();
                     v.redraw(cx);
                 }
@@ -1650,6 +1706,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         let keyed = id.ends_with("-true");
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click(id, cx);
             w.render_frame(cx);
         });
@@ -1727,6 +1784,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         let app = timeline.controls.unwrap().contributions[0]
             .application
             .clone();
+        show_drivers(w, cx);
         assert!(w.try_find(format!("control-result-{app}")).is_some());
         w.find(format!("control-weight-{app}-false"));
         w.click(format!("weight-source-{app}"), cx);
@@ -1809,6 +1867,8 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
             assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
             assert_eq!(e.workspace(), zipzi_editor_core::LayoutTemplate::Animation);
         }
+        assert!(w.try_find("inspector-drivers").is_none());
+        show_drivers(w, cx);
         w.find("parameter-ruler").bounds()
     });
     let pos = |f: f32| point(bounds.left() + bounds.size.width * f, bounds.center().y);
@@ -1979,6 +2039,15 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.double_click("function-plot-blink", cx);
         w.render_frame(cx);
         assert_eq!(h.editor(cx).function_tabs().len(), 1);
+        assert!(w.try_find("function-submit").is_some());
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-cancel", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.editor
                 .seek_timeline(v.editor.active_id().unwrap(), 48. / 30.)
@@ -2233,6 +2302,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
+        show_drivers(w, cx);
         w.click("open-call-ear", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
@@ -2372,6 +2442,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
     for (choice, value, count) in [(0, "0.4", 3), (1, "0.7", 4)] {
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
+            show_drivers(w, cx);
             w.click("function-port-ear-x", cx);
             w.render_frame(cx);
             w.click(format!("argument-choice-{choice}"), cx);
@@ -2406,6 +2477,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             };
             assert!(doc.plan_function(invalid).is_err());
             assert_eq!(doc.history_lengths(), (count, 0));
+            show_drivers(w, cx);
             w.double_click("control-name-ear", cx);
             w.render_frame(cx);
             let editor = &h.view.read(cx).editor;
@@ -2830,6 +2902,15 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
         w.click("timeline-view", cx);
         w.render_frame(cx);
         assert_eq!(h.editor(cx).call_key_selection().unwrap().keys, [first]);
+        w.click("timeline-view-overview", cx);
+        w.render_frame(cx);
+        w.click(format!("scalar-plot-{source}"), cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).call_key_selection().is_none());
+        assert_eq!(
+            h.editor(cx).focused_function_curve().unwrap().source,
+            source
+        );
         w.click("parameter-ruler", cx);
         w.render_frame(cx);
         for _ in 0..2 {
@@ -2887,12 +2968,16 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             assert_eq!(h.editor(cx).edit_target(), target);
             let hint = w.find("function-start-hint").bounds().center();
             assert!((hint.x - center.x).abs() <= px(1.));
-            assert!(hint.y <= center.y);
+            assert!((hint.y - w.find("function-start").bounds().center().y).abs() <= px(1.));
+            for key in ["start-assets", "start-parameters", "start-new-motion"] {
+                assert!(w.try_find(key).is_none());
+            }
             assert!(w.find("function-start").visible());
             assert!(w.try_find("function-open").is_none());
         }
-        assert!(w.find("start-new-motion").visible());
-        w.click("start-assets", cx);
+        h.view.update(cx, |v, cx| {
+            v.run_command(zipzi_editor_core::CommandId::SearchAssets, w, cx)
+        });
         w.render_frame(cx);
         w.render_frame(cx);
         let index = h.document(cx).asset_index();
@@ -2975,7 +3060,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.find("parameter-ruler");
-        assert!(w.find("function-input-readout").visible());
+        assert!(w.try_find("function-input-readout").is_none());
         let editor = &h.view.read(cx).editor;
         let tab = editor
             .function_tabs()
@@ -3307,6 +3392,7 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
         cx.run_until_parked();
         let origin = h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             let pt = w.find(weight.clone()).bounds().center();
             press(w, pt, cx);
             pt
@@ -3791,7 +3877,15 @@ fn assign_two_outputs_in_animation_layout(cx: &mut TestAppContext) {
     assign_two_outputs(true, cx);
 }
 
+fn show_drivers(w: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    if w.try_find("inspector-drivers").is_none() {
+        w.click("parameter-drivers", cx);
+        w.render_frame(cx);
+    }
+}
+
 fn reveal_driver(w: &mut gpui_kit::Window, id: &'static str, cx: &mut gpui_kit::App) {
+    show_drivers(w, cx);
     let inspector = w.find("inspector-drivers").bounds();
     let bounds = w.find(id).bounds();
     if bounds.bottom() > inspector.bottom() {
@@ -4217,6 +4311,7 @@ fn secondary_input_through_two_mappings_shows_both_control_results(cx: &mut Test
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{joy}"), cx);
         w.render_frame(cx);
+        show_drivers(w, cx);
         w.find("assign-outputs-use-SmileResponse");
         w.find("control-result-apply-NarrowEyes");
         w.find("control-result-apply-Cheek");
@@ -4261,6 +4356,7 @@ fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click("weight-source-apply-NarrowEyes", cx);
             w.render_frame(cx);
             w.click(action, cx);
@@ -4355,6 +4451,7 @@ fn weight_grid_insert_y_and_edit_cell_by_sample_id(cx: &mut TestAppContext) {
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click("weight-source-apply-NarrowEyes", cx);
             w.render_frame(cx);
             w.click(action, cx);
@@ -4396,6 +4493,7 @@ fn weight_grid_review_axes_and_replace_source_atomically(cx: &mut TestAppContext
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click("weight-source-apply-NarrowEyes", cx);
             w.render_frame(cx);
             w.click("weight-grid-create", cx);
@@ -4484,6 +4582,7 @@ fn delta_mix_controls_one_binding_of_a_shared_table(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{axis}"), cx);
         w.render_frame(cx);
+        show_drivers(w, cx);
         w.click(format!("delta-mix-{second}"), cx);
         w.render_frame(cx);
         w.click(format!("delta-mode-{second}-Multiply"), cx);
@@ -4525,6 +4624,14 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{axis}"), cx);
         w.render_frame(cx);
+        assert!(
+            w.try_find(format!("constraint-source-{spring}-Wind"))
+                .is_none()
+        );
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click("track-add-constraint", cx);
+        w.render_frame(cx);
         w.click(format!("constraint-source-{spring}-Wind"), cx);
         w.render_frame(cx);
         w.click(format!("constraint-map-{spring}-Wind"), cx);
@@ -4533,6 +4640,18 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
         w.render_frame(cx);
     });
     cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::Relations, w, cx));
+        w.render_frame(cx);
+        w.click("relations-search", cx);
+        w.input(
+            &crate::panels::timeline::constraint_channel_name(ConstraintChannel::Wind),
+            cx,
+        );
+        w.render_frame(cx);
+        w.find("relation-out-0");
+    });
     h.view.update(cx, |v, _| {
         let state = v.editor.document().unwrap().skeletal_document();
         let values = zipzi_core::evaluation::sample_character_inputs(&state, |_| Some(0.25), None)
@@ -4552,7 +4671,7 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestAppContext) {
+fn constraint_input_picker_maps_slider_keys_and_restores_setup(cx: &mut TestAppContext) {
     use zipzi_core::skeleton::ConstraintChannel as C;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slider.zipzi");
@@ -4595,6 +4714,10 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click("track-add-constraint", cx);
+            w.render_frame(cx);
             w.click(format!("constraint-source-{slider}-Time"), cx);
             w.render_frame(cx);
             let name = if action == "cancel" {
@@ -4627,6 +4750,25 @@ fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestA
         h.view.read_with(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             assert_eq!(doc.history_lengths(), (count, 0));
+            use zipzi_editor_core::{ObjectKind, ObjectRef, ReferenceNode as N, ReferenceRole};
+            let refs = doc.references();
+            let parameter = N::Object(ObjectRef::new(ObjectKind::Parameter, axis));
+            let constraint = N::Object(ObjectRef::new(ObjectKind::RigConstraint, slider));
+            let bound = ReferenceRole::ConstraintInput(C::Time);
+            assert_eq!(
+                refs.outgoing(&parameter)
+                    .iter()
+                    .any(|r| r.node == constraint && r.roles.contains(&bound)),
+                expected.is_some(),
+                "{action}"
+            );
+            assert_eq!(
+                refs.incoming(&constraint)
+                    .iter()
+                    .any(|r| r.node == parameter && r.roles.contains(&bound)),
+                expected.is_some(),
+                "{action}"
+            );
             assert_eq!(read(doc), expected);
         });
     }
@@ -5137,6 +5279,7 @@ fn weight_grid_move_delete_and_reorder_preview_the_published_slices(cx: &mut Tes
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click("weight-source-apply-NarrowEyes", cx);
             w.render_frame(cx);
             w.click(format!("weight-grid-{action}-{axis}"), cx);
@@ -5217,6 +5360,7 @@ fn weight_grid_continued_edits_publish_one_draft(cx: &mut TestAppContext) {
         cx.run_until_parked();
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
+            show_drivers(w, cx);
             w.click("weight-source-apply-NarrowEyes", cx);
             w.render_frame(cx);
             w.click(format!("weight-grid-insert-{x}"), cx);
@@ -5281,6 +5425,7 @@ fn weight_grid_changing_linked_preview_discards_the_candidate(cx: &mut TestAppCo
     let h = weight_grid_view(cx);
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
+        show_drivers(w, cx);
         w.click("weight-source-apply-NarrowEyes", cx);
         w.render_frame(cx);
         w.click(
@@ -5311,6 +5456,7 @@ fn weight_grid_selection_change_invalidates_non_mesh_preview(cx: &mut TestAppCon
     let h = weight_grid_view(cx);
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
+        show_drivers(w, cx);
         w.click("weight-source-apply-NarrowEyes", cx);
         w.render_frame(cx);
         w.click(

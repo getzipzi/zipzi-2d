@@ -494,6 +494,8 @@ fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
             v.show_panel(zipzi_editor_core::PanelKind::FunctionEditor, w, cx)
         });
         w.render_frame(cx);
+        w.click("function-add", cx);
+        w.render_frame(cx);
         assert_ne!(w.find("grid-cell-key").disabled(), Some(true));
         w.click("grid-cell-key", cx);
         w.render_frame(cx);
@@ -504,7 +506,7 @@ fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
                 .binding_for_scene(&bone.id)
                 .is_some()
         );
-        assert_eq!(w.find("grid-cell-key").disabled(), Some(true));
+        assert!(w.try_find("grid-cell-key").is_none());
         h.view.update(cx, |v, cx| {
             v.editor.execute(EditorCommand::Undo).unwrap();
             v.redraw(cx);
@@ -602,4 +604,69 @@ fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
         present_canvas(&h, cx);
         assert_eq!(h.view.read_with(cx, |v, _| rotation(v)), 0.);
     }
+}
+
+#[gpui_kit::test]
+fn parameter_first_k_creates_rotation_and_warp_keyforms(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{EditorCommand, ObjectKind, PanelKind};
+    let (mut doc, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let axis = doc.create_parameter(Default::default()).unwrap();
+    let objects = [501, 502].map(|id| document_fixture::object(ObjectKind::Deformer, id));
+    let h = setup_with_document(cx, doc, assets);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.open_character_axis(id, &axis).unwrap();
+            v.editor
+                .execute(EditorCommand::SelectObjects(objects.to_vec()))
+                .unwrap();
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let history = h.document(cx).history_lengths().0;
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.find("grid-cell-key");
+        w.click("function-add-close", cx);
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        let check = |cx: &gpui_kit::App, count: usize| {
+            let doc = h.document(cx);
+            assert_eq!(doc.history_lengths().0, history + count);
+            for object in &objects {
+                let binding = doc.ordinary_binding(object);
+                if count == 0 {
+                    assert!(binding.is_none());
+                    continue;
+                }
+                let binding = binding.unwrap();
+                assert_eq!(binding.axes[0].parameter_id, axis);
+                assert_eq!(binding.axes[0].keys.len(), count);
+            }
+        };
+        check(cx, 1);
+        w.press("k", cx);
+        w.render_frame(cx);
+        check(cx, 1);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.locate_function_input(id, 0.5).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        check(cx, 2);
+        for n in [1, 0] {
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            check(cx, n);
+        }
+    });
 }

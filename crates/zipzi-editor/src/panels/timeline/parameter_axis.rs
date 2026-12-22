@@ -113,100 +113,90 @@ impl FunctionEditor {
         cx: &mut Context<Self>,
     ) {
         let axis = &view.context.axis;
-        let decimals = match axis.domain {
-            zipzi_core::function::Domain::Control(d) => d.decimal_places as usize,
-            _ => 2,
-        };
-        let display = |value: f32| {
-            let mut text = format!("{value:.decimals$}");
-            while text.ends_with('0')
-                && text.split_once('.').is_some_and(|(_, frac)| frac.len() > 2)
-            {
-                text.pop();
-            }
-            text
-        };
-        let label = if view.evaluated_cursor != view.cursor {
-            format!(
-                "{}   {} {} · {} {}",
-                axis.name,
-                t!("timeline.edit_coordinate"),
-                display(view.cursor),
-                t!("timeline.evaluated_coordinate"),
-                display(view.evaluated_cursor)
-            )
-        } else if view.linked_preview {
-            format!(
-                "{}   {} → {}",
-                axis.name,
-                display(view.input_cursor),
-                display(view.cursor)
-            )
-        } else {
-            format!(
-                "{}   {} = {}",
-                if view.isolated {
-                    t!("timeline.shape_coordinate")
-                } else {
-                    t!("timeline.axis_readout")
-                },
-                axis.name,
-                display(view.cursor)
-            )
-        };
-        let show_grid = !view.rows.is_empty() || !view.properties.is_empty();
-        let mut bar = super::add::tool_group().child(
-            div()
-                .id("function-input-readout")
-                .test_support()
-                .font_semibold()
-                .text_color(cx.theme().primary)
-                .child(label),
-        );
-        if view.linked_preview || view.isolated {
-            for (linked, id, label) in [
-                (false, "axis-shape", t!("timeline.edit_shape")),
-                (true, "axis-linked", t!("timeline.linked_preview")),
-            ] {
-                let owner = self.owner.clone();
-                let axis_id = axis.id.clone();
-                bar = bar.child(
-                    compact::header_button(Button::new(id))
-                        .label(label)
-                        .selected(view.linked_preview == linked)
-                        .on_click(move |_, w, cx| {
-                            _ = owner.update(cx, |o, cx| {
-                                if o.editor.active_id() == Some(document)
-                                    && o.editor
-                                        .document()
-                                        .and_then(|d| d.parameter_timeline())
-                                        .is_some_and(|v| {
-                                            v.context.axis.id == axis_id
-                                                && v.linked_preview != linked
-                                        })
-                                    && o.prepare_property_inputs(document, w, cx)
-                                {
-                                    let r = o.editor.set_linked_preview(document, linked);
-                                    o.complete_edit(r, cx);
-                                }
-                            });
-                        }),
-                );
-            }
-        }
-        for (id, name) in &view.fixed_names {
-            let value = view.context.fixed[id];
-            let owner = self.owner.clone();
-            let id = id.clone();
-            bar = bar.child(
-                compact::header_button(Button::new(SharedString::from(format!(
-                    "axis-switch-{id}"
-                ))))
-                .label(format!("{}  {name} = {value}", t!("timeline.fixed")))
-                .on_click(move |_, w, cx| {
-                    let _ = owner.update(cx, |o, cx| o.show_parameter_axis(document, &id, w, cx));
-                }),
+        // Only show a readout when the edit position can differ from the input.
+        if view.linked_preview || view.isolated || view.evaluated_cursor != view.cursor {
+            let decimals = match axis.domain {
+                zipzi_core::function::Domain::Control(d) => d.decimal_places as usize,
+                _ => 2,
+            };
+            let display = |value: f32| {
+                let mut text = format!("{value:.decimals$}");
+                while text.ends_with('0')
+                    && text.split_once('.').is_some_and(|(_, frac)| frac.len() > 2)
+                {
+                    text.pop();
+                }
+                text
+            };
+            let label = if view.evaluated_cursor != view.cursor {
+                format!(
+                    "{}   {} {} · {} {}",
+                    axis.name,
+                    t!("timeline.edit_coordinate"),
+                    display(view.cursor),
+                    t!("timeline.evaluated_coordinate"),
+                    display(view.evaluated_cursor)
+                )
+            } else if view.linked_preview {
+                format!(
+                    "{}   {} → {}",
+                    axis.name,
+                    display(view.input_cursor),
+                    display(view.cursor)
+                )
+            } else {
+                format!(
+                    "{}   {} = {}",
+                    if view.isolated {
+                        t!("timeline.shape_coordinate")
+                    } else {
+                        t!("timeline.axis_readout")
+                    },
+                    axis.name,
+                    display(view.cursor)
+                )
+            };
+
+            let mut bar = super::add::tool_group().child(
+                div()
+                    .id("function-input-readout")
+                    .test_support()
+                    .font_semibold()
+                    .text_color(cx.theme().primary)
+                    .child(label),
             );
+            if view.linked_preview || view.isolated {
+                for (linked, id, label) in [
+                    (false, "axis-shape", t!("timeline.edit_shape")),
+                    (true, "axis-linked", t!("timeline.linked_preview")),
+                ] {
+                    let owner = self.owner.clone();
+                    let axis_id = axis.id.clone();
+                    bar = bar.child(
+                        compact::header_button(Button::new(id))
+                            .label(label)
+                            .selected(view.linked_preview == linked)
+                            .on_click(move |_, w, cx| {
+                                _ = owner.update(cx, |o, cx| {
+                                    if o.editor.active_id() == Some(document)
+                                        && o.editor
+                                            .document()
+                                            .and_then(|d| d.parameter_timeline())
+                                            .is_some_and(|v| {
+                                                v.context.axis.id == axis_id
+                                                    && v.linked_preview != linked
+                                            })
+                                        && o.prepare_property_inputs(document, w, cx)
+                                    {
+                                        let r = o.editor.set_linked_preview(document, linked);
+                                        o.complete_edit(r, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
+            }
+            channels.tool(bar);
         }
         let locks = self.owner.upgrade().and_then(|owner| {
             owner
@@ -227,13 +217,15 @@ impl FunctionEditor {
         };
         let filter = self.view.parameter_filter();
         let visible_grid = |i: usize| filter.visible(&view.rows[i].target, &view.rows[i].label);
-        let removal = view.removal_at_cursor().filter(|plan| {
-            plan.changes()
-                .iter()
-                .all(|row| channels.matches(&row.label))
-                && !(0..view.rows.len())
-                    .any(|i| view.row_selected(i) && (locked(i) || !visible_grid(i)))
-        });
+        let removal = || {
+            view.removal_at_cursor().filter(|plan| {
+                plan.changes()
+                    .iter()
+                    .all(|row| channels.matches(&row.label))
+                    && !(0..view.rows.len())
+                        .any(|i| view.row_selected(i) && (locked(i) || !visible_grid(i)))
+            })
+        };
         if self
             .parameter_review
             .as_deref()
@@ -243,7 +235,7 @@ impl FunctionEditor {
                 }
                 ParameterReview::Shared { plan, .. } => plan.source != view.source(),
                 ParameterReview::Sampling(s) => s.source != view.source(),
-                ParameterReview::Grid(plan) => Some(plan) != removal.as_ref(),
+                ParameterReview::Grid(plan) => Some(plan) != removal().as_ref(),
                 ParameterReview::Disconnect {
                     source, row, label, ..
                 } => {
@@ -255,66 +247,6 @@ impl FunctionEditor {
         {
             self.parameter_review = None;
         }
-        if !view.linked_preview {
-            bar = bar.child(self.sampling_button(view.source(), false, cx));
-        }
-        if let Some(plan) = removal {
-            let title = format!(
-                "{} {} = {}",
-                t!("timeline.remove_sample"),
-                axis.name,
-                view.cursor
-            );
-            bar = bar.child(
-                compact::header_button(Button::new("grid-remove-sample"))
-                    .label(title.clone())
-                    .tooltip(title)
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if !this.allowed(w, cx)
-                            || this.interaction.is_some()
-                            || this.axis_drag.is_some()
-                        {
-                            return;
-                        }
-                        this.dismiss_add(w, cx);
-                        this.parameter_review = Some(Rc::new(ParameterReview::Grid(plan.clone())));
-                        w.focus(&this.focus, cx);
-                        cx.notify();
-                    })),
-            );
-        }
-        let first_pose = self.owner.upgrade().is_some_and(|owner| {
-            owner
-                .read(cx)
-                .editor
-                .first_parameter_pose_binding(view)
-                .is_some()
-        });
-        if show_grid || first_pose {
-            bar = bar.child(
-                compact::header_button(Button::new("grid-cell-key"))
-                    .label(format!("{}  K", t!("timeline.keyform")))
-                    .tooltip(if first_pose {
-                        t!("parameter.add_keyform")
-                    } else {
-                        t!("timeline.cell_legend")
-                    })
-                    .disabled(
-                        view.linked_preview
-                            || (!first_pose
-                                && !view.properties.iter().any(|r| {
-                                    view.property_selected(r)
-                                        && filter.visible(&r.property.target, &r.property.name)
-                                })
-                                && !view.missing_selected_rows().any(visible_grid))
-                            || view
-                                .missing_selected_rows()
-                                .any(|i| visible_grid(i) && (locked(i) || shared(i))),
-                    )
-                    .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
-            );
-        }
-        channels.tool(bar);
         self.control_rows(channels, document, view, cx);
         let Some(host) = self.owner.upgrade() else {
             return;
@@ -376,12 +308,15 @@ impl FunctionEditor {
                 let samples = view.clone();
                 let stored = view.has_keyform(n);
                 let row_locked = locked(n);
+                let removable = !row_locked && !view.linked_preview && row.can_remove_sample();
                 let hint = if view.linked_preview {
                     t!("timeline.keyform_linked_hint").into_owned()
                 } else if row_locked {
                     t!("editor.object_locked").into_owned()
                 } else if shared(n) {
                     t!("timeline.shared_grid").into_owned()
+                } else if stored && removable {
+                    t!("timeline.remove_sample").into_owned()
                 } else if stored {
                     t!("editor.stored_keyform").into_owned()
                 } else {
@@ -393,7 +328,7 @@ impl FunctionEditor {
                 let key = KeyframeMark::from(Some(stored))
                     .labeled_button(
                         SharedString::from(format!("axis-key-{}", row.binding)),
-                        stored || view.linked_preview || row_locked || shared(n),
+                        (stored && !removable) || view.linked_preview || row_locked || shared(n),
                         hint,
                         None,
                     )
@@ -404,8 +339,13 @@ impl FunctionEditor {
                             o.editor.active_id() == Some(document)
                                 && o.prepare_property_inputs(document, w, cx)
                         }) {
-                            let _ = key_panel
-                                .update(cx, |this, cx| this.insert_cell(Some((source, n)), w, cx));
+                            let _ = key_panel.update(cx, |this, cx| {
+                                if stored {
+                                    this.review_sample_removal(document, source, n, cursor, w, cx);
+                                } else {
+                                    this.insert_cell(Some((source, n)), w, cx);
+                                }
+                            });
                         }
                     });
                 let disabled = row_locked || view.linked_preview;
@@ -491,7 +431,13 @@ impl FunctionEditor {
                         .map_or(&row.label[..], |(_, field)| field)
                         .to_owned()
                 };
-                let mut item = PropertyRow::parameter(&target, field, selected, preview);
+                let mut item = PropertyRow::parameter(
+                    &target,
+                    track_icon::grid(&row.kind).text_color(self.track_color(&row.target, cx)),
+                    field,
+                    selected,
+                    preview,
+                );
                 item.disclosure = self.shape_toggle(document, row, cx);
                 if shared(n) {
                     item.actions.push(
@@ -511,23 +457,49 @@ impl FunctionEditor {
                 item.actions
                     .extend(disconnect.map(IntoElement::into_any_element));
                 item.key = Some(key);
+                let linked_preview = view.linked_preview;
+                let ruler = self.ruler.clone();
+                let hit = move |x: Pixels, cx: &App| {
+                    let bounds = ruler.get();
+                    let row = &samples.rows[n];
+                    row.axes[row.horizontal]
+                        .samples
+                        .iter()
+                        .map(|s| {
+                            let dist =
+                                (bounds.left() + bounds.size.width * fraction(s.value) - x).abs();
+                            (dist, s.value)
+                        })
+                        .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
+                        .min_by(|a, b| a.0.cmp(&b.0))
+                        .map(|s| s.1)
+                };
+                let left_hit = hit.clone();
+                let input_axis = view.context.clone();
                 let select = move |event: &MouseDownEvent, w: &mut Window, cx: &mut App| {
                     let _ = click.update(cx, |this, cx| {
                         w.focus(&this.focus, cx);
                         let bounds = this.ruler.get();
-                        let row = &samples.rows[n];
-                        let value = row.axes[row.horizontal]
-                            .samples
-                            .iter()
-                            .map(|s| {
-                                let dist = (bounds.left() + bounds.size.width * fraction(s.value)
-                                    - event.position.x)
-                                    .abs();
-                                (dist, s.value)
+                        let in_plot =
+                            event.position.x >= bounds.left() && bounds.size.width > px(0.);
+                        let hit = if in_plot {
+                            left_hit(event.position.x, cx)
+                        } else {
+                            None
+                        };
+                        let value = hit.or_else(|| {
+                            (in_plot && !event.modifiers.shift).then(|| {
+                                input_axis.drag_coordinate(
+                                    drawing::x_time(
+                                        (event.position.x - bounds.left()).as_f32(),
+                                        range,
+                                        bounds.size.width.as_f32(),
+                                    ),
+                                    false,
+                                )
                             })
-                            .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
-                            .min_by(|a, b| a.0.cmp(&b.0))
-                            .map(|s| s.1);
+                        });
+                        let mut insert = false;
                         let _ = this.owner.update(cx, |owner, cx| {
                             if let Some(b) = owner.editor.timeline_binding(this.id) {
                                 owner.editor.set_call_key_selection(b, None);
@@ -536,25 +508,44 @@ impl FunctionEditor {
                                 .editor
                                 .select_parameter_row(
                                     document,
-                                    samples.source(),
+                                    source,
                                     target.clone(),
                                     event.modifiers.shift,
                                 )
                                 .and_then(|()| {
                                     if let Some(value) = value {
-                                        if !samples.linked_preview {
+                                        if !linked_preview {
                                             owner.editor.locate_function_input(document, value)?;
                                         }
                                     }
                                     Ok(())
                                 });
+                            insert = result.is_ok()
+                                && in_plot
+                                && hit.is_none()
+                                && !disabled
+                                && !event.modifiers.shift
+                                && event.click_count == 2;
                             owner.complete_edit(result, cx);
                         });
+                        if insert {
+                            this.key_cell(w, cx);
+                        }
                         cx.notify();
                     });
                 };
                 let line = item.render(self.view.mode, cx, select.clone());
+                // Context menus build on a deferred frame. Capture the hit before
+                // the pointer can move to a different sample.
+                let pressed = Rc::new(Cell::new(None));
+                let menu_hit = pressed.clone();
+                let menu_panel = panel.clone();
+                let menu_owner = self.owner.clone();
+                let axis = view.context.axis.name.clone();
+
                 let plot = div()
+                    .id(SharedString::from(format!("axis-plot-{}", row.binding)))
+                    .test_support()
                     .relative()
                     .overflow_hidden()
                     .flex_1()
@@ -600,11 +591,99 @@ impl FunctionEditor {
                         .inset_0()
                         .size_full(),
                     )
-                    .on_mouse_down(MouseButton::Left, select);
+                    .on_mouse_down(MouseButton::Left, select)
+                    .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                        pressed.set(hit(event.position.x, cx));
+                    })
+                    .context_menu(move |menu, _, _| {
+                        let Some(value) = menu_hit.take() else {
+                            return menu;
+                        };
+                        let panel = menu_panel.clone();
+                        let owner = menu_owner.clone();
+                        let label =
+                            format!("{} {} = {}…", t!("timeline.remove_sample"), axis, value);
+                        compact::menu(menu).item(
+                            PopupMenuItem::new(label).disabled(!removable).on_click(
+                                move |_, w, cx| {
+                                    // Settling inputs can cancel a capture on this panel.
+                                    if !matches!(
+                                        owner.update(cx, |o, cx| o.editor.active_id()
+                                            == Some(document)
+                                            && o.prepare_property_inputs(document, w, cx)),
+                                        Ok(true)
+                                    ) {
+                                        return;
+                                    }
+                                    _ = panel.update(cx, |this, cx| {
+                                        this.review_sample_removal(
+                                            document, source, n, value, w, cx,
+                                        )
+                                    });
+                                },
+                            ),
+                        )
+                    });
                 (line.into_any_element(), plot.into_any_element())
             });
             self.shape_members(channels, document, view, n, locked(n), cx);
         }
+    }
+
+    // Keep a multi-row selection only when the clicked sample belongs to it.
+    // Opening or dismissing the menu alone never changes the current coordinate.
+    fn review_sample_removal(
+        &mut self,
+        document: DocumentId,
+        source: zipzi_editor_core::ParameterTimelineSource,
+        index: usize,
+        value: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.allowed(w, cx) || self.interaction.is_some() || self.axis_drag.is_some() {
+            return;
+        }
+        let Ok(Some(plan)) = self.owner.update(cx, |o, cx| {
+            if o.editor.active_id() != Some(document) {
+                return None;
+            }
+            let view = o.editor.document()?.parameter_timeline()?;
+            if view.source() != source || view.linked_preview {
+                return None;
+            }
+            let row = view.rows.get(index)?;
+            let result = (|| -> anyhow::Result<()> {
+                if !view.row_selected(index) {
+                    o.editor.select_parameter_row(
+                        document,
+                        source,
+                        zipzi_editor_core::ParameterRowId::Grid(row.binding.clone()),
+                        false,
+                    )?;
+                }
+                if view.cursor != value {
+                    o.editor.locate_function_input(document, value)?;
+                }
+                Ok(())
+            })();
+            let ok = result.is_ok();
+            o.complete_edit(result, cx);
+            if !ok {
+                return None;
+            }
+            let current = o.editor.document()?.parameter_timeline()?;
+            if current.cursor != value || !current.row_selected(index) {
+                return None;
+            }
+            current.removal_at_cursor()
+        }) else {
+            return;
+        };
+        self.dismiss_add(w, cx);
+        self.parameter_review = Some(Rc::new(ParameterReview::Grid(plan)));
+        w.focus(&self.focus, cx);
+        cx.notify();
     }
 
     // These are references, not local tracks. They never enter row selection,

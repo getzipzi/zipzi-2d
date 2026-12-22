@@ -290,7 +290,11 @@ fn parameter_tree_preview_filters_the_displayed_shape_and_property(cx: &mut Test
         click(w, cx, "timeline-clip-clear".into());
         assert_eq!(opacity(cx), 0.25);
         click(w, cx, format!("timeline-mute-{group_id}"));
-        click(w, cx, format!("axis-switch-{y}"));
+        h.view.update(cx, |v, cx| {
+            v.show_panel(zipzi_editor_core::PanelKind::Parameters, w, cx)
+        });
+        w.render_frame(cx);
+        click(w, cx, format!("parameter-name-{y}"));
         assert!(h.document(cx).parameter_preview().is_none());
         assert_eq!(opacity(cx), 0.25);
         assert_eq!(h.document(cx).history_lengths(), history);

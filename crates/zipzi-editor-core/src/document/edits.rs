@@ -180,6 +180,7 @@ impl Document {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_control_edit(
         &mut self,
         targets: &[crate::control_edit::ControlEdit],

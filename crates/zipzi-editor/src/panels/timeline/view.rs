@@ -93,7 +93,7 @@ impl FunctionEditor {
                     let curve = this
                         .owner
                         .upgrade()
-                        .is_some_and(|o| o.read(cx).editor.call_key_selection().is_some());
+                        .is_some_and(|o| o.read(cx).editor.focused_function_curve().is_some());
                     if local && !curve {
                         if this.owner.upgrade().is_some_and(|o| {
                             o.read(cx).editor.edit_target()
@@ -554,6 +554,7 @@ impl Render for FunctionEditor {
                 .child(self.connections(&active.channels, time, cx))
                 .into_any_element();
         }
+        let mut drivers = None;
         let mut channels = Channels::new(self, cx);
         let mut rows = Arc::from([]);
         let mut motion = None;
@@ -595,7 +596,41 @@ impl Render for FunctionEditor {
                 "motion-channels"
             }
             FunctionChannels::Character(view) => {
-                self.character_channels(&mut channels, editor.active_id().unwrap(), &view, cx);
+                let document = editor.active_id().unwrap();
+                self.character_channels(&mut channels, document, &view, cx);
+                if let Some(list) = self.parameter_drivers(document, &view, cx) {
+                    let toggle = compact::header_button(compact::toggle(
+                        Button::new("parameter-drivers"),
+                        self.parameter_drivers_open,
+                    ))
+                    .icon(IconName::GitBranch)
+                    .when(!self.header_compact, |b| {
+                        b.label(t!("timeline.flow_driver"))
+                    })
+                    .tooltip(t!("timeline.flow_driver"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.dismiss_add(w, cx);
+                        this.parameter_drivers_open = !this.parameter_drivers_open;
+                        cx.notify();
+                    }));
+                    channels.add = Some(
+                        add::tool_group()
+                            .children(channels.add.take())
+                            .child(toggle)
+                            .into_any_element(),
+                    );
+                    if self.parameter_drivers_open
+                        && self
+                            .output_form
+                            .as_ref()
+                            .is_none_or(|form| form.accepts_more_routes())
+                        && link.is_none()
+                        && self.call_form.is_none()
+                        && self.parameter_review.is_none()
+                    {
+                        drivers = Some(list);
+                    }
+                }
                 "parameter-timeline"
             }
             FunctionChannels::Definition(view) => {
@@ -627,6 +662,7 @@ impl Render for FunctionEditor {
             .children(self.add_strip(channels.add_actions, cx))
             .children(link)
             .children(outputs)
+            .children(drivers)
             .children(self.call_form.clone());
         if tools.len() > 0 {
             panel = panel.child(
@@ -970,6 +1006,25 @@ impl FunctionEditor {
                 .relative()
                 .overflow_hidden()
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::start_graph))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, w, cx| {
+                        if !this.allowed(w, cx) || this.interaction.is_some() {
+                            return;
+                        }
+                        let local = this.local(ev.position);
+                        let hit =
+                            this.scene.borrow().scene.as_ref().and_then(|s| {
+                                s.hit(point(px(local.x), px(local.y))).ok().flatten()
+                            });
+                        if let Some(drawing::Hit::Key(key)) = hit {
+                            w.focus(&this.focus, cx);
+                            if !this.view.keys.contains(&key) {
+                                this.select_keys(vec![key], false, false, cx);
+                            }
+                        }
+                    }),
+                )
                 .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
                 .when(self.pan_tool, |graph| graph.cursor(CursorStyle::ClosedHand))
                 .on_scroll(cx.listener(Self::wheel))

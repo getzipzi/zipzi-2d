@@ -366,7 +366,8 @@ fn pending_axis_can_be_configured_invalid_values_rejected_and_reduction_reviewed
     });
     click(&h, "binding-dialog-cancel", cx);
     run(&h, axis, Control::Samples, cx);
-    click(&h, "grid-sampling", cx);
+    click(&h, "function-add", cx);
+    click(&h, "grid-add-shape", cx);
     click(&h, "sampling-resample", cx);
     click(&h, "sampling-apply", cx);
     h.view.read_with(cx, |v, _| {

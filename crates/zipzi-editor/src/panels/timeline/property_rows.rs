@@ -43,7 +43,14 @@ impl FunctionEditor {
                     .is_some_and(|h| h.read(cx).editor.workspace_selection().contains(o)),
                 _ => false,
             };
-            let mut item = PropertyRow::timeline(id, name, 0, selected, preview);
+            let mut item = PropertyRow::timeline(
+                id,
+                self.timeline_icon(id, None, cx),
+                name,
+                0,
+                selected,
+                preview,
+            );
             item.disclosure = Some(self.tree_toggle(id, cx));
             let id = id.clone();
             let line = item.render(
@@ -361,7 +368,14 @@ impl FunctionEditor {
                 name.rsplit_once(" · ")
                     .map_or(name.as_str(), |(_, field)| field)
             };
-            let mut item = PropertyRow::parameter(&id, field.into(), selected, preview);
+            let mut item = PropertyRow::parameter(
+                &id,
+                track_icon::channel(&row.property.channel)
+                    .text_color(self.track_color(&row.property.target, cx)),
+                field.into(),
+                selected,
+                preview,
+            );
             let (offset, result) = local.unzip();
             item.detail = offset.map(|value| format!("{value:+.3}"));
             item.value = result.map(IntoElement::into_any_element);

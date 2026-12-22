@@ -43,8 +43,9 @@ mod delta_links;
 mod driver_number;
 mod drivers;
 mod navigation;
-use channels::{Channels, action_button, source_button, value_button};
+use channels::{Channels, action_button, source_button};
 mod seek;
+mod track_icon;
 mod transport;
 mod tree;
 use tree::{PropertyRow, ROW};
@@ -101,6 +102,7 @@ pub struct FunctionEditor {
     motion_graph: Option<flow::MotionGraph>,
     extraction: Option<(Rc<calls::Address>, Vec<String>)>,
     call_form: Option<Entity<calls::CallDialog>>,
+    parameter_drivers_open: bool,
     add_panel: Option<add::AddPanel>,
     parameter_review: Option<Rc<parameter_axis::ParameterReview>>,
     expanded_shape: Option<(DocumentId, String)>,
@@ -230,6 +232,7 @@ impl FunctionEditor {
                 motion_graph: None,
                 extraction: None,
                 call_form: None,
+                parameter_drivers_open: false,
                 add_panel: None,
                 parameter_review: None,
                 expanded_shape: None,

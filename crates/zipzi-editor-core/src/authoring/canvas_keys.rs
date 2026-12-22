@@ -156,6 +156,11 @@ impl Document {
     }
 }
 
+fn viewport_key_target(viewport: ViewportKind, kind: ObjectKind) -> bool {
+    matches!(kind, ObjectKind::Mesh | ObjectKind::Bone)
+        || (viewport == ViewportKind::Modeling && kind == ObjectKind::Deformer)
+}
+
 impl Editor {
     /// With no rows yet for the selected objects, the parameter toolbar and
     /// its K shortcut can create their first shape just like the viewport.
@@ -185,7 +190,7 @@ impl Editor {
         (binding.kind == ViewportKind::Modeling
             && !doc.has_pending_edit()
             && objects.iter().all(|object| {
-                matches!(object.kind, ObjectKind::Mesh | ObjectKind::Bone)
+                viewport_key_target(binding.kind, object.kind)
                     && self.viewport_contains(binding, object)
                     && doc.object_state(object).visible()
                     && !view
@@ -220,10 +225,15 @@ impl Editor {
             !objects.is_empty()
                 && objects
                     .iter()
-                    .all(|o| matches!(o.kind, ObjectKind::Mesh | ObjectKind::Bone)
+                    .all(|o| viewport_key_target(binding.kind, o.kind)
                         && self.viewport_contains(binding, o)
                         && doc.object_state(o).visible()),
-            "Select visible meshes or bones"
+            "{}",
+            if binding.kind == ViewportKind::Modeling {
+                "Select visible meshes, bones or deformers"
+            } else {
+                "Select visible meshes or bones"
+            }
         );
         doc.ensure_editable(objects)?;
         match (self.edit_target(), binding.kind) {

@@ -175,6 +175,13 @@ impl Model<'_> {
         report_sources.sort();
         report_sources.dedup();
         let grid_limits = self.reserve_report_limits(&report_sources, limits)?;
+        let inserting = matches!(
+            &op,
+            Some(
+                crate::document::GridOperation::InsertSamples { .. }
+                    | crate::document::GridOperation::InsertSample { .. }
+            )
+        );
         let conversion = if let Some(op) = op {
             lattice::BindingConversion::convert(
                 |id| self.get_parameter(id),
@@ -294,7 +301,15 @@ impl Model<'_> {
                                         form(i).positions.as_slice()
                                     })?,
                                     appearance: lattice::appearance(w, |i| form(i).appearance),
-                                    bezier: lattice::bezier(w, |i| form(i).bezier.as_ref())?,
+                                    // A mixed segment is displayed as a lattice. Keep the
+                                    // evaluated points without inventing handles for the new key.
+                                    bezier: if inserting
+                                        && w.iter().any(|(i, _)| form(*i).bezier.is_none())
+                                    {
+                                        None
+                                    } else {
+                                        lattice::bezier(w, |i| form(i).bezier.as_ref())?
+                                    },
                                     ..Default::default()
                                 }
                             };

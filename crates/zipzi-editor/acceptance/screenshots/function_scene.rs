@@ -345,10 +345,20 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{joy}"), cx);
         w.render_frame(cx);
-        w.find("control-key-apply-HappyFace");
+        w.find("parameter-drivers");
     })?;
     let initial = h.capture()?;
     save(&initial, directory, "Joy-0.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("parameter-drivers", cx);
+        w.render_frame(cx);
+        w.find("control-key-apply-HappyFace");
+    })?;
+    save(&h.capture()?, directory, "Joy-drivers.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("parameter-drivers", cx);
+        w.render_frame(cx);
+    })?;
     let initial = h.canvas_image(&initial)?;
     h.cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
@@ -391,6 +401,12 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         (axis.clone(), 15.),
         (model.parameter_order()[1].clone(), 15.),
     ])?;
+    // The object, direct property and ordinary shape should share this display color.
+    document.set_object_property(
+        &zipzi_editor_core::ObjectRef::new(zipzi_editor_core::ObjectKind::Mesh, &mesh),
+        zipzi_editor_core::property::display_color::PATH,
+        serde_json::json!([245, 143, 180]),
+    )?;
     let property = h.cx.update_window(h.window, |_, w, cx| {
         let property = h.view.update(cx, |v, cx| {
             v.replace_editor(Editor::from_document(document), cx);
@@ -436,6 +452,24 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
     })?;
     save(&h.capture()?, directory, "Parameter-overview.png")?;
+    // A normal parameter tab leaves coordinate controls in Parameters.
+    let mut face = Document::open(&file)?;
+    face.set_preview_parameters(&[
+        (axis.clone(), -30.),
+        (model.parameter_order()[1].clone(), 30.),
+    ])?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.replace_editor(Editor::from_document(face), cx);
+            v.show_panel(zipzi_editor_core::PanelKind::Parameters, w, cx);
+            v.show_parameter_axis(v.editor.active_id().unwrap(), &axis, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("grid-remove-sample").is_none());
+        assert!(w.try_find("grid-sampling").is_none());
+    })?;
+    save(&h.capture()?, directory, "Parameter-axis.png")?;
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/function/properties/happy-v53.zipzi");
     let document = Document::open(&file)?;

@@ -47,11 +47,17 @@ impl DocumentPanel {
                     None
                 }
             });
+            let mut inputs = vec![];
             let mut tooltip = format!("{name} · {kind}");
             for role in &roles {
                 let text = match role {
                     ReferenceRole::Object(k, detail) => format!("{} {detail}", k.label(incoming)),
                     ReferenceRole::Call(id) => format!("{} · {id}", t!("editor.asset_direct")),
+                    ReferenceRole::ConstraintInput(channel) => {
+                        let field = crate::panels::timeline::constraint_channel_name(*channel);
+                        inputs.push(field.clone());
+                        field
+                    }
                     ReferenceRole::Read => t!("editor.asset_reads").into_owned(),
                     ReferenceRole::Write => t!("editor.asset_writes").into_owned(),
                     ReferenceRole::Registration => t!("editor.asset_registration").into_owned(),
@@ -151,7 +157,11 @@ impl DocumentPanel {
                         .truncate()
                         .text_size(compact::rem(compact::CAPTION))
                         .text_color(cx.theme().muted_foreground)
-                        .child(kind),
+                        .child(if inputs.is_empty() {
+                            kind
+                        } else {
+                            inputs.join(" · ")
+                        }),
                 )
                 .when(warning.is_some(), |d| {
                     d.child(

@@ -43,9 +43,16 @@ struct GridRows {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeshColumn {
+    Geometry,
+    DrawOrder,
+    Appearance(zipzi_core::document::MeshAppearanceChannel),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterGridKind {
     Ordinary,
-    Column(Option<zipzi_core::document::MeshAppearanceChannel>),
+    Column(MeshColumn),
     Steps,
     Deform,
     Appearance(zipzi_core::document::MeshAppearanceChannel),
@@ -80,6 +87,15 @@ pub struct GridRow {
 }
 
 impl GridRow {
+    pub fn can_remove_sample(&self) -> bool {
+        !self.extracted
+            && (self.axes[self.horizontal].samples.len() > 1
+                || (self.kind == ParameterGridKind::Ordinary
+                    && self.size == 1
+                    && !self.shared_layout()
+                    && matches!(self.target.kind, ObjectKind::Mesh | ObjectKind::Deformer)))
+    }
+
     pub fn shared_layout(&self) -> bool {
         self.target.kind == ObjectKind::Mesh
             && (self.layout_impact.is_some() || self.members.iter().any(|m| m.shared))
@@ -359,7 +375,9 @@ impl ParameterTimeline {
             return None;
         }
         let target = match row.kind {
-            ParameterGridKind::Column(Some(_)) => ScalarTarget::Column(row.binding.clone()),
+            ParameterGridKind::Column(MeshColumn::Appearance(_)) => {
+                ScalarTarget::Column(row.binding.clone())
+            }
             ParameterGridKind::Appearance(_) => ScalarTarget::Appearance {
                 function: row.definition.clone(),
                 output: row.output.clone(),
@@ -769,9 +787,7 @@ impl ParameterTimeline {
         for &i in &self.selected_rows {
             let row = &self.rows[i];
             let axis = &row.axes[row.horizontal];
-            // Removing the last point changes dimensionality and needs an
-            // explicit reduction choice. Never infer one from a delete click.
-            if row.extracted || axis.samples.len() < 2 {
+            if !row.can_remove_sample() {
                 return None;
             }
             let sample = axis.samples.iter().find(|s| s.value == self.cursor)?;

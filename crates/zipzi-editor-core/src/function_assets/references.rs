@@ -27,6 +27,7 @@ impl From<&AssetKey> for ReferenceNode {
 pub enum ReferenceRole {
     Object(RelationKind, String),
     Call(String),
+    ConstraintInput(zipzi_core::skeleton::ConstraintChannel),
     Read,
     Write,
     Rig,

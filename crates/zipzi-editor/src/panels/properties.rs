@@ -906,6 +906,12 @@ impl Render for PropertiesPanel {
         };
         let timeline = owner.read(cx).dock.as_ref().map(|d| d.timeline.clone());
         let cards = timeline
+            .filter(|_| {
+                !self
+                    .target
+                    .as_ref()
+                    .is_some_and(|t| t.object.kind == zipzi_editor_core::ObjectKind::Parameter)
+            })
             .and_then(|timeline| timeline.update(cx, |panel, cx| panel.drive_inspector(cx)));
         let root = root.children(cards);
         let state = owner.read(cx);

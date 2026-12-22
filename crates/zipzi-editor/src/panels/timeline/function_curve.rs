@@ -94,12 +94,29 @@ pub(super) fn settings(
     bool,
     impl Fn(PopupMenu) -> PopupMenu + Clone + use<>,
 )> {
+    settings_at(owner, address, source, curve, y_scale, None)
+}
+
+fn settings_at(
+    owner: WeakEntity<EditorView>,
+    address: &Address,
+    source: &str,
+    curve: &Curve,
+    y_scale: f32,
+    marker: Option<f32>,
+) -> Option<(
+    zipzi_contract::kernel_commands::MotionInterpolation,
+    bool,
+    impl Fn(PopupMenu) -> PopupMenu + Clone + use<>,
+)> {
     let domain = curve.signature?.domain;
     let x_scale = match domain {
         Domain::Seconds { fps, .. } => fps,
         _ => 1.,
     };
-    let i = curve.segments.partition_point(|s| s.end.time <= address.at);
+    let i = curve
+        .segments
+        .partition_point(|s| s.end.time <= marker.unwrap_or(address.at));
     let key = if i == 0 {
         &curve.initial
     } else {
@@ -190,7 +207,7 @@ pub(super) fn settings(
                 }
             }
         }
-        if current {
+        if current && marker.is_none() {
             m = m.item(selection.item(
                 "move",
                 t!("timeline.call_move").into_owned(),
@@ -567,8 +584,11 @@ impl FunctionEditor {
         let panel_id = self.id;
         let selection = owner
             .upgrade()
-            .and_then(|o| o.read(cx).editor.call_key_selection().cloned())
+            .and_then(|o| o.read(cx).editor.focused_function_curve().cloned())
             .filter(|s| s.source == source && s.binding.panel == panel_id);
+        if selection.is_some() && call.is_none() {
+            row = row.bg(cx.theme().primary.opacity(0.09));
+        }
         let positions = targets
             .iter()
             .filter(|t| t.handle.is_none())
@@ -596,7 +616,14 @@ impl FunctionEditor {
                     if lane.is_some() {
                         o.editor.focus_motion_call(binding, lane.clone());
                     } else {
-                        o.editor.set_call_key_selection(binding, None);
+                        o.editor.set_call_key_selection(
+                            binding,
+                            enabled.then(|| zipzi_editor_core::CallKeySelection {
+                                binding,
+                                source: name.clone(),
+                                keys: vec![],
+                            }),
+                        );
                     }
                     Some(binding)
                 }) else {
@@ -620,6 +647,29 @@ impl FunctionEditor {
                                 .map(|(f, id)| (rect.left() + rect.size.width * *f, id.clone()))
                                 .collect(),
                         }));
+                    } else if enabled && ev.click_count == 2 {
+                        w.focus(&this.focus, cx);
+                        if let Some(id) = &lane {
+                            this.insert_call_at(id, ev.position, w, cx);
+                        } else if let Some(axis) = &this.axis {
+                            let rect = b.get();
+                            if rect.size.width <= px(0.) {
+                                return;
+                            }
+                            let x = drawing::x_time(
+                                (ev.position.x - rect.left()).as_f32(),
+                                range,
+                                rect.size.width.as_f32(),
+                            );
+                            let coordinate = axis.drag_coordinate(x, false);
+                            let _ = this.owner.update(cx, |o, cx| {
+                                let result = o
+                                    .editor
+                                    .locate_function_input(at.document, coordinate)
+                                    .and_then(|()| o.editor.key_function_selection(at.document));
+                                o.complete_edit(result, cx);
+                            });
+                        }
                     } else if ev.click_count == 1 {
                         this.begin_input_at(ev.position, w, cx);
                     }
@@ -675,93 +725,173 @@ impl FunctionEditor {
             let source = source.to_string();
             let lane = call.map(str::to_string);
             let column = lane.is_some() && target.handle.is_none();
-            row = row.child(
-                div()
-                    .id(SharedString::from(id))
-                    .test_support()
-                    .absolute()
-                    .left(relative(x))
-                    .top(relative(y))
-                    .mt(px(-10. * y))
-                    .ml(px(-5.))
-                    .size(px(10.))
-                    .when(column, |d| d.top_0().mt_0().h_full())
-                    .aria_selected(selected)
-                    .when(enabled, |d| d.cursor_pointer())
-                    .when(target.handle.is_some(), |d| {
-                        d.rounded(px(5.))
-                            .border_1()
-                            .border_color(cx.theme().primary)
-                            .bg(cx.theme().background)
-                    })
-                    .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, w, cx| {
-                        cx.stop_propagation();
-                        if w.has_active_dialog(cx) {
-                            return;
+            let menu_panel = panel.clone();
+            let menu = match curve {
+                CurveSource::Local(c) if enabled && target.handle.is_none() => {
+                    let scale = lane
+                        .as_ref()
+                        .and_then(|id| self.samples.get(id))
+                        .map_or(1., |s| s.fps());
+                    settings_at(owner.clone(), &address, &source, c, scale, Some(point.time))
+                        .map(|(_, _, menu)| menu)
+                }
+                _ => None,
+            };
+            let handle = target.handle.is_some();
+            let select = move |ev: &MouseDownEvent, w: &mut Window, cx: &mut App| {
+                if ev.button == MouseButton::Left {
+                    cx.stop_propagation();
+                }
+                if w.has_active_dialog(cx) {
+                    return;
+                }
+                let Ok(Some(binding)) = owner.update(cx, |o, cx| {
+                    if !address.valid(o)
+                        || !o.prepare_property_inputs(address.document, w, cx)
+                        || !address.valid(o)
+                    {
+                        return None;
+                    }
+                    let binding = o.editor.timeline_binding(panel_id)?;
+                    if (ev.button == MouseButton::Left && lane.is_some() || !enabled)
+                        && target.handle.is_none()
+                    {
+                        let result = o.editor.locate_function_input(address.document, point.time);
+                        let ok = result.is_ok();
+                        o.complete_edit(result, cx);
+                        if !ok || !enabled {
+                            return None;
                         }
-                        let Ok(Some(binding)) = owner.update(cx, |o, cx| {
-                            if !address.valid(o)
-                                || !o.prepare_property_inputs(address.document, w, cx)
-                                || !address.valid(o)
-                            {
-                                return None;
-                            }
-                            let binding = o.editor.timeline_binding(panel_id)?;
-                            if (lane.is_some() || !enabled) && target.handle.is_none() {
-                                let result =
-                                    o.editor.locate_function_input(address.document, point.time);
-                                let ok = result.is_ok();
-                                o.complete_edit(result, cx);
-                                if !ok || !enabled {
-                                    return None;
-                                }
-                            }
-                            if lane.is_some() {
-                                o.editor.focus_motion_call(binding, lane.clone());
-                            }
-                            o.editor.set_call_key_selection(
-                                binding,
-                                Some(zipzi_editor_core::CallKeySelection {
-                                    binding,
-                                    source: source.clone(),
-                                    keys: keys.clone(),
-                                }),
+                    }
+                    if lane.is_some() {
+                        o.editor.focus_motion_call(binding, lane.clone());
+                    }
+                    o.editor.set_call_key_selection(
+                        binding,
+                        Some(zipzi_editor_core::CallKeySelection {
+                            binding,
+                            source: source.clone(),
+                            keys: keys.clone(),
+                        }),
+                    );
+                    Some(binding)
+                }) else {
+                    return;
+                };
+                if ev.button == MouseButton::Right {
+                    let _ = panel.update(cx, |this, cx| {
+                        w.focus(&this.focus, cx);
+                        cx.notify();
+                    });
+                    return;
+                }
+                if ev.click_count == 2 && target.handle.is_none() && !switch {
+                    let key = target.key.clone();
+                    let source = source.clone();
+                    let x_scale = super::ports::scale(address.axis().domain);
+                    let y_scale = lane
+                        .as_ref()
+                        .and_then(|id| panel.upgrade()?.read(cx).samples.get(id).map(|s| s.fps()))
+                        .unwrap_or(1.);
+                    let initial = format!("{}, {}", point.time * x_scale, point.value * y_scale);
+                    let mut address = address.clone();
+                    if lane.is_some() {
+                        address.at = point.time;
+                    }
+                    confirm_action(
+                        owner.clone(),
+                        address,
+                        t!("timeline.call_move").into_owned(),
+                        t!("timeline.key_pair").into_owned(),
+                        Field::Name(initial),
+                        move |editor, doc, text| {
+                            let (x, y) = super::calls::key_pair(text)?;
+                            let coordinate = if x as f32 == point.time * x_scale {
+                                point.time
+                            } else {
+                                x as f32 / x_scale
+                            };
+                            let value = if y == point.value * y_scale {
+                                point.value
+                            } else {
+                                y / y_scale
+                            };
+                            anyhow::ensure!(
+                                value >= limits.0 && value <= limits.1,
+                                "{}",
+                                t!("timeline.key_pair")
                             );
-                            Some(binding)
-                        }) else {
-                            return;
-                        };
-                        let _ = panel.update(cx, |this, cx| {
-                            if this.interaction.is_some() || this.axis_drag.is_some() {
-                                return;
-                            }
-                            let size = b.get().size;
-                            let mut plot = plot;
-                            plot.seconds_per_pixel = (max - min) / size.width.as_f32().max(1.);
-                            plot.height = (size.height.as_f32() - 10.).max(1.);
-                            w.focus(&this.focus, cx);
-                            let mut address = address.clone();
-                            if lane.is_some() && target.handle.is_none() {
-                                address.at = point.time;
-                            }
-                            this.set_gesture(input::Gesture::Curve(Drag {
-                                vertical: expanded && !switch,
-                                snap,
-                                binding,
-                                address: address.clone(),
-                                source: source.clone(),
-                                token: None,
-                                start: ev.position,
-                                plot,
-                                keys: keys.clone(),
-                                target: target.clone(),
-                                limits,
-                                last: None,
-                            }));
-                            cx.notify();
-                        });
-                    }),
-            );
+                            editor.edit_function_curve(
+                                doc,
+                                &source,
+                                &key,
+                                Edit::Move { coordinate, value },
+                            )
+                        },
+                        w,
+                        cx,
+                    );
+                    return;
+                }
+                let _ = panel.update(cx, |this, cx| {
+                    if this.interaction.is_some() || this.axis_drag.is_some() {
+                        return;
+                    }
+                    let size = b.get().size;
+                    let mut plot = plot;
+                    plot.seconds_per_pixel = (max - min) / size.width.as_f32().max(1.);
+                    plot.height = (size.height.as_f32() - 10.).max(1.);
+                    w.focus(&this.focus, cx);
+                    let mut address = address.clone();
+                    if lane.is_some() && target.handle.is_none() {
+                        address.at = point.time;
+                    }
+                    this.set_gesture(input::Gesture::Curve(Drag {
+                        vertical: expanded && !switch,
+                        snap,
+                        binding,
+                        address: address.clone(),
+                        source: source.clone(),
+                        token: None,
+                        start: ev.position,
+                        plot,
+                        keys: keys.clone(),
+                        target: target.clone(),
+                        limits,
+                        last: None,
+                    }));
+                    cx.notify();
+                });
+            };
+            let marker = div()
+                .id(SharedString::from(id))
+                .test_support()
+                .absolute()
+                .left(relative(x))
+                .top(relative(y))
+                .mt(px(-10. * y))
+                .ml(px(-5.))
+                .size(px(10.))
+                .when(column, |d| d.top_0().mt_0().h_full())
+                .aria_selected(selected)
+                .when(enabled, |d| d.cursor_pointer())
+                .when(handle, |d| {
+                    d.rounded(px(5.))
+                        .border_1()
+                        .border_color(cx.theme().primary)
+                        .bg(cx.theme().background)
+                })
+                .on_mouse_down(MouseButton::Left, select.clone());
+            row = row.child(if let Some(settings) = menu {
+                marker
+                    .on_mouse_down(MouseButton::Right, select)
+                    .context_menu(move |m, _, cx| {
+                        Self::key_commands(settings(m), menu_panel.clone(), cx)
+                    })
+                    .into_any_element()
+            } else {
+                marker.into_any_element()
+            });
         }
         // A call key can be hit along its entire column. Paint at the actual
         // curve point, independently of that larger hit region.
@@ -903,5 +1033,85 @@ impl RangeDrag {
             source: self.source,
             keys,
         })
+    }
+}
+
+impl FunctionEditor {
+    pub(super) fn focus_local_row(
+        &self,
+        at: &Address,
+        source: &str,
+    ) -> impl Fn(&mut Window, &mut App) -> bool + use<> {
+        let owner = self.owner.clone();
+        let focus = self.focus.clone();
+        let id = self.id;
+        let at = at.clone();
+        let source = source.to_owned();
+        move |w, cx| {
+            let ok = owner
+                .update(cx, |o, cx| {
+                    if !at.valid(o)
+                        || !o.prepare_property_inputs(at.document, w, cx)
+                        || !at.valid(o)
+                    {
+                        return false;
+                    }
+                    let Some(binding) = o.editor.timeline_binding(id) else {
+                        return false;
+                    };
+                    o.editor.set_call_key_selection(
+                        binding,
+                        Some(zipzi_editor_core::CallKeySelection {
+                            binding,
+                            source: source.to_owned(),
+                            keys: vec![],
+                        }),
+                    );
+                    o.redraw(cx);
+                    true
+                })
+                .unwrap_or(false);
+            if ok {
+                w.focus(&focus, cx);
+            }
+            ok
+        }
+    }
+
+    pub(super) fn local_key_button(
+        &self,
+        id: SharedString,
+        at: &Address,
+        source: &str,
+        curve: CurveSource<'_>,
+        enabled: bool,
+    ) -> Button {
+        let owner = self.owner.clone();
+        let focus = self.focus_local_row(at, source);
+        let stored = curve.has_key(at.at);
+        let remove = match curve {
+            CurveSource::Local(c) if !c.segments.is_empty() => {
+                key_at(c, at.at).map(|k| k.id.clone())
+            }
+            _ => None,
+        };
+        let at = at.clone();
+        let source = source.to_owned();
+        crate::ui::keyframe_mark::KeyframeMark::from(Some(stored))
+            .button(id, !enabled || (stored && remove.is_none()), None)
+            .on_click(move |_, w, cx| {
+                if !focus(w, cx) {
+                    return;
+                }
+                let _ = owner.update(cx, |o, cx| {
+                    let result = if let Some(key) = &remove {
+                        o.editor
+                            .edit_function_curve(at.document, &source, key, Edit::Delete)
+                    } else {
+                        o.editor.key_function_selection(at.document)
+                    };
+                    o.complete_edit(result, cx);
+                });
+            })
     }
 }

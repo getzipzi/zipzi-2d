@@ -13,6 +13,7 @@ pub(super) enum Gesture {
     LoopRange(super::loop_range::Drag),
     Duration(super::duration::Drag),
     Marquee {
+        row_click: bool,
         origin: Point<f32>,
         current: Point<f32>,
         keys: Vec<TimelineKeyRef>,
@@ -220,6 +221,51 @@ impl FunctionEditor {
                 }
                 let channel = projection.tracks[&anchor.track_id].channel.clone();
                 self.change_view(move |view| view.curve_focus = Some(channel), cx);
+                let track = &projection.tracks[&anchor.track_id];
+                if single
+                    && !additive
+                    && event.click_count == 2
+                    && track.editable
+                    && track.channel.has_scalar_value()
+                    && let Some(key) = projection.key(&anchor)
+                    && key.time_editable
+                    && !key.locked
+                    && self.editable(window, cx)
+                    && let Some(address) = calls::Address::motion(&owner.read(cx).editor)
+                {
+                    let fps = f64::from(projection.fps);
+                    let time = key.time;
+                    let frame = time * fps;
+                    let host = self.owner.clone();
+                    let value = key.value;
+                    // The form updates this panel, so open it after the pointer handler returns.
+                    window.defer(cx, move |window, cx| {
+                        if !host.upgrade().is_some_and(|o| address.valid(o.read(cx))) {
+                            return;
+                        }
+                        calls::confirm_action(
+                            host,
+                            address,
+                            t!("timeline.call_move").into_owned(),
+                            t!("timeline.key_pair").into_owned(),
+                            calls::Field::Name(format!("{frame}, {value}")),
+                            move |editor, doc, text| {
+                                let (x, value) = calls::key_pair(text)?;
+                                editor.execute_timeline(
+                                    doc,
+                                    TimelineCommand::SetKey {
+                                        key: anchor.clone(),
+                                        time: if x == frame { time } else { x / fps },
+                                        value,
+                                    },
+                                )
+                            },
+                            window,
+                            cx,
+                        );
+                    });
+                    return;
+                }
                 let keys: Vec<_> = owner
                     .read(cx)
                     .editor
@@ -323,6 +369,7 @@ impl FunctionEditor {
             }
             _ => {
                 self.set_gesture(Gesture::Marquee {
+                    row_click: !additive && state.mode == TimelineDisplayMode::Overview,
                     origin: local,
                     current: local,
                     keys: if additive {
@@ -449,6 +496,7 @@ impl FunctionEditor {
                 unreachable!()
             }
             Gesture::Marquee {
+                row_click: _,
                 origin,
                 current,
                 keys,
@@ -619,6 +667,50 @@ impl FunctionEditor {
             }
         }
         if let Some(gesture) = self.take_gesture() {
+            if let Gesture::Marquee {
+                origin,
+                row_click: true,
+                ..
+            } = &gesture
+            {
+                let pos = self.local(event.position);
+                let scroll = (self.view.scroll as f32 - self.channel_height).max(0.);
+                let index = ((origin.y + scroll) / self.row_height()).floor() as usize;
+                if (pos.x - origin.x).abs().max((pos.y - origin.y).abs()) < 3.
+                    && let Some(row) = self.visible_rows.get(index).filter(|r| r.channel.is_some())
+                    && let Some(target) = self.target(cx)
+                {
+                    let id = row.id.clone();
+                    let channel = row.channel.clone();
+                    let insert = event.click_count == 2 && self.editable(window, cx);
+                    self.change_view(
+                        move |view| {
+                            view.channels.clear();
+                            view.channels.insert(id);
+                            view.curve_focus = channel;
+                            view.focused_call = None;
+                        },
+                        cx,
+                    );
+                    let _ = self.owner.update(cx, |o, cx| {
+                        let Some(time) = self.graph_time(&o.editor, event.position) else {
+                            return;
+                        };
+                        o.editor.set_call_key_selection(target.binding, None);
+                        let result = o
+                            .editor
+                            .seek_timeline(target.document, time)
+                            .and_then(|()| {
+                                if insert {
+                                    o.editor.key_function_selection(target.document)
+                                } else {
+                                    Ok(())
+                                }
+                            });
+                        o.complete_edit(result, cx);
+                    });
+                }
+            }
             if let Gesture::Curve(drag) = gesture {
                 self.finish_curve(drag, cx);
                 cx.notify();

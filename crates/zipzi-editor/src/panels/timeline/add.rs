@@ -43,6 +43,7 @@ pub(super) enum Preset {
 }
 #[derive(Clone)]
 pub(super) enum Action {
+    Constraint(Rc<constraint_inputs::InputChoice>),
     LocateLock(zipzi_editor_core::ObjectRef),
     Track(TimelineChannelId),
     DrawOrder {
@@ -72,6 +73,7 @@ impl Action {
         cx: &mut App,
     ) {
         match self {
+            Self::Constraint(_) => unreachable!("constraint inputs have a source menu"),
             Self::LocateLock(source) => {
                 let _ = owner.update(cx, |o, cx| {
                     if !address.valid(o) {
@@ -242,6 +244,7 @@ impl FunctionEditor {
                     };
                     Some(picker)
                 };
+                this.parameter_drivers_open = false;
                 this.parameter_review = None;
                 this.call_form = None;
                 this.link_form = None;
@@ -409,6 +412,15 @@ impl FunctionEditor {
                     label: t!("timeline.joint_sampling").into(),
                     hint: t!("timeline.joint_sampling").into(),
                     choices,
+                });
+            }
+            let inputs = constraint_inputs::choices(&model, address, doc);
+            if !inputs.is_empty() {
+                groups.push(Group {
+                    id: "track-add-constraint",
+                    label: t!("timeline.source_constraint").into(),
+                    hint: t!("timeline.property_source").into(),
+                    choices: inputs,
                 });
             }
             let mut choices = vec![];
@@ -741,6 +753,15 @@ impl FunctionEditor {
                         let (owner, address, focus) =
                             (owner.clone(), address.clone(), focus.clone());
                         let panel = panel.clone();
+                        if let Action::Constraint(input) = &item.action {
+                            return div()
+                                .h(compact::rem(24.))
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .child(input.button(&item, owner, panel, address))
+                                .into_any_element();
+                        }
                         let detail = item.detail.clone();
                         let hint = if detail.is_empty() {
                             item.name.clone()
@@ -830,6 +851,7 @@ impl FunctionEditor {
                                 });
                                 item.action.apply(&owner, &address, w, cx);
                             })
+                            .into_any_element()
                     })
                     .collect::<Vec<_>>()
             }),

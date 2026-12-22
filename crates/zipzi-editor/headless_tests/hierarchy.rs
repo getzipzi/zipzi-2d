@@ -2,6 +2,37 @@ use super::setup;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
 
+#[test]
+fn track_icons_match_the_hierarchy_for_scene_objects() {
+    use zipzi_editor_core::{Document, TreeNode, TreeNodeKind};
+    fn check(doc: &Document, nodes: &[TreeNode], seen: &mut Vec<TreeNodeKind>) {
+        for node in nodes {
+            if let Some(object) = node.reference() {
+                let icon = doc.tree_icon_node(&object).unwrap();
+                assert_eq!(icon.kind, node.kind);
+                assert_eq!(icon.offscreen, node.offscreen);
+                assert_eq!(icon.region, node.region);
+                assert_eq!(icon.display_color, node.display_color);
+                assert_eq!(icon.bone_icon, node.bone_icon);
+                seen.push(node.kind);
+            }
+            check(doc, &node.children, seen);
+        }
+    }
+    let (doc, _assets) = super::document_fixture::sample_document_with_scene_objects().unwrap();
+    let mut seen = Vec::new();
+    check(&doc, &doc.part_tree(), &mut seen);
+    check(&doc, &doc.deformer_tree(), &mut seen);
+    for kind in [
+        TreeNodeKind::RotationDeformer,
+        TreeNodeKind::WarpDeformer,
+        TreeNodeKind::Mesh,
+        TreeNodeKind::Part,
+    ] {
+        assert!(seen.contains(&kind), "{kind:?}");
+    }
+}
+
 #[gpui_kit::test]
 fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
     let Some(path) = std::env::var_os("ZIPZI_TREE_STATE_PROJECT") else {

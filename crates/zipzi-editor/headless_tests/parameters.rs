@@ -1539,7 +1539,9 @@ fn parameter_header_keeps_management_and_opens_sampling_on_the_axis(cx: &mut Tes
         }
         window.double_click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
-        window.click("grid-sampling", cx);
+        window.click("function-add", cx);
+        window.render_frame(cx);
+        window.click("grid-add-shape", cx);
         window.render_frame(cx);
         window.click("sampling-resample", cx);
         window.render_frame(cx);
@@ -1548,7 +1550,9 @@ fn parameter_header_keeps_management_and_opens_sampling_on_the_axis(cx: &mut Tes
         window.render_frame(cx);
         assert!(window.try_find("sampling-apply").is_none());
         assert_eq!(harness.document(cx).history_lengths(), history);
-        window.click("grid-sampling", cx);
+        window.click("function-add", cx);
+        window.render_frame(cx);
+        window.click("grid-add-shape", cx);
         window.render_frame(cx);
         window.click("sampling-resample", cx);
         window.render_frame(cx);

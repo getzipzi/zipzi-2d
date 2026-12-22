@@ -136,6 +136,10 @@ impl FunctionEditor {
                 .gap_1()
                 .px_1()
                 .when(selected, |line| line.bg(cx.theme().primary.opacity(0.16)))
+                .child(track_icon::badge(
+                    gpui_kit::component::Icon::new(IconName::Grid2x2)
+                        .text_color(self.track_color(owner, cx)),
+                ))
                 .child(
                     div()
                         .id(SharedString::from(format!("shared-row-{}", owner.id)))

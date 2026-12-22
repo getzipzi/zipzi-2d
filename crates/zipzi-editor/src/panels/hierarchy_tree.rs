@@ -4,6 +4,7 @@ mod influences;
 mod locking;
 mod management;
 mod rows;
+pub(super) use rows::object_row_icon;
 mod selection;
 mod state_sweep;
 mod visibility;
@@ -30,7 +31,7 @@ use std::{
 };
 use zipzi_editor_core::{DocumentId, HierarchyKind, TreeNode, TreeNodeKind};
 
-fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
+fn bone_icon(name: Option<&str>, color: Hsla, rem: Pixels) -> AnyElement {
     use zipzi_editor_render::bone_icons::{self, ARTWORK_SIZE, MASK_SIZE};
     const TREE_ICON_ARTWORK: Rems = Rems(0.875);
     const TREE_OUTLINE_OPACITY: f32 = 0.40;
@@ -38,7 +39,7 @@ fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
         .and_then(bone_icons::get)
         .or_else(|| bone_icons::get("bone"))
         .expect("default bone icon");
-    let scale = TREE_ICON_ARTWORK.to_pixels(window.rem_size()).as_f32() / ARTWORK_SIZE;
+    let scale = TREE_ICON_ARTWORK.to_pixels(rem).as_f32() / ARTWORK_SIZE;
     let Some(mesh) = glyph.mesh(scale) else {
         return Icon::default()
             .data(glyph.svg())

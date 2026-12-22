@@ -41,7 +41,22 @@ impl FunctionEditor {
         let Domain::Control(domain) = axis.domain else {
             return None;
         };
-        let mut bar = super::add::tool_group().child(self.sampling_button(view.source(), true, cx));
+        let mut bar = super::add::tool_group().child(self.sampling_button(view.source(), cx));
+        if owner
+            .read(cx)
+            .editor
+            .first_parameter_pose_binding(view)
+            .is_some()
+        {
+            bar = bar.child(
+                compact::header_button(Button::new("grid-cell-key"))
+                    .label(format!("{}  K", t!("parameter.add_keyform")))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.dismiss_add(w, cx);
+                        this.key_cell(w, cx);
+                    })),
+            );
+        }
         let create = self.owner.clone();
         let create_address = address.clone();
         let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
@@ -173,7 +188,6 @@ impl FunctionEditor {
             revision: model.content_id(),
         };
         self.delta_links(channels, &model, &address);
-        self.constraint_rows(channels, &model, &address, cx);
         let axis_id = axis.id.clone();
         if !channels.inspector {
             channels.add = Some(self.add_button(&address, !view.linked_preview, cx));
@@ -301,6 +315,9 @@ impl FunctionEditor {
                         channels.track(
                             &title,
                             grid_row(ROW)
+                                .child(track_icon::badge(
+                                    track_icon::curve().text_color(cx.theme().primary),
+                                ))
                                 .child(div().truncate().child(title.clone()))
                                 .children(function_curve::tools(
                                     self.owner.clone(),

@@ -15,14 +15,13 @@ impl FunctionEditor {
     pub(super) fn sampling_button(
         &self,
         source: ParameterTimelineSource,
-        add: bool,
         cx: &Context<Self>,
     ) -> Button {
-        let (id, label) = if add {
-            ("grid-add-shape", t!("timeline.ordinary_shape"))
-        } else {
-            ("grid-sampling", t!("timeline.sampling"))
-        };
+        let label = format!(
+            "{} · {}",
+            t!("timeline.ordinary_shape"),
+            t!("timeline.sampling")
+        );
         let available = self.owner.upgrade().is_some_and(|o| {
             let editor = &o.read(cx).editor;
             !editor.read_only_preview()
@@ -36,11 +35,11 @@ impl FunctionEditor {
                     )
                 })
         });
-        compact::header_button(Button::new(id))
+        compact::header_button(Button::new("grid-add-shape"))
             .label(label.clone())
             .disabled(!available)
             .tooltip(if available {
-                label
+                label.into()
             } else {
                 t!("timeline.sampling_select")
             })

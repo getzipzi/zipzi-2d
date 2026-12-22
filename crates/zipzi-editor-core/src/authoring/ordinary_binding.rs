@@ -330,6 +330,18 @@ impl Document {
                     },
                 }
             }
+            A::DeleteSample(sample)
+                if matches!(target.kind, ObjectKind::Mesh | ObjectKind::Deformer)
+                    && existing.as_ref().is_some_and(|b| {
+                        b.axes.iter().all(|a| a.samples.len() == 1)
+                            && b.axes.iter().any(|a| a.samples[0].id == sample.id)
+                    }) =>
+            {
+                selection = target.clone();
+                BindingGridEdit::Delete {
+                    owner: binding.id.clone(),
+                }
+            }
             A::Delete(_) => {
                 selection = target.clone();
                 BindingGridEdit::Delete {

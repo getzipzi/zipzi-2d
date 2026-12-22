@@ -13,6 +13,12 @@ pub(in super::super) struct SampleInput {
     _subscriptions: [Subscription; 3],
 }
 
+impl SampleInput {
+    pub(in super::super) fn fps(&self) -> f32 {
+        self.lane.fps
+    }
+}
+
 pub(in super::super) struct SampleDrag {
     pub(in super::super) binding: TimelineBinding,
     pub(in super::super) token: TimelineCandidateIdentity,
@@ -51,16 +57,47 @@ impl Lane {
 }
 
 impl FunctionEditor {
-    pub(super) fn focus_sample(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if self.editable(w, cx)
-            && let Some(control) = self.samples.get(id)
-            && !control.lane.external
-        {
-            control.input.update(cx, |input, cx| {
-                input.focus(w, cx);
-                input.select_all(w, cx);
-            });
+    pub(super) fn key_sample(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.interaction.is_some() {
+            return;
         }
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let editor = &host.read(cx).editor;
+        let Some(address) = Address::motion(editor) else {
+            return;
+        };
+        let Some(model) = editor.call_curve_model() else {
+            return;
+        };
+        let Some(lane) = lanes(&model, &address)
+            .into_iter()
+            .find(|lane| lane.call == id)
+        else {
+            return;
+        };
+        if lane.external {
+            return;
+        }
+        if let Some(mapping) = &lane.curve {
+            let Some(FunctionDef::Curve(curve)) = model
+                .function_program()
+                .and_then(|p| p.definition(&mapping.definition))
+            else {
+                return;
+            };
+            if function_curve::key_at(curve, lane.address.at).is_some() {
+                return;
+            }
+        }
+        self.commit_sample(
+            &lane,
+            &SampleEdit::Write(lane.value * lane.fps),
+            true,
+            w,
+            cx,
+        );
     }
 
     pub(super) fn sample_input(

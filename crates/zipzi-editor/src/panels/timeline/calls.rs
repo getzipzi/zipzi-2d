@@ -65,6 +65,18 @@ impl PortView {
     }
 }
 impl Address {
+    pub(super) fn motion(editor: &zipzi_editor_core::Editor) -> Option<Self> {
+        let projection = editor.timeline_projection()?;
+        Some(Self {
+            parameter_source: None,
+            target: editor.inspection_context_token()?,
+            document: editor.active_id()?,
+            revision: editor.call_curve_model()?.content_id(),
+            view: projection.context.clone().into(),
+            at: editor.animation()?.edit_time,
+        })
+    }
+
     /// Only tracks with a ruler use this accessor. Port menus use view.axis.
     pub(super) fn axis(&self) -> &zipzi_core::function::Input {
         self.view
@@ -229,6 +241,19 @@ pub(super) fn confirm_operation(
         w,
         cx,
     )
+}
+
+pub(super) fn key_pair(text: &str) -> anyhow::Result<(f64, f32)> {
+    let (x, y) = text
+        .split_once([',', '，'])
+        .ok_or_else(|| anyhow::anyhow!("{}", t!("timeline.key_pair")))?;
+    let (x, y) = (x.trim().parse::<f64>()?, y.trim().parse::<f32>()?);
+    anyhow::ensure!(
+        x.is_finite() && y.is_finite(),
+        "{}",
+        t!("timeline.key_pair")
+    );
+    Ok((x, y))
 }
 
 pub(super) fn confirm_action(
@@ -818,6 +843,28 @@ pub(super) fn motion_outputs(model: &DocumentState, id: &str) -> String {
 }
 
 impl FunctionEditor {
+    pub(super) fn insert_call_at(
+        &mut self,
+        id: &str,
+        pos: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editable(w, cx) || self.interaction.is_some() {
+            return;
+        }
+        let ok = self.owner.update(cx, |o, cx| {
+            let time = self.graph_time(&o.editor, pos)?;
+            let doc = o.editor.active_id()?;
+            let result = o.editor.seek_timeline(doc, time);
+            let ok = result.is_ok();
+            o.complete_edit(result, cx);
+            Some(ok)
+        });
+        if matches!(ok, Ok(Some(true))) {
+            self.key_sample(id, w, cx);
+        }
+    }
     pub(super) fn key_selected_call(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.editable(w, cx) {
             return false;
@@ -829,7 +876,7 @@ impl FunctionEditor {
         let Some(id) = e.function_view_state().and_then(|v| v.focused_call.clone()) else {
             return false;
         };
-        self.focus_sample(&id, w, cx);
+        self.key_sample(&id, w, cx);
         true
     }
 
@@ -1134,6 +1181,7 @@ impl FunctionEditor {
             )
             .child(sample)
             .child(edit);
+        let plot_call = id.clone();
         let plot = || {
             if let Some((source, curve)) = curve {
                 self.curve_track(
@@ -1165,8 +1213,18 @@ impl FunctionEditor {
                     .h_full()
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, ev: &MouseDownEvent, w, cx| {
-                            this.begin_input_at(ev.position, w, cx)
+                        cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
+                            if let Some(target) = this.target(cx) {
+                                let _ = this.owner.update(cx, |o, _| {
+                                    o.editor
+                                        .focus_motion_call(target.binding, Some(plot_call.clone()))
+                                });
+                            }
+                            if ev.click_count == 2 {
+                                this.insert_call_at(&plot_call, ev.position, w, cx);
+                            } else {
+                                this.begin_input_at(ev.position, w, cx)
+                            }
                         }),
                     )
                     .into_any_element()

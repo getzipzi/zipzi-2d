@@ -1,9 +1,9 @@
 //! The fixed item column is shared by motion tracks and parameter tracks.
 //! Selection and key editing stay with the source that owns the row.
 use super::*;
-use crate::ui::object_reference;
 use gpui_kit::base::ObservedElement;
-use zipzi_editor_core::{ObjectKind, ParameterRowId};
+use gpui_kit::component::Icon;
+use zipzi_editor_core::ParameterRowId;
 
 pub(super) const ROW: f32 = 24.;
 pub(super) const INLINE_CURVE_HEIGHT: f32 = 60.;
@@ -65,7 +65,7 @@ pub(super) struct PropertyRow {
     depth: usize,
     selected: bool,
     preview: Option<(Div, bool)>,
-    object: Option<ObjectKind>,
+    icon: AnyElement,
     pub unkeyed: bool,
     pub disclosure: Option<Button>,
     pub color: Option<Hsla>,
@@ -78,27 +78,26 @@ pub(super) struct PropertyRow {
 impl PropertyRow {
     pub(super) fn timeline(
         id: &TimelineRowId,
+        icon: AnyElement,
         name: String,
         depth: usize,
         selected: bool,
         preview: Option<(Div, bool)>,
     ) -> Self {
-        let mut row = Self::new(
+        Self::new(
+            icon,
             "timeline",
             format!("{id:?}"),
             name,
             depth,
             selected,
             preview,
-        );
-        if let TimelineRowId::Object(object) = id {
-            row.object = Some(object.kind);
-        }
-        row
+        )
     }
 
     pub(super) fn parameter(
         id: &ParameterRowId,
+        icon: Icon,
         name: String,
         selected: bool,
         preview: Option<(Div, bool)>,
@@ -107,10 +106,19 @@ impl PropertyRow {
             ParameterRowId::Grid(binding) => ("axis", binding),
             ParameterRowId::Property { application, .. } => ("property", application),
         };
-        Self::new(prefix, id.clone(), name, 1, selected, preview)
+        Self::new(
+            track_icon::badge(icon).into_any_element(),
+            prefix,
+            id.clone(),
+            name,
+            1,
+            selected,
+            preview,
+        )
     }
 
     fn new(
+        icon: AnyElement,
         prefix: &'static str,
         id: String,
         name: String,
@@ -125,7 +133,7 @@ impl PropertyRow {
             depth,
             selected,
             preview,
-            object: None,
+            icon,
             unkeyed: false,
             disclosure: None,
             color: None,
@@ -169,23 +177,20 @@ impl PropertyRow {
             .when(curves, |title| title.line_height(compact::rem(12.)))
             .when_some(self.color, |title, color| title.text_color(color))
             .child(self.name);
-        let label = match self.object {
-            Some(kind) => div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(object_reference::prefix(kind))
-                .child(label)
-                .when(self.unkeyed, |label| {
-                    label.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("timeline.object_no_keys")),
-                    )
-                }),
-            None => label,
-        };
+        let label = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(self.icon)
+            .child(label)
+            .when(self.unkeyed, |label| {
+                label.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("timeline.object_no_keys")),
+                )
+            });
         let title = div()
             .id(SharedString::from(format!("{prefix}-label-{id}")))
             .test_support()

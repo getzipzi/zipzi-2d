@@ -7,10 +7,8 @@ use zipzi_editor_core::{AssetHost, AssetKey, EditTarget, EditingContextToken, Pa
 #[derive(Clone)]
 enum Destination {
     ReturnToSource,
-    CreateMotion,
     Follow(AssetHost, String),
     Browse,
-    Parameters,
     Tab(String),
     Close(String),
     Sample(f32),
@@ -35,12 +33,10 @@ impl Destination {
             let previous_axis = o.editor.active_parameter_axis().map(str::to_owned);
             let result = match self {
                 Self::ReturnToSource => o.editor.return_to_function_source(doc),
-                Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
                 Self::Follow(host, call) => o.editor.follow_asset_at(doc, host, Some(call)),
                 Self::Browse => {
                     return o.run_command(zipzi_editor_core::CommandId::SearchAssets, w, cx);
                 }
-                Self::Parameters => return o.show_panel(PanelKind::Parameters, w, cx),
                 Self::Tab(id) => o.editor.activate_function_tab(doc, id),
                 Self::Close(id) => o.editor.close_function_tab(doc, id),
                 Self::Sample(value) => o.editor.seek_timeline(doc, *value),
@@ -60,9 +56,7 @@ impl Destination {
                     Self::Follow(AssetHost::Constraint(_), _) => {
                         o.show_panel(PanelKind::Constraints, w, cx)
                     }
-                    Self::Follow(..) | Self::CreateMotion => {
-                        o.show_panel(PanelKind::FunctionEditor, w, cx)
-                    }
+                    Self::Follow(..) => o.show_panel(PanelKind::FunctionEditor, w, cx),
                     _ => {}
                 }
             }
@@ -172,14 +166,15 @@ impl FunctionEditor {
             EditTarget::Unavailable => t!("timeline.call_stale"),
             _ => t!("timeline.empty"),
         };
-        let mut body = div()
+        div()
+            .id("function-start")
+            .test_support()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap_2()
             .px_3()
             .text_color(cx.theme().muted_foreground)
             .child(
@@ -190,52 +185,8 @@ impl FunctionEditor {
                     .text_center()
                     .whitespace_normal()
                     .child(hint),
-            );
-        if matches!(
-            target,
-            EditTarget::Setup | EditTarget::ChooseFunction | EditTarget::Unavailable
-        ) && let Some(host) = self.owner.upgrade()
-            && let Some(token) = host.read(cx).editor.editing_context_token()
-        {
-            let mut options = div()
-                .id("function-start")
-                .test_support()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1();
-            for (key, title, icon, to) in [
-                (
-                    "start-assets",
-                    t!("editor.asset_browse"),
-                    IconName::FolderOpen,
-                    Destination::Browse,
-                ),
-                (
-                    "start-parameters",
-                    t!("editor.parameters"),
-                    IconName::SlidersHorizontal,
-                    Destination::Parameters,
-                ),
-                (
-                    "start-new-motion",
-                    t!("timeline.new_motion"),
-                    IconName::Plus,
-                    Destination::CreateMotion,
-                ),
-            ] {
-                let owner = self.owner.clone();
-                options = options.child(
-                    compact::button(Button::new(key))
-                        .ghost()
-                        .icon(icon)
-                        .label(title)
-                        .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
-                );
-            }
-            body = body.child(options);
-        }
-        body.into_any_element()
+            )
+            .into_any_element()
     }
 
     pub(super) fn function_tabs(&mut self, cx: &App) -> AnyElement {

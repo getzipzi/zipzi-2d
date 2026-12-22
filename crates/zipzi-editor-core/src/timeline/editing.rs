@@ -21,6 +21,11 @@ pub struct CallKeySelection {
 
 impl Editor {
     pub fn call_key_selection(&self) -> Option<&CallKeySelection> {
+        self.focused_function_curve().filter(|s| !s.keys.is_empty())
+    }
+
+    /// A focused lane can accept K without supplying keys for Delete or Copy.
+    pub fn focused_function_curve(&self) -> Option<&CallKeySelection> {
         let selection = self.function_view_state()?.function_keys.as_ref()?;
         (self.timeline_binding_valid(selection.binding)
             && matches!(
@@ -59,10 +64,7 @@ impl Editor {
         if !self.timeline_binding_valid(binding) {
             return;
         }
-        if selection
-            .as_ref()
-            .is_some_and(|s| s.binding != binding || s.keys.is_empty())
-        {
+        if selection.as_ref().is_some_and(|s| s.binding != binding) {
             return;
         }
         let Some(view) = self.function_view_mut() else {

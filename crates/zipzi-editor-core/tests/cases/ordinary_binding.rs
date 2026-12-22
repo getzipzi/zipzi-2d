@@ -278,7 +278,7 @@ fn parameter_panel_shortcut_creates_extends_and_removes_an_axis_atomically() -> 
     d.set_preview_parameter(&parameter, 1.)?;
     let before_reduction = d.snapshot()?.viewport_frame.drawables.clone();
     d.edit_selected_parameter_keyforms(&parameter, ParameterKeyformAction::DeleteCurrent)?;
-    assert!(d.ordinary_binding(&mesh).unwrap().axes.is_empty());
+    assert!(d.ordinary_binding(&mesh).is_none());
     assert_eq!(before_reduction, d.snapshot()?.viewport_frame.drawables);
     d.undo()?;
     assert_eq!(d.ordinary_binding(&mesh).unwrap().axes[0].keys, vec![1.]);

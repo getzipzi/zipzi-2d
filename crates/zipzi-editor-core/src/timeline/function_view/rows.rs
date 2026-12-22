@@ -314,8 +314,10 @@ impl<'a> MeshColumns<'a> {
                     continue;
                 };
                 let channel = match key {
-                    K::MeshAppearance { channel, .. } => Some(*channel),
-                    _ => None,
+                    K::MeshAppearance { channel, .. } => MeshColumn::Appearance(*channel),
+                    K::MeshGeometry { .. } => MeshColumn::Geometry,
+                    K::MeshOrder { .. } => MeshColumn::DrawOrder,
+                    _ => continue,
                 };
                 (
                     ParameterGridKind::Column(channel),

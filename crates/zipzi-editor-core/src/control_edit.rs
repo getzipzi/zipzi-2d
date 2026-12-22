@@ -342,8 +342,24 @@ fn sampled_mesh<'a>(
     Ok(MeshSource::Keyform(binding, index))
 }
 
+fn sampled_deformer<'a>(
+    doc: &'a zipzi_core::state::DocumentState,
+    transform: &'a Transform,
+    object: &ObjectRef,
+    sample: &CanvasSample,
+) -> Result<ResolvedControl<'a>> {
+    let binding = doc
+        .binding_for_scene(&object.id)
+        .ok_or_else(|| anyhow::anyhow!("Missing deformer binding"))?;
+    Ok(ResolvedControl::Deformer(
+        transform,
+        Some((binding, sample.ordinary_slot(doc)?)),
+    ))
+}
+
 enum ResolvedControl<'a> {
     Mesh(&'a Mesh, MeshSource<'a>),
+    PendingDeformer(&'a Transform, CanvasSample),
     Deformer(&'a Transform, Option<(&'a SceneBinding, usize)>),
 }
 
@@ -429,6 +445,16 @@ fn resolve_target<'a>(
                 .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
             if let Some(hint) = deformer_blend_edit_hint(doc, scene, object) {
                 bail!(hint);
+            }
+            if document.character_axis_active() {
+                let view = document
+                    .parameter_timeline()
+                    .ok_or_else(|| anyhow::anyhow!("Open a character axis"))?;
+                let sample = document.canvas_sample(&view, object)?;
+                if sample.missing() {
+                    return Ok(ResolvedControl::PendingDeformer(transform, sample));
+                }
+                return sampled_deformer(doc, transform, object, &sample);
             }
             let binding = doc
                 .binding_for_scene(&object.id)
@@ -582,6 +608,7 @@ impl ControlEdit {
                     }
                 }
             }
+            ResolvedControl::PendingDeformer(..) => ("Keyform · current value".into(), None, false),
             ResolvedControl::Deformer(_, binding) => (
                 binding.map_or_else(
                     || "Base shape".into(),
@@ -630,7 +657,8 @@ impl ControlEdit {
         let mut samples = resolved
             .iter()
             .filter_map(|target| match target {
-                ResolvedControl::Mesh(_, MeshSource::Sample(sample)) => Some(sample),
+                ResolvedControl::Mesh(_, MeshSource::Sample(sample))
+                | ResolvedControl::PendingDeformer(_, sample) => Some(sample),
                 _ => None,
             })
             .peekable();
@@ -656,6 +684,12 @@ impl ControlEdit {
                     let model = staged.as_deref().expect("staged missing coordinates");
                     ResolvedControl::Mesh(mesh, sampled_mesh(model, object, &sample)?)
                 }
+                ResolvedControl::PendingDeformer(transform, sample) => sampled_deformer(
+                    staged.as_deref().expect("staged missing coordinates"),
+                    transform,
+                    object,
+                    &sample,
+                )?,
                 source => source,
             };
             let mut edit = Self::from_resolved(document, scene, object, source)?;
@@ -665,6 +699,7 @@ impl ControlEdit {
         Ok((edits, draft))
     }
 
+    #[cfg(test)]
     pub fn prepare(document: &Document, scene: &CanvasScene, object: &ObjectRef) -> Result<Self> {
         document.ensure_editable(std::slice::from_ref(object))?;
         let doc = document.model();
@@ -684,6 +719,7 @@ impl ControlEdit {
     ) -> Result<Self> {
         let doc = document.model();
         let (original, ids, positions, slot, parent_id, rotation) = match &resolved {
+            ResolvedControl::PendingDeformer(..) => bail!("Stage the deformer sample first"),
             ResolvedControl::Mesh(mesh, source) => {
                 let (original, positions, slot) = match source {
                     MeshSource::Sample(_) => bail!("Key this shape first"),
@@ -773,7 +809,10 @@ impl ControlEdit {
             let transform = doc.transform(&object.id).unwrap().clone();
             // Keep undriven bindings in the write set; only the selected form
             // determines whether this gesture edits a keyform or the base Warp.
-            let binding = doc.binding_for_scene(&object.id).cloned();
+            let binding = match &original {
+                EditOriginal::SceneBinding(binding) => Some(binding.clone()),
+                _ => doc.binding_for_scene(&object.id).cloned(),
+            };
             let warp = transform.warp().unwrap();
             let stored = binding
                 .as_ref()
@@ -897,6 +936,27 @@ impl ControlEdit {
             ControlTarget::Warp { edit, .. } => Some(edit),
             _ => None,
         }
+    }
+
+    pub(crate) fn warp_shape_target(&self) -> Result<zipzi_core::document::ShapeTarget> {
+        use zipzi_core::document::ShapeTarget;
+        let warp = self
+            .warp()
+            .ok_or_else(|| anyhow::anyhow!("Select a Warp"))?;
+        let Some(slot) = self.slot() else {
+            return Ok(ShapeTarget::Base);
+        };
+        let binding = warp
+            .binding
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Missing Warp binding"))?;
+        let SceneTrack::Warp { keyforms, .. } = &binding.track else {
+            bail!("Missing Warp track");
+        };
+        Ok(ShapeTarget::Ordinary {
+            binding_id: binding.id.clone(),
+            samples: keyforms[slot].samples.clone(),
+        })
     }
 
     pub(crate) fn slot(&self) -> Option<usize> {

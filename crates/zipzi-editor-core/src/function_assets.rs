@@ -426,6 +426,25 @@ impl AssetIndex {
                 }
             }
         }
+        // Resolve only the inputs read by this exported output, including nested calls.
+        for app in model.function_applications(CHARACTER_INSTANCE) {
+            let Some((target, channel)) = zipzi_core::function::constraint_input(app) else {
+                continue;
+            };
+            for axis in program
+                .output_inputs(CHARACTER_INSTANCE, &app.output_id)
+                .into_iter()
+                .flatten()
+            {
+                if model.parameter(axis).is_some() {
+                    edges.add(
+                        ReferenceNode::Object(ObjectRef::new(K::Parameter, axis)),
+                        ReferenceNode::Object(ObjectRef::new(K::RigConstraint, target)),
+                        ReferenceRole::ConstraintInput(channel),
+                    );
+                }
+            }
+        }
         edges.add_calls(self, &graph);
         graph.edges = edges;
         Some(graph)

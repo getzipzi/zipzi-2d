@@ -666,7 +666,7 @@ impl Editor {
     /// K fills the selected visible channels in one draft. The diamond button
     /// remains a separate toggle. Resolve the full selection before writing.
     pub fn key_function_selection(&mut self, doc: DocumentId) -> Result<()> {
-        if self.edit_target() == EditTarget::Character && self.call_key_selection().is_none() {
+        if self.edit_target() == EditTarget::Character && self.focused_function_curve().is_none() {
             let view = self
                 .document()
                 .and_then(crate::Document::parameter_timeline)

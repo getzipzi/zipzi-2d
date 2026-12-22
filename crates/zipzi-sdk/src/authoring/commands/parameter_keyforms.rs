@@ -67,6 +67,24 @@ impl Commands<'_> {
                     return Err(error("INVALID_BINDING_TARGET", id));
                 };
                 let (owner, axis) = match existing {
+                    Some((owner, axes))
+                        if matches!(action, DeleteCurrent)
+                            && (doc.mesh(id).is_some() || doc.transform(id).is_some())
+                            && axes.iter().all(|a| a.samples.len() == 1)
+                            && axes.iter().any(|a| {
+                                a.parameter_id == parameter && a.samples[0].value == value
+                            }) =>
+                    {
+                        this.edit_binding_grid(
+                            BindingGridEdit::Delete {
+                                owner: owner.clone(),
+                            },
+                            limits,
+                            control,
+                        )?;
+                        changes += 1;
+                        continue;
+                    }
                     Some((owner, axes)) => (
                         owner.clone(),
                         axes.iter().find(|a| a.parameter_id == parameter),

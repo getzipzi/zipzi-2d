@@ -1204,6 +1204,7 @@ fn selection_tools_skip_read_only_warp_grid_and_bezier_points() -> anyhow::Resul
         parameter_id: parameter.clone(),
         value: 0.5,
     })?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     shown(&mut editor)?;
     let vertex = editor.overlay().vertices[0].position;
     click(&mut editor, vertex, false)?;

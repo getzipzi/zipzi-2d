@@ -86,6 +86,10 @@ impl FunctionEditor {
         cx.stop_propagation();
     }
 
+    pub(super) fn graph_time(&self, editor: &Editor, position: Point<Pixels>) -> Option<f32> {
+        self.seek_mapping(editor)?.time_at(position)
+    }
+
     fn seek_mapping(&self, editor: &Editor) -> Option<SeekMapping> {
         let state = editor.timeline_view()?;
         let projection = editor.timeline_projection()?;

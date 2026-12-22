@@ -97,7 +97,52 @@ mod tests {
     }
 }
 
+fn object_node(
+    model: &zipzi_core::state::DocumentState,
+    object: &crate::ObjectRef,
+    name: String,
+    region: bool,
+) -> Option<TreeNode> {
+    use crate::ObjectKind as K;
+    let kind = match object.kind {
+        K::Part => TreeNodeKind::Part,
+        K::Bone | K::Slot | K::Placeholder | K::ControlShape => TreeNodeKind::Skeletal(object.kind),
+        K::Mesh => TreeNodeKind::Mesh,
+        K::Deformer => match model.transform(&object.id).map(|t| t.kind()) {
+            Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
+            _ => TreeNodeKind::WarpDeformer,
+        },
+        _ => return None,
+    };
+    let mut node = TreeNode::new(object.id.clone(), name, kind);
+    node.region = region;
+    node.offscreen = kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
+    Some(node)
+}
+
+fn is_region(member: &zipzi_core::skeleton::SlotMember) -> bool {
+    matches!(
+        member,
+        zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
+    )
+}
+
 impl Document {
+    /// Resolve a single visible object's icon without building its hierarchy.
+    pub fn tree_icon_node(&self, object: &crate::ObjectRef) -> Option<TreeNode> {
+        let model = self.model();
+        let region = object.kind == crate::ObjectKind::Mesh
+            && model
+                .slot_member(&object.id)
+                .is_some_and(|(_, m)| is_region(m));
+        let mut node = object_node(&model, object, String::new(), region)?;
+        (node.display_color, node.display_opacity) = node.display_color_and_opacity(&model);
+        if object.kind == crate::ObjectKind::Bone {
+            node.bone_icon = node.bone_icon_in(&model).map(str::to_owned);
+        }
+        Some(node)
+    }
+
     pub fn parameters(&self) -> Vec<ParameterValue> {
         let model = self.model();
         let groups: HashMap<_, _> = model
@@ -395,37 +440,27 @@ impl DocumentView {
             if layout.rank(&x.reference.id).is_none() {
                 continue;
             }
-            let kind = match x.reference.kind {
-                K::Part if hierarchy == HierarchyKind::Part => TreeNodeKind::Part,
-                K::Bone => TreeNodeKind::Skeletal(K::Bone),
-                kind @ (K::Slot | K::Placeholder | K::ControlShape)
-                    if hierarchy == HierarchyKind::Bone =>
-                {
-                    TreeNodeKind::Skeletal(kind)
+            match x.reference.kind {
+                K::Part if hierarchy != HierarchyKind::Part => continue,
+                K::Slot | K::Placeholder | K::ControlShape if hierarchy != HierarchyKind::Bone => {
+                    continue;
                 }
-                K::Mesh => TreeNodeKind::Mesh,
-                K::Deformer if hierarchy != HierarchyKind::Bone => {
-                    match model.transform(&x.reference.id).map(|t| t.kind()) {
-                        Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
-                        _ => TreeNodeKind::WarpDeformer,
-                    }
-                }
-                _ => continue,
-            };
+                K::Deformer if hierarchy == HierarchyKind::Bone => continue,
+                _ => {}
+            }
             let mesh_member = mesh_slots.get(x.reference.id.as_str()).copied();
-            let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
+            let Some(mut node) = object_node(
+                &model,
+                &x.reference,
+                x.name.clone(),
+                mesh_member.is_some_and(|(_, m)| is_region(m)),
+            ) else {
+                continue;
+            };
             node.slot_setup_active = mesh_member
                 .is_some_and(|(_, member)| active.contains(member.target_id()))
                 || (x.reference.kind == K::ControlShape
                     && active.contains(x.reference.id.as_str()));
-            node.region = mesh_member.is_some_and(|(_, m)| {
-                matches!(
-                    m,
-                    zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
-                )
-            });
-            node.offscreen =
-                kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
             node.visible = x
                 .reference

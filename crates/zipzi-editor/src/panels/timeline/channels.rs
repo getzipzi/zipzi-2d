@@ -2,11 +2,8 @@
 //! followed by the cached motion tracks, when the definition has a player.
 //! Build only the visible grid cells and never clone the motion track table.
 use super::*;
-use crate::ui::keyframe_mark::KeyframeMark;
-use gpui_kit::{
-    base::StyledExt as _,
-    component::{Icon, button::ButtonCustomVariant},
-};
+
+use gpui_kit::{base::StyledExt as _, component::Icon};
 use zipzi_editor_core::EditTarget;
 
 // Channel commands, keyed values and source navigation have different roles.
@@ -69,21 +66,6 @@ pub(super) fn source_controls(
         )
         .children(ports);
     (label.into_any_element(), actions)
-}
-
-pub(super) fn value_button(button: Button, label: String, keyed: bool, cx: &App) -> Button {
-    let ink = cx.theme().primary;
-    compact::button(button)
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .color(ink.opacity(0.12))
-                .foreground(ink)
-                .hover(ink.opacity(0.22))
-                .active(ink.opacity(0.32)),
-        )
-        .icon(KeyframeMark::from(Some(keyed)).icon())
-        .label(label)
-        .flex_shrink_0()
 }
 
 pub(super) struct Channels {
@@ -269,11 +251,6 @@ impl FunctionEditor {
         let mut cards = Channels::new(self, cx);
         cards.inspector = true;
         match editor.edit_target() {
-            EditTarget::Character => {
-                let id = editor.active_id()?;
-                let axis = editor.document()?.parameter_timeline()?;
-                self.control_rows(&mut cards, id, &axis, cx)?;
-            }
             EditTarget::Definition => {
                 let view = editor.definition_view()?.clone();
                 self.definition_channels(&mut cards, &view, cx);
@@ -310,6 +287,22 @@ impl FunctionEditor {
             }
             _ => return None,
         }
+        Self::driver_list(cards)
+    }
+
+    pub(super) fn parameter_drivers(
+        &self,
+        document: DocumentId,
+        axis: &zipzi_editor_core::ParameterTimeline,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mut cards = Channels::new(self, cx);
+        cards.inspector = true;
+        self.control_rows(&mut cards, document, axis, cx)?;
+        Self::driver_list(cards)
+    }
+
+    fn driver_list(cards: Channels) -> Option<AnyElement> {
         if cards.rows.is_empty() {
             return None;
         }
