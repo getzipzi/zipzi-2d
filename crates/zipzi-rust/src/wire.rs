@@ -1,4 +1,4 @@
-//! Version 3 logical model records. No instance state, prepared curves or layouts.
+//! Version 1 logical model records. No instance state, prepared curves or layouts.
 use crate::Status;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 use zipzi_api_derive::BinaryWire;
@@ -14,8 +14,7 @@ use zipzi_contract::{
 };
 use zipzi_eval::model::*;
 
-// Top-left texture UVs replace v2's bottom-left UVs without changing the field layout.
-const MAGIC: &[u8; 8] = b"ZIPZIR\x03\0";
+const MAGIC: &[u8; 8] = b"ZIPZIR\x01\0";
 
 #[derive(BinaryWire)]
 struct PhysicsFile {

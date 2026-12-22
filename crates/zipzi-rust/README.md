@@ -22,9 +22,9 @@ cargo run --locked --release -p zipzi-rust --features authoring --bin zipzi-bake
 cargo run --locked --release -p zipzi-rust --no-default-features --example game -- /tmp/hero
 ```
 
-Ship the directory containing `model.zzr` and the numbered PNGs. Version 3
+Ship the directory containing `model.zzr` and the numbered PNGs. Version 1
 uses top-left texture UVs with V increasing downward. Model coordinates
-remain Y-up. Re-export v2 packages from the source to update the UVs.
+remain Y-up.
 
 The binary holds logical records for the whole model. The loader checks the format and
 schema, bounds decode costs and prepares the runtime tables. Re-export from
