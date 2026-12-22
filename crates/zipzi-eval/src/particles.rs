@@ -142,6 +142,24 @@ impl System {
         }
     }
 
+    /// Read the last solved particle state for a display or stabilized boundary.
+    /// The read never advances the integrator or consumes its remainder.
+    pub fn reapply(
+        &mut self,
+        document: &impl Source,
+        asset: &ExecutablePhysics,
+        parameters: &mut BTreeMap<String, f32>,
+        trace: &mut impl Observer,
+    ) {
+        let alpha = asset
+            .data
+            .meta
+            .fps
+            .filter(|v| *v > 0.)
+            .map_or(0., |fps| self.remaining / (1. / fps));
+        self.apply_outputs(document, asset, parameters, alpha, true, trace);
+    }
+
     pub fn evaluate(
         &mut self,
         document: &impl Source,

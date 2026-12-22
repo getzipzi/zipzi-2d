@@ -201,7 +201,7 @@ impl Instance {
     pub(super) fn evaluate_layers(
         &mut self,
         layers: &[Layer],
-        mut history: Option<&mut History>,
+        history: Option<&mut History>,
         publish: bool,
     ) -> Result<(), Status> {
         let model = &self.state.model;
@@ -212,35 +212,90 @@ impl Instance {
                 return Err(invalid("Invalid layer weight or time"));
             }
         }
-        let p = &model.0;
+        self.evaluate_frame(layers, None, history, publish)
+    }
+
+    /// A selected clip owns its local time and cached layout. Mixed playback
+    /// supplies layer-local clocks and can reuse the same single-clip path.
+    pub(super) fn evaluate_frame(
+        &mut self,
+        layers: &[Layer],
+        local: Option<f32>,
+        history: Option<&mut History>,
+        publish: bool,
+    ) -> Result<(), Status> {
+        use crate::executor::{frame, Output};
+        let output = if publish {
+            Output::Display
+        } else {
+            Output::History
+        };
+        frame(
+            &mut (self, history),
+            output,
+            |(actor, history)| {
+                let p = &actor.state.model.0;
+                let w = &mut actor.workspace;
+                if let Some(c) = &p.controls {
+                    w.output
+                        .controls
+                        .get_or_insert_with(Default::default)
+                        .evaluate(
+                            p,
+                            c,
+                            &actor.state.inputs,
+                            layers,
+                            history.as_deref_mut().map(History::control_state),
+                        )?;
+                }
+
+                Ok(())
+            },
+            |(actor, history), draw| actor.solve_frame(layers, local, history.as_deref_mut(), draw),
+            |(actor, _)| {
+                std::mem::swap(&mut actor.published, &mut actor.workspace.output);
+                actor.state.layers.clear();
+                if let Some(time) = local {
+                    actor.state.time = time.min(actor.state.plan().duration());
+                    return;
+                }
+                actor.state.layers.extend_from_slice(layers);
+                actor.state.time = layers.last().map_or(0., |l| l.time);
+                actor.state.motion = layers.last().map(|l| l.motion);
+                actor.custom = None;
+            },
+        )
+    }
+    fn solve_frame(
+        &mut self,
+        layers: &[Layer],
+        local: Option<f32>,
+        history: Option<&mut History>,
+        publish: bool,
+    ) -> Result<(), Status> {
+        let p = &self.state.model.0;
         let skins = self.state.skins.as_deref().unwrap_or(&p.topology.setup);
         let w = &mut self.workspace;
-        if let Some(c) = &p.controls {
-            w.output
-                .controls
-                .get_or_insert_with(Default::default)
-                .evaluate(
-                    p,
-                    c,
-                    &self.state.inputs,
-                    layers,
-                    history.as_deref_mut().map(History::control_state),
-                )?;
-        }
         let blended;
-        let (plan, time, d) = if let [Layer {
+        let direct = if let Some(time) = local {
+            Some((self.state.plan(), time))
+        } else if let [Layer {
             motion,
             time,
             weight: 1.,
             mode: MixMode::Override,
         }] = layers
         {
-            let plan = p.motions[motion.index].as_ref();
+            Some((p.motions[motion.index].as_ref(), *time))
+        } else {
+            None
+        };
+        let (plan, time, d, index) = if let Some((plan, time)) = direct {
             let time = time.min(plan.duration());
-            let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
+            let index = plan.discrete.partition_point(|d| d.time <= time) - 1;
             w.mixed = None;
             w.sample(p, plan, time);
-            (plan, time, d)
+            (plan, time, &plan.discrete[index], index)
         } else {
             let rest = &p.rest.discrete[0];
             let mut discrete = Discrete {
@@ -258,7 +313,7 @@ impl Instance {
                 w.blend(p, ordinal, layer, &mut discrete)?;
             }
             blended = discrete;
-            (&p.rest, 0., &blended)
+            (&p.rest, 0., &blended, 0)
         };
         let owned;
         let layout = if let Some(discrete) = w.character_discrete(p, d) {
@@ -267,6 +322,14 @@ impl Instance {
         } else if w.mixed.is_none() && self.state.skins.is_none() && self.state.overrides.is_empty()
         {
             &d.layout
+        } else if local.is_some() {
+            if self.custom.as_ref().is_none_or(|v| v.0 != index) {
+                self.custom = Some((
+                    index,
+                    p.layout(d, skins, &self.state.overrides, Some(&plan.tracks))?,
+                ));
+            }
+            &self.custom.as_ref().unwrap().1
         } else {
             owned = p.layout(
                 d,
@@ -280,12 +343,6 @@ impl Instance {
         w.solve(p, plan, layout, skins, &self.active, time, history)?;
         if publish {
             w.draw(p, plan, layout, time)?;
-            std::mem::swap(&mut self.published, &mut w.output);
-            self.state.layers.clear();
-            self.state.layers.extend_from_slice(layers);
-            self.state.time = layers.last().map_or(0., |l| l.time);
-            self.state.motion = layers.last().map(|l| l.motion);
-            self.custom = None;
         }
         Ok(())
     }

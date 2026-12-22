@@ -825,8 +825,26 @@ impl MotionPreview {
         &mut self,
         dt: f32,
         reapply_physics: bool,
-        mut trace: Option<&mut crate::FunctionTrace>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
+        let mut state = (self, trace, false);
+        zipzi_eval::executor::frame(
+            &mut state,
+            zipzi_eval::executor::Output::Display,
+            |(p, trace, written)| {
+                *written = p.update_controls(dt, reapply_physics, trace.as_deref_mut())?;
+                Ok(())
+            },
+            |(p, trace, written), _| p.solve_frame(dt, *written, trace.take()),
+            |(p, _, _)| p.canonical_step = None,
+        )
+    }
+    fn update_controls(
+        &mut self,
+        dt: f32,
+        reapply_physics: bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<bool, AnimationError> {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
         use zipzi_eval::executor::Stage;
@@ -936,6 +954,16 @@ impl MotionPreview {
             }
             Ok::<_, AnimationError>(())
         })?;
+        Ok(model_written)
+    }
+    fn solve_frame(
+        &mut self,
+        dt: f32,
+        model_written: bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<(), AnimationError> {
+        let time = self.snapshot.time + dt;
+        let skeletal_physics = self.physics_enabled && self.skeletal_physics;
         if skeletal_physics {
             let library = &mut self
                 .geometry
@@ -986,7 +1014,6 @@ impl MotionPreview {
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
         }
-        self.canonical_step = None;
         if !model_written {
             self.snapshot.model_opacity = self
                 .document
@@ -1474,21 +1501,63 @@ impl MotionPreview {
         &self,
         frame: &mut DrawableFrame,
         include_hidden: bool,
+        timings: Option<&mut PreviewGeometryTimings>,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+        trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<(), AnimationError> {
+        let mut workspace = self
+            .geometry
+            .lock()
+            .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?;
+        Projection {
+            document: &self.document,
+            snapshot: &self.snapshot,
+            controls: self.controls.as_deref(),
+            weights: &self.motion.pose_weights,
+            offsets: (self.physics_enabled && self.skeletal_physics)
+                .then_some(&self.motion.spring_pose),
+        }
+        .project(
+            &mut workspace,
+            frame,
+            include_hidden,
+            timings,
+            capture,
+            vertex_trace,
+            trace,
+        )
+    }
+}
+
+type SpringOffsets = std::collections::HashMap<String, zipzi_core::skeleton::BonePhysicsOffset>;
+/// Immutable output of a completed step. No clock, schedule or solver history
+/// is available to geometry or to observers.
+struct Projection<'a> {
+    document: &'a DocumentState,
+    snapshot: &'a MotionSnapshot,
+    controls: Option<&'a zipzi_core::function::ControlFrame>,
+    weights: &'a [f32],
+    offsets: Option<&'a SpringOffsets>,
+}
+
+impl Projection<'_> {
+    fn project(
+        &self,
+        workspace: &mut GeometryWorkspace,
+        frame: &mut DrawableFrame,
+        include_hidden: bool,
         mut timings: Option<&mut PreviewGeometryTimings>,
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
         trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
         let setup_start = timings.as_ref().map(|_| Instant::now());
-        let mut workspace = self
-            .geometry
-            .lock()
-            .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?;
         let GeometryWorkspace {
             values,
             evaluator,
             skeletal,
-        } = &mut *workspace;
+        } = workspace;
         // The captured document has an immutable parameter set. Reuse the
         // UUID keys instead of allocating a HashMap and strings on every call.
         for (id, value) in &self.snapshot.parameters {
@@ -1519,9 +1588,9 @@ impl MotionPreview {
             }
         });
         let base = zipzi_core::evaluation::sample_bone_base_observed(
-            self.document.as_ref(),
+            self.document,
             |id| values.get(id).copied(),
-            self.controls.as_deref(),
+            self.controls,
             observer
                 .as_mut()
                 .map(|f| f as zipzi_core::evaluation::BoneObserver<'_>),
@@ -1529,28 +1598,28 @@ impl MotionPreview {
         .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut sampled = skeletal
             .sample(
-                &self.document,
+                self.document,
                 &self.snapshot.motion_positions,
-                &self.motion.pose_weights,
+                self.weights,
                 &base,
                 trace,
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        if self.physics_enabled && self.skeletal_physics {
+        if let Some(offsets) = self.offsets {
             sampled
                 .get_or_insert_with(|| crate::skeletal::SkeletalSample::from_base(base))
                 .channels
                 .physics
-                .clone_from(&self.motion.spring_pose);
+                .clone_from(offsets);
         }
         let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
-        pose.controls = self.controls.as_deref();
+        pose.controls = self.controls;
         pose.separate_model_opacity = true;
         pose.scene_offsets = Some(&self.snapshot.scene_offsets);
         pose.mesh_offsets = Some(&self.snapshot.mesh_offsets);
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
-                &self.document,
+                self.document,
                 values,
                 frame,
                 pose,
@@ -1565,7 +1634,7 @@ impl MotionPreview {
             || self.controls.is_some()
         {
             evaluator.evaluate_with_pose_capture(
-                &self.document,
+                self.document,
                 values,
                 frame,
                 include_hidden,
@@ -1575,9 +1644,9 @@ impl MotionPreview {
                 vertex_trace,
             )
         } else if let Some(timings) = timings.as_deref_mut() {
-            evaluator.evaluate_timed(&self.document, values, frame, &mut timings.core)
+            evaluator.evaluate_timed(self.document, values, frame, &mut timings.core)
         } else {
-            evaluator.evaluate(&self.document, values, frame)
+            evaluator.evaluate(self.document, values, frame)
         };
         if status.is_ok() {
             // Core evaluation does not carry runtime Part opacity. Apply it to

@@ -380,62 +380,16 @@ impl Instance {
     fn evaluate(
         &mut self,
         time: f32,
-        mut history: Option<&mut History>,
+        history: Option<&mut History>,
         publish: bool,
     ) -> Result<(), Status> {
-        let p = &self.state.model.0;
-        let plan = self.state.plan();
-        let local = time;
-        let time = local.min(plan.duration());
-        let index = plan.discrete.partition_point(|d| d.time <= time) - 1;
-        let d = &plan.discrete[index];
-        let layers = self.state.skins.as_deref().unwrap_or(&p.topology.setup);
-        let w = &mut self.workspace;
-        w.mixed = None;
-        if let Some(c) = &p.controls {
-            let selected = self.state.motion.map(|motion| Layer {
-                motion,
-                time: local,
-                weight: 1.,
-                mode: motion.mode,
-            });
-            w.output
-                .controls
-                .get_or_insert_with(Default::default)
-                .evaluate(
-                    p,
-                    c,
-                    &self.state.inputs,
-                    selected.as_slice(),
-                    history.as_deref_mut().map(History::control_state),
-                )?;
-        }
-        w.sample(p, plan, time);
-        let owned;
-        let layout = if let Some(discrete) = w.character_discrete(p, d) {
-            owned = p.layout(&discrete, layers, &self.state.overrides, None)?;
-            &owned
-        } else if self.state.skins.is_none() && self.state.overrides.is_empty() {
-            &d.layout
-        } else {
-            if self.custom.as_ref().is_none_or(|v| v.0 != index) {
-                self.custom = Some((
-                    index,
-                    p.layout(d, layers, &self.state.overrides, Some(&plan.tracks))?,
-                ));
-            }
-            &self.custom.as_ref().unwrap().1
-        };
-        w.override_bones(&self.state);
-        w.solve(p, plan, layout, layers, &self.active, time, history)?;
-        if !publish {
-            return Ok(());
-        }
-        w.draw(p, plan, layout, time)?;
-        std::mem::swap(&mut self.published, &mut w.output);
-        self.state.layers.clear();
-        self.state.time = time;
-        Ok(())
+        let selected = self.state.motion.map(|motion| Layer {
+            motion,
+            time,
+            weight: 1.,
+            mode: motion.mode,
+        });
+        self.evaluate_frame(selected.as_slice(), Some(time), history, publish)
     }
     pub fn sample_playback(&mut self, elapsed: f64) -> Result<RenderFrameView<'_>, Status> {
         let plan = self.plan();

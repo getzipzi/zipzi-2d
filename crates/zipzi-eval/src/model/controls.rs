@@ -1193,13 +1193,7 @@ impl Values {
                     crate::parameters::set_value(&mut h.parameters, &param.id, x);
                 }
                 if display || dt == 0. && solver.solved {
-                    let alpha = asset
-                        .data
-                        .meta
-                        .fps
-                        .filter(|v| *v > 0.)
-                        .map_or(0., |v| solver.remaining / (1. / v));
-                    solver.apply_outputs(c, asset, &mut h.parameters, alpha, true, &mut ());
+                    solver.reapply(c, asset, &mut h.parameters, &mut ());
                 } else if !solver.evaluate(c, asset, &mut h.parameters, dt, &mut ()) {
                     return Err(invalid("Physics substep limit"));
                 }

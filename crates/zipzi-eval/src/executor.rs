@@ -75,3 +75,62 @@ mod expression;
 pub use expression::{Expression, ExpressionSample, ExpressionTransition, Expressions, Weights};
 mod control;
 pub use control::{controls, input, Stage};
+
+/// A request carries mutable history only while advancing. Observations
+/// re-enter at the rig projection with a read-only copy of its inputs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    History,
+    Display,
+    Observe,
+}
+
+/// A failed control or rig pass cannot publish a new display. A hidden
+/// update still resolves every dependency of the next integration step.
+#[inline]
+pub fn frame<S, E>(
+    state: &mut S,
+    output: Output,
+    controls: impl FnOnce(&mut S) -> Result<(), E>,
+    solve: impl FnOnce(&mut S, bool) -> Result<(), E>,
+    publish: impl FnOnce(&mut S),
+) -> Result<(), E> {
+    if output != Output::Observe {
+        controls(state)?;
+    }
+    solve(state, output != Output::History)?;
+    if output == Output::Display {
+        publish(state);
+    }
+    Ok(())
+}
+
+#[test]
+fn inspection_and_hidden_steps_cannot_republish_or_reintegrate() {
+    let mut counts = [0; 3];
+    for output in [Output::History, Output::Display, Output::Observe] {
+        frame(
+            &mut counts,
+            output,
+            |c| {
+                c[0] += 1;
+                Ok::<_, ()>(())
+            },
+            |c, draw| {
+                c[1] += usize::from(draw);
+                Ok(())
+            },
+            |c| c[2] += 1,
+        )
+        .unwrap();
+    }
+    assert_eq!(counts, [2, 2, 1]);
+    assert!(frame(
+        &mut counts,
+        Output::Display,
+        |_| Ok(()),
+        |_, _| Err(()),
+        |_| panic!()
+    )
+    .is_err());
+}

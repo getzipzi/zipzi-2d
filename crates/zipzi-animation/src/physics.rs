@@ -244,19 +244,10 @@ impl PhysicsRuntime {
         let Some(projection) = &self.projection else {
             return;
         };
-        let alpha = projection
-            .executable
-            .data
-            .meta
-            .fps
-            .filter(|fps| *fps > 0.)
-            .map_or(0., |fps| self.solver.remaining / (1. / fps));
-        self.solver.apply_outputs(
+        self.solver.reapply(
             &Read(document),
             &projection.executable,
             parameters,
-            alpha,
-            true,
             &mut Trace { trace, projection },
         );
     }
