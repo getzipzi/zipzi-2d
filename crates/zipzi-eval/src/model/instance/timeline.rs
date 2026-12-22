@@ -89,6 +89,7 @@ struct Active {
 }
 #[derive(Clone)]
 enum Change {
+    ParameterInput(usize, Option<f32>),
     Parameter(usize, Option<f32>),
     Expression(usize, Option<f32>),
     Bone(usize, BoneChannel, Option<f32>),
@@ -116,41 +117,6 @@ impl Settings {
                 .topology
                 .skin
                 .active(self.skins.as_deref().unwrap_or(&p.topology.setup));
-        }
-    }
-    fn apply(&mut self, change: &Change, at: f64) {
-        if let Change::Expression(i, _) = *change {
-            self.inputs.starts.insert(i, at);
-        }
-        match *change {
-            Change::Parameter(i, value) | Change::Expression(i, value) => {
-                let list = if matches!(change, Change::Parameter(..)) {
-                    &mut self.inputs.overrides
-                } else {
-                    &mut self.inputs.expressions
-                };
-                list.retain(|v| v.0 != i);
-                if let Some(v) = value {
-                    list.push((i, v));
-                }
-            }
-            Change::Bone(i, c, value) => {
-                self.bones.retain(|v| v.0 != i || v.1 != c);
-                if let Some(v) = value {
-                    self.bones.push((i, c, v));
-                }
-            }
-            Change::Attachment(i, key) => {
-                self.overrides.retain(|v| v.0 != i);
-                self.overrides.push((i, key));
-            }
-            Change::Skins(ref layers) => self.skins.clone_from(layers),
-            Change::Effects(v) => self.inputs.effects = v,
-            Change::Clear => {
-                self.inputs = Default::default();
-                self.bones.clear();
-                self.overrides.clear();
-            }
         }
     }
 }
@@ -281,18 +247,37 @@ impl Timeline {
         self.state.changes.insert(index, (at, change));
         Ok(())
     }
-    pub fn set_parameter(&mut self, at: f64, id: &str, value: Option<f32>) -> Result<(), Status> {
-        let i = self
-            .state
+    fn parameter_index(&self, id: &str, value: Option<f32>) -> Result<usize, Status> {
+        if value.is_some_and(|v| !v.is_finite()) {
+            return Err(invalid(id));
+        }
+        self.state
             .model
             .0
             .controls
             .as_ref()
             .ok_or_else(|| invalid(id))?
-            .parameter(id)?;
-        if value.is_some_and(|v| !v.is_finite()) {
-            return Err(invalid(id));
-        }
+            .parameter(id)
+    }
+    /// Set the baseline before motion mixing on the first due update. The
+    /// input suppresses automatic blink for this parameter until released.
+    pub fn schedule_parameter_input(
+        &mut self,
+        at: f64,
+        id: &str,
+        value: f32,
+    ) -> Result<(), Status> {
+        let i = self.parameter_index(id, Some(value))?;
+        self.change(at, Change::ParameterInput(i, Some(value)))
+    }
+    /// Restore the authored default before motion mixing and resume automatic blink.
+    pub fn release_parameter_input(&mut self, at: f64, id: &str) -> Result<(), Status> {
+        let i = self.parameter_index(id, None)?;
+        self.change(at, Change::ParameterInput(i, None))
+    }
+    /// Persistent manual override after motion mixing. None removes the override.
+    pub fn set_parameter(&mut self, at: f64, id: &str, value: Option<f32>) -> Result<(), Status> {
+        let i = self.parameter_index(id, value)?;
         self.change(at, Change::Parameter(i, value))
     }
     pub fn set_expression(&mut self, at: f64, id: &str, weight: Option<f32>) -> Result<(), Status> {
@@ -511,7 +496,7 @@ impl Timeline {
             };
             while let Some((at, change)) = state.changes.get(cp.change).filter(|(t, _)| *t <= next)
             {
-                cp.settings.apply(change, *at);
+                cp.apply(change, *at);
                 cp.change += 1;
             }
             cp.settings.inputs.interactive = state.seed;
@@ -575,6 +560,51 @@ fn append_event(events: &mut Vec<EventIndex>, event: EventIndex) -> Result<(), S
     Ok(())
 }
 impl Checkpoint {
+    fn apply(&mut self, change: &Change, at: f64) {
+        if let Change::Expression(i, _) = *change {
+            self.settings.inputs.starts.insert(i, at);
+        }
+        match *change {
+            Change::ParameterInput(i, value) => {
+                // A scheduled input writes the baseline once. Keep it in the
+                // checkpoint so a hidden or restored frame replays that write.
+                self.history
+                    .get_or_insert_with(Default::default)
+                    .control_state()
+                    .2
+                    .pending_inputs
+                    .push((i, value));
+            }
+            Change::Parameter(i, value) | Change::Expression(i, value) => {
+                let list = if matches!(change, Change::Parameter(..)) {
+                    &mut self.settings.inputs.overrides
+                } else {
+                    &mut self.settings.inputs.expressions
+                };
+                list.retain(|v| v.0 != i);
+                if let Some(v) = value {
+                    list.push((i, v));
+                }
+            }
+            Change::Bone(i, c, value) => {
+                self.settings.bones.retain(|v| v.0 != i || v.1 != c);
+                if let Some(v) = value {
+                    self.settings.bones.push((i, c, v));
+                }
+            }
+            Change::Attachment(i, key) => {
+                self.settings.overrides.retain(|v| v.0 != i);
+                self.settings.overrides.push((i, key));
+            }
+            Change::Skins(ref layers) => self.settings.skins.clone_from(layers),
+            Change::Effects(v) => self.settings.inputs.effects = v,
+            Change::Clear => {
+                self.settings.inputs = Default::default();
+                self.settings.bones.clear();
+                self.settings.overrides.clear();
+            }
+        }
+    }
     fn step(
         &mut self,
         p: &Program,
@@ -615,7 +645,7 @@ impl Checkpoint {
             let local = crate::time::game_elapsed(a.start, time);
             let pos = playback_position(local, m.playback_period(), m.looping())?;
             let previous = a.previous;
-            let interval = crate::time::Interval::game(previous, pos, m.playback_period());
+            let interval = crate::time::Interval::new(previous, pos, m.playback_period());
             if !m.input.events.is_empty()
                 && (delivery.pending.is_some() || delivery.frame.is_some())
             {

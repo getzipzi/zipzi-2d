@@ -138,6 +138,9 @@ def main():
         (args.output / "comparison.json").write_text(json.dumps(result, indent=2))
         if regressions:
             raise SystemExit(f"{len(regressions)} regressions, see comparison.json")
+    differences = sum(count for (_, stage), count in stages.items() if stage == "difference")
+    if differences:
+        raise SystemExit(f"{differences} playback differences, see inventory.jsonl")
 
 
 if __name__ == "__main__":

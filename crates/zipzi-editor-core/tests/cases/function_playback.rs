@@ -208,10 +208,12 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
     let route = row.route.as_ref().unwrap();
     assert_eq!(route.solver_position, Some(1));
     assert!((row.after.unwrap() - 10.).abs() < 1e-5);
-    assert!(route
-        .solver_inputs
-        .iter()
-        .any(|(label, v)| label.contains("Head") && v.is_some_and(|d| (d - 15.).abs() < 1e-5)));
+    assert!(
+        route
+            .solver_inputs
+            .iter()
+            .any(|(label, v)| label.contains("Head") && v.is_some_and(|d| (d - 15.).abs() < 1e-5))
+    );
     e.open_function_source(id, route)?;
     assert_eq!(e.edit_target(), EditTarget::Setup);
     assert_eq!(e.active_inspection().unwrap().object().unwrap().id, key);
@@ -389,4 +391,129 @@ fn viewport_properties_turn_plays_with_controls_hidden() {
 #[test]
 fn viewport_playback_slider_plays_with_controls_hidden() {
     check_viewport("playback/slider");
+}
+
+#[test]
+fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
+    use zipzi_core::{
+        document::{MeshAppearanceChannel, MotionClip, MotionKey, MotionTrack, MotionTrackTarget},
+        function::{FunctionArgument, FunctionEdit, FunctionValue, PropertyKey, Unit},
+    };
+    use zipzi_project::{ProjectIo, ResourceStore};
+    let uuid = |n: u32| format!("00000000-0000-4000-8000-{n:012x}");
+    let (mut fixture, dir) = super::support::sample_document()?;
+    let saved = fixture.save(&dir.path().join("mesh.zipzi"))?;
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    let loaded = io.load(&saved.path, || true)?;
+    let source = &loaded.document;
+    let mesh = source.mesh_order()[0].clone();
+    let key = PropertyKey::MeshAppearance {
+        mesh: mesh.clone(),
+        channel: MeshAppearanceChannel::Opacity,
+    };
+    let parent = MotionClip {
+        id: uuid(10),
+        name: "parent".into(),
+        fps: 30.,
+        duration: 1.,
+        looping: false,
+        restricted_beziers: false,
+        track_order: vec![],
+        tracks: Default::default(),
+        events: Default::default(),
+        fade_in: Some(0.),
+        fade_out: Some(0.),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: None,
+    };
+    let mut child = parent.clone();
+    child.id = uuid(11);
+    child.name = "child".into();
+    child.tracks = vec![MotionTrack {
+        id: uuid(12),
+        target: MotionTrackTarget::Property { key: key.clone() },
+        initial: MotionKey {
+            id: uuid(13),
+            time: 0.,
+            value: -0.25,
+        },
+        segments: Default::default(),
+        fade_in: None,
+        fade_out: None,
+        extensions: Default::default(),
+    }]
+    .into();
+    let mut b = source.builder();
+    b.create_authored_motion(parent)?;
+    b.create_authored_motion(child)?;
+    let source = b.freeze()?.state;
+    let owner = source.motion_source(&uuid(10)).unwrap().function_id.clone();
+    let mut b = source.builder();
+    b.edit_function_batch(vec![
+        FunctionEdit::AddCall {
+            owner: owner.clone(),
+            id: "child".into(),
+            function: source.motion_source(&uuid(11)).unwrap().function_id.clone(),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Seconds,
+                    value: 0.,
+                },
+            }],
+        },
+        FunctionEdit::ApplyPreset {
+            owner,
+            call: "child".into(),
+            source_instance: Some(uuid(11)),
+            presets: None,
+        },
+    ])?;
+    let target = dir.path().join("nested.zipzi");
+    io.save(&b.freeze()?.state, &loaded.resources, &target, None, || {
+        true
+    })?;
+    let mut e = super::support::editor_from_document(Document::open(&target)?);
+    let id = e.active_id().unwrap();
+    e.set_canvas_metrics(ViewportMetrics {
+        width: 720.,
+        height: 540.,
+        scale_factor: 1.,
+    });
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id: uuid(10),
+            entry: None,
+        },
+    )?;
+    for binding in e.visible_viewport_bindings() {
+        for kind in [ControlKind::Rotation, ControlKind::Warp] {
+            e.set_regular_deformers_visible(binding, kind, false);
+        }
+    }
+    for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
+        e.set_animation_preview_mode(id, mode)?;
+        e.seek_timeline(id, 0.)?;
+        e.toggle_animation()?;
+        e.advance_animation_clock(0.1);
+        let mut request = e.animation_request().unwrap();
+        let full = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+        assert_eq!(
+            full.snapshot.mesh_offsets[&mesh][MeshAppearanceChannel::Opacity as usize],
+            -0.25
+        );
+        e.configure_playback_capture(&mut request);
+        let viewport = AnimationEvaluator::default().evaluate_viewport(&request, |_, _| true)?;
+        assert!(e.present_animation(viewport.identity, viewport.snapshot));
+        assert_eq!(
+            e.motion_field_value(&TimelineChannelId::Property(key.clone())),
+            Some(-0.25)
+        );
+        e.pause_animation();
+    }
+    Ok(())
 }

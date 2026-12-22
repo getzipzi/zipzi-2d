@@ -506,7 +506,7 @@ impl Instance {
     fn integrate(&mut self, t: f64, h: &mut History, publish: bool) -> Result<(), Status> {
         let plan = self.plan();
         let pos = crate::time::playback_position(t, plan.playback_period(), plan.looping())?;
-        let interval = crate::time::Interval::game(h.previous, pos, plan.playback_period());
+        let interval = crate::time::Interval::new(h.previous, pos, plan.playback_period());
         for (id, track) in &plan.input.channels.physics_resets {
             if interval.resets(&track.keys) {
                 h.springs.reset_constraint(id);
@@ -526,7 +526,7 @@ impl Instance {
         let previous = self.state.elapsed.map(position).transpose()?;
         let end = position(t)?;
         let mut pending = vec![];
-        let interval = crate::time::Interval::game(previous, end, plan.playback_period());
+        let interval = crate::time::Interval::new(previous, end, plan.playback_period());
         if plan
             .input
             .events

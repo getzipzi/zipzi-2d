@@ -2,12 +2,13 @@
 use crate::eye_blink::{AutoEyeBlink, BlinkStage};
 use crate::motion_tracks::apply_motion_tracks;
 use crate::parameter_values::{copy_values, set_value};
-use crate::replay::elapsed;
 use crate::{
     AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
 };
 use std::collections::BTreeMap;
-use zipzi_eval::time::{key_time, Lifetime};
+use zipzi_eval::time::{
+    game_advance, game_elapsed, key_time, preview_position, Interval, Lifetime, Position,
+};
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 
 use zipzi_core::{
@@ -35,9 +36,8 @@ struct Playing {
     id: String,
     start_time: f32,
     lifetime: Lifetime,
-    previous_offset: f32,
+    previous: Option<Position<f64>>,
     preview_event_count: usize,
-    loop_index: u64,
 }
 
 #[derive(Clone)]
@@ -256,10 +256,10 @@ impl MotionRuntime {
                 .motion_source(&playing.id)
                 .expect("scheduled motion");
             if clip.looping() && playing.preview_event_count != 0 {
-                let cycle = f64::from(clip.duration() + 1.0 / clip.fps());
-                event_bound += ((f64::from(elapsed(playing.start_time, time)) / cycle).ceil()
-                    + 1.0)
-                    * playing.preview_event_count as f64;
+                let cycle = clip.duration() + 1. / clip.fps();
+                let position = preview_position(playing.start_time, time, cycle, true);
+                let interval = Interval::new(playing.previous, position, cycle);
+                event_bound += (interval.cycles() as f64 + 1.) * playing.preview_event_count as f64;
             }
         }
         if event_bound > MAX_FIRED_EVENTS as f64 {
@@ -301,12 +301,13 @@ impl MotionRuntime {
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();
-        let previously_playing = self.playing.len();
+        let now = key_time(time);
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
         {
             for old in &mut self.playing {
-                old.lifetime.interrupt(key_time(time), fades_enabled, true);
+                old.lifetime.interrupt(now, fades_enabled, true);
+                old.lifetime = old.lifetime.on_preview_clock();
             }
             let clip = document
                 .motion_source(&self.activations[self.next_activation].motion_id)
@@ -316,38 +317,35 @@ impl MotionRuntime {
                 id: self.activations[self.next_activation].motion_id.clone(),
                 start_time: time,
                 lifetime: Lifetime::start(
-                    key_time(time),
+                    now,
                     clip.duration(),
                     clip.looping(),
                     self.activations[self.next_activation].fades,
-                ),
-                previous_offset: 0.0,
+                )
+                .on_preview_clock(),
+                previous: None,
                 preview_event_count: clip.preview_events().count(),
-                loop_index: 0,
             });
             self.next_activation += 1;
         }
         let motion_updated = !self.playing.is_empty();
-        for (index, playing) in self.playing.iter_mut().enumerate() {
+        for playing in &mut self.playing {
             let clip = document.motion(&playing.id).expect("scheduled motion");
             let cycle = clip.playback_period();
-            let position =
-                zipzi_eval::time::preview_position(playing.start_time, time, cycle, clip.looping);
-            let (completed, cycle_origin, offset) =
-                (position.cycle, position.origin, position.local);
+            let position = preview_position(playing.start_time, time, cycle, clip.looping);
+            let offset = position.sample_time();
+            let start = key_time(playing.start_time);
             snapshot.motion_positions.push(MotionPlaybackPosition {
                 motion_id: clip.id.clone(),
                 local_time: offset,
                 period: cycle,
-                loop_index: playing.loop_index.saturating_add(completed),
-                cycle_origin,
+                loop_index: position.cycle,
+                cycle_origin: game_advance(start, position.origin) as f32,
             });
-            let envelope = playing.lifetime.envelope(
-                key_time(time),
-                elapsed(playing.start_time, time),
-                fades_enabled,
-                1.,
-            );
+            let elapsed = game_elapsed(start, now) - playing.previous.map_or(0., |p| p.origin);
+            let envelope = playing
+                .lifetime
+                .envelope(now, elapsed as f32, fades_enabled, 1.);
             let weight = envelope.contribution();
             self.pose_weights.push(weight);
             if let Some(t) = trace.as_deref_mut() {
@@ -369,8 +367,7 @@ impl MotionRuntime {
             let source = document
                 .motion_source(&playing.id)
                 .expect("scheduled motion");
-            let previous = (index < previously_playing).then_some(playing.previous_offset);
-            let interval = zipzi_eval::time::Interval::preview(previous, position, cycle);
+            let interval = Interval::new(playing.previous, position, cycle);
             if playing.preview_event_count != 0 {
                 for (_, i) in
                     interval.events(source.events(), zipzi_eval::time::EventOrigin::Scheduled)
@@ -402,14 +399,9 @@ impl MotionRuntime {
                     }
                 }
             }
-            playing.previous_offset = offset;
-            if completed != 0 {
-                playing.loop_index = playing.loop_index.saturating_add(completed);
-                playing.start_time = cycle_origin;
-            }
+            playing.previous = Some(position);
         }
-        self.playing
-            .retain(|item| item.lifetime.continues(key_time(time)));
+        self.playing.retain(|item| item.lifetime.continues(now));
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
             blink.apply(
                 document,

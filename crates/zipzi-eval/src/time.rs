@@ -26,7 +26,19 @@ pub struct Position<T> {
 
 impl Position<f64> {
     pub fn sample(self, duration: f32) -> f32 {
-        self.local.min(f64::from(duration)) as f32
+        self.sample_time().min(duration)
+    }
+
+    pub fn sample_time(self) -> f32 {
+        // The sampler tests key <= time. Rounding upward can cross a key
+        // before the event and reset cursors reach it. Compare on the host
+        // clock, including authored grid keys represented as rational ticks.
+        let t = self.local as f32;
+        if key_time(t) > self.local {
+            t.next_down()
+        } else {
+            t
+        }
     }
 }
 
@@ -39,43 +51,28 @@ fn grid(a: u64, b: u64, span: u64) -> (u64, u64, u64) {
 
 fn wrapped(delta: f64, period: f64) -> (u64, f64) {
     let remainder = delta % period;
-    let cycles = (delta / period).floor() as u64;
+    let cycles = (delta / period).floor();
     if remainder == 0. {
-        (cycles.saturating_sub(1), period)
+        ((cycles - 1.) as u64, period)
     } else {
-        (cycles, remainder)
+        (cycles as u64, remainder)
     }
 }
 
-/// Preview timestamps originate as f32. Preserve their exact stored differences.
-pub fn preview_position(start: f32, time: f32, period: f32, looping: bool) -> Position<f32> {
-    let delta = elapsed(start, time).max(0.);
-    if !looping || period <= 0. || delta <= period {
-        return Position {
-            cycle: 0,
-            origin: start,
-            local: delta,
-        };
-    }
-    if let (Some(a), Some(b), Some(n)) = (
-        canonical_tick(start),
-        canonical_tick(time),
-        canonical_tick(period),
-    ) {
-        let (cycle, origin, local) = grid(a.into(), b.into(), n.into());
-        return Position {
-            cycle,
-            origin: origin as f32 / 60.,
-            local: local as f32 / 60.,
-        };
-    }
-    let (cycle, local) = wrapped(delta.into(), period.into());
-    let local = local as f32;
-    Position {
-        cycle,
-        origin: time - local,
-        local,
-    }
+/// Use the original activation on every wrap, including fractional periods.
+/// The preview accepts arbitrarily large event-free advances and saturates
+/// the reported cycle index. Its input times have already been validated.
+pub fn preview_position(start: f32, time: f32, period: f32, looping: bool) -> Position<f64> {
+    // A non-looping final update is expressed on the preview's f32 clock.
+    // In particular 0.1 + 0.375 reaches the last key at 0.475_f32.
+    let origin = key_time(start);
+    let delta = if !looping && time > start && time == game_advance(origin, key_time(period)) as f32
+    {
+        key_time(period)
+    } else {
+        game_elapsed(origin, key_time(time))
+    };
+    position(delta.max(0.), period, looping)
 }
 
 /// Lift authored key times to the host clock before comparing boundaries.
@@ -93,23 +90,31 @@ pub fn playback_position(time: f64, period: f32, looping: bool) -> Result<Positi
             "Expected finite nonnegative seconds",
         ));
     }
+    let pos = position(time, period, looping);
+    if pos.cycle == u64::MAX {
+        return Err(Status::error("INVALID_TIME", "Loop count overflow"));
+    }
+    Ok(pos)
+}
+
+fn position(time: f64, period: f32, looping: bool) -> Position<f64> {
     if !looping || period == 0. || time == 0. {
-        return Ok(Position {
+        return Position {
             cycle: 0,
             origin: 0.,
             local: time,
-        });
+        };
     }
     let mut span = f64::from(period);
     if let Some(n) = canonical_tick(period) {
         let tick = (time * 60.).round();
         if tick <= (1u64 << 52) as f64 && time == tick / 60. {
             let (cycle, origin, local) = grid(0, tick as u64, n.into());
-            return Ok(Position {
+            return Position {
                 cycle,
                 origin: origin as f64 / 60.,
                 local: local as f64 / 60.,
-            });
+            };
         }
         span = f64::from(n) / 60.;
         // Compare to the rounded absolute seam, not a sum of rounded periods.
@@ -122,22 +127,19 @@ pub fn playback_position(time: f64, period: f32, looping: bool) -> Result<Positi
             } else {
                 cycle
             };
-            return Ok(Position {
+            return Position {
                 cycle: cycle as u64,
                 origin,
                 local: time - origin,
-            });
+            };
         }
     }
-    if time / span >= u64::MAX as f64 {
-        return Err(Status::error("INVALID_TIME", "Loop count overflow"));
-    }
     let (cycle, local) = wrapped(time, span);
-    Ok(Position {
+    Position {
         cycle,
         origin: time - local,
         local,
-    })
+    }
 }
 
 #[test]
@@ -197,6 +199,12 @@ impl Lifetime {
             fades,
         }
     }
+    /// A preview deadline must be reachable on the same f32 clock as its
+    /// final sample. Keep exact canonical ticks on that clock as well.
+    pub fn on_preview_clock(mut self) -> Self {
+        self.end = self.end.map(|end| key_time(end as f32));
+        self
+    }
     pub fn interrupt(&mut self, now: f64, enabled: bool, replaced: bool) {
         let stop = if enabled {
             game_advance(now, key_time(self.fades.1))
@@ -250,36 +258,14 @@ pub struct Interval {
 }
 
 impl Interval {
-    pub(crate) fn game(
-        previous: Option<Position<f64>>,
-        through: Position<f64>,
-        period: f32,
-    ) -> Self {
+    pub fn new(previous: Option<Position<f64>>, through: Position<f64>, period: f32) -> Self {
         Self {
             previous,
             through,
             period: key_time(period),
         }
     }
-    /// The preview updates the activation origin at every wrap, so its
-    /// previous offset belongs to cycle zero of the current update.
-    pub fn preview(previous: Option<f32>, through: Position<f32>, period: f32) -> Self {
-        Self::game(
-            previous.map(|local| Position {
-                cycle: 0,
-                origin: 0.,
-                local: key_time(local),
-            }),
-            Position {
-                cycle: through.cycle,
-                origin: 0.,
-                local: key_time(through.local),
-            },
-            period,
-        )
-    }
-
-    pub(crate) fn cycles(self) -> u64 {
+    pub fn cycles(self) -> u64 {
         self.through
             .cycle
             .saturating_sub(self.previous.map_or(0, |p| p.cycle))
@@ -351,7 +337,7 @@ fn physics_reset_and_event_intervals_keep_the_host_clock_precision() {
         (Some(key), after),
         (Some(after), at(2.25)),
     ] {
-        let range = Interval::game(previous, next, 1.);
+        let range = Interval::new(previous, next, 1.);
         assert_eq!(
             range
                 .events(&events, EventOrigin::Scheduled)
@@ -361,9 +347,9 @@ fn physics_reset_and_event_intervals_keep_the_host_clock_precision() {
         );
     }
     assert_eq!(before.local as f32, keys[0].time);
-    assert!(!Interval::game(None, before, 1.).resets(&keys));
-    assert!(Interval::game(Some(before), key, 1.).resets(&keys));
-    assert!(!Interval::game(Some(key), after, 1.).resets(&keys));
-    assert!(!Interval::game(Some(after), at(1.25), 1.).resets(&keys));
-    assert!(Interval::game(Some(after), at(2.25), 1.).resets(&keys));
+    assert!(!Interval::new(None, before, 1.).resets(&keys));
+    assert!(Interval::new(Some(before), key, 1.).resets(&keys));
+    assert!(!Interval::new(Some(key), after, 1.).resets(&keys));
+    assert!(!Interval::new(Some(after), at(1.25), 1.).resets(&keys));
+    assert!(Interval::new(Some(after), at(2.25), 1.).resets(&keys));
 }

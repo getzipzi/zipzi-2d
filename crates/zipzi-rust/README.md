@@ -206,6 +206,11 @@ Rust playback. This benchmark measures throughput for one motion at a time.
 Use `set_parameter`, `set_bone`, `set_expression`, `set_effects` and
 `set_attachment` on the actor for local sampling. On a timeline, supply a
 timestamp with each change so a backward seek can replay the same inputs.
+Use `schedule_parameter_input(at, id, value)` for a clamped baseline write
+before motion mixing, matching the preview. `release_parameter_input(at, id)`
+restores the authored default and allows automatic blinking to resume.
+`set_parameter` applies a persistent override after motion mixing until
+the host releases it with `None`.
 Use `set_skins` for an explicit ordered stack, including an empty stack.
 `setup_skins` restores the authored selection. Inspect the individual result
 slots after `advance_batch`. Split disjoint slices across the host's workers
@@ -237,7 +242,10 @@ or `--local` for optional inputs. The probe preserves the 61 historical
 digests and separately visits discrete keys, resets and events in reverse
 order, including adjacent representable times within the clip. Build the
 same example with `--features sdk` to check a frozen snapshot by source
-motion ID as well as the reloaded package. Compare like-for-like runs using
+motion ID as well as the reloaded package. Scheduled checks compare parameters,
+model opacity and frame events even when there are no visible meshes. Mixed
+motions also compare world transforms outside the historical digest.
+Compare like-for-like runs using
 `--baseline target/previous/inventory.jsonl`. Keep local reports private.
 `paired.py` reports each P50/P95 ratio and flags candidates for a reversed run.
 

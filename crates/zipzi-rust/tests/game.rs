@@ -289,3 +289,35 @@ fn enqueue_at_current_tick_has_the_same_clock_as_replay() {
     assert_eq!(replay, (0.5, 1));
     assert_eq!(forward, replay);
 }
+
+#[test]
+fn attachment_holds_until_the_f64_key() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let motion = model.motion_by_name("reach").unwrap();
+    let mut actor = model.instance();
+    actor.select(motion).unwrap();
+    let mut clock = model.timeline();
+    clock.schedule(0., Activation::immediate(motion)).unwrap();
+    // The scheduled activation starts on the first positive grid step.
+    let end = 61_f64 / 60.;
+    for (raw, scheduled, count) in [
+        (
+            1_f32.next_down() as f64,
+            (61_f32 / 60.).next_down() as f64,
+            1,
+        ),
+        (1_f64.next_down(), end.next_down(), 1),
+        (1., end, 0),
+    ] {
+        assert_eq!(actor.advance_to(raw).unwrap().draws().len(), count);
+        assert_eq!(
+            clock.advance_to(scheduled).unwrap().draws().len(),
+            count,
+            "scheduled={scheduled:?}"
+        );
+    }
+    assert_eq!(actor.advance_to(1_f64.next_up()).unwrap().draws().len(), 0);
+    // The scheduled clip retires after the last keyed sample.
+    clock.advance_to(end.next_up()).unwrap();
+    assert!(clock.layers().is_empty());
+}

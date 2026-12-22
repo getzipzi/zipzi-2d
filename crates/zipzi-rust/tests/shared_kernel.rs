@@ -1571,3 +1571,182 @@ fn replacing_pixels_keeps_motion_blocks_but_retires_the_old_resource_after_reade
     assert!(old.upgrade().is_none());
     assert_eq!(store.budget().usage().total_bytes(), 0);
 }
+
+#[test]
+fn nonlooping_end_does_not_overwrite_the_next_input() {
+    let doc = track_document(false, 0., MixMode::Override, 0.375);
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&id(9), 0.1).unwrap();
+    preview.schedule_parameter_input(&id(3), 0.48, 0.4).unwrap();
+    preview.advance(0.1).unwrap();
+    let last = preview.advance(0.375).unwrap();
+    assert_eq!(last.motion_positions[0].local_time, 0.375);
+    let active = last.active_motions.len();
+    let next = preview.advance(1. / 60.).unwrap();
+    assert_eq!(
+        (active, next.motion_positions.len(), next.parameters[&id(3)]),
+        (0, 0, 0.4)
+    );
+}
+
+fn check_loop_clock(fps: u32, frames: u32, tick: u32) {
+    let duration = frames as f32 / fps as f32;
+    let src = serde_json::json!({
+        "Version":3,
+        "Meta":{"Duration":duration,"Fps":fps,"Loop":true,"AreBeziersRestricted":true,
+            "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":1,"TotalUserDataSize":1},
+        "Curves":[{"Target":"Parameter","Id":"ParamY","Segments":[0,0.1,0,duration,0.9]}],
+        "UserData":[{"Time":1.0/fps as f32,"Value":"b"}]
+    });
+    let doc = import_motion3(&document(), &id(9), "loop", &src.to_string())
+        .unwrap()
+        .candidate;
+    let snapshot = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+    let package = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let direct = snapshot.compile_playback().unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&id(9), 0.).unwrap();
+    let mut players = [&direct, &loaded].map(|model| {
+        let mut t = model.timeline();
+        t.schedule(0., Activation::immediate(model.motion(&id(9)).unwrap()))
+            .unwrap();
+        t
+    });
+    for n in 1..=tick {
+        let full = preview.seek(n as f32 / 60.).unwrap();
+        let values = players.each_mut().map(|player| {
+            player.advance_to(n as f64 / 60.).unwrap();
+            (
+                player.parameter(&id(3)).unwrap(),
+                player
+                    .frame_events()
+                    .map(|e| e.event.value.clone())
+                    .collect::<Vec<_>>(),
+            )
+        });
+        assert_eq!(values[0], values[1]);
+        assert_eq!(
+            full.fired_events
+                .iter()
+                .map(|e| e.value.clone())
+                .collect::<Vec<_>>(),
+            values[0].1,
+            "tick {n}"
+        );
+        let observed = full.parameters[&id(3)];
+        // Anchor the comparison in the original activation. The authored f32
+        // periods are just longer than 0.24 and 50/60 seconds respectively.
+        if n == 73 && fps == 25 {
+            assert_eq!(full.motion_positions[0].loop_index, 4);
+            assert!((observed - 0.1).abs() < 1e-5);
+        }
+        if fps == 30 && n >= 53 {
+            assert_eq!(full.fired_events.len(), usize::from(n == 54));
+        }
+        assert!(
+            (observed - values[0].0).abs() < 1e-5,
+            "tick {n}, preview {observed}, direct and package {}",
+            values[0].0
+        );
+    }
+}
+
+#[test]
+fn loop_tail_at_25fps() {
+    check_loop_clock(25, 5, 73);
+}
+
+#[test]
+fn event_after_first_wrap_at_30fps() {
+    check_loop_clock(30, 24, 54);
+}
+
+#[test]
+fn scheduled_parameter_is_mixed_before_the_motion() {
+    for mode in [MixMode::Override, MixMode::Additive] {
+        let doc = track_document(false, 0., mode, 1.);
+        let snapshot = Snapshot::new(doc.clone(), ResourceView::default()).unwrap();
+        let package = Model::from_snapshot(&snapshot)
+            .bake(&Default::default())
+            .unwrap();
+        let loaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+        for model in [snapshot.compile_playback().unwrap(), loaded] {
+            let mut preview = MotionPreview::new(&doc);
+            preview.set_motion_fades_enabled(false);
+            let mut t = model.timeline();
+            for value in [0.3, 0.6] {
+                preview.schedule_parameter_input(&id(3), 0., value).unwrap();
+                t.schedule_parameter_input(0., &id(3), value).unwrap();
+            }
+            preview.schedule_motion(&id(9), 0.).unwrap();
+            t.schedule(0., Activation::immediate(model.motion(&id(9)).unwrap()))
+                .unwrap();
+            preview.release_parameter_input(&id(3), 0.25).unwrap();
+            t.release_parameter_input(0.25, &id(3)).unwrap();
+            for tick in [1, 14, 15, 16, 1] {
+                let reference = preview.seek(tick as f32 / 60.).unwrap().parameters[&id(3)];
+                t.advance_to(tick as f64 / 60.).unwrap();
+                assert_eq!(t.parameter(&id(3)), Some(reference), "{mode:?} tick {tick}");
+            }
+        }
+    }
+}
+
+#[test]
+fn parameter_inputs_survive_hidden_updates_and_restore_before_manual_overrides() {
+    let doc = track_document(false, 0., MixMode::Additive, 1.);
+    let model = Snapshot::new(doc, ResourceView::default())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    let mut t = model.timeline();
+    let y = id(3);
+    assert!(t.schedule_parameter_input(0., &y, f32::NAN).is_err());
+    assert!(t.release_parameter_input(0., "missing").is_err());
+    t.schedule_parameter_input(0., &y, 1.5).unwrap();
+    t.schedule_parameter_input(0.25, &y, 0.6).unwrap();
+    t.set_parameter(0.5, &y, Some(0.8)).unwrap();
+    t.set_parameter(0.75, &y, None).unwrap();
+    t.release_parameter_input(1., &y).unwrap();
+    t.advance_to(0.).unwrap();
+    assert_eq!(t.parameter(&y), Some(1.));
+    t.advance_hidden_to(0.25).unwrap();
+    let saved = t.snapshot();
+    t.advance_to(0.25).unwrap();
+    assert_eq!(t.parameter(&y), Some(0.6));
+    for (at, value) in [(0.5, 0.8), (0.75, 0.6), (1., 0.25)] {
+        t.advance_to(at).unwrap();
+        assert_eq!(t.parameter(&y), Some(value));
+    }
+    t.restore(&saved).unwrap();
+    assert_eq!(t.parameter(&y), Some(0.6));
+    assert!(t.schedule_parameter_input(0., &y, 0.4).is_err());
+}
+
+#[test]
+fn releasing_an_input_allows_automatic_blink_to_resume() {
+    let doc = effects_document();
+    let model = Snapshot::new(doc.clone(), ResourceView::default())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    let mut t = model.interactive_timeline(7);
+    let mut preview = MotionPreview::interactive(&doc, 7);
+    let y = id(3);
+    t.schedule_parameter_input(0., &y, 0.4).unwrap();
+    preview.schedule_parameter_input(&y, 0., 0.4).unwrap();
+    t.release_parameter_input(0.25, &y).unwrap();
+    preview.release_parameter_input(&y, 0.25).unwrap();
+    for tick in [1, 14, 15, 16, 2, 15] {
+        let expected = preview.seek(tick as f32 / 60.).unwrap().parameters[&y];
+        t.advance_to(tick as f64 / 60.).unwrap();
+        assert_eq!(t.parameter(&y), Some(expected));
+        assert_eq!(expected == 0.4, tick < 15);
+    }
+}

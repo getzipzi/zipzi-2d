@@ -27,7 +27,8 @@ fn check(
     for t in times {
         actor.sample(t).map_err(|e| ("sample", e))?;
     }
-    let private = RESIDENT.load(Relaxed) - start;
+    // The test harness may free unrelated allocations on a parallel worker.
+    let private = RESIDENT.load(Relaxed).saturating_sub(start);
     CALLS.store(0, Relaxed);
     BYTES.store(0, Relaxed);
     for t in times {
@@ -35,9 +36,24 @@ fn check(
     }
     let allocations = CALLS.load(Relaxed);
     let allocated = BYTES.load(Relaxed);
-    let mixed = doc.rig().is_none()
-        || !doc.binding_order().is_empty()
-        || !doc.motion(id).unwrap().tracks.is_empty();
+    let motion = doc.motion(id).unwrap();
+    let mut events = motion.events.to_vec();
+    events.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let packaged = clip.events_between(None, f32::INFINITY);
+    // Spine packages derive event IDs from the stable motion ID and ordinal.
+    // Validate the mapping before using it to compare actual frame delivery.
+    let mut event_ids = std::collections::HashMap::new();
+    for (i, (event, target)) in events.iter_mut().zip(packaged).enumerate() {
+        let source = event.id.clone();
+        if clip.id() != id {
+            event.id = format!("{}/event/{i}", clip.id());
+        }
+        event_ids.insert(source, target.id.as_str());
+    }
+    if packaged != events {
+        return Ok(json!({"stage":"difference","detail":"events"}));
+    }
+    let mixed = doc.rig().is_none() || !doc.binding_order().is_empty() || !motion.tracks.is_empty();
     let reference = (!mixed)
         .then(|| SkeletalClip::bind_motion(doc, id))
         .transpose()
@@ -47,7 +63,8 @@ fn check(
     let mut timeline = compiled.timeline();
     let error =
         |e: zipzi_rust::AnimationError| ("preview", Status::error("PREVIEW", e.to_string()));
-    if mixed {
+    let scheduled = mixed || !events.is_empty() || !doc.parameter_order().is_empty();
+    if scheduled {
         timeline
             .schedule(0., zipzi_rust::Activation::immediate(handle))
             .map_err(|e| ("schedule", e))?;
@@ -61,7 +78,6 @@ fn check(
     let mut hashes = vec![];
     // Keep the 61 historical digests comparable. Visit discontinuities in
     // reverse order after the forward pass, including both adjacent floats.
-    let motion = doc.motion(id).unwrap();
     let mut edges = vec![0., clip.duration(), clip.duration() * 0.37123];
     edges.extend(motion.events.iter().map(|key| key.time));
     if let Some(skeletal) = &motion.skeletal {
@@ -91,6 +107,42 @@ fn check(
     extra.sort_by(|a, b| b.total_cmp(a));
     extra.dedup();
     for (index, t) in times.into_iter().chain(extra.iter().copied()).enumerate() {
+        if scheduled {
+            let snapshot = preview
+                .advance_to_with_progress(t, |_, _| true)
+                .map_err(error)?;
+            timeline
+                .advance_to(zipzi_animation::playback::editor_time(t))
+                .map_err(|e| ("sample", e))?;
+            for id in doc.parameter_order() {
+                let expected = snapshot.parameters.get(id).copied();
+                let actual = timeline.parameter(id);
+                if expected.is_none() || actual != expected {
+                    return Ok(json!({"stage":"difference","time":t,"detail":"parameter",
+                        "id":id,"expected":expected,"actual":actual}));
+                }
+            }
+            if snapshot.model_opacity != timeline.frame().model_opacity() {
+                return Ok(
+                    json!({"stage":"difference","time":t,"detail":"model opacity",
+                    "expected":snapshot.model_opacity,"actual":timeline.frame().model_opacity()}),
+                );
+            }
+            let expected = snapshot
+                .fired_events
+                .iter()
+                .map(|e| (event_ids.get(&e.event_id).copied(), e.value.as_str()));
+            let actual = timeline
+                .frame_events()
+                .map(|e| (Some(e.event.id.as_str()), e.event.value.as_str()));
+            if !expected.eq(actual) {
+                return Ok(
+                    json!({"stage":"difference","time":t,"detail":"frame events",
+                    "expected":snapshot.fired_events.iter().map(|e| (&e.event_id,&e.value)).collect::<Vec<_>>(),
+                    "actual":timeline.frame_events().map(|e| (&e.event.id,&e.event.value)).collect::<Vec<_>>()}),
+                );
+            }
+        }
         let worlds = if let Some(reference) = &reference {
             let sample = reference.sample(t).map_err(|e| ("reference", e))?;
             let pose = sample.pose(None);
@@ -103,19 +155,20 @@ fn check(
                 .pose_worlds(pose)
                 .map_err(|e| ("reference", e))?
         } else {
-            preview.seek(t).map_err(error)?;
-            preview.evaluate_drawables_into(&mut frame).map_err(error)?;
-            vec![]
+            let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+            frame = preview
+                .evaluate_drawables_with_pose(&mut pose)
+                .map_err(error)?;
+            pose.worlds
         };
         let frame =
             zipzi_eval::polygon_clip::clip_render_geometry(std::sync::Arc::new(frame.clone()))
                 .map_err(|e| ("clip", e))?;
         let view = if mixed {
-            timeline.seek(zipzi_animation::playback::editor_time(t))
+            timeline.frame()
         } else {
-            actor.sample_editing(t)
-        }
-        .map_err(|e| ("sample", e))?;
+            actor.sample_editing(t).map_err(|e| ("sample", e))?
+        };
         if index < times.len() {
             draws += view.draws().len();
             let mut hash = Sha256::new();
@@ -125,31 +178,24 @@ fn check(
                 hash.update(format!("Draw {{ mesh: {}, texture: {}, positions: {:?}, uvs: {:?}, indices: {:?}, appearance: {:?}, dark_color: {:?}, blend_mode: {:?}, raw_blend_mode: {:?}, double_sided: {:?}, texture_repeat: {:?} }}",
                 d.mesh,reference_slots[source_textures[d.texture]],d.positions,d.uvs,d.indices,d.appearance,d.dark_color,d.blend_mode,d.raw_blend_mode,d.double_sided,d.texture_repeat));
             }
-            hash.update(format!("{worlds:?}"));
+            // Mixed reference matrices were absent from the historical digest.
+            if mixed {
+                hash.update(b"[]");
+            } else {
+                hash.update(format!("{worlds:?}"));
+            }
             hashes.push(hex(&hash.finalize()));
         }
         if let Err(detail) = support::compare(view, &frame, source_textures) {
-            let parameters = if mixed {
-                doc.parameter_order()
-                    .iter()
-                    .map(|id| {
-                        (
-                            id,
-                            timeline.parameter(id),
-                            preview.snapshot().parameters.get(id),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                vec![]
-            };
-            return Ok(
-                json!({"stage":"difference","time":t,"detail":detail,"parameters":parameters}),
-            );
+            return Ok(json!({"stage":"difference","time":t,"detail":detail}));
         }
-        if !mixed && actor.worlds() != worlds {
-            let (i, (actual, expected)) = actor
-                .worlds()
+        let actual = if mixed {
+            timeline.worlds()
+        } else {
+            actor.worlds()
+        };
+        if actual != worlds {
+            let (i, (actual, expected)) = actual
                 .iter()
                 .zip(&worlds)
                 .enumerate()
@@ -164,17 +210,6 @@ fn check(
                 json!({"stage":"difference","time":t,"detail":format!("bone {i}: {actual:?} vs {expected:?}")}),
             );
         }
-    }
-    let mut events = doc.motion(id).unwrap().events.to_vec();
-    events.sort_by(|a, b| a.time.total_cmp(&b.time));
-    for (e, actual) in events
-        .iter_mut()
-        .zip(clip.events_between(None, f32::INFINITY))
-    {
-        e.id.clone_from(&actual.id);
-    }
-    if clip.events_between(None, f32::INFINITY) != events {
-        return Ok(json!({"stage":"difference","detail":"events"}));
     }
     Ok(
         json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
@@ -390,4 +425,88 @@ fn audit_rejects_attachment_swaps_deleted_events_and_empty_vertices() {
     assert!(support::compare(frame, &expected, &[0])
         .unwrap_err()
         .contains("positions.len"));
+}
+
+#[test]
+fn audit_detects_a_missing_parameter_track_on_an_empty_frame() {
+    use zipzi_core::{state::DocumentState, Canvas, Parameter, Vec2};
+    use zipzi_rust::Activation;
+    let id = |n: u32| format!("00000000-0000-4000-8000-{n:012x}");
+    let doc =
+        DocumentState::new(id(1), Canvas::new(100., 100., Vec2::default(), 1.).into()).unwrap();
+    let mut b = doc.builder();
+    b.create_parameter(Parameter {
+        id: id(3),
+        runtime_id: "ParamY".into(),
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.25,
+        ..Default::default()
+    })
+    .unwrap();
+    let src = json!({
+        "Version":3,
+        "Meta":{"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":true,
+            "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":0,"TotalUserDataSize":0},
+        "Curves":[{"Target":"Parameter","Id":"ParamY","Segments":[0,0.1,0,1,0.9]}],
+        "UserData":[]
+    });
+    let doc =
+        zipzi_project::import_motion3(&b.freeze().unwrap().state, &id(9), "test", &src.to_string())
+            .unwrap()
+            .candidate;
+    let model = Model::new(doc, zipzi_project::ResourceView::default());
+    let probe = |changed: bool| {
+        let mut input = zipzi_animation::playback::model_input(model.document()).unwrap();
+        if changed {
+            input.motions[0].scalar_tracks.clear();
+        }
+        let compiled = input.prepare().unwrap();
+        let h = compiled.motion(&id(9)).unwrap();
+        let mut timeline = compiled.timeline();
+        timeline.schedule(0., Activation::immediate(h)).unwrap();
+        timeline.advance_to(1. / 60.).unwrap();
+        (
+            timeline.parameter(&id(3)),
+            check(&model, &id(9), &compiled, h, &[], &[]).unwrap(),
+        )
+    };
+    let (normal, original) = probe(false);
+    let (changed, mutated) = probe(true);
+    assert_eq!(normal, Some(0.1));
+    assert_eq!(changed, Some(0.25));
+    assert_eq!(original["stage"], "empty", "{original}");
+    assert_eq!(mutated["stage"], "difference");
+    assert_eq!(mutated["detail"], "parameter");
+}
+
+#[test]
+fn audit_detects_a_changed_bone_even_without_draws() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/playback/slider-v53.zipzi")
+        .canonicalize()
+        .unwrap();
+    let model = Model::open(&source, tmp.path()).unwrap();
+    let doc = model.document();
+    let id = &doc.motion_order()[0];
+    let mut input = zipzi_animation::playback::model_input(doc).unwrap();
+    let probe = |input: zipzi_animation::playback::ModelInput| {
+        let compiled = input.prepare().unwrap();
+        check(
+            &model,
+            id,
+            &compiled,
+            compiled.motion(id).unwrap(),
+            &[],
+            &[],
+        )
+        .unwrap()
+    };
+    assert_eq!(probe(input.clone())["stage"], "empty");
+    input.rig.bones[0].setup.y += 1.;
+    let mismatch = probe(input);
+    assert_eq!(mismatch["stage"], "difference");
+    assert!(mismatch["detail"].as_str().unwrap().starts_with("bone "));
 }

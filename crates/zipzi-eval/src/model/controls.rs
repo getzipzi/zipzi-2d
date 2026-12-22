@@ -636,6 +636,7 @@ impl ControlPlan {
 pub(super) struct History {
     pub editing: bool,
     baseline: Vec<f32>,
+    pub pending_inputs: Vec<(usize, Option<f32>)>,
     time: f64,
     blink: Option<crate::parameters::AutoEyeBlink>,
     solver: Option<crate::particles::System>,
@@ -712,6 +713,27 @@ impl Values {
                 h.baseline.clone_from(&self.parameters);
             } else {
                 self.parameters.copy_from_slice(&h.baseline);
+            }
+            if let Some(seed) = inputs.interactive {
+                h.blink.get_or_insert_with(|| {
+                    crate::parameters::AutoEyeBlink::new(
+                        seed,
+                        c.input
+                            .blink_timing
+                            .unwrap_or(zipzi_contract::function::AutoEyeBlinkDef::STANDARD),
+                    )
+                });
+            }
+            for (i, value) in h.pending_inputs.drain(..) {
+                let parameter = &c.input.parameters[i];
+                let base = value
+                    .unwrap_or(parameter.default_value)
+                    .clamp(parameter.minimum, parameter.maximum);
+                self.parameters[i] = base;
+                h.baseline[i] = base;
+                if let Some(blink) = &mut h.blink {
+                    blink.set_input_override(&parameter.id, value.is_some());
+                }
             }
         }
         let dt = state
@@ -886,23 +908,14 @@ impl Values {
                 }
             }
         }
-        if let (Some(seed), Some(h)) = (
-            inputs.interactive,
-            state
-                .as_deref_mut()
-                .filter(|_| layers.is_empty() && host_effects[0].is_none()),
-        ) {
-            let blink = h.blink.get_or_insert_with(|| {
-                crate::parameters::AutoEyeBlink::new(
-                    seed,
-                    c.input
-                        .blink_timing
-                        .unwrap_or(zipzi_contract::function::AutoEyeBlinkDef::STANDARD),
-                )
-            });
-            let value = blink.sample(dt);
-            for &i in &c.blink_members {
-                self.parameters[i] = value;
+        if layers.is_empty() && host_effects[0].is_none() {
+            if let Some(blink) = state.as_deref_mut().and_then(|h| h.blink.as_mut()) {
+                let value = blink.sample(dt);
+                for &i in &c.blink_members {
+                    if !blink.overridden(&c.input.parameters[i].id) {
+                        self.parameters[i] = value;
+                    }
+                }
             }
         }
         for &(i, v) in &inputs.overrides {

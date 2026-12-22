@@ -89,7 +89,7 @@ impl Session {
     }
 
     fn prepare(request: &AnimationRequest) -> Result<Option<AnimationPlayback>> {
-        use zipzi_contract::function::PropertyKey;
+        use zipzi_contract::function::{PropertyKey, Target};
         let motion = request.motion.as_ref().unwrap();
         let model = request.source.document();
         let clip = model
@@ -101,6 +101,15 @@ impl Session {
             || model.pose().is_some()
             || request.identity.preview_mode == AnimationPreviewMode::Result
                 && model.physics().is_some()
+            // Both authored warps and mapped child outputs write fields read
+            // by the running inspector. The root applications already name
+            // the final destination, even for a chain of nested calls.
+            || clip.skeletal.as_ref().is_some_and(|s| !s.channels.warps.is_empty())
+            || model.function_applications(&motion.clip_id).any(|app| {
+                matches!(&app.target, Target::Property { key, .. }
+                    if key.scene_scalar().is_some() || matches!(key,
+                        PropertyKey::WarpPoints { .. } | PropertyKey::PartOpacity { .. } | PropertyKey::MeshAppearance { .. }))
+            })
             || clip.tracks.iter().any(|t| {
                 use zipzi_contract::document::MotionTrackTarget;
                 !matches!(
@@ -149,7 +158,7 @@ impl AnimationPlayback {
             PlaybackClock::Scheduled(timeline) => {
                 let p = timeline.positions().next().map(|p| MotionPlaybackPosition {
                     motion_id: id.clone(),
-                    local_time: p.local as f32,
+                    local_time: p.sample_time(),
                     period: clip.playback_period(),
                     loop_index: p.cycle,
                     cycle_origin: p.origin as f32,

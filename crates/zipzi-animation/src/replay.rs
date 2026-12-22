@@ -1,10 +1,11 @@
 //! Absolute time grid shared by standalone and combined previews.
 use crate::AnimationError;
 
-pub(crate) use zipzi_eval::time::{canonical_tick, elapsed};
+pub(crate) use zipzi_eval::time::canonical_tick;
 
 #[test]
 fn canonical_differences_preserve_discrete_boundaries_and_subframes() {
+    use zipzi_eval::time::elapsed;
     let start = 1. / 60.;
     let end = 31_f32 / 60.;
     assert_eq!(elapsed(start, end), 0.5);
