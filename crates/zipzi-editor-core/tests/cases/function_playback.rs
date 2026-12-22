@@ -471,6 +471,15 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
     }]
     .into();
     let mut b = source.builder();
+    let mut parent = parent;
+    // At 0.1 the scheduled clock has just crossed 0.075 locally.
+    parent.events.push(zipzi_core::document::MotionEvent {
+        id: uuid(14),
+        time: 0.075,
+        value: "inspect".into(),
+        skeletal: None,
+        extensions: Default::default(),
+    });
     b.create_authored_motion(parent)?;
     b.create_authored_motion(child)?;
     let source = b.freeze()?.state;
@@ -538,6 +547,12 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
             panic!("nested offsets must be available during compact playback");
         };
         assert_eq!(viewport.snapshot, full.snapshot);
+        if mode == AnimationPreviewMode::Result {
+            assert_eq!(viewport.snapshot.fired_events.len(), 1);
+            assert_eq!(viewport.snapshot.fired_events[0].event_id, uuid(14));
+        } else {
+            assert!(viewport.snapshot.fired_events.is_empty());
+        }
         let detail = worker.evaluate_viewport(&inspect, |n, total| (n, total) == (0, 1))?;
         assert!(detail.geometry.is_some());
         assert_eq!(detail.snapshot, full.snapshot);
@@ -556,6 +571,13 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
             e.motion_field_value(&TimelineChannelId::Property(key.clone())),
             Some(-0.25)
         );
+        e.advance_animation_clock(0.125);
+        let mut next = e.animation_request().unwrap();
+        let reference = AnimationEvaluator::default().evaluate(&next, |_, _| true)?;
+        e.configure_playback_capture(&mut next);
+        let continued = worker.evaluate_viewport(&next, |_, _| true)?;
+        assert!(continued.snapshot.fired_events.is_empty());
+        assert_eq!(continued.snapshot, reference.snapshot);
         e.pause_animation();
     }
     Ok(())

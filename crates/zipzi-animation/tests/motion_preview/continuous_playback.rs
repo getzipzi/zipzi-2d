@@ -196,7 +196,16 @@ fn display_samples_reuse_full_steps_and_match_cold_seek() {
             assert!(steps <= 2, "{hz} Hz frame {frame} replayed {steps} steps");
         }
         // A fractional seek can also resume without replaying old history.
-        live.seek(1.007).unwrap();
+        let shown = live.seek(1.007).unwrap().clone();
+        let operation = live.operation().clone();
+        let stats = live.seek_cache_stats();
+        assert_eq!(
+            live.advance_to_with_progress(1.007, |done, total| (done, total) == (0, 0))
+                .unwrap(),
+            &shown
+        );
+        assert_eq!(live.operation(), &operation);
+        assert_eq!(live.seek_cache_stats(), stats);
         assert_eq!(
             live.advance_to_with_progress(1.014, |_, total| {
                 assert_eq!(total, 1);

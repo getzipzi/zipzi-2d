@@ -44,6 +44,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(frames > 3);
     let mut player = actor;
     let mut reference = MotionPreview::new(doc);
+    // Instance::sample reads a local pose without integrating constraints.
+    reference.set_physics_enabled(false);
     reference.schedule_motion(&motion.id, 0.)?;
     reference.advance(0.)?;
     if count == 0 {

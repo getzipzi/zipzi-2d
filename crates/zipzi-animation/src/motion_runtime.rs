@@ -5,7 +5,7 @@ use crate::parameter_values::{copy_values, set_value};
 use crate::{
     AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use zipzi_eval::{
     executor::{due, Clock, Queue, Scheduler, Timing},
     time::key_time,
@@ -41,7 +41,7 @@ pub(crate) struct MotionRuntime {
     motion_parameters: BTreeMap<String, f32>,
     curves: zipzi_eval::executor::Bindings<BTreeMap<String, CompiledCurve>>,
     activations: Queue<Activation>,
-    parameter_inputs: Vec<ParameterInput>,
+    parameter_inputs: Arc<Vec<ParameterInput>>,
     next_parameter_input: usize,
     scheduler: Scheduler,
     auto_eye_blink: Option<AutoEyeBlink>,
@@ -128,7 +128,7 @@ impl MotionRuntime {
             motion_parameters: parameters,
             curves: Default::default(),
             activations: Default::default(),
-            parameter_inputs: Vec::new(),
+            parameter_inputs: Arc::default(),
             next_parameter_input: 0,
             scheduler: Default::default(),
             auto_eye_blink: None,
@@ -245,7 +245,7 @@ impl MotionRuntime {
         let index = self
             .parameter_inputs
             .partition_point(|input| input.time <= time);
-        self.parameter_inputs.insert(
+        Arc::make_mut(&mut self.parameter_inputs).insert(
             index,
             ParameterInput {
                 cursor,

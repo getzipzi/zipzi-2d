@@ -49,6 +49,28 @@ impl History {
         )
     }
 }
+/// A fixed selection and fixed input set. Only complete local integration
+/// ticks may seed a later edit. The actor cannot be mutated behind the cursor.
+pub struct EditingSession {
+    actor: Instance,
+    last: Option<(f64, Box<History>)>,
+}
+impl EditingSession {
+    pub fn actor(&self) -> &Instance {
+        &self.actor
+    }
+    pub fn capture_motion_fields(&mut self, enabled: bool) {
+        self.actor.capture_motion_fields(enabled);
+    }
+    pub fn sample_editing_with_progress(
+        &mut self,
+        time: f32,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<RenderFrameView<'_>, Status> {
+        self.actor
+            .sample_editing_from(time, progress, Some(&mut self.last))
+    }
+}
 pub struct Instance {
     state: InstanceState,
     active: Vec<bool>,
@@ -300,6 +322,12 @@ impl Instance {
         self.events.clear();
         Ok(self.frame())
     }
+    pub fn into_editing(self) -> EditingSession {
+        EditingSession {
+            actor: self,
+            last: None,
+        }
+    }
     /// Editing preview from setup. The caller's playback checkpoint is discarded.
     pub fn sample_editing(&mut self, time: f32) -> Result<RenderFrameView<'_>, Status> {
         self.sample_editing_with_progress(time, |_, _| true)
@@ -308,7 +336,16 @@ impl Instance {
     pub fn sample_editing_with_progress(
         &mut self,
         time: f32,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<RenderFrameView<'_>, Status> {
+        self.sample_editing_from(time, progress, None)
+    }
+
+    fn sample_editing_from(
+        &mut self,
+        time: f32,
         mut progress: impl FnMut(u32, u32) -> bool,
+        retained: Option<&mut Option<(f64, Box<History>)>>,
     ) -> Result<RenderFrameView<'_>, Status> {
         if !progress(0, (time * 60.).ceil() as u32) {
             return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
@@ -355,7 +392,19 @@ impl Instance {
             time.min(duration)
         });
         use crate::time::{editing_steps, EditingTail};
-        for (previous, next) in editing_steps(None, end, EditingTail::Include) {
+        let start = retained
+            .as_deref()
+            .and_then(|saved| saved.as_ref())
+            .filter(|(t, _)| *t <= end)
+            .map(|(t, state)| {
+                history.clone_from(state);
+                *t
+            });
+        let mut checkpoint = None;
+        for (previous, next) in editing_steps(start, end, EditingTail::Include) {
+            if retained.is_some() && next < crate::time::editing_tick(previous) {
+                checkpoint = previous.map(|t| (t, Box::new(history.clone())));
+            }
             if !progress((next * 60.).ceil() as u32, (end * 60.).ceil() as u32) {
                 return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
             }
@@ -371,8 +420,14 @@ impl Instance {
             history.time = crate::time::integration_clock(history.time, previous, next);
             self.evaluate(next as f32, Some(&mut history), false)?;
         }
+        if retained.is_some() && checkpoint.is_none() {
+            checkpoint = Some((end, Box::new(history.clone())));
+        }
         history.display = true;
         self.evaluate(time, Some(&mut history), true)?;
+        if let Some(saved) = retained {
+            *saved = checkpoint;
+        }
         self.state.elapsed = None;
         self.state.physics = None;
         self.events.clear();

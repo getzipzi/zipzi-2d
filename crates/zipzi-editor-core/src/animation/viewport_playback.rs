@@ -132,8 +132,8 @@ impl AnimationPlayback {
             self.sampled = Some(time);
         }
         let (view, position, active) = match &self.clock {
-            PlaybackClock::Local(actor) => (
-                actor.frame(),
+            PlaybackClock::Local(local) => (
+                local.actor().frame(),
                 Some(MotionPlaybackPosition {
                     motion_id: id.clone(),
                     local_time: time,

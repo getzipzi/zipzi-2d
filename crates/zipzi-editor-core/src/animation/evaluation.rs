@@ -12,7 +12,7 @@ pub struct AnimationPlayback {
 }
 
 pub(super) enum PlaybackClock {
-    Local(zipzi_animation::playback::Instance),
+    Local(zipzi_animation::playback::EditingSession),
     Scheduled(zipzi_animation::playback::Timeline),
 }
 
@@ -50,7 +50,7 @@ impl AnimationSource {
             AnimationPreviewMode::Editing => {
                 let mut actor = model.instance();
                 actor.select(handle)?;
-                PlaybackClock::Local(actor)
+                PlaybackClock::Local(actor.into_editing())
             }
             AnimationPreviewMode::Result => {
                 let mut activation = registration.unwrap_or_else(|| Activation::new(handle));
@@ -74,7 +74,7 @@ impl AnimationPlayback {
     /// Matrices from the last successful sample, in frozen rig order.
     pub fn worlds(&self) -> &[zipzi_core::skeleton::BoneWorld] {
         match &self.clock {
-            PlaybackClock::Local(actor) => actor.worlds(),
+            PlaybackClock::Local(local) => local.actor().worlds(),
             PlaybackClock::Scheduled(timeline) => timeline.worlds(),
         }
     }

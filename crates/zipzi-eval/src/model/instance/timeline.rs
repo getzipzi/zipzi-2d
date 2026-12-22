@@ -94,7 +94,11 @@ struct Settings {
 }
 impl Settings {
     fn install(&self, actor: &mut Instance) {
-        actor.state.inputs.clone_from(&self.inputs);
+        // A rig-only plan consumes the resolved layer weights directly.
+        // There are no parameter or property channels to read these inputs.
+        if actor.state.model.0.controls.is_some() {
+            actor.state.inputs.clone_from(&self.inputs);
+        }
         actor.state.overrides.clone_from(&self.overrides);
         actor.state.bones.clone_from(&self.bones);
         if actor.state.skins != self.skins {
@@ -662,7 +666,9 @@ impl Checkpoint {
                     weight: sample.envelope.contribution(),
                     time: sample.position.sample(m.playback_period()),
                 });
-                self.settings.inputs.fades.push(sample.envelope);
+                if p.controls.is_some() {
+                    self.settings.inputs.fades.push(sample.envelope);
+                }
                 self.cursors.push((sample.serial, sample.position));
                 Ok(())
             },

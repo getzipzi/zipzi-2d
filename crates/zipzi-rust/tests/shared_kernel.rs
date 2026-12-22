@@ -1780,8 +1780,15 @@ fn skeletal_substeps_consume_realtime_activations_only_in_preview() {
         };
         assert_eq!(frame.motion_positions[0].local_time, 0.25);
         let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
-        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        let integrated = preview.evaluate_drawables_with_pose(&mut pose).unwrap();
         assert_eq!(pose.worlds[0].origin[0], 2.5);
+        // A second read reconstructs the pose without the consumed sample.
+        let mut repeated = zipzi_core::evaluation::EvaluatedRigPose::default();
+        assert_eq!(
+            preview.evaluate_drawables_with_pose(&mut repeated).unwrap(),
+            integrated
+        );
+        assert_eq!(pose.worlds, repeated.worlds);
         for compiled in [&direct, &loaded] {
             let mut t = compiled.timeline();
             t.schedule(
@@ -1968,5 +1975,40 @@ fn late_motion_matches_cold_replay_without_crossing_model_generations() {
             late.advance_to_with_progress(at, |_, _| true).unwrap(),
             cold.seek(at).unwrap()
         );
+    }
+}
+
+#[test]
+fn local_editing_reuses_whole_ticks_after_a_tail_and_discards_cancelled_work() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json")
+        .canonicalize()
+        .unwrap();
+    let model = Model::import_spine(&path)
+        .unwrap()
+        .compile(&Default::default())
+        .unwrap();
+    let mut cold = model.instance();
+    cold.select(model.motion_by_name("shift").unwrap()).unwrap();
+    let mut live = cold.fork().unwrap().into_editing();
+    for time in [0.495, 0.507, 0.518, 0.25, 0.265] {
+        let mut steps = 0;
+        let actual = live
+            .sample_editing_with_progress(time, |n, _| {
+                steps += usize::from(n > 0);
+                true
+            })
+            .unwrap();
+        let expected = cold.sample_editing(time).unwrap();
+        assert_eq!(actual.positions(), expected.positions());
+        assert_eq!(live.actor().worlds(), cold.worlds());
+        if matches!(time, 0.507 | 0.518 | 0.265) {
+            assert!(steps <= 2, "replayed {steps} local steps");
+        }
+        let previous = live.actor().frame().positions().to_vec();
+        assert!(live
+            .sample_editing_with_progress(0.9, |n, _| n < 45)
+            .is_err());
+        assert_eq!(live.actor().frame().positions(), previous);
     }
 }

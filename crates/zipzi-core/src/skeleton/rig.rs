@@ -786,16 +786,30 @@ impl PreparedRig {
         state: &mut super::SkeletalPhysics,
         functions: Option<&mut super::RigFunctionTrace>,
     ) -> Result<HashMap<String, BonePhysicsOffset>, Status> {
+        let mut next = state.clone();
+        let output = self.advance_physics_in_transaction(input, time, &mut next, functions)?;
+        *state = next;
+        Ok(output)
+    }
+
+    /// Integrate unpublished state. On failure the caller must discard or
+    /// roll back the transaction, including all constraints already visited.
+    pub fn advance_physics_in_transaction(
+        &self,
+        input: RigPoseInput<'_>,
+        time: f64,
+        state: &mut super::SkeletalPhysics,
+        functions: Option<&mut super::RigFunctionTrace>,
+    ) -> Result<HashMap<String, BonePhysicsOffset>, Status> {
         if !time.is_finite() || time < 0. {
             return Err(Status::error(
                 "INVALID_PHYSICS_STEP",
                 "Expected nonnegative finite time",
             ));
         }
-        let mut next = state.clone();
         let mut output = HashMap::new();
         let mut step = super::constraints::PhysicsStep {
-            state: &mut next,
+            state,
             time,
             output: &mut output,
         };
@@ -809,7 +823,6 @@ impl PreparedRig {
             None,
             None,
         )?;
-        *state = next;
         Ok(output)
     }
     fn solve(

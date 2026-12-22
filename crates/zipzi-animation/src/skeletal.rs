@@ -953,6 +953,17 @@ impl<'a> SkeletalPlayer<'a> {
 /// Blend only authored channels before solving constraints and skinning.
 /// Angles take the shorter arc, and discrete state changes at the midpoint.
 impl<'a> SkeletalSample<'a> {
+    /// A sample with stepped slot selections borrows the bound clip.
+    /// Otherwise the geometry workspace can retain the pose without copying it.
+    pub(crate) fn into_unborrowed(self) -> Option<SkeletalSample<'static>> {
+        self.slots.is_empty().then(|| SkeletalSample {
+            locals: self.locals,
+            written: self.written,
+            draw_order_written: self.draw_order_written,
+            slots: vec![],
+            channels: self.channels,
+        })
+    }
     pub(crate) fn from_base(locals: Vec<BoneLocal>) -> Self {
         Self {
             locals,

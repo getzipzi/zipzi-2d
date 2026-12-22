@@ -29,6 +29,8 @@ fn measure(path: &str, motion: &str) -> Result<(), Box<dyn std::error::Error>> {
     actor.select(handle)?;
 
     let mut clock = MotionPreview::new(doc);
+    // Instance::sample reads a local pose without integrating constraints.
+    clock.set_physics_enabled(false);
     clock.set_motion_fades_enabled(false);
     clock.schedule_motion(id, 0.)?;
     clock.advance(0.)?;
@@ -51,6 +53,9 @@ fn measure(path: &str, motion: &str) -> Result<(), Box<dyn std::error::Error>> {
         draws += frame.draws().len();
         clock.evaluate_drawables_into(&mut live)?;
         check(frame, &live);
+        // Both SkeletalClip entry points integrate local springs from setup.
+        // Use the corresponding editing policy outside the timing loop.
+        let frame = actor.sample_editing(time)?;
         bind.evaluate(time, None, &preview, &mut fe, &mut out)?;
         check(frame, &out);
         samples.push(bind.sample(time)?);

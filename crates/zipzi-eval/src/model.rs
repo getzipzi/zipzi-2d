@@ -31,7 +31,7 @@ pub use instance::{Activation, Layer, PlaybackEvent, Timeline, TimelineSnapshot}
 pub use topology::PreparedSkeleton;
 pub use zipzi_contract::function::MixMode;
 mod output;
-pub use instance::{Instance, InstanceSnapshot};
+pub use instance::{EditingSession, Instance, InstanceSnapshot};
 pub use output::{Draw, RenderFrameView, RetainedFrame};
 
 #[derive(Clone)]

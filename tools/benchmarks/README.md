@@ -444,6 +444,10 @@ The `playback` section tracks animation requests and their first presentation.
 For playback without a drag, omit the Timeline variant and drag variables.
 Use `ZIPZI_BENCH_EDITING_MOTION=Idle` with Joy and set
 `ZIPZI_BENCH_REGULAR_DEFORMERS=off` for a view without deformer handles.
+Set `ZIPZI_BENCH_PLAYBACK_SWITCH=1` with an unselected compact-capable motion
+to exercise pointer inspection, visible controls, pause, canvas picking and
+resume before timing. The probe compares the paused snapshot and drawable
+frame with an independent full evaluation. Use a separate run for forced capture.
 Set `ZIPZI_BENCH_CAPTURE_POSE=1` for the full capture control. Check
 `animation_evaluate_end.compact` in the trace to confirm the active route.
 `enqueue_to_present_ms` measures the time from animation enqueue to the first

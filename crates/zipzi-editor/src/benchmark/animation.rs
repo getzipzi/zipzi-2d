@@ -105,6 +105,10 @@ pub(super) async fn run(
         view.run_command(zipzi_editor_core::CommandId::PlayPause, window, cx)
     })?;
     executor.timer(Duration::from_millis(500)).await;
+    #[cfg(feature = "test-support")]
+    if std::env::var("ZIPZI_BENCH_PLAYBACK_SWITCH").as_deref() == Ok("1") {
+        inspect_and_resume(view, cx).await?;
+    }
     let marker = frame_trace::next_id();
     frame_trace::emit(marker, "animation_workload", &[("model", 0), ("phase", 1)]);
     let deadline =
@@ -142,6 +146,98 @@ pub(super) async fn run(
         Ok(())
     })??;
     executor.timer(Duration::from_millis(200)).await;
+    Ok(())
+}
+
+/// Exercise the displayed frame (including picking) before measuring steady playback.
+/// The benchmark requires an unselected, compact-capable motion.
+#[cfg(feature = "test-support")]
+async fn inspect_and_resume(
+    view: &WeakEntity<EditorView>,
+    cx: &mut AsyncWindowContext,
+) -> anyhow::Result<()> {
+    use zipzi_editor_core::{AnimationEvaluator, CommandId, ControlKind, ViewportPoint};
+    let executor = cx.background_executor().clone();
+    let mut last = None;
+    for phase in 0..4 {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            executor.timer(Duration::from_millis(10)).await;
+            let ready = view.update_in(cx, |v, _, _| {
+                v.animation_frame().is_some_and(|f| {
+                    let inspect = phase == 1 || phase == 2;
+                    f.state.geometry.is_some() == inspect
+                        && (phase == 2 || last != Some(f.state.identity.time))
+                        && (phase != 2
+                            || (f.state.identity.time == v.editor.animation().unwrap().time
+                                && v.editor.animation_object_frame(f.state.viewport).is_some()))
+                })
+            })?;
+            if ready {
+                break;
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "capture switch stalled in phase {phase}"
+            );
+        }
+        last = Some(view.update_in(cx, |v, window, cx| -> anyhow::Result<_> {
+            let state = v.animation_frame().unwrap().state.clone();
+            let time = state.identity.time;
+            let id = state.viewport;
+            let point = |x, y| ViewportPoint {
+                x: id.metrics.width * x,
+                y: id.metrics.height * y,
+            };
+            if phase == 2 {
+                let frame = v
+                    .editor
+                    .animation_object_frame(id)
+                    .context("no picking frame")?;
+                let picked = (1..32).any(|y| {
+                    (1..32).any(|x| {
+                        !v.editor
+                            .animation_object_candidates(
+                                &frame,
+                                point(x as f32 / 32., y as f32 / 32.),
+                            )
+                            .is_empty()
+                    })
+                });
+                ensure!(picked, "no pickable objects after pause");
+                // Request the same frozen input for the independent reference.
+                // A displayed time is normally coalesced by the transport.
+                v.editor.invalidate_animation_requests();
+                let request = v
+                    .editor
+                    .animation_request()
+                    .context("missing paused request")?;
+                let reference = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+                ensure!(
+                    state.snapshot == reference.snapshot,
+                    "paused controls differ"
+                );
+                ensure!(
+                    state.drawable_frame.as_ref() == Some(&reference.scene.runtime_frame),
+                    "paused geometry differs"
+                );
+            }
+            if phase == 0 || phase == 2 {
+                let show = phase == 0;
+                v.editor
+                    .hover_animation_object(id.binding, show.then(|| point(0.5, 0.5)));
+                for kind in [ControlKind::Warp, ControlKind::Rotation] {
+                    v.editor
+                        .set_regular_deformers_visible(id.binding, kind, show);
+                }
+            }
+            if phase == 1 || phase == 2 {
+                v.run_command(CommandId::PlayPause, window, cx);
+            }
+            v.request_playback_frame(cx);
+            Ok(time)
+        })??);
+    }
     Ok(())
 }
 

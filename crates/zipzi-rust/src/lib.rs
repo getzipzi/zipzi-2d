@@ -14,9 +14,10 @@ pub use zipzi_contract::{
 };
 pub use zipzi_eval::{
     model::{
-        advance_batch, Activation, CompiledModel, CompositeDraw, Draw, DrawBatch, FrameBuffers,
-        Instance, InstanceSnapshot, Layer, Material, MixMode, MotionHandle, MotionPlan,
-        PlaybackEvent, RenderFrameView, RetainedFrame, SkinHandle, Timeline, TimelineSnapshot,
+        advance_batch, Activation, CompiledModel, CompositeDraw, Draw, DrawBatch, EditingSession,
+        FrameBuffers, Instance, InstanceSnapshot, Layer, Material, MixMode, MotionHandle,
+        MotionPlan, PlaybackEvent, RenderFrameView, RetainedFrame, SkinHandle, Timeline,
+        TimelineSnapshot,
     },
     BoneWorld,
 };

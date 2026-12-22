@@ -90,6 +90,7 @@ pub enum MotionOperationKind {
 
 #[derive(Default)]
 struct GeometryWorkspace {
+    integrated: Option<crate::skeletal::SkeletalSample<'static>>,
     skeletal: crate::skeletal::SkeletalLibrary,
     values: PreviewValues,
     evaluator: FrameEvaluator,
@@ -110,6 +111,7 @@ pub struct MotionPreview {
     source_identity: Option<zipzi_contract::kernel::QuerySource>,
     base: BTreeMap<String, f32>,
     snapshot: MotionSnapshot,
+    spare: Option<Box<MotionSnapshot>>,
     controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     control_workspace: zipzi_core::function::ControlWorkspace,
     pose: PoseRuntime,
@@ -129,6 +131,9 @@ pub struct MotionPreview {
     canonical_step: Option<u32>,
     // Full simulation state before a presentation-only fractional tail.
     fractional_base: Option<Checkpoint>,
+    // The predecessor of the last canonical display can reconstruct its
+    // write trace without replaying a cold prefix or publishing a second time.
+    before_display: Option<Arc<Checkpoint>>,
     // These checkpoints inherit live state and cannot follow a cold rewind.
     live_physics: bool,
 }
@@ -176,8 +181,10 @@ impl MotionPreview {
             document: Arc::clone(&document),
             source_identity: None,
             geometry: Mutex::default(),
+            spare: None,
             canonical_step: None,
             fractional_base: None,
+            before_display: None,
             live_physics: false,
             cache: SeekCache::default(),
             operation: MotionOperation {
@@ -494,6 +501,18 @@ impl MotionPreview {
             + map_bytes(&self.snapshot.parameters)
             + map_bytes(&self.snapshot.part_opacity_channels)
             + map_bytes(&self.snapshot.part_opacities)
+            + self
+                .snapshot
+                .mesh_offsets
+                .keys()
+                .map(|id| id.capacity() + 1024)
+                .sum::<usize>()
+            + self
+                .snapshot
+                .scene_offsets
+                .iter()
+                .map(|(id, delta)| id.capacity() + 2048 + vec_bytes(&delta.warp))
+                .sum::<usize>()
             + strings_bytes(&self.snapshot.active_motions)
             + vec_bytes(&self.snapshot.motion_positions)
             + self
@@ -698,9 +717,13 @@ impl MotionPreview {
     }
 
     fn reset_state(&mut self) {
+        if let Ok(workspace) = self.geometry.get_mut() {
+            workspace.integrated = None;
+        }
         self.canonical_step = None;
         self.fractional_base = None;
         self.live_physics = false;
+        self.before_display = None;
         self.cache.clear();
         let mut parameters = self.base.clone();
         let mut virtual_controls = BTreeMap::new();
@@ -739,22 +762,54 @@ impl MotionPreview {
     /// `InvalidTime`; an estimated event batch over one million returns `EventLimit`.
     /// These failures preserve playback. Arbitrary advances do not populate seek checkpoints.
     pub fn advance(&mut self, dt: f32) -> Result<&MotionSnapshot, AnimationError> {
-        if !dt.is_finite() || dt < 0.0 || !(self.snapshot.time + dt).is_finite() {
-            return Err(AnimationError::InvalidTime);
-        }
-        let substeps = self.skeletal_physics && dt > 1. / 60.;
-        self.guarded(|p| p.advance_checked(dt, substeps), false)?;
+        self.advance_checked(dt, |_| Ok(()))?;
         Ok(&self.snapshot)
     }
 
-    fn advance_checked(&mut self, dt: f32, substeps: bool) -> Result<(), AnimationError> {
-        if substeps {
-            self.advance_skeletal_steps(crate::replay::steps(dt)?)?;
-        } else {
-            self.advance_frame(dt, false)?;
+    fn advance_checked(
+        &mut self,
+        dt: f32,
+        finish: impl FnOnce(&Self) -> Result<(), AnimationError>,
+    ) -> Result<(), AnimationError> {
+        if !dt.is_finite() || dt < 0. || !(self.snapshot.time + dt).is_finite() {
+            return Err(AnimationError::InvalidTime);
         }
-        self.commit_operation(MotionOperationKind::Advance { dt });
-        Ok(())
+        // Retain the published frame by swapping buffers. Only virtual Part
+        // inputs and time carry across updates. Other outputs are rewritten.
+        let mut old = self
+            .spare
+            .take()
+            .unwrap_or_else(|| Box::new(self.snapshot.clone()));
+        old.time = self.snapshot.time;
+        crate::parameter_values::copy_values(
+            &mut old.part_opacity_channels,
+            &self.snapshot.part_opacity_channels,
+        );
+        std::mem::swap(&mut self.snapshot, &mut *old);
+        let canonical = self.canonical_step;
+        let offsets = std::mem::take(&mut self.motion.spring_pose);
+        let mut before = self.checkpoint_with(canonical.unwrap_or_default(), *old);
+        before.motion.spring_pose = offsets;
+        let result = if self.skeletal_physics && dt > 1. / 60. {
+            crate::replay::steps(dt).and_then(|steps| self.advance_skeletal_steps(steps))
+        } else {
+            self.advance_frame(dt, false)
+        }
+        .and_then(|_| finish(self));
+        match result {
+            Ok(()) => {
+                *old = before.snapshot;
+                self.spare = Some(old);
+                self.before_display = None;
+                self.commit_operation(MotionOperationKind::Advance { dt });
+                Ok(())
+            }
+            Err(error) => {
+                self.restore_checkpoint(before);
+                self.canonical_step = canonical;
+                Err(error)
+            }
+        }
     }
 
     /// Composite playback requests publish only after geometry and opacity succeed.
@@ -763,29 +818,17 @@ impl MotionPreview {
         dt: f32,
         frame: &mut DrawableFrame,
     ) -> Result<(), AnimationError> {
-        if !dt.is_finite() || dt < 0. || !(self.snapshot.time + dt).is_finite() {
-            return Err(AnimationError::InvalidTime);
-        }
-        self.guarded(
-            |p| {
-                p.advance_checked(dt, p.skeletal_physics && dt > 1. / 60.)?;
-                p.draw_composed(frame)
-            },
-            false,
-        )
+        self.advance_checked(dt, |p| p.draw_composed(frame))
     }
     pub fn seek_drawables(
         &mut self,
         time: f32,
         frame: &mut DrawableFrame,
     ) -> Result<(), AnimationError> {
-        self.guarded(
-            |p| {
-                p.seek(time)?;
-                p.draw_composed(frame)
-            },
-            false,
-        )
+        let candidate = self.prepare_seek(time, &mut |_, _| true, None)?;
+        candidate.draw_composed(frame)?;
+        *self = candidate;
+        Ok(())
     }
     fn draw_composed(&self, frame: &mut DrawableFrame) -> Result<(), AnimationError> {
         let mut next = self.evaluate_drawables()?;
@@ -965,11 +1008,10 @@ impl MotionPreview {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
         if skeletal_physics {
-            let library = &mut self
-                .geometry
-                .get_mut()
-                .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
-                .skeletal;
+            let workspace = self.geometry.get_mut().map_err(|_| {
+                AnimationError::Evaluation("Geometry workspace lock poisoned".into())
+            })?;
+            let library = &mut workspace.skeletal;
             let base = zipzi_core::evaluation::sample_bone_base_with_controls(
                 self.document.as_ref(),
                 |id| self.snapshot.parameters.get(id).copied(),
@@ -1003,7 +1045,7 @@ impl MotionPreview {
                 .filter(|t| t.needs_rig())
                 .map(|t| t.simulation.insert(Default::default()));
             self.motion.spring_pose = prepared
-                .advance_physics_observed(
+                .advance_physics_in_transaction(
                     zipzi_core::skeleton::RigPoseInput {
                         character_inputs: drivers.as_ref(),
                         ..sample.pose(None)
@@ -1013,6 +1055,7 @@ impl MotionPreview {
                     simulation,
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
+            workspace.integrated = sample.into_unborrowed();
         }
         if !model_written {
             self.snapshot.model_opacity = self
@@ -1065,6 +1108,15 @@ impl MotionPreview {
         {
             return Ok(false);
         }
+        let original = Arc::clone(&self.document);
+        let result = self.guarded(|p| p.apply_physics_groups(document), false);
+        if result.is_err() {
+            self.document = original;
+        }
+        result
+    }
+
+    fn apply_physics_groups(&mut self, document: &DocumentState) -> Result<bool, AnimationError> {
         // Re-evaluate a fractional display sample from its full step, with
         // the new group mask. Never carry fractional solver steps forward.
         if let Some(base) = self.fractional_base.take() {
@@ -1075,6 +1127,7 @@ impl MotionPreview {
         self.cache.clear();
         // Recompose the boundary frame before keeping it as a resume point.
         // Its parameters must no longer include any disabled rig's output.
+        self.before_display = None;
         let step = self.canonical_step.expect("canonical step");
         self.advance_frame(0., true)?;
         self.canonical_step = Some(step);
@@ -1097,6 +1150,9 @@ impl MotionPreview {
     }
 
     fn stabilize_snapshot(&mut self) {
+        if let Ok(workspace) = self.geometry.get_mut() {
+            workspace.integrated = None;
+        }
         // Before the first advance only the motion baseline is available.
         // Keep that baseline untouched and reuse an already resolved snapshot.
         if self.controls.is_none() {
@@ -1139,7 +1195,7 @@ impl MotionPreview {
         time: f32,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<&MotionSnapshot, AnimationError> {
-        self.seek_observed(time, &mut progress, None)?;
+        *self = self.prepare_seek(time, &mut progress, None)?;
         Ok(&self.snapshot)
     }
 
@@ -1151,7 +1207,9 @@ impl MotionPreview {
         object: &str,
         progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<crate::FunctionTrace, AnimationError> {
-        self.traced_seek(time, object, progress, false)
+        let (candidate, trace) = self.traced_seek(time, object, progress, false)?;
+        *self = candidate;
+        Ok(trace)
     }
 
     /// Evaluate geometry and trace the same solve, including slot selection
@@ -1164,46 +1222,57 @@ impl MotionPreview {
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<(DrawableFrame, crate::FunctionTrace), AnimationError> {
-        self.guarded(
-            |candidate| {
-                let mut trace = candidate.traced_seek(time, object, progress, true)?;
-                let frame = if trace.needs_rig() {
-                    let mut tmp = EvaluatedRigPose::default();
-                    let pose = capture.unwrap_or(&mut tmp);
-                    pose.function_trace = Some(Default::default());
-                    let frame = candidate.evaluate_drawables_with_hidden_geometry(
-                        true,
-                        None,
-                        Some(pose),
-                        vertex_trace,
-                        Some(&mut trace),
-                    )?;
-                    trace.local_appearance(&frame);
-                    if let Some(rig) = pose.function_trace.take() {
-                        trace.rig_writes(rig);
-                    }
-                    if trace.contributions.len() > 100_000 {
-                        return Err(AnimationError::Evaluation(
-                            "Function trace limit exceeded".into(),
-                        ));
-                    }
-                    frame
-                } else {
-                    candidate.evaluate_observation(capture, vertex_trace)?
-                };
-                Ok((frame, trace))
-            },
-            false,
-        )
+        let (candidate, mut trace) = self.traced_seek(time, object, progress, true)?;
+        let frame = if trace.needs_rig() {
+            let mut tmp = EvaluatedRigPose::default();
+            let pose = capture.unwrap_or(&mut tmp);
+            pose.function_trace = Some(Default::default());
+            let frame = candidate.evaluate_drawables_with_hidden_geometry(
+                true,
+                None,
+                Some(pose),
+                vertex_trace,
+                Some(&mut trace),
+            )?;
+            trace.local_appearance(&frame);
+            if let Some(rig) = pose.function_trace.take() {
+                trace.rig_writes(rig);
+            }
+            if trace.contributions.len() > 100_000 {
+                return Err(AnimationError::Evaluation(
+                    "Function trace limit exceeded".into(),
+                ));
+            }
+            frame
+        } else {
+            candidate.evaluate_observation(capture, vertex_trace)?
+        };
+        if self.same_display(time) {
+            trace.operation = self.operation.clone();
+        } else {
+            *self = candidate;
+        }
+        Ok((frame, trace))
+    }
+
+    fn same_display(&self, time: f32) -> bool {
+        time == self.snapshot.time
+            && matches!(
+                self.operation.kind,
+                MotionOperationKind::Seek { .. } | MotionOperationKind::Advance { .. }
+            )
+            && (self.canonical_step.is_some()
+                || self.fractional_base.is_some()
+                || time == 0. && matches!(self.operation.kind, MotionOperationKind::Seek { .. }))
     }
 
     fn traced_seek(
-        &mut self,
+        &self,
         time: f32,
         object: &str,
         mut progress: impl FnMut(u32, u32) -> bool,
         defer_rig: bool,
-    ) -> Result<crate::FunctionTrace, AnimationError> {
+    ) -> Result<(Self, crate::FunctionTrace), AnimationError> {
         let sources = self
             .document
             .function_sources(object)
@@ -1225,9 +1294,9 @@ impl MotionPreview {
             }
         }
         trace.defer_rig = defer_rig && trace.needs_rig();
-        self.seek_observed(time, &mut progress, Some(&mut trace))?;
-        trace.operation = self.operation.clone();
-        trace.states = self
+        let candidate = self.prepare_seek(time, &mut progress, Some(&mut trace))?;
+        trace.operation = candidate.operation.clone();
+        trace.states = candidate
             .function_states()
             .into_iter()
             .filter(|s| {
@@ -1236,15 +1305,15 @@ impl MotionPreview {
                 })
             })
             .collect();
-        Ok(trace)
+        Ok((candidate, trace))
     }
 
-    fn seek_observed(
-        &mut self,
+    fn prepare_seek(
+        &self,
         time: f32,
         progress: &mut impl FnMut(u32, u32) -> bool,
         mut trace: Option<&mut crate::FunctionTrace>,
-    ) -> Result<(), AnimationError> {
+    ) -> Result<Self, AnimationError> {
         let steps = crate::replay::steps(time)?;
         let mut candidate = Self::from_shared(Arc::clone(&self.document));
         candidate.breath_targets = Arc::clone(&self.breath_targets);
@@ -1262,7 +1331,15 @@ impl MotionPreview {
         candidate.reset_state();
         let mut cache = self.cache.clone();
         let tracing = trace.is_some();
+        let predecessor = (tracing && self.same_display(time))
+            .then(|| {
+                self.fractional_base
+                    .as_ref()
+                    .or(self.before_display.as_deref())
+            })
+            .flatten();
         let checkpoint = cache.nearest(if tracing { time.next_down() } else { time });
+        let checkpoint = predecessor.or(checkpoint.as_deref());
         if self.live_physics && checkpoint.is_none() {
             cache.clear();
         }
@@ -1280,8 +1357,7 @@ impl MotionPreview {
         candidate.commit_operation(MotionOperationKind::Seek {
             requested_time: time,
         });
-        *self = candidate;
-        Ok(())
+        Ok(candidate)
     }
 
     /// Advance on the same absolute 60 Hz grid as canonical seek, reusing the
@@ -1296,6 +1372,12 @@ impl MotionPreview {
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<&MotionSnapshot, AnimationError> {
         let steps = crate::replay::steps(time)?;
+        if self.same_display(time) {
+            if !progress(0, 0) {
+                return Err(AnimationError::SeekCancelled);
+            }
+            return Ok(&self.snapshot);
+        }
         let Some(start) = self
             .canonical_step
             .or_else(|| self.fractional_base.as_ref().map(|base| base.step))
@@ -1334,6 +1416,7 @@ impl MotionPreview {
                     t.step = u.index;
                 }
                 let dt = (u.time as f32 - p.snapshot.time).max(0.);
+                p.before_display = (u.last && u.whole).then(|| Arc::new(p.checkpoint(u.index - 1)));
                 p.advance_observed(dt, false, observer)?;
                 if continuous && u.whole {
                     p.commit_operation(MotionOperationKind::Advance { dt });
@@ -1374,11 +1457,13 @@ impl MotionPreview {
         let cache = self.cache.clone();
         let live = self.live_physics;
         let fractional = self.fractional_base.clone();
+        let previous = self.before_display.clone();
         match run(self) {
             Err(err) if !keep_cancelled_steps || !matches!(err, AnimationError::SeekCancelled) => {
                 self.restore_checkpoint(before);
                 self.canonical_step = canonical;
                 self.fractional_base = fractional;
+                self.before_display = previous;
                 self.operation = operation;
                 self.cache = cache;
                 self.live_physics = live;
@@ -1389,9 +1474,13 @@ impl MotionPreview {
     }
 
     fn checkpoint(&self, step: u32) -> Checkpoint {
+        self.checkpoint_with(step, self.snapshot.clone())
+    }
+
+    fn checkpoint_with(&self, step: u32, snapshot: MotionSnapshot) -> Checkpoint {
         Checkpoint {
             step,
-            snapshot: self.snapshot.clone(),
+            snapshot,
             controls: self.controls.clone(),
             motion: self.motion.clone(),
             expressions: self.expressions.clone(),
@@ -1413,6 +1502,9 @@ impl MotionPreview {
     }
 
     fn restore_checkpoint(&mut self, mut state: Checkpoint) {
+        if let Ok(workspace) = self.geometry.get_mut() {
+            workspace.integrated = None;
+        }
         // A full-step checkpoint can predate inputs appended while displaying
         // its fractional tail. Keep the live schedule and the saved cursors.
         state.motion.copy_schedule_from(&self.motion);
@@ -1618,6 +1710,7 @@ impl Projection<'_> {
     ) -> Result<(), AnimationError> {
         let setup_start = timings.as_ref().map(|_| Instant::now());
         let GeometryWorkspace {
+            integrated,
             values,
             evaluator,
             skeletal,
@@ -1634,47 +1727,53 @@ impl Projection<'_> {
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
-        let mut trace = trace;
-        let mut observer = trace.as_deref_mut().map(|t| {
-            move |id: &str, before, value, weight, after| {
-                t.write(
-                    zipzi_core::function::SourceKind::Bone,
-                    zipzi_core::function::CHARACTER_INSTANCE,
-                    id,
-                    crate::Contribution {
-                        before: Some(before),
-                        weight: Some(weight),
-                        value: Some(value),
-                        after: Some(after),
-                        ..Default::default()
-                    },
-                );
-            }
-        });
-        let base = zipzi_core::evaluation::sample_bone_base_observed(
-            self.document,
-            |id| values.get(id).copied(),
-            self.controls,
-            observer
-                .as_mut()
-                .map(|f| f as zipzi_core::evaluation::BoneObserver<'_>),
-        )
-        .map_err(|s| AnimationError::Evaluation(s.message))?;
-        let mut sampled = skeletal
-            .sample(
+        // A write trace needs the source callbacks. Normal drawing can
+        // consume the precise sample used for the last integration.
+        let mut sampled = if let Some(sample) = integrated.take().filter(|_| trace.is_none()) {
+            Some(sample)
+        } else {
+            let mut trace = trace;
+            let mut observer = trace.as_deref_mut().map(|t| {
+                move |id: &str, before, value, weight, after| {
+                    t.write(
+                        zipzi_core::function::SourceKind::Bone,
+                        zipzi_core::function::CHARACTER_INSTANCE,
+                        id,
+                        crate::Contribution {
+                            before: Some(before),
+                            weight: Some(weight),
+                            value: Some(value),
+                            after: Some(after),
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+            let base = zipzi_core::evaluation::sample_bone_base_observed(
                 self.document,
-                &self.snapshot.motion_positions,
-                self.weights,
-                &base,
-                trace,
+                |id| values.get(id).copied(),
+                self.controls,
+                observer
+                    .as_mut()
+                    .map(|f| f as zipzi_core::evaluation::BoneObserver<'_>),
             )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        if let Some(offsets) = self.offsets {
+            let mut sampled = skeletal
+                .sample(
+                    self.document,
+                    &self.snapshot.motion_positions,
+                    self.weights,
+                    &base,
+                    trace,
+                )
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            if self.offsets.is_some() && sampled.is_none() {
+                sampled = Some(crate::skeletal::SkeletalSample::from_base(base));
+            }
             sampled
-                .get_or_insert_with(|| crate::skeletal::SkeletalSample::from_base(base))
-                .channels
-                .physics
-                .clone_from(offsets);
+        };
+        if let (Some(offsets), Some(sample)) = (self.offsets, sampled.as_mut()) {
+            sample.channels.physics.clone_from(offsets);
         }
         let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
         pose.controls = self.controls;
@@ -1757,15 +1856,12 @@ fn failure_after_geometry_restores_operation_display_and_cache() {
     let before = p.seek(1.015).unwrap().clone();
     let operation = p.operation().clone();
     let cache = p.seek_cache_stats();
-    let result = p.guarded(
-        |p| {
-            p.seek(2.5)?;
-            p.evaluate_drawables()?;
-            Err::<(), _>(AnimationError::Evaluation("after draw".into()))
-        },
-        false,
-    );
-    assert!(matches!(result,Err(AnimationError::Evaluation(message)) if message=="after draw"));
+    let result = p.advance_checked(1.485, |p| {
+        assert_eq!(p.snapshot().time, 2.5);
+        p.evaluate_drawables()?;
+        Err(AnimationError::Evaluation("after draw".into()))
+    });
+    assert!(matches!(result, Err(AnimationError::Evaluation(message)) if message == "after draw"));
     assert_eq!(p.snapshot(), &before);
     assert_eq!(p.operation(), &operation);
     assert_eq!(p.seek_cache_stats(), cache);
