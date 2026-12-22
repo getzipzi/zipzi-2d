@@ -245,8 +245,17 @@ same example with `--features sdk` to check a frozen snapshot by source
 motion ID as well as the reloaded package. Scheduled checks compare parameters,
 model opacity and frame events even when there are no visible meshes. Mixed
 motions also compare world transforms outside the historical digest.
+For motions with preview events, a separate hidden timeline checks each
+60 Hz update through release or two wraps against the authored event times.
+The report counts verified host deliveries in `deliveries`. This includes a
+one-second end key on tick 61 when the scheduled activation starts on tick 1.
 Compare like-for-like runs using
-`--baseline target/previous/inventory.jsonl`. Keep local reports private.
+`--baseline target/previous/inventory.jsonl`. New reports match motions by stable
+package ID. Only legacy reports use name and occurrence. Comparisons preserve
+the texture order used for hashing in `frame_resources` alongside the actual
+import order in `resources`. When upgrading from older reports, start with a
+fresh scan without `--baseline` to avoid inheriting an unknown slot order.
+Keep local reports private.
 `paired.py` reports each P50/P95 ratio and flags candidates for a reversed run.
 
 Run `cargo run --locked --release -p zipzi-rust --features sdk --example sdk_cost`

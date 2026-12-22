@@ -228,6 +228,7 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
 #[test]
 fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
     let mut counts = [0, 0];
+    let mut switches = [0, 0];
     for name in ["hair", "joy", "slider", "strands"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../fixtures/function/playback/{name}-v53.zipzi"))
@@ -267,6 +268,7 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
                 e.advance_animation_clock(time);
                 let mut request = e.animation_request().unwrap();
                 let full = reference.evaluate(&request, |_, _| true)?;
+                let inspect = (time == 0.0625).then(|| request.clone());
                 e.configure_playback_capture(&mut request);
                 assert!(
                     !request.capture_pose,
@@ -279,6 +281,20 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
                 if let ViewportScene::Playback { frame, .. } = evaluated.scene {
                     counts[i] += 1;
                     assert!(evaluated.geometry.is_none());
+                    if let Some(inspect) = inspect {
+                        // Switch capture on the same evaluator at a fractional
+                        // time, then resume and check subsequent samples too.
+                        let detail = worker.evaluate_viewport(&inspect, |_, _| true)?;
+                        assert!(detail.geometry.is_some());
+                        assert_eq!(detail.snapshot, full.snapshot);
+                        let back = worker.evaluate_viewport(&request, |_, _| true)?;
+                        assert_eq!(back.snapshot, full.snapshot);
+                        let ViewportScene::Playback { frame: resumed, .. } = back.scene else {
+                            panic!("failed to resume compact playback for {name} {mode:?}");
+                        };
+                        assert_eq!(frame.view().positions(), resumed.view().positions());
+                        switches[i] += 1;
+                    }
                     retained
                         .get_or_insert_with(|| (frame.clone(), frame.view().positions().to_vec()));
                 }
@@ -296,6 +312,7 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
         }
     }
     assert!(counts.iter().all(|&v| v > 0), "{counts:?}");
+    assert!(switches.iter().all(|&v| v > 0), "{switches:?}");
     Ok(())
 }
 

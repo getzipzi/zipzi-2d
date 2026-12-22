@@ -1750,3 +1750,206 @@ fn releasing_an_input_allows_automatic_blink_to_resume() {
         assert_eq!(expected == 0.4, tick < 15);
     }
 }
+
+#[test]
+fn skeletal_substeps_consume_realtime_activations_only_in_preview() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json")
+        .canonicalize()
+        .unwrap();
+    let model = Model::import_spine(&path).unwrap();
+    let doc = model.document();
+    let direct = Snapshot::new(doc.clone(), model.resources().clone())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    let loaded = GameModel::from_bytes(&model.bake(&Default::default()).unwrap().bytes)
+        .unwrap()
+        .model;
+    for realtime in [true, false] {
+        let mut preview = MotionPreview::new(doc);
+        preview.set_physics_enabled(true);
+        preview.set_motion_fades_enabled(false);
+        preview
+            .schedule_motion(&doc.motion_order()[0], 0.25)
+            .unwrap();
+        let frame = if realtime {
+            preview.advance(0.5).unwrap()
+        } else {
+            preview.seek(0.5).unwrap()
+        };
+        assert_eq!(frame.motion_positions[0].local_time, 0.25);
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+        assert_eq!(pose.worlds[0].origin[0], 2.5);
+        for compiled in [&direct, &loaded] {
+            let mut t = compiled.timeline();
+            t.schedule(
+                0.25,
+                Activation::immediate(compiled.motion_by_name("shift").unwrap()),
+            )
+            .unwrap();
+            if realtime {
+                t.advance(0.5).unwrap();
+            } else {
+                t.advance_to(0.5).unwrap();
+            }
+            assert_eq!(
+                t.positions().next().unwrap().local,
+                if realtime { 0. } else { 0.25 }
+            );
+            assert_eq!(t.worlds()[0].origin[0], if realtime { 0. } else { 2.5 });
+        }
+    }
+}
+
+#[test]
+fn displayed_end_and_committed_end_have_different_continuations() {
+    let doc = track_document(false, 0., MixMode::Override, 0.375);
+    let model = Snapshot::new(doc.clone(), ResourceView::default())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    for absolute in [true, false] {
+        let mut preview = MotionPreview::new(&doc);
+        preview.set_motion_fades_enabled(false);
+        preview.schedule_motion(&id(9), 0.1).unwrap();
+        preview.schedule_parameter_input(&id(3), 0.48, 0.4).unwrap();
+        let mut t = model.timeline();
+        t.schedule(0.1, Activation::immediate(model.motion(&id(9)).unwrap()))
+            .unwrap();
+        t.schedule_parameter_input(0.48, &id(3), 0.4).unwrap();
+        // On the absolute grid the 0.475 display does not commit. Tick 29
+        // consumes the input before taking the motion's final sample.
+        let last = if absolute { 0.9 } else { 0.4 };
+        for (dt, target, expected) in [
+            (0.1, 0.1, 0.1),
+            (0.375, 0.475, 0.9),
+            (1. / 60., 0.475 + 1. / 60., last),
+        ] {
+            let frame = if absolute {
+                t.advance_to(target).unwrap();
+                preview
+                    .advance_to_with_progress(target as f32, |_, _| true)
+                    .unwrap()
+            } else {
+                t.advance(dt).unwrap();
+                preview.advance(dt as f32).unwrap()
+            };
+            assert_eq!(frame.parameters[&id(3)], expected);
+            assert_eq!(t.parameter(&id(3)), Some(expected));
+        }
+    }
+}
+
+#[test]
+fn fractional_tail_cancellation_preserves_preview_and_timeline_progress() {
+    let doc = track_document(false, 0., MixMode::Override, 1.);
+    let model = Snapshot::new(doc.clone(), ResourceView::default())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&id(9), 0.).unwrap();
+    let mut t = model.timeline();
+    t.schedule(0., Activation::immediate(model.motion(&id(9)).unwrap()))
+        .unwrap();
+    for at in [0., 1. / 60.] {
+        preview
+            .advance_to_with_progress(at as f32, |_, _| true)
+            .unwrap();
+        t.advance_to(at).unwrap();
+    }
+    let mut seen = vec![];
+    assert!(preview
+        .advance_to_with_progress(0.0625, |done, total| {
+            seen.push((done, total));
+            done < total
+        })
+        .is_err());
+    assert_eq!(seen, [(0, 3), (1, 3), (2, 3), (3, 3)]);
+    assert_eq!(preview.snapshot().time, 3. / 60.);
+    seen.clear();
+    assert!(t
+        .advance_to_with_progress(0.0625, |tick, end| {
+            seen.push((tick, end));
+            tick < end
+        })
+        .is_err());
+    assert_eq!(seen, [(2, 4), (3, 4), (4, 4)]);
+    assert_eq!(t.time(), 1. / 60.);
+    // Discrete samplers must not round the first off-grid time up.
+    let tail = (11.0_f32 / 240.).next_down();
+    for (at, local) in [
+        (0.0625, tail),
+        (4. / 60., 0.05),
+        (4. / 60., 0.05),
+        (0., 0.),
+        (4. / 60., 0.05),
+    ] {
+        let f = preview
+            .advance_to_with_progress(at as f32, |_, _| true)
+            .unwrap();
+        t.advance_to(at).unwrap();
+        assert_eq!(t.parameter(&id(3)), Some(f.parameters[&id(3)]));
+        assert_eq!(f.motion_positions[0].local_time, local);
+    }
+}
+
+#[test]
+fn late_motion_matches_cold_replay_without_crossing_model_generations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/playback/joy-v53.zipzi")
+        .canonicalize()
+        .unwrap();
+    let model = Model::open(&path, tmp.path()).unwrap();
+    let doc = model.document();
+    let find = |name: &str| {
+        doc.motion_order()
+            .iter()
+            .find(|id| doc.motion(id).unwrap().name == name)
+            .unwrap()
+    };
+    let idle = find("Idle");
+    let happy = find("Happy");
+    let snapshot = Snapshot::new(doc.clone(), model.resources().clone()).unwrap();
+    let first = snapshot.compile_motion_playback(idle).unwrap();
+    let second = snapshot.compile_motion_playback(happy).unwrap();
+    let mut compact = first.timeline();
+    compact
+        .schedule(0., Activation::new(first.motion(idle).unwrap()))
+        .unwrap();
+    compact.advance_to(0.2).unwrap();
+    let saved = compact.snapshot();
+    assert!(compact
+        .schedule(0.3, Activation::new(second.motion(happy).unwrap()))
+        .is_err());
+    assert!(snapshot
+        .compile_playback()
+        .unwrap()
+        .timeline()
+        .restore(&saved)
+        .is_err());
+    assert_eq!(compact.time(), 0.2);
+
+    let mut late = MotionPreview::new(doc);
+    let mut cold = MotionPreview::new(doc);
+    for p in [&mut late, &mut cold] {
+        p.schedule_motion(idle, 0.).unwrap();
+    }
+    cold.schedule_motion(happy, 0.3).unwrap();
+    late.advance_to_with_progress(0.2, |_, _| true).unwrap();
+    let before = late.snapshot().clone();
+    assert!(late.schedule_motion("missing", 0.3).is_err());
+    assert_eq!(late.snapshot(), &before);
+    late.schedule_motion(happy, 0.3).unwrap();
+    for at in [0.3, 0.45, 0.2, 0.45] {
+        let frame = late.advance_to_with_progress(at, |_, _| true).unwrap();
+        assert_eq!(frame, cold.seek(at).unwrap());
+        if at == 0.3 {
+            assert!(frame.motion_positions.iter().any(|p| p.motion_id == *happy));
+        }
+    }
+}

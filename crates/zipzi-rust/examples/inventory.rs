@@ -10,6 +10,83 @@ use zipzi_animation::skeletal::SkeletalClip;
 use zipzi_eval::model::CompiledModel;
 use zipzi_rust::{Model, Status};
 
+// The historical sample window ends at duration. Scheduled playback starts
+// one tick later. Walk every display step through release or two wraps and
+// check both streams against authored events, independently of Interval.
+fn check_event_steps(
+    timeline: &mut zipzi_rust::Timeline,
+    activation: u64,
+    motion: &zipzi_core::document::MotionClip,
+    events: &[zipzi_rust::MotionEvent],
+) -> Result<usize, Status> {
+    use zipzi_eval::time::{canonical_tick, key_time};
+    fn as_key(e: zipzi_rust::PlaybackEvent<'_>) -> (u64, u64, &str, &str) {
+        (e.activation, e.cycle, &e.event.id, &e.event.value)
+    }
+    let span = key_time(motion.playback_period());
+    let end = if motion.looping { 2. * span } else { span };
+    let last = (end * 60.).ceil() + 2.;
+    if last > 1_000_000. {
+        return Err(Status::error(
+            "RESOURCE_LIMIT",
+            "Scheduled event audit exceeds replay limit",
+        ));
+    }
+    let mut count = 0;
+    let mut expected = Vec::new();
+    for tick in 1..=last as u32 {
+        timeline.advance_hidden_to(f64::from(tick) / 60.)?;
+        let previous = (f64::from(tick) - 2.) / 60.;
+        let through = f64::from(tick - 1) / 60.;
+        expected.clear();
+        // A seam belongs to the preceding cycle. Time-zero events occur
+        // strictly after it, and never at the initial scheduled start.
+        let cycles = if motion.looping {
+            (through / span).floor() as u64
+        } else {
+            0
+        };
+        for cycle in 0..=cycles {
+            for e in events.iter().filter(|e| e.fires_in_motion_preview()) {
+                let at = match (
+                    canonical_tick(motion.playback_period()),
+                    canonical_tick(e.time),
+                ) {
+                    (Some(period), Some(key)) => {
+                        (cycle as f64 * f64::from(period) + f64::from(key)) / 60.
+                    }
+                    _ => cycle as f64 * span + key_time(e.time),
+                };
+                let due = if e.time == 0. {
+                    cycle > 0 && previous <= at && at < through
+                } else {
+                    previous < at && at <= through
+                };
+                if due {
+                    expected.push((activation, cycle, e.id.as_str(), e.value.as_str()));
+                }
+            }
+        }
+        if !timeline
+            .frame_events()
+            .map(as_key)
+            .eq(expected.iter().copied())
+            || !timeline.events().map(as_key).eq(expected.iter().copied())
+        {
+            return Err(Status::error(
+                "EVENT_DELIVERY",
+                format!(
+                    "tick {tick}: expected {expected:?}, frame {:?}, delivered {:?}",
+                    timeline.frame_events().map(as_key).collect::<Vec<_>>(),
+                    timeline.events().map(as_key).collect::<Vec<_>>()
+                ),
+            ));
+        }
+        count += expected.len();
+    }
+    Ok(count)
+}
+
 fn check(
     model: &Model,
     id: &str,
@@ -53,6 +130,15 @@ fn check(
     if packaged != events {
         return Ok(json!({"stage":"difference","detail":"events"}));
     }
+    let deliveries = if events.iter().any(|e| e.fires_in_motion_preview()) {
+        let mut probe = compiled.timeline();
+        let activation = probe
+            .schedule(0., zipzi_rust::Activation::immediate(handle))
+            .map_err(|e| ("schedule", e))?;
+        check_event_steps(&mut probe, activation, motion, &events).map_err(|e| ("difference", e))?
+    } else {
+        0
+    };
     let mixed = doc.rig().is_none() || !doc.binding_order().is_empty() || !motion.tracks.is_empty();
     let reference = (!mixed)
         .then(|| SkeletalClip::bind_motion(doc, id))
@@ -212,13 +298,14 @@ fn check(
         }
     }
     Ok(
-        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
+        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"deliveries":deliveries,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
     )
 }
 
 fn audit(path: &Path, catalog: Option<&Value>) -> Result<Value, Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
-    let model = if path.extension().is_some_and(|x| x == "zipzi") {
+    let native = path.extension().is_some_and(|x| x == "zipzi");
+    let model = if native {
         Model::open(path, temp.path())?
     } else {
         Model::import_spine(path)?
@@ -288,14 +375,20 @@ fn audit(path: &Path, catalog: Option<&Value>) -> Result<Value, Box<dyn std::err
     let mut passed = 0;
     for id in doc.motion_order() {
         let motion = doc.motion(id).unwrap();
+        let mut runtime_id = None;
         let report = compiled
             .as_ref()
             .map_err(Clone::clone)
             .and_then(|c| {
-                let handle = c
-                    .model
-                    .motion_by_name(&motion.name)
-                    .map_err(|e| ("lookup", e))?;
+                // Native packages retain source IDs. Spine import generates
+                // local UUIDs, but the package assigns stable authored paths.
+                let handle = if native {
+                    c.model.motion(id)
+                } else {
+                    c.model.motion_by_name(&motion.name)
+                }
+                .map_err(|e| ("lookup", e))?;
+                runtime_id = Some(c.model.plan(handle).map_err(|e| ("lookup", e))?.id());
                 let game = check(
                     &model,
                     id,
@@ -323,7 +416,7 @@ fn audit(path: &Path, catalog: Option<&Value>) -> Result<Value, Box<dyn std::err
         }
         let channels = motion.skeletal.as_ref().map(|s| &s.channels);
         motions.push(
-            json!({"name":motion.name,"duration":motion.duration,"report":report,
+            json!({"id":runtime_id,"name":motion.name,"duration":motion.duration,"report":report,
             "source_deforms":channels.map(|s|s.source_deforms.keys().collect::<Vec<_>>()),
             "deforms":channels.map(|s|s.deforms.keys().collect::<Vec<_>>()),
             "warps":channels.map(|s|s.warps.keys().collect::<Vec<_>>()),
@@ -427,10 +520,9 @@ fn audit_rejects_attachment_swaps_deleted_events_and_empty_vertices() {
         .contains("positions.len"));
 }
 
-#[test]
-fn audit_detects_a_missing_parameter_track_on_an_empty_frame() {
+#[cfg(test)]
+fn scalar_fixture(looping: bool, events: &[(f32, &str)]) -> Model {
     use zipzi_core::{state::DocumentState, Canvas, Parameter, Vec2};
-    use zipzi_rust::Activation;
     let id = |n: u32| format!("00000000-0000-4000-8000-{n:012x}");
     let doc =
         DocumentState::new(id(1), Canvas::new(100., 100., Vec2::default(), 1.).into()).unwrap();
@@ -446,17 +538,106 @@ fn audit_detects_a_missing_parameter_track_on_an_empty_frame() {
     .unwrap();
     let src = json!({
         "Version":3,
-        "Meta":{"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":true,
+        "Meta":{"Duration":1,"Fps":30,"Loop":looping,"AreBeziersRestricted":true,
             "CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":2,
-            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":0,"TotalUserDataSize":0},
+            "FadeInTime":0,"FadeOutTime":0,"UserDataCount":events.len(),"TotalUserDataSize":events.iter().map(|(_,v)| v.len()).sum::<usize>()},
         "Curves":[{"Target":"Parameter","Id":"ParamY","Segments":[0,0.1,0,1,0.9]}],
-        "UserData":[]
+        "UserData":events.iter().map(|(time,v)| json!({"Time":time,"Value":v})).collect::<Vec<_>>()
     });
     let doc =
         zipzi_project::import_motion3(&b.freeze().unwrap().state, &id(9), "test", &src.to_string())
             .unwrap()
             .candidate;
-    let model = Model::new(doc, zipzi_project::ResourceView::default());
+    Model::new(doc, zipzi_project::ResourceView::default())
+}
+
+#[test]
+fn same_name_plans_remain_distinct_across_catalogue_reordering() {
+    let model = scalar_fixture(false, &[(1., "original")]);
+    let doc = model.document();
+    let id = &doc.motion_order()[0];
+    let mut input = zipzi_animation::playback::model_input(doc).unwrap();
+    let mut other = input.motions[0].clone();
+    other.id = "other".into();
+    other.events[0].value = "changed".into();
+    input.motions.push(other);
+    for _ in 0..2 {
+        input.motions.reverse();
+        let compiled = input.clone().prepare().unwrap();
+        assert_eq!(
+            compiled.motion_by_name("test").unwrap_err().code,
+            "AMBIGUOUS_MOTION"
+        );
+        let probe = |key| {
+            check(
+                &model,
+                id,
+                &compiled,
+                compiled.motion(key).unwrap(),
+                &[],
+                &[],
+            )
+            .unwrap()
+        };
+        assert_eq!(probe(id)["deliveries"], 1);
+        assert_eq!(probe("other")["detail"], "events");
+    }
+}
+
+#[test]
+fn scheduled_audit_checks_final_tick_order_and_duplicate_deliveries() {
+    use zipzi_rust::Activation;
+    let model = scalar_fixture(false, &[(1., "a"), (1., "b")]);
+    let doc = model.document();
+    let id = &doc.motion_order()[0];
+    let motion = doc.motion(id).unwrap();
+    let compiled = zipzi_animation::playback::model_input(doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let h = compiled.motion(id).unwrap();
+    let report = check(&model, id, &compiled, h, &[], &[]).unwrap();
+    assert_eq!(report["deliveries"], 2, "{report}");
+    // Keep the candidate event table fixed. Shift its scheduled origin one
+    // tick or play a duplicate on a second lane. Both miss the contract.
+    for late in [true, false] {
+        let mut t = compiled.timeline();
+        let mut a = Activation::immediate(h);
+        let serial = t.schedule(if late { 2. / 60. } else { 0. }, a).unwrap();
+        if !late {
+            a.lane = 1;
+            t.schedule(0., a).unwrap();
+        }
+        let error = check_event_steps(&mut t, serial, motion, &motion.events).unwrap_err();
+        assert_eq!(error.code, "EVENT_DELIVERY");
+        assert!(error.message.starts_with("tick 61:"));
+    }
+    let mut reversed = motion.events.to_vec();
+    reversed.reverse();
+    let mut t = compiled.timeline();
+    let serial = t.schedule(0., Activation::immediate(h)).unwrap();
+    assert!(check_event_steps(&mut t, serial, motion, &reversed).is_err());
+}
+
+#[test]
+fn scheduled_audit_follows_zero_events_through_two_wraps() {
+    let model = scalar_fixture(true, &[(0., "start"), (1., "end")]);
+    let doc = model.document();
+    let id = &doc.motion_order()[0];
+    let compiled = zipzi_animation::playback::model_input(doc)
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let h = compiled.motion(id).unwrap();
+    let report = check(&model, id, &compiled, h, &[], &[]).unwrap();
+    assert_eq!(report["deliveries"], 4, "{report}");
+}
+
+#[test]
+fn audit_detects_a_missing_parameter_track_on_an_empty_frame() {
+    use zipzi_rust::Activation;
+    let id = |n: u32| format!("00000000-0000-4000-8000-{n:012x}");
+    let model = scalar_fixture(false, &[]);
     let probe = |changed: bool| {
         let mut input = zipzi_animation::playback::model_input(model.document()).unwrap();
         if changed {

@@ -44,8 +44,17 @@ def inputs(temp, spine, local):
             yield "native", src.relative_to(local), src
 
 
+def frame_resources(row):
+    # A comparison run hashes texture slots in the baseline's order. Keep
+    # this order across generations while retaining the actual import order.
+    return row.get("frame_resources", row.get("resources", []))
+
+
 def check_model(previous, row, regressions, parity):
     key = (row["group"], row["name"])
+    catalog = frame_resources(previous)
+    if catalog and sorted(catalog) == sorted(row.get("resources", [])):
+        row["frame_resources"] = catalog
     if previous["hash"] != row["hash"]:
         parity["changed_source"] += 1
         if previous["class"] in {"partial", "all"}:
@@ -58,12 +67,13 @@ def check_model(previous, row, regressions, parity):
         return
     if sorted(row["resources"]) != sorted(previous["resources"]):
         regressions.append((*key, "resource content changed"))
-    # Imports may reorder the catalogue. Match repeated names by occurrence.
+    # Legacy reports predate stable IDs. Only those use name and occurrence.
+    field = "id" if all(m.get("id") for m in previous["motions"]) else "name"
     current = {}
     for motion in row["motions"]:
-        current.setdefault(motion["name"], []).append(motion)
+        current.setdefault(motion.get(field), []).append(motion)
     for old in previous["motions"]:
-        name = old["name"]
+        name = old[field]
         motion = current[name].pop(0) if current.get(name) else None
         if not motion or motion["duration"] != old["duration"]:
             regressions.append((*key, name, "missing or changed motion"))
@@ -107,7 +117,7 @@ def main():
         if reference:
             table = Path(tmp) / "texture-order.json"
             table.write_text(json.dumps([
-                reference.get((group, str(name)), {}).get("resources", [])
+                frame_resources(reference.get((group, str(name)), {}))
                 for group, name, _ in sources
             ]))
             env["ZIPZI_BENCH_CATALOGS"] = str(table)
