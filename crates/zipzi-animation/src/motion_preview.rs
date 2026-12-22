@@ -829,80 +829,113 @@ impl MotionPreview {
     ) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
-        self.snapshot.scene_offsets.clear();
-        self.snapshot.mesh_offsets.clear();
-        let model_written = self.motion.evaluate(
-            &self.document,
-            time,
-            skeletal_physics,
-            self.motion_fades_enabled,
-            &mut self.snapshot,
-            trace.as_deref_mut(),
-        )?;
-        self.expressions.evaluate(
-            &self.document,
-            time,
-            &mut self.snapshot.parameters,
-            trace.as_deref_mut(),
-        )?;
-        self.snapshot.active_expressions = self.expressions.active_ids();
-        if !self.breath_targets.is_empty() {
-            // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the
-            // current frame after expressions and before physics, as in the SDK.
-            let delta = self.document.breath_mapping().sample(|_| time);
-            for id in self.breath_targets.iter() {
-                let parameter = self
-                    .document
-                    .parameter(id)
-                    .expect("validated breath target");
-                let value = self
-                    .snapshot
-                    .parameters
-                    .get_mut(id)
-                    .expect("sampled parameter");
-                let before = *value;
-                *value = crate::parameter_values::repeat_value(parameter, *value + delta)
-                    .clamp(parameter.minimum, parameter.maximum);
-                if let Some(t) = trace.as_deref_mut() {
-                    t.write(
-                        zipzi_core::function::SourceKind::Breath,
-                        "interactive/breath",
-                        id,
-                        crate::Contribution {
-                            before: Some(before),
-                            value: Some(delta),
-                            after: Some(*value),
-                            ..Default::default()
-                        },
+        use zipzi_eval::executor::Stage;
+        let mut model_written = false;
+        zipzi_eval::executor::controls(|stage| {
+            match stage {
+                Stage::Overrides => {}
+                Stage::Motions => {
+                    self.snapshot.scene_offsets.clear();
+                    self.snapshot.mesh_offsets.clear();
+                    model_written = self.motion.evaluate(
+                        &self.document,
+                        time,
+                        skeletal_physics,
+                        self.motion_fades_enabled,
+                        &mut self.snapshot,
+                        trace.as_deref_mut(),
+                    )?;
+                }
+                Stage::Expressions => {
+                    self.expressions.evaluate(
+                        &self.document,
+                        time,
+                        &mut self.snapshot.parameters,
+                        trace.as_deref_mut(),
+                    )?;
+                    self.snapshot.active_expressions = self.expressions.active_ids();
+                }
+                Stage::Breath => {
+                    if !self.breath_targets.is_empty() {
+                        // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the
+                        // current frame after expressions and before physics, as in the SDK.
+                        let delta = self.document.breath_mapping().sample(|_| time);
+                        for id in self.breath_targets.iter() {
+                            let parameter = self
+                                .document
+                                .parameter(id)
+                                .expect("validated breath target");
+                            let value = self
+                                .snapshot
+                                .parameters
+                                .get_mut(id)
+                                .expect("sampled parameter");
+                            let before = *value;
+                            *value =
+                                crate::parameter_values::repeat_value(parameter, *value + delta)
+                                    .clamp(parameter.minimum, parameter.maximum);
+                            if let Some(t) = trace.as_deref_mut() {
+                                t.write(
+                                    zipzi_core::function::SourceKind::Breath,
+                                    "interactive/breath",
+                                    id,
+                                    crate::Contribution {
+                                        before: Some(before),
+                                        value: Some(delta),
+                                        after: Some(*value),
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+                Stage::Character => {
+                    if let Some(t) = trace.as_deref_mut() {
+                        self.controls = self
+                            .document
+                            .apply_character_controls(&mut self.snapshot.parameters)
+                            .map_err(|s| AnimationError::Evaluation(s.message))?;
+                        if let Some(frame) = &self.controls {
+                            t.controls(frame);
+                        }
+                    } else if let Some(program) = self.document.function_program() {
+                        self.control_workspace
+                            .advance(program, &mut self.snapshot.parameters, &mut self.controls)
+                            .map_err(|s| AnimationError::Evaluation(s.message))?;
+                    } else {
+                        self.controls = None;
+                    }
+                }
+                Stage::Physics => {
+                    if self.physics_enabled {
+                        self.physics.step(
+                            &self.document,
+                            &mut self.snapshot,
+                            dt,
+                            reapply_physics,
+                            self.physics_stabilized_start,
+                            trace.as_deref_mut(),
+                        );
+                    }
+                }
+                Stage::Pose => {
+                    self.pose.update(
+                        &self.document,
+                        &self.snapshot.parameters,
+                        &self.snapshot.part_opacity_channels,
+                        dt,
+                        &mut self.snapshot.diagnostics,
+                        trace.as_deref_mut(),
+                    );
+                    crate::parameter_values::copy_values(
+                        &mut self.snapshot.part_opacities,
+                        &self.pose.opacities,
                     );
                 }
             }
-        }
-        if let Some(t) = trace.as_deref_mut() {
-            self.controls = self
-                .document
-                .apply_character_controls(&mut self.snapshot.parameters)
-                .map_err(|s| AnimationError::Evaluation(s.message))?;
-            if let Some(frame) = &self.controls {
-                t.controls(frame);
-            }
-        } else if let Some(program) = self.document.function_program() {
-            self.control_workspace
-                .advance(program, &mut self.snapshot.parameters, &mut self.controls)
-                .map_err(|s| AnimationError::Evaluation(s.message))?;
-        } else {
-            self.controls = None;
-        }
-        if self.physics_enabled {
-            self.physics.step(
-                &self.document,
-                &mut self.snapshot,
-                dt,
-                reapply_physics,
-                self.physics_stabilized_start,
-                trace.as_deref_mut(),
-            );
-        }
+            Ok::<_, AnimationError>(())
+        })?;
         if skeletal_physics {
             let library = &mut self
                 .geometry
@@ -953,18 +986,6 @@ impl MotionPreview {
                 )
                 .map_err(|s| AnimationError::Evaluation(s.message))?;
         }
-        self.pose.update(
-            &self.document,
-            &self.snapshot.parameters,
-            &self.snapshot.part_opacity_channels,
-            dt,
-            &mut self.snapshot.diagnostics,
-            trace.as_deref_mut(),
-        );
-        crate::parameter_values::copy_values(
-            &mut self.snapshot.part_opacities,
-            &self.pose.opacities,
-        );
         self.canonical_step = None;
         if !model_written {
             self.snapshot.model_opacity = self

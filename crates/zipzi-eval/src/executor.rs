@@ -71,3 +71,7 @@ mod schedule;
 pub use schedule::{due, Clock, Queue, Sample, Scheduler, Timing};
 mod history;
 pub use history::{replay, CheckpointTime, SeekCache, SeekCacheStats};
+mod expression;
+pub use expression::{Expression, ExpressionSample, ExpressionTransition, Expressions, Weights};
+mod control;
+pub use control::{controls, input, Stage};

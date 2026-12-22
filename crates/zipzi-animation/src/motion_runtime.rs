@@ -281,12 +281,13 @@ impl MotionRuntime {
             key_time(time),
             |c| key_time(c.time),
         ) {
-            let value = input.value.unwrap_or_else(|| {
+            let value = zipzi_eval::executor::input(
                 document
                     .parameter(&input.parameter_id)
-                    .expect("input parameter")
-                    .default_value
-            });
+                    .expect("input parameter"),
+                input.value,
+                self.auto_eye_blink.as_mut(),
+            );
             if input.cursor {
                 if let Some(t) = trace.as_deref_mut() {
                     t.write(
@@ -303,9 +304,6 @@ impl MotionRuntime {
                 }
             }
             set_value(&mut self.motion_parameters, &input.parameter_id, value);
-            if let Some(blink) = &mut self.auto_eye_blink {
-                blink.set_input_override(&input.parameter_id, input.value.is_some());
-            }
         }
         copy_values(&mut snapshot.parameters, &self.motion_parameters);
         snapshot.fired_events.clear();

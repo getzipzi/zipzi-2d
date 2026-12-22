@@ -93,8 +93,7 @@ pub(super) struct Inputs {
     pub interactive: Option<u32>,
     pub fades: Vec<crate::mixing::Envelope>,
     pub overrides: Vec<(usize, f32)>,
-    pub expressions: Vec<(usize, f32)>,
-    pub starts: HashMap<usize, f64>,
+    pub expressions: crate::executor::Weights,
     pub effects: [Option<f32>; 2],
 }
 #[derive(Clone, Default)]
@@ -708,6 +707,160 @@ impl Values {
             Some((time, display, h)) => (time, display, Some(h)),
             None => (0., false, None),
         };
+        let dt = state
+            .as_ref()
+            .map_or(0., |s| (clock as f32 - s.time as f32).max(0.));
+        use crate::executor::Stage;
+        crate::executor::controls(|stage| {
+            match stage {
+                Stage::Motions => self.motions(p, c, inputs, layers, state.as_deref_mut(), dt)?,
+                Stage::Overrides => {
+                    for &(i, v) in &inputs.overrides {
+                        self.parameters[i] = v;
+                    }
+                }
+                Stage::Expressions => {
+                    self.expressions(c, inputs, layers, state.is_some().then_some(clock))?
+                }
+                Stage::Breath => {
+                    if inputs.interactive.is_some() && !c.breath.is_empty() {
+                        let delta = c
+                            .input
+                            .breath_preset
+                            .unwrap_or(zipzi_contract::function::BreathDef::STANDARD)
+                            .sample(clock as f32);
+                        for &i in &c.breath {
+                            self.parameters[i] += delta;
+                        }
+                    }
+                }
+                Stage::Character => self.character(c, clock)?,
+                Stage::Physics => self.physics(c, state.as_deref_mut(), clock, display, dt)?,
+                Stage::Pose => self.pose(c, state.as_deref_mut(), dt)?,
+            }
+            Ok::<_, Status>(())
+        })?;
+        if c.dynamic_order {
+            self.orders.clear();
+            self.orders.resize(p.meshes.len(), None);
+        }
+        for positions in &mut self.positions {
+            positions.clear();
+        }
+        if !c.grids.is_empty() {
+            self.positions.resize_with(p.meshes.len(), Vec::new);
+            if c.dynamic_order {
+                self.orders.resize(p.meshes.len(), None);
+            }
+            for (grid, binding) in c.grids.iter().zip(&c.input.bindings) {
+                if grid.axes.is_empty() {
+                    continue;
+                }
+                let i = grid.mesh;
+                let cols = &binding.columns;
+                let sel = &mut self.selection;
+                crate::grid::select_grid(
+                    grid.axes
+                        .iter()
+                        .map(|(slot, keys, eps)| (keys.as_slice(), self.parameters[*slot], *eps)),
+                    sel,
+                );
+                if !sel.enabled {
+                    self.meshes[i].opacity = 0.;
+                    continue;
+                }
+                if let Some(rows) = &cols.positions {
+                    crate::grid::blend_positions(
+                        sel,
+                        |j| rows[j].as_slice(),
+                        &mut self.positions[i],
+                    )?;
+                }
+                let g = &p.meshes[i];
+                let mut appearance =
+                    crate::grid::blend_appearance(sel, |j| cols.appearance(j, g.appearance));
+                for ch in MeshAppearanceChannel::ALL {
+                    let offset = ch.get(self.meshes[i]) - ch.get(g.appearance);
+                    let value = ch.get(appearance) + offset;
+                    ch.set(&mut appearance, value);
+                }
+                self.meshes[i] = appearance;
+                if let Some(order) = &cols.order {
+                    let base = g.data.mesh.draw_order.unwrap_or(i as f32);
+                    let value = sel
+                        .indices
+                        .iter()
+                        .zip(&sel.weights)
+                        .map(|(&j, w)| order[j].unwrap_or(base) * w)
+                        .sum();
+                    self.orders[i] = Some(crate::grid::sampled_order(value));
+                }
+            }
+        }
+        self.scene.sample(
+            c,
+            p,
+            &self.parameters,
+            &mut self.positions,
+            &mut self.meshes,
+            &mut self.orders,
+        )?;
+        if !self.character.bones.is_empty() {
+            self.scene.locals.extend(
+                c.character_locals
+                    .iter()
+                    .map(|&i| (i, p.topology.tree.setup()[i])),
+            );
+            self.bone_bases.clear();
+            self.bone_bases
+                .extend(self.scene.locals.iter().map(|&(_, local)| local));
+        }
+        for &(slot, ch, value, weight, mode) in &self.character.bones {
+            let local = &mut self.scene.locals[slot].1;
+            let base = self.bone_bases[slot];
+            let next = crate::function::character_bone(
+                ch,
+                ch.value(base),
+                ch.value(*local),
+                value,
+                weight,
+                mode,
+            );
+            if !next.is_finite() {
+                return Err(invalid("Nonfinite character bone"));
+            }
+            ch.set(local, next);
+        }
+        for (i, attr) in self.meshes.iter_mut().enumerate() {
+            for &part in &c.part_chain[i] {
+                attr.opacity *= state
+                    .as_ref()
+                    .and_then(|h| h.opacities.get(&c.input.parts[part].id))
+                    .copied()
+                    .unwrap_or(1.);
+            }
+            attr.opacity *= self.model;
+            if !attr.opacity.is_finite() {
+                return Err(invalid("Nonfinite opacity"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reuse;
+
+impl Values {
+    fn motions(
+        &mut self,
+        p: &Program,
+        c: &ControlPlan,
+        inputs: &Inputs,
+        layers: &[Layer],
+        mut state: Option<&mut History>,
+        dt: f32,
+    ) -> Result<(), Status> {
         if let Some(h) = state.as_deref_mut().filter(|h| !h.editing) {
             if h.baseline.is_empty() {
                 h.baseline.clone_from(&self.parameters);
@@ -726,19 +879,11 @@ impl Values {
             }
             for (i, value) in h.pending_inputs.drain(..) {
                 let parameter = &c.input.parameters[i];
-                let base = value
-                    .unwrap_or(parameter.default_value)
-                    .clamp(parameter.minimum, parameter.maximum);
+                let base = crate::executor::input(parameter, value, h.blink.as_mut());
                 self.parameters[i] = base;
                 h.baseline[i] = base;
-                if let Some(blink) = &mut h.blink {
-                    blink.set_input_override(&parameter.id, value.is_some());
-                }
             }
         }
-        let dt = state
-            .as_ref()
-            .map_or(0., |s| (clock as f32 - s.time as f32).max(0.));
         self.meshes.clear();
         self.meshes.extend(p.meshes.iter().map(|v| v.appearance));
         self.model = 1.;
@@ -918,82 +1063,87 @@ impl Values {
                 }
             }
         }
-        for &(i, v) in &inputs.overrides {
-            self.parameters[i] = v;
-        }
+        Ok(())
+    }
+    fn expressions(
+        &mut self,
+        c: &ControlPlan,
+        inputs: &Inputs,
+        layers: &[Layer],
+        clock: Option<f64>,
+    ) -> Result<(), Status> {
         if !inputs.expressions.is_empty() {
             self.components.clear();
             self.components.resize(self.parameters.len(), None);
-            let mut weight = 0.;
-            for (index, &(e, w)) in inputs.expressions.iter().enumerate() {
-                let expression = &c.expressions[e];
-                let elapsed = if state.is_some() {
-                    (clock - inputs.starts.get(&e).copied().unwrap_or(0.)).max(0.) as f32
-                } else {
-                    layers.last().map_or(0., |l| l.time)
-                };
-                if let Some((code, script)) = &expression.links {
-                    code.execute(
-                        script,
-                        elapsed,
-                        1.,
-                        &c.input.parameters,
-                        &mut self.parameters,
-                        None,
-                        &mut self.ports,
-                        &mut self.port_selection,
-                        &mut self.motion,
-                        &mut self.meshes,
-                        &mut self.model,
-                        None,
-                    )?;
-                }
-                weight += w;
-                for &(i, _, _) in &expression.entries {
-                    self.components[i].get_or_insert_with(|| Components::new(self.parameters[i]));
-                }
-                for (i, slot) in self.components.iter_mut().enumerate() {
-                    let Some(slot) = slot else { continue };
-                    let entry = expression
-                        .entries
-                        .iter()
-                        .find(|row| row.0 == i)
-                        .and_then(|row| {
-                            let value = match &row.2 {
-                                Contribution::Fixed(v) => *v,
-                                Contribution::Curve(curve, restricted) => {
-                                    crate::motion::sample_motion_curve(curve, elapsed, *restricted)
-                                }
-                                Contribution::Port(n) => self.ports[*n]?,
-                            };
-                            Some((row.1, value))
-                        });
-                    slot.merge(
-                        index,
-                        self.parameters[i],
-                        entry.map(|row| row.0),
-                        entry.map_or(0., |row| row.1),
-                        w,
-                    );
-                }
-            }
+            let weight = inputs.expressions.evaluate(
+                clock,
+                layers.last().map_or(0., |l| l.time),
+                |index, sample| {
+                    let expression = &c.expressions[sample.slot];
+                    let elapsed = sample.elapsed;
+                    let w = sample.weight;
+                    if let Some((code, script)) = &expression.links {
+                        code.execute(
+                            script,
+                            elapsed,
+                            1.,
+                            &c.input.parameters,
+                            &mut self.parameters,
+                            None,
+                            &mut self.ports,
+                            &mut self.port_selection,
+                            &mut self.motion,
+                            &mut self.meshes,
+                            &mut self.model,
+                            None,
+                        )?;
+                    }
+                    for &(i, _, _) in &expression.entries {
+                        self.components[i]
+                            .get_or_insert_with(|| Components::new(self.parameters[i]));
+                    }
+                    for (i, slot) in self.components.iter_mut().enumerate() {
+                        let Some(slot) = slot else { continue };
+                        let entry =
+                            expression
+                                .entries
+                                .iter()
+                                .find(|row| row.0 == i)
+                                .and_then(|row| {
+                                    let value = match &row.2 {
+                                        Contribution::Fixed(v) => *v,
+                                        Contribution::Curve(curve, restricted) => {
+                                            crate::motion::sample_motion_curve(
+                                                curve,
+                                                elapsed,
+                                                *restricted,
+                                            )
+                                        }
+                                        Contribution::Port(n) => self.ports[*n]?,
+                                    };
+                                    Some((row.1, value))
+                                });
+                        slot.merge(
+                            index,
+                            self.parameters[i],
+                            entry.map(|row| row.0),
+                            entry.map_or(0., |row| row.1),
+                            w,
+                        );
+                    }
+                    Ok::<_, Status>(())
+                },
+            )?;
             for (i, slot) in self.components.iter().enumerate() {
                 if let Some(slot) = slot {
                     self.parameters[i] =
-                        slot.apply(&c.input.parameters[i], self.parameters[i], weight.min(1.));
+                        slot.apply(&c.input.parameters[i], self.parameters[i], weight);
                 }
             }
         }
-        if inputs.interactive.is_some() && !c.breath.is_empty() {
-            let delta = c
-                .input
-                .breath_preset
-                .unwrap_or(zipzi_contract::function::BreathDef::STANDARD)
-                .sample(clock as f32);
-            for &i in &c.breath {
-                self.parameters[i] += delta;
-            }
-        }
+        Ok(())
+    }
+    fn character(&mut self, c: &ControlPlan, clock: f64) -> Result<(), Status> {
         for (param, x) in c.input.parameters.iter().zip(&mut self.parameters) {
             if !x.is_finite() {
                 return Err(invalid(&param.id));
@@ -1016,7 +1166,17 @@ impl Values {
                 None,
             )?;
         }
-        if let Some(h) = state.as_deref_mut() {
+        Ok(())
+    }
+    fn physics(
+        &mut self,
+        c: &ControlPlan,
+        state: Option<&mut History>,
+        clock: f64,
+        display: bool,
+        dt: f32,
+    ) -> Result<(), Status> {
+        if let Some(h) = state {
             h.time = clock;
             if let Some(asset) = c.input.physics.as_ref().filter(|_| !h.editing) {
                 let solver = h.solver.get_or_insert_with(|| {
@@ -1050,6 +1210,16 @@ impl Values {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+    fn pose(
+        &mut self,
+        c: &ControlPlan,
+        state: Option<&mut History>,
+        dt: f32,
+    ) -> Result<(), Status> {
+        if let Some(h) = state {
             if !c.input.pose.is_empty() {
                 if h.opacities.is_empty() {
                     for &(i, value) in &c.pose_defaults {
@@ -1069,113 +1239,6 @@ impl Values {
                 );
             }
         }
-        if c.dynamic_order {
-            self.orders.clear();
-            self.orders.resize(p.meshes.len(), None);
-        }
-        for positions in &mut self.positions {
-            positions.clear();
-        }
-        if !c.grids.is_empty() {
-            self.positions.resize_with(p.meshes.len(), Vec::new);
-            if c.dynamic_order {
-                self.orders.resize(p.meshes.len(), None);
-            }
-            for (grid, binding) in c.grids.iter().zip(&c.input.bindings) {
-                if grid.axes.is_empty() {
-                    continue;
-                }
-                let i = grid.mesh;
-                let cols = &binding.columns;
-                let sel = &mut self.selection;
-                crate::grid::select_grid(
-                    grid.axes
-                        .iter()
-                        .map(|(slot, keys, eps)| (keys.as_slice(), self.parameters[*slot], *eps)),
-                    sel,
-                );
-                if !sel.enabled {
-                    self.meshes[i].opacity = 0.;
-                    continue;
-                }
-                if let Some(rows) = &cols.positions {
-                    crate::grid::blend_positions(
-                        sel,
-                        |j| rows[j].as_slice(),
-                        &mut self.positions[i],
-                    )?;
-                }
-                let g = &p.meshes[i];
-                let mut appearance =
-                    crate::grid::blend_appearance(sel, |j| cols.appearance(j, g.appearance));
-                for ch in MeshAppearanceChannel::ALL {
-                    let offset = ch.get(self.meshes[i]) - ch.get(g.appearance);
-                    let value = ch.get(appearance) + offset;
-                    ch.set(&mut appearance, value);
-                }
-                self.meshes[i] = appearance;
-                if let Some(order) = &cols.order {
-                    let base = g.data.mesh.draw_order.unwrap_or(i as f32);
-                    let value = sel
-                        .indices
-                        .iter()
-                        .zip(&sel.weights)
-                        .map(|(&j, w)| order[j].unwrap_or(base) * w)
-                        .sum();
-                    self.orders[i] = Some(crate::grid::sampled_order(value));
-                }
-            }
-        }
-        self.scene.sample(
-            c,
-            p,
-            &self.parameters,
-            &mut self.positions,
-            &mut self.meshes,
-            &mut self.orders,
-        )?;
-        if !self.character.bones.is_empty() {
-            self.scene.locals.extend(
-                c.character_locals
-                    .iter()
-                    .map(|&i| (i, p.topology.tree.setup()[i])),
-            );
-            self.bone_bases.clear();
-            self.bone_bases
-                .extend(self.scene.locals.iter().map(|&(_, local)| local));
-        }
-        for &(slot, ch, value, weight, mode) in &self.character.bones {
-            let local = &mut self.scene.locals[slot].1;
-            let base = self.bone_bases[slot];
-            let next = crate::function::character_bone(
-                ch,
-                ch.value(base),
-                ch.value(*local),
-                value,
-                weight,
-                mode,
-            );
-            if !next.is_finite() {
-                return Err(invalid("Nonfinite character bone"));
-            }
-            ch.set(local, next);
-        }
-        for (i, attr) in self.meshes.iter_mut().enumerate() {
-            for &part in &c.part_chain[i] {
-                attr.opacity *= state
-                    .as_ref()
-                    .and_then(|h| h.opacities.get(&c.input.parts[part].id))
-                    .copied()
-                    .unwrap_or(1.);
-            }
-            attr.opacity *= self.model;
-            if !attr.opacity.is_finite() {
-                return Err(invalid("Nonfinite opacity"));
-            }
-        }
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod reuse;

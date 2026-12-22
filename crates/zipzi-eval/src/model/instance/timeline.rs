@@ -551,9 +551,6 @@ fn append_event(events: &mut Vec<EventIndex>, event: EventIndex) -> Result<(), S
 }
 impl Checkpoint {
     fn apply(&mut self, change: &Change, at: f64) {
-        if let Change::Expression(i, _) = *change {
-            self.settings.inputs.starts.insert(i, at);
-        }
         match *change {
             Change::ParameterInput(i, value) => {
                 // A scheduled input writes the baseline once. Keep it in the
@@ -565,12 +562,9 @@ impl Checkpoint {
                     .pending_inputs
                     .push((i, value));
             }
-            Change::Parameter(i, value) | Change::Expression(i, value) => {
-                let list = if matches!(change, Change::Parameter(..)) {
-                    &mut self.settings.inputs.overrides
-                } else {
-                    &mut self.settings.inputs.expressions
-                };
+            Change::Expression(i, value) => self.settings.inputs.expressions.set(i, value, at),
+            Change::Parameter(i, value) => {
+                let list = &mut self.settings.inputs.overrides;
                 list.retain(|v| v.0 != i);
                 if let Some(v) = value {
                     list.push((i, v));

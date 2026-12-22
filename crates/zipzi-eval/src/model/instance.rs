@@ -158,10 +158,7 @@ impl Instance {
         if weight.is_some_and(|v| !(0. ..=1.).contains(&v)) {
             return Err(invalid(id));
         }
-        self.state.inputs.expressions.retain(|v| v.0 != i);
-        if let Some(v) = weight {
-            self.state.inputs.expressions.push((i, v));
-        }
+        self.state.inputs.expressions.set(i, weight, 0.);
         Ok(())
     }
     pub fn set_effects(&mut self, blink: Option<f32>, lip: Option<f32>) -> Result<(), Status> {
