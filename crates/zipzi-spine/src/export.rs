@@ -1,13 +1,18 @@
 //! Encode editable Spine data from a frozen native document.
 mod animation;
+mod bake;
+pub use bake::bake_workspace;
 mod constraints;
 mod geometry;
 mod inspect;
+mod pose;
 mod preflight;
 pub use preflight::report;
 mod workspace;
 
-pub use workspace::{estimate_workspace, inspection_workspace, preflight_workspace};
+pub use workspace::{
+    estimate_workspace, inspection_workspace, preflight_workspace, preflight_workspace_with_baking,
+};
 
 use geometry::Layout;
 use icu_normalizer::ComposingNormalizer;
@@ -330,6 +335,25 @@ pub fn plan_with_admission(
     keep_running: impl Fn() -> bool,
     admit_encoding: impl FnOnce() -> Result<(), Status>,
 ) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
+    plan_with_baking(doc, false, keep_running, admit_encoding)
+}
+pub fn plan_with_baking(
+    doc: &DocumentState,
+    bake: bool,
+    keep_running: impl Fn() -> bool,
+    admit_encoding: impl FnOnce() -> Result<(), Status>,
+) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
+    plan_with_options(doc, bake, None, keep_running, admit_encoding)
+}
+
+/// The optional label changes only skeleton.spine. The rig determines the actual encoding.
+pub fn plan_with_options(
+    doc: &DocumentState,
+    bake: bool,
+    version_label: Option<&str>,
+    keep_running: impl Fn() -> bool,
+    admit_encoding: impl FnOnce() -> Result<(), Status>,
+) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
     let check = || {
         if keep_running() {
             Ok(())
@@ -338,7 +362,7 @@ pub fn plan_with_admission(
         }
     };
     check()?;
-    let mut issues = inspect::collect(doc, &check)?;
+    let mut issues = inspect::collect(doc, bake, &check)?;
     let mut layouts = HashMap::new();
     for id in doc.mesh_order() {
         check()?;
@@ -350,6 +374,22 @@ pub fn plan_with_admission(
         }
     }
     check()?;
+    if bake && (!issues.is_empty() || !doc.expression_order().is_empty()) {
+        // Pose sampling cannot restore missing data or reproduce face culling.
+        issues.retain(|i| {
+            matches!(
+                i.code,
+                "SPINE_MISSING_IMAGE" | "SPINE_BACKFACE_CULLING" | "SPINE_LEGACY_EVENT"
+            )
+        });
+        if !issues.is_empty() {
+            return Ok(Err(sorted_issues(issues)));
+        }
+        admit_encoding()?;
+        let result = pose::encode(doc, version_label, &check);
+        check()?;
+        return Ok(result.map_err(|error| vec![SpineIssue::encoding(doc.id(), error)]));
+    }
     // Missing attachment data or outputs that would be dropped block encoding.
     // Other scene blockers still permit checking all clips for encoding errors.
     if layouts.len() != doc.mesh_order().len()
@@ -365,7 +405,15 @@ pub fn plan_with_admission(
     admit_encoding()?;
     check()?;
     let mut stage = "slot_skin";
-    let result = encode(doc, layouts, &mut issues, &check, &mut stage);
+    let result = encode(
+        doc,
+        bake,
+        version_label,
+        layouts,
+        &mut issues,
+        &check,
+        &mut stage,
+    );
     check()?;
     Ok(match result {
         Ok(package) if issues.is_empty() => Ok(package),
@@ -438,6 +486,11 @@ impl SpineIssue {
     }
 }
 
+/// Version written to skeleton.spine when no manual label is configured.
+pub fn automatic_version(doc: &DocumentState) -> &'static str {
+    spine_version(doc).0
+}
+
 fn spine_version(doc: &DocumentState) -> (&'static str, &'static str) {
     if doc
         .rig()
@@ -451,6 +504,8 @@ fn spine_version(doc: &DocumentState) -> (&'static str, &'static str) {
 
 fn encode(
     doc: &DocumentState,
+    bake: bool,
+    version_label: Option<&str>,
     layouts: HashMap<String, Vec<Layout>>,
     issues: &mut Vec<SpineIssue>,
     check: &impl Fn() -> Result<(), Status>,
@@ -564,7 +619,7 @@ fn encode(
         layouts,
     };
     map.setup = map.order(None)?;
-    let dark_animated_slots: HashSet<&str> = doc
+    let mut dark_animated_slots: HashSet<&str> = doc
         .motion_order()
         .iter()
         .filter_map(|id| doc.motion(id)?.skeletal.as_ref())
@@ -579,6 +634,19 @@ fn encode(
         })
         .map(|t| t.target.as_str())
         .collect();
+    if bake {
+        for id in doc.motion_order() {
+            for app in doc.function_applications(id) {
+                if let Some((
+                    slot,
+                    Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue,
+                )) = app.target.skeletal_channel()
+                {
+                    dark_animated_slots.insert(slot);
+                }
+            }
+        }
+    }
     let mut slot_defs = HashMap::new();
     for s in &rig.slots {
         check()?;
@@ -781,11 +849,11 @@ fn encode(
     let skins: Vec<_> = default.into_iter().chain(skins.into_values()).collect();
     let (version, format) = spine_version(doc);
     let legacy = version == "4.2.43";
-    let mut data = json!({"skeleton":{"spine":version,"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
+    let mut data = json!({"skeleton":{"spine":version_label.unwrap_or(version),"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
     check()?;
     *stage = "animation";
-    let playback = animation::encode(&map, &mut data, issues, check)?;
+    let playback = animation::encode(&map, bake, &mut data, issues, check)?;
     check()?;
     *stage = "encoding";
     let skeleton = if legacy {
@@ -793,6 +861,21 @@ fn encode(
     } else {
         crate::properties::encode(data, properties)?
     };
+    let (atlas, images) = atlas_pages(doc, pages, check)?;
+    Ok(SpineExport {
+        format,
+        skeleton,
+        atlas,
+        images,
+        playback,
+    })
+}
+
+fn atlas_pages(
+    doc: &DocumentState,
+    pages: BTreeMap<String, (&str, bool)>,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<(String, BTreeMap<String, String>), EncodeError> {
     let mut atlas = String::new();
     let mut images = BTreeMap::new();
     for (path, (id, repeat)) in pages {
@@ -808,13 +891,7 @@ fn encode(
         atlas.push_str(&format!("{filename}\nsize: {width},{height}\nfilter: Linear,Linear\nrepeat: {wrap}\npma: false\n{path}\nbounds: 0,0,{width},{height}\n"));
         images.insert(filename, id.to_owned());
     }
-    Ok(SpineExport {
-        format,
-        skeleton,
-        atlas,
-        images,
-        playback,
-    })
+    Ok((atlas, images))
 }
 
 #[cfg(test)]

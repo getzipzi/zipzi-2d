@@ -426,7 +426,7 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             .map(|s| s.name.as_str())
             .filter(|name| !matches!(
                 *name,
-                "back" | "fixed" | "rigid-bind" | "weighted" | "sequence"
+                "back" | "fixed" | "rigid-bind" | "weighted"
             ))
             .collect::<Vec<_>>()
     );
@@ -440,7 +440,8 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     let sequence = named_mesh(&original, "seq").sequence.as_ref().unwrap();
     assert_eq!(sequence.frames.len(), 1);
     let seq = named_mesh(&merged, "seq");
-    assert!(merged.slot_for_mesh(&seq.id).is_none());
+    // Setup-only sequences retain their slot even without a sequence timeline.
+    assert_eq!(merged.slot_for_mesh(&seq.id).unwrap().name, "sequence");
     assert_eq!(seq.sequence.as_ref(), Some(sequence));
 
     let fixed = named_mesh(&merged, "c");

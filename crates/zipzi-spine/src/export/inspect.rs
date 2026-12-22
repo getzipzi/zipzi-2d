@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 pub(super) fn collect(
     doc: &DocumentState,
+    bake: bool,
     check: &impl Fn() -> Result<(), Status>,
 ) -> Result<Vec<SpineIssue>, Status> {
     let mut issues = Vec::new();
@@ -366,7 +367,7 @@ pub(super) fn collect(
     for id in doc.motion_order() {
         check()?;
         clip_owner.set(Some(id));
-        if let Err(error) = doc.check_flat_export(Some(id)) {
+        if let Err(error) = doc.check_track_export(Some(id), bake) {
             add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
         }
         let clip = doc.motion(id).unwrap();

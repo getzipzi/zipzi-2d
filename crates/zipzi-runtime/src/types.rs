@@ -20,6 +20,12 @@ pub struct ExportCapture {
 }
 
 impl ExportCapture {
+    pub fn set_spine_version_label(&mut self, label: Option<String>) {
+        self.snapshot.set_spine_version_label(label);
+    }
+    pub fn set_spine_baking(&mut self, bake: bool) {
+        self.snapshot.set_spine_baking(bake);
+    }
     pub fn source(&self) -> QuerySource {
         self.source
     }

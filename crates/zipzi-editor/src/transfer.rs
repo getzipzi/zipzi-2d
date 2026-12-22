@@ -53,7 +53,13 @@ impl EditorView {
                 doc.capture_export()
             };
             match capture {
-                Ok(snapshot) => {
+                Ok(mut snapshot) => {
+                    snapshot.set_spine_version_label(
+                        cx.global::<crate::settings::Settings>()
+                            .spine_version_label
+                            .clone(),
+                    );
+                    snapshot.set_spine_baking(cx.global::<crate::settings::Settings>().bake_spine);
                     let preparation = SpinePreparation::default();
                     let cancel = preparation.0.clone();
                     let control = zipzi_sdk::ConversionControl::from_cancel_flag(cancel.clone());

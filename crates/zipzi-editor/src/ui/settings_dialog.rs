@@ -5,6 +5,7 @@ use crate::{EditorView, settings::Settings, t};
 use gpui_kit::component::{
     ActiveTheme, WindowExt,
     checkbox::Checkbox,
+    input::{Input, InputEvent, InputState},
     radio::{Radio, RadioGroup},
 };
 use gpui_kit::{prelude::*, *};
@@ -26,6 +27,8 @@ const ATLAS_ALPHA_OPTIONS: [(UnmarkedAtlasAlpha, &str); 3] = [
 ];
 
 struct Preferences {
+    version: Entity<InputState>,
+    _version_subscription: Subscription,
     error: Option<String>,
     colors: Vec<(ObjectColorKind, Entity<ColorPickerState>, Subscription)>,
 }
@@ -74,7 +77,44 @@ impl EditorView {
                     (kind, picker, subscription)
                 })
                 .collect();
+            let initial = cx
+                .global::<Settings>()
+                .spine_version_label
+                .clone()
+                .unwrap_or_default();
+            let placeholder = self.editor.document().map_or_else(
+                || t!("settings.spine_version_auto").into_owned(),
+                |doc| {
+                    zipzi_project::spine::export::automatic_version(&doc.skeletal_document())
+                        .to_owned()
+                },
+            );
+            let version = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(initial)
+            });
+            let subscription = cx.subscribe(
+                &version,
+                |this: &mut Preferences, input, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        let label = input.read(cx).value().trim().to_owned();
+                        let settings = cx.global_mut::<Settings>();
+                        this.error = match settings.store.write("spine-version-label.json", &label)
+                        {
+                            Ok(()) => {
+                                settings.spine_version_label = (!label.is_empty()).then_some(label);
+                                None
+                            }
+                            Err(e) => Some(e.to_string()),
+                        };
+                        cx.notify();
+                    }
+                },
+            );
             Preferences {
+                version,
+                _version_subscription: subscription,
                 error: None,
                 colors,
             }
@@ -119,6 +159,47 @@ impl Render for Preferences {
                     .child(t!("settings.object_colors")),
             )
             .child(div().flex().flex_col().gap_1().children(colors))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(compact::rem(compact::PANEL_GAP))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t!("settings.export_spine")),
+                    )
+                    .child(
+                        Checkbox::new("settings-bake-spine")
+                            .label(t!("settings.bake_spine").into_owned())
+                            .checked(cx.global::<Settings>().bake_spine)
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                let settings = cx.global_mut::<Settings>();
+                                this.error = match settings.store.write("spine-bake.json", checked)
+                                {
+                                    Ok(()) => {
+                                        settings.bake_spine = *checked;
+                                        None
+                                    }
+                                    Err(e) => Some(e.to_string()),
+                                };
+                                cx.notify();
+                            })),
+                    )
+                    .child(compact::inline_property_row(
+                        t!("settings.spine_version_label").into_owned(),
+                        compact::input(
+                            Input::new(&self.version).id("settings-spine-version-label"),
+                        ),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .text_size(compact::rem(compact::CAPTION))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("settings.spine_version_hint")),
+                    ),
+            )
             .child(
                 div()
                     .id("settings-import")

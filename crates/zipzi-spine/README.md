@@ -6,6 +6,20 @@ File and SDK imports convert premultiplied atlas pages to straight alpha. Explic
 
 `export::plan` prepares Spine JSON, atlases and texture references from a frozen scene. Output defaults to 4.3.26, with 4.2.43 for rigs relying on legacy no-scale constraint evaluation. [Export support and limits](../../docs/archive/plans/spine-export.md)
 
+The export version preference defaults to Auto. A manual selection overrides only the JSON `skeleton.spine` label. It does not change the encoder, convert the data, or guarantee compatibility. A reader may reject a mismatched file.
+
+Strict export remains the default. Enable Function baking in the editor’s Spine JSON preferences to use the same bake policy for preflight and publication. For directly representable rigs the exporter only replaces motion calls targeting bone channels, slot colors and constraint values. For rigs with unsupported procedural drivers, expressions, image sequences or complex topology it samples native playback at clip FPS, including the endpoint. Fade-in and fade-out remain playback metadata. Loops hold their last frame for one extra frame interval.
+
+The final-pose path stores solved transforms under an identity root and retains mesh triangles and bind weights. It writes residual vertex deformations, slot colors, frame attachments and draw order changes. Screen tint is represented with a two-color ramp. The result captures the evaluated default skin. Original hierarchy, live controls, editable constraints and alternate-skin behavior remain in the native project. Mesh holes rely on the runtime triangle list and do not have an editable single hull. Missing assets, face culling and unsupported compositing such as texture masks still block publication.
+
+Expressions use the longest clip duration and highest frame rate, defaulting to one second at 30 FPS. Each looping motion also gets a separate version with each shared-call expression activated at the start. These combinations preserve control effects that may be invisible in the neutral pose. Interpolation between sampled frames and 8-bit tint quantization can introduce small differences.
+
+Run the local end-to-end regression when the source model is available.
+
+```sh
+cargo test --locked -p zipzi-project --test spine_workflows demon_slayer_final_pose_publication_and_playback -- --ignored
+```
+
 ```sh
 cargo test --locked -p zipzi-spine
 cargo test --locked -p zipzi-project --test function_native slider::

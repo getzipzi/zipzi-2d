@@ -917,6 +917,13 @@ impl DocumentState {
     /// Native archives preserve calls. Track-only exports must reject calls
     /// they cannot represent instead of silently dropping the nested tracks.
     pub fn check_flat_export(&self, motion: Option<&str>) -> Result<(), Status> {
+        self.check_track_export(motion, false)
+    }
+    pub fn check_track_export(
+        &self,
+        motion: Option<&str>,
+        bake_motion_scalars: bool,
+    ) -> Result<(), Status> {
         if motion.is_none() {
             self.check_physics_export()?;
             for id in self.expression_order() {
@@ -964,6 +971,12 @@ impl DocumentState {
             };
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
+                if bake_motion_scalars
+                    && self.motion(id).is_some()
+                    && app.target.skeletal_channel().is_some()
+                {
+                    continue;
+                }
                 let (path, leaf, port) = program.output_source(root, &app.output_id)?;
                 let source = match program.definition(leaf) {
                     Some(FunctionDef::Table(grid)) => grid.scalar(port).map_or_else(

@@ -6,6 +6,12 @@ pub struct HostedExport {
 }
 
 impl HostedExport {
+    pub fn set_spine_version_label(&mut self, label: Option<String>) {
+        self.capture.set_spine_version_label(label);
+    }
+    pub fn set_spine_baking(&mut self, bake: bool) {
+        self.capture.set_spine_baking(bake);
+    }
     pub fn spine_issues(&self) -> &[zipzi_project::SpineIssue] {
         self.capture.snapshot().spine_issues()
     }

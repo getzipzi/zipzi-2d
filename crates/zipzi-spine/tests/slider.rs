@@ -392,3 +392,124 @@ fn slider_without_driver_ignores_an_inactive_first_bone() {
         }
     }
 }
+
+#[test]
+fn bake_motion_call_roundtrip() {
+    use zipzi_core::function::{Call, Export, FunctionDef};
+    let mut s = source();
+    s["slots"] = json!([{"name":"eye","bone":"lid"}]);
+    s["animations"]["drive"] = s["animations"]["target"].clone();
+    s["animations"]["drive"]["slots"] =
+        json!({"eye":{"alpha":[{"value":0.25},{"time":1,"value":0.75}]}});
+    s["animations"]["drive"]["slider"] =
+        json!({"pose":{"mix":[{"value":0.2},{"time":1,"value":0.8}]}});
+    s["animations"]["outer"] =
+        json!({"bones":{"tip":{"translatey":[{"value":1},{"time":1,"value":3}]}}});
+    let base = load(&s);
+    let find = |name: &str| {
+        base.motion_order()
+            .iter()
+            .find(|id| base.motion(id).unwrap().name == name)
+            .unwrap()
+            .clone()
+    };
+    let inner = find("drive");
+    let outer = find("outer");
+    let input = base.motion_source(&inner).unwrap().time.id.clone();
+    let time = base.motion_source(&outer).unwrap().time.id.clone();
+    let mut b = base.builder();
+    b.edit_functions(|graph, _| {
+        let source = graph.instances[&inner].clone();
+
+        let instance = graph.instances.get_mut(&outer).unwrap();
+        let FunctionDef::Composite(body) = graph.functions.get_mut(&instance.function_id).unwrap()
+        else {
+            panic!()
+        };
+        body.calls.push(Call {
+            id: "nested".into(),
+            function_id: source.function_id,
+            weights: None,
+            arguments: [(input, time.into())].into(),
+        });
+        for (index, mut app) in source.applications.into_iter().enumerate() {
+            body.outputs.push(Export {
+                id: format!("result{index}"),
+                call_id: "nested".into(),
+                output_id: app.output_id,
+            });
+            app.output_id = format!("result{index}");
+            app.id = format!("apply{index}");
+            instance.applications.push(app);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    assert!(zipzi_spine::export::build(&doc).is_err());
+    let export = zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+    let labeled =
+        zipzi_spine::export::plan_with_options(&doc, true, Some("4.2.43"), || true, || Ok(()))
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        export
+            .skeleton
+            .replacen(r#""spine":"4.3.26""#, r#""spine":"4.2.43""#, 1),
+        labeled.skeleton
+    );
+    let json: Value = serde_json::from_str(&export.skeleton).unwrap();
+    let keys = json["animations"]["outer"]["bones"]["lid"]["translatex"]
+        .as_array()
+        .unwrap();
+    assert_eq!(keys.first().unwrap()["value"], 10.);
+    assert_eq!(keys.last().unwrap()["value"], 20.);
+    assert!(keys.len() > 2);
+    let outer = &json["animations"]["outer"];
+    assert_eq!(outer["slots"]["eye"]["alpha"][0]["value"], 0.25);
+    assert!(outer["slider"]["pose"]["mix"].as_array().unwrap().len() > 2);
+    let imported = load(&json);
+    for t in [0., 0.5, 1.] {
+        let sample = |d: &DocumentState| {
+            zipzi_animation::skeletal::SkeletalClip::bind(d, "outer")
+                .unwrap()
+                .sample(t)
+                .unwrap()
+                .locals
+        };
+        assert_eq!(sample(&doc), sample(&imported));
+    }
+    assert!(zipzi_spine::export::build(&doc).is_err());
+}
+
+#[test]
+fn version_label_does_not_convert_slider_data() {
+    let doc = load(&source());
+    let original = zipzi_spine::export::build(&doc).unwrap();
+    let data: Value = serde_json::from_str(&original.skeleton).unwrap();
+    assert_eq!(
+        data["skeleton"]["spine"],
+        zipzi_spine::export::automatic_version(&doc)
+    );
+    let labeled = zipzi_spine::export::plan_with_options(
+        &doc,
+        false,
+        Some("4.2.107-beta"),
+        || true,
+        || Ok(()),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(original.format, labeled.format);
+    assert_eq!(original.atlas, labeled.atlas);
+    assert_eq!(original.images, labeled.images);
+    assert_eq!(original.playback, labeled.playback);
+    assert_eq!(
+        original
+            .skeleton
+            .replacen("\"spine\":\"4.3.26\"", "\"spine\":\"4.2.107-beta\"", 1),
+        labeled.skeleton
+    );
+}

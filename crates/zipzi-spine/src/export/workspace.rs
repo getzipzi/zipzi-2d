@@ -13,11 +13,14 @@ fn text_bytes(text: &str) -> Size<usize> {
 /// Count serialized coordinates, scratch arrays and simultaneous JSON copies,
 /// including the expansion of sparse deform keys for every skin destination.
 pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
-    let issues = inspect::collect(doc, &|| Ok(()))?;
-    if !issues.is_empty() {
+    preflight_workspace_with_baking(doc, false)
+}
+pub fn preflight_workspace_with_baking(doc: &DocumentState, bake: bool) -> Result<usize, Status> {
+    let issues = inspect::collect(doc, bake, &|| Ok(()))?;
+    if !bake && !issues.is_empty() {
         return Err(SpineIssue::status(&issues));
     }
-    Ok(estimate_workspace(doc))
+    Ok(estimate_workspace(doc).saturating_add(if bake { bake_workspace(doc) } else { 0 }))
 }
 
 /// Scratch for diagnostics and per-face connectivity, before any timelines are expanded.

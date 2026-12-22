@@ -661,6 +661,89 @@ fn clip(
             }
         }
     }
+    write_events(clip, events, &mut out, &mut last, check)?;
+    let duration = if clip.looping {
+        clip.duration + 1. / clip.fps
+    } else if last == 0. && clip.duration == 1. / clip.fps && clip.spine_zero_source_duration() {
+        0.
+    } else {
+        clip.duration
+    };
+    if !duration.is_finite() || last > duration {
+        return Err(problem(
+            &clip.id,
+            "Final Spine key exceeds the playback period",
+        ));
+    }
+    if last < duration && !extend_held_timeline(&mut out, duration) {
+        // An event, attachment switch, or reset must not fire again to mark the end.
+        out["bones"][timing_bone]["translatex"] = json!([{"time":duration,"value":0}]);
+    }
+    Ok(out)
+}
+pub(super) fn encode(
+    map: &Mapping<'_>,
+    bake: bool,
+    data: &mut Value,
+    issues: &mut Vec<SpineIssue>,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<Vec<Value>, EncodeError> {
+    let mut playback = Vec::new();
+    let mut events = json!({});
+    let mut timing_bone = format!("timing-{}", map.doc.id());
+    let bones = data["bones"].as_array().unwrap();
+    let names: HashSet<_> = bones.iter().filter_map(|b| b["name"].as_str()).collect();
+    while names.contains(timing_bone.as_str()) {
+        timing_bone.push('_');
+    }
+    let mut needs_timing_bone = false;
+    for id in map.doc.motion_order() {
+        check()?;
+        let c = map.doc.motion(id).unwrap();
+        let result = (|| {
+            let baked;
+            let c = if bake && map.doc.function_applications(id).next().is_some() {
+                baked = super::bake::motion(map.doc, c, check)?;
+                &baked
+            } else {
+                c
+            };
+            clip(map, c, &mut events, &timing_bone, check)
+        })();
+        match result {
+            Ok(encoded) => {
+                needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
+                data["animations"][&c.name] = encoded;
+                playback.push(json!({
+                    "animation": c.name, "loop": c.looping, "fps": c.fps,
+                    "duration": c.duration, "fade_in": c.fade_in, "fade_out": c.fade_out
+                }));
+            }
+            Err(status) => {
+                check()?;
+                let mut issue = SpineIssue::encoding(id, status);
+                issue.stage = "animation";
+                issue.clip_id = Some(id.clone());
+                issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
+                issues.push(issue);
+            }
+        }
+    }
+    if needs_timing_bone {
+        let bone = json!({"name":timing_bone,"parent":data["bones"][0]["name"]});
+        data["bones"].as_array_mut().unwrap().push(bone);
+    }
+    data["events"] = events;
+    Ok(playback)
+}
+
+pub(super) fn write_events(
+    clip: &MotionClip,
+    events: &mut Value,
+    out: &mut Value,
+    last: &mut f32,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<(), EncodeError> {
     let mut keys = Vec::new();
     for event in &clip.events {
         check()?;
@@ -691,71 +774,10 @@ fn clip(
         }
         events[&event.value] = def;
         keys.push(key);
-        last = last.max(event.time);
+        *last = (*last).max(event.time);
     }
     if !keys.is_empty() {
         out["events"] = json!(keys);
     }
-    let duration = if clip.looping {
-        clip.duration + 1. / clip.fps
-    } else if last == 0. && clip.duration == 1. / clip.fps && clip.spine_zero_source_duration() {
-        0.
-    } else {
-        clip.duration
-    };
-    if !duration.is_finite() || last > duration {
-        return Err(problem(
-            &clip.id,
-            "Final Spine key exceeds the playback period",
-        ));
-    }
-    if last < duration && !extend_held_timeline(&mut out, duration) {
-        // An event, attachment switch, or reset must not fire again to mark the end.
-        out["bones"][timing_bone]["translatex"] = json!([{"time":duration,"value":0}]);
-    }
-    Ok(out)
-}
-pub(super) fn encode(
-    map: &Mapping<'_>,
-    data: &mut Value,
-    issues: &mut Vec<SpineIssue>,
-    check: &impl Fn() -> Result<(), Status>,
-) -> Result<Vec<Value>, EncodeError> {
-    let mut playback = Vec::new();
-    let mut events = json!({});
-    let mut timing_bone = format!("timing-{}", map.doc.id());
-    let bones = data["bones"].as_array().unwrap();
-    let names: HashSet<_> = bones.iter().filter_map(|b| b["name"].as_str()).collect();
-    while names.contains(timing_bone.as_str()) {
-        timing_bone.push('_');
-    }
-    let mut needs_timing_bone = false;
-    for id in map.doc.motion_order() {
-        check()?;
-        let c = map.doc.motion(id).unwrap();
-        match clip(map, c, &mut events, &timing_bone, check) {
-            Ok(encoded) => {
-                needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
-                data["animations"][&c.name] = encoded;
-                playback.push(json!({
-                    "animation": c.name, "loop": c.looping, "fps": c.fps,
-                    "duration": c.duration, "fade_in": c.fade_in, "fade_out": c.fade_out
-                }));
-            }
-            Err(status) => {
-                check()?;
-                let mut issue = SpineIssue::encoding(id, status);
-                issue.stage = "animation";
-                issue.clip_id = Some(id.clone());
-                issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
-                issues.push(issue);
-            }
-        }
-    }
-    if needs_timing_bone {
-        let bone = json!({"name":timing_bone,"parent":data["bones"][0]["name"]});
-        data["bones"].as_array_mut().unwrap().push(bone);
-    }
-    data["events"] = events;
-    Ok(playback)
+    Ok(())
 }

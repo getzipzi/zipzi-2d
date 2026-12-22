@@ -92,6 +92,8 @@ pub struct Settings {
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
     pub object_colors: BTreeMap<crate::theme::ObjectColorKind, [u8; 3]>,
+    pub spine_version_label: Option<String>,
+    pub bake_spine: bool,
     pub mesh: MeshPreferences,
     pub import: zipzi_editor_core::ImportSettings,
     pub notices: Vec<String>,
@@ -190,6 +192,20 @@ impl Settings {
                 Default::default()
             }
         };
+        let spine_version_label = store
+            .read::<String>("spine-version-label.json")
+            .unwrap_or_else(|e| {
+                notices.push(e.to_string());
+                None
+            })
+            .filter(|s| !s.trim().is_empty());
+        let bake_spine = store
+            .read::<bool>("spine-bake.json")
+            .unwrap_or_else(|e| {
+                notices.push(e.to_string());
+                None
+            })
+            .unwrap_or_default();
         let mesh = match store.read::<MeshPreferences>("mesh.json") {
             Ok(fills) => fills.unwrap_or_default(),
             Err(error) => {
@@ -198,6 +214,8 @@ impl Settings {
             }
         };
         Self {
+            spine_version_label,
+            bake_spine,
             mesh,
             import,
             store,

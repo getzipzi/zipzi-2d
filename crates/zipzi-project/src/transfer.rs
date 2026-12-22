@@ -44,6 +44,8 @@ pub struct TransferSnapshot {
     resources: crate::ResourceView,
     protected_paths: Vec<PathBuf>,
     spine: std::sync::OnceLock<SpinePlan>,
+    version_label: Option<String>,
+    bake: bool,
     spine_lease: Option<crate::TransferReservation>,
 }
 impl TransferSnapshot {
@@ -58,6 +60,8 @@ impl TransferSnapshot {
             resources,
             protected_paths,
             spine: Default::default(),
+            version_label: None,
+            bake: false,
             spine_lease: None,
         })
     }
@@ -71,18 +75,42 @@ impl TransferSnapshot {
             .map_err(|issues| zipzi_spine::export::SpineIssue::status(issues))
     }
     fn spine_plan(&self) -> &SpinePlan {
-        self.spine
-            .get_or_init(|| zipzi_spine::export::plan(&self.document))
+        self.spine.get_or_init(|| {
+            zipzi_spine::export::plan_with_options(
+                &self.document,
+                self.bake,
+                self.version_label.as_deref(),
+                || true,
+                || Ok(()),
+            )
+            .expect("unconditional admission")
+        })
     }
     pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
         self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
+    }
+    pub fn set_spine_version_label(&mut self, label: Option<String>) {
+        if self.version_label != label {
+            self.version_label = label;
+            self.spine = Default::default();
+            self.spine_lease = None;
+        }
+    }
+    pub fn set_spine_baking(&mut self, bake: bool) {
+        if self.bake != bake {
+            self.bake = bake;
+            self.spine = Default::default();
+            self.spine_lease = None;
+        }
     }
     pub fn prepare_spine(
         &mut self,
         budget: &crate::ImageMemoryBudget,
         keep_running: impl Fn() -> bool,
     ) -> Result<(), Status> {
-        self.document.check_flat_export(None)?;
+        if !self.bake {
+            self.document.check_flat_export(None)?;
+        }
         if self.spine_lease.is_some() {
             return Ok(());
         }
@@ -91,13 +119,23 @@ impl TransferSnapshot {
         } else {
             let lease = budget
                 .reserve_transfer(zipzi_spine::export::inspection_workspace(&self.document))?;
-            let plan =
-                zipzi_spine::export::plan_with_admission(&self.document, keep_running, || {
+            let plan = zipzi_spine::export::plan_with_options(
+                &self.document,
+                self.bake,
+                self.version_label.as_deref(),
+                keep_running,
+                || {
                     lease.ensure_at_least(
                         zipzi_spine::export::estimate_workspace(&self.document)
+                            .saturating_add(if self.bake {
+                                zipzi_spine::export::bake_workspace(&self.document)
+                            } else {
+                                0
+                            })
                             .saturating_add(1 << 20),
                     )
-                })?;
+                },
+            )?;
             let retained = spine_plan_bytes(&plan);
             lease.ensure_at_least(retained)?;
             lease.shrink_to(retained);
@@ -133,18 +171,30 @@ impl TransferSnapshot {
                 )
             }
             Some(Err(issues)) => return Err(zipzi_spine::export::SpineIssue::status(issues)),
-            None => zipzi_spine::export::preflight_workspace(&self.document)?,
+            None => {
+                zipzi_spine::export::preflight_workspace_with_baking(&self.document, self.bake)?
+            }
         };
         let mut pages = std::collections::HashSet::new();
         for id in self.document.mesh_order() {
             let mesh = self.document.mesh(id).unwrap();
             // Repeat and clamp variants have separate output files.
-            let asset = mesh.texture_asset_id.as_str();
-            if pages.insert((asset, mesh.texture_repeat.unwrap_or(true))) {
-                let image = self
-                    .resources
-                    .asset_image(self.document.asset(asset).unwrap())?;
-                bytes = bytes.saturating_add(image.png_size_bound());
+            let assets = std::iter::once(mesh.texture_asset_id.as_str()).chain(
+                self.document
+                    .mesh_sequence(id)
+                    .filter(|_| self.bake)
+                    .into_iter()
+                    .flat_map(|seq| seq.frames.iter().map(|f| f.asset.as_str())),
+            );
+            for asset in assets {
+                if pages.insert((asset, mesh.texture_repeat.unwrap_or(true))) {
+                    let image = self.resources.asset_image(
+                        self.document
+                            .asset(asset)
+                            .ok_or_else(|| Status::error("SPINE_MISSING_IMAGE", asset))?,
+                    )?;
+                    bytes = bytes.saturating_add(image.png_size_bound());
+                }
             }
         }
         Ok(bytes)
@@ -153,7 +203,7 @@ impl TransferSnapshot {
     /// Check format requirements before choosing a destination.
     pub fn check_export(&self, format: TransferFormat) -> Result<usize, Status> {
         let doc = &self.document;
-        if format != TransferFormat::Psd {
+        if format == TransferFormat::Runtime || (format == TransferFormat::Spine && !self.bake) {
             doc.check_flat_export(None)?;
         }
         match format {
@@ -170,7 +220,7 @@ impl TransferSnapshot {
         format: TransferFormat,
         destination: &Path,
     ) -> Result<Publication, Status> {
-        if format != TransferFormat::Psd {
+        if format == TransferFormat::Runtime || (format == TransferFormat::Spine && !self.bake) {
             self.document.check_flat_export(None)?;
         }
         let parent = destination
