@@ -226,6 +226,66 @@ fn ordered_function_route_reports_the_solved_input_and_returns_to_result() -> an
 }
 
 #[test]
+fn result_physics_switch_updates_captured_and_compact_frames() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json")
+        .canonicalize()?;
+    let (doc, _) = Document::import_spine(&path)?;
+    let clip_id = doc.skeletal_document().motion_order()[0].clone();
+    let mut editor = super::support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 720.,
+        height: 540.,
+        scale_factor: 1.,
+    });
+    editor.select_motion(
+        id,
+        MotionSelection {
+            clip_id,
+            entry: None,
+        },
+    )?;
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
+    editor.set_animation_preview_effects(
+        id,
+        AnimationPreviewEffects {
+            expressions: true,
+            motion_fades: false,
+            physics: true,
+        },
+    )?;
+    editor.seek_timeline(id, 0.35)?;
+
+    let mut worker = AnimationEvaluator::default();
+    let mut previous = None;
+    for bypass in [false, true, false] {
+        editor.set_physics_bypass(id, bypass)?;
+        let mut request = editor.animation_request().unwrap();
+        let full = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+        let expected = &full.scene.runtime_frame.drawables[0].positions;
+        assert_ne!(previous.replace(expected[0]), Some(expected[0]));
+        let captured = worker.evaluate_viewport(&request, |_, _| true)?;
+        assert_eq!(
+            &captured.scene.runtime_frame().unwrap().drawables[0].positions,
+            expected
+        );
+
+        request.capture_pose = false;
+        request.capture_meshes = false;
+        let compact = worker.evaluate_viewport(&request, |_, _| true)?;
+        let ViewportScene::Playback { frame, .. } = compact.scene else {
+            panic!("switching physics should retain compact playback");
+        };
+        assert_eq!(
+            frame.view().draws().next().unwrap().positions,
+            expected.as_slice()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
     let mut counts = [0, 0];
     let mut switches = [0, 0];

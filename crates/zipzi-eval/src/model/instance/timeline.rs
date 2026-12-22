@@ -55,12 +55,18 @@ impl CompiledModel {
         clock
     }
     pub fn timeline(&self) -> Timeline {
+        self.timeline_with_skeletal_physics(true)
+    }
+    /// Choose whether skeletal springs run for this schedule and its snapshots.
+    /// Other constraints and parameter physics keep their normal behavior.
+    pub fn timeline_with_skeletal_physics(&self, enabled: bool) -> Timeline {
         Timeline {
             actor: self.instance(),
             state: TimelineSnapshot {
                 model: self.clone(),
                 queue: Queue::default(),
                 seed: None,
+                skeletal_physics: enabled,
                 changes: vec![],
                 checkpoint: Default::default(),
                 display: Default::default(),
@@ -127,6 +133,7 @@ pub struct TimelineSnapshot {
     model: CompiledModel,
     queue: Queue<Activation>,
     seed: Option<u32>,
+    skeletal_physics: bool,
     changes: Vec<(f64, Change)>,
     checkpoint: Checkpoint,
     display: Checkpoint,
@@ -170,8 +177,13 @@ impl Timeline {
     pub fn time(&self) -> f64 {
         self.state.time.unwrap_or(0.)
     }
+    /// Change the fields requested for the next render. Re-reading the same
+    /// time rebuilds the display without consuming inputs or delivering events.
     pub fn capture_motion_fields(&mut self, enabled: bool) {
-        self.actor.capture_motion_fields(enabled);
+        if self.actor.observe != enabled {
+            self.actor.capture_motion_fields(enabled);
+            self.current = false;
+        }
     }
     pub fn layers(&self) -> &[Layer] {
         &self.state.display.layers
@@ -481,39 +493,43 @@ impl Timeline {
         };
         let stateful = p.physics || p.controls.is_some() || state.seed.is_some();
         if stateful && cp.history.is_none() {
-            cp.history = Some(Box::default())
+            cp.history = Some(Box::new(History {
+                bypass_springs: !state.skeletal_physics,
+                ..Default::default()
+            }));
         }
         let mut pending = vec![];
         let mut frame_events = vec![];
         let mut before = None;
-        let mut step = |cp: &mut Checkpoint, next: f64, last: bool| -> Result<(), Status> {
-            if !progress(if last { total } else { cp.tick }, total) {
-                return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
-            }
-            let emitter = Delivery {
-                // Replaying old ticks can revisit activations no longer in display.cursors.
-                // Only newly crossed ticks may produce host side effects.
-                pending: (!seek && state.time.is_none_or(|through| next > through))
-                    .then_some(&mut pending),
-                frame: last.then_some(&mut frame_events),
-                delivered: &state.display,
+        let mut step =
+            |cp: &mut Checkpoint, next: f64, last: bool, delta: f32| -> Result<(), Status> {
+                if !progress(if last { total } else { cp.tick }, total) {
+                    return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
+                }
+                let emitter = Delivery {
+                    // Replaying old ticks can revisit activations no longer in display.cursors.
+                    // Only newly crossed ticks may produce host side effects.
+                    pending: (!seek && state.time.is_none_or(|through| next > through))
+                        .then_some(&mut pending),
+                    frame: last.then_some(&mut frame_events),
+                    delivered: &state.display,
+                };
+                for (at, change) in due(&state.changes, &mut cp.change, next, |c| c.0) {
+                    cp.apply(change, *at);
+                }
+                cp.settings.inputs.interactive = state.seed;
+                cp.step(p, &state.queue, next, delta, emitter)?;
+                if last {
+                    before = cp.history.clone();
+                }
+                let publish = last && render;
+                if publish || stateful {
+                    cp.settings.install(&mut self.actor);
+                    self.actor
+                        .evaluate_layers(&cp.layers, cp.history.as_deref_mut(), publish)?;
+                }
+                Ok(())
             };
-            for (at, change) in due(&state.changes, &mut cp.change, next, |c| c.0) {
-                cp.apply(change, *at);
-            }
-            cp.settings.inputs.interactive = state.seed;
-            cp.step(p, &state.queue, next, emitter)?;
-            if last {
-                before = cp.history.clone();
-            }
-            let publish = last && render;
-            if publish || stateful {
-                cp.settings.install(&mut self.actor);
-                self.actor
-                    .evaluate_layers(&cp.layers, cp.history.as_deref_mut(), publish)?;
-            }
-            Ok(())
-        };
         let display = if absolute {
             let mut base = None;
             let completed = cp.tick;
@@ -526,7 +542,8 @@ impl Timeline {
                     if update.whole {
                         cp.tick = update.index;
                     }
-                    step(cp, update.time, update.last)
+                    let delta = update.delta(cp.time.unwrap_or(0.) as f32);
+                    step(cp, update.time, update.last, delta)
                 },
                 |_, _, tail| {
                     base = tail;
@@ -539,7 +556,8 @@ impl Timeline {
                 cp.clone()
             }
         } else {
-            step(&mut cp, t, true)?;
+            let delta = (t - cp.time.unwrap_or(0.)) as f32;
+            step(&mut cp, t, true, delta)?;
             cp.clone()
         };
         self.state.checkpoint = cp;
@@ -611,11 +629,12 @@ impl Checkpoint {
         p: &Program,
         commands: &Queue<Activation>,
         time: f64,
+        delta: f32,
         mut delivery: Delivery<'_>,
     ) -> Result<(), Status> {
         if let Some(history) = &mut self.history {
             history.control_clock = Some(time);
-            history.time = crate::time::integration_clock(history.time, self.time, time);
+            history.time += f64::from(delta);
         }
         self.time = Some(time);
         self.layers.clear();
@@ -657,7 +676,7 @@ impl Checkpoint {
                         }
                     }
                 }
-                if let Some(h) = &mut self.history {
+                if let Some(h) = self.history.as_mut().filter(|h| !h.bypass_springs) {
                     sample.reset(&m.input.channels.physics_resets, &mut h.springs, |_| {});
                 }
                 self.layers.push(Layer {

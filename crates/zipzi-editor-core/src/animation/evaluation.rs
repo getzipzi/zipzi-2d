@@ -30,6 +30,16 @@ impl AnimationSource {
         mode: AnimationPreviewMode,
         fades: bool,
     ) -> Result<AnimationPlayback> {
+        self.prepare_playback(motion, mode, fades, true)
+    }
+
+    pub(super) fn prepare_playback(
+        self: &Arc<Self>,
+        motion: &MotionSelection,
+        mode: AnimationPreviewMode,
+        fades: bool,
+        skeletal_physics: bool,
+    ) -> Result<AnimationPlayback> {
         use zipzi_animation::playback::Activation;
         let model = self
             .evaluation_snapshot()
@@ -55,7 +65,7 @@ impl AnimationSource {
             AnimationPreviewMode::Result => {
                 let mut activation = registration.unwrap_or_else(|| Activation::new(handle));
                 activation.fades_enabled = fades;
-                let mut timeline = model.timeline();
+                let mut timeline = model.timeline_with_skeletal_physics(skeletal_physics);
                 timeline.schedule(0., activation)?;
                 PlaybackClock::Scheduled(timeline)
             }

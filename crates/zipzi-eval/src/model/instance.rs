@@ -31,6 +31,7 @@ struct History {
     control_clock: Option<f64>,
     offsets: Vec<Option<crate::physics::BonePhysicsOffset>>,
     display: bool,
+    bypass_springs: bool,
     previous: Option<crate::time::Position<f64>>,
     time: f64,
     tick: u32,
@@ -676,8 +677,9 @@ impl Workspace {
         layers: &[usize],
         active: &[bool],
         time: f32,
-        mut history: Option<&mut History>,
+        history: Option<&mut History>,
     ) -> Result<(), Status> {
+        let mut history = history.filter(|h| !h.bypass_springs);
         if let Some(h) = history.as_deref_mut().filter(|h| !h.display) {
             h.offsets.clear();
             h.offsets.resize(p.steps.len(), None);

@@ -40,6 +40,24 @@ fn cached_seek_matches_cold_replay_for_complete_runtime_state() {
 }
 
 #[test]
+fn exact_hit_retains_the_last_write_for_isolated_trace() {
+    let mut preview = combined_cache_preview();
+    preview.seek(2.5).unwrap();
+    for time in [1., 1., 2.] {
+        let shown = preview.seek(time).unwrap().clone();
+        let stats = preview.seek_cache_stats();
+        assert_eq!(stats.last_replayed_steps, 0);
+        let operation = preview.operation().clone();
+        let (_, trace) = preview
+            .observe_with_trace(time, PARAM, |_, total| total == 1, None, None)
+            .unwrap();
+        assert_eq!(trace.operation, operation);
+        assert_eq!(preview.snapshot(), &shown);
+        assert_eq!(preview.seek_cache_stats(), stats);
+    }
+}
+
+#[test]
 fn cache_eviction_cancellation_and_failed_schedule_are_atomic() {
     let mut preview = combined_cache_preview();
     preview.seek(1.0).unwrap();

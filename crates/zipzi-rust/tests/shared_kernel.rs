@@ -915,6 +915,26 @@ fn part_channel_without_pose_does_not_dim_the_artwork() {
         .appearance
         .opacity;
     assert_eq!(opacity, frame.drawables[0].opacity);
+
+    // The virtual channel outlives the final sample, even when we start
+    // capturing only after the activation has been released.
+    let mut full = MotionPreview::new(model.document());
+    full.schedule_motion(&id(9), 0.).unwrap();
+    let mut timeline = game.timeline();
+    timeline
+        .schedule(0., Activation::immediate(game.motion(&id(9)).unwrap()))
+        .unwrap();
+    timeline.advance_to(61. / 60.).unwrap();
+    timeline.capture_motion_fields(true);
+    for tick in [62, 63, 60, 61, 62] {
+        let expected = full.seek(tick as f32 / 60.).unwrap();
+        let mut fields = expected.clone();
+        let view = timeline.advance_to(tick as f64 / 60.).unwrap();
+        view.copy_motion_fields(&mut fields);
+        assert_eq!(fields.part_opacity_channels, expected.part_opacity_channels);
+        assert_eq!(fields.part_opacity_channels[&id(2)], 0.5);
+        assert_eq!(view.draws().next().unwrap().appearance.opacity, 1.);
+    }
 }
 
 // Reuse the two-bone setup from the SDK mesh_deform_motion test.
@@ -1751,13 +1771,88 @@ fn releasing_an_input_allows_automatic_blink_to_resume() {
     }
 }
 
-#[test]
-fn skeletal_substeps_consume_realtime_activations_only_in_preview() {
+fn spring_model() -> Model {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json")
         .canonicalize()
         .unwrap();
-    let model = Model::import_spine(&path).unwrap();
+    Model::import_spine(&path).unwrap()
+}
+
+#[test]
+fn canonical_spring_steps_and_capture_match_preview_in_snapshot_and_package() {
+    let model = spring_model();
+    let doc = model.document();
+    let direct = Snapshot::new(doc.clone(), model.resources().clone())
+        .unwrap()
+        .compile_playback()
+        .unwrap();
+    let loaded = GameModel::from_bytes(&model.bake(&Default::default()).unwrap().bytes)
+        .unwrap()
+        .model;
+    for compiled in [&direct, &loaded] {
+        let mut preview = MotionPreview::new(doc);
+        preview.set_motion_fades_enabled(false);
+        preview.schedule_motion(&doc.motion_order()[0], 0.).unwrap();
+        let mut timeline = compiled.timeline();
+        timeline
+            .schedule(
+                0.,
+                Activation::immediate(compiled.motion_by_name("shift").unwrap()),
+            )
+            .unwrap();
+        for tick in 1..=30 {
+            let time = tick as f64 / 60.;
+            preview
+                .advance_to_with_progress(time as f32, |_, _| true)
+                .unwrap();
+            let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+            preview.evaluate_drawables_with_pose(&mut pose).unwrap();
+            timeline.advance_to(time).unwrap();
+            assert_eq!(timeline.worlds(), pose.worlds, "tick {tick}");
+            if tick == 15 {
+                for enabled in [true, false, true] {
+                    timeline.capture_motion_fields(enabled);
+                    let frame = timeline.advance_to(time).unwrap();
+                    assert_eq!(frame.spring_offsets().count(), usize::from(enabled));
+                    assert_eq!(timeline.worlds(), pose.worlds);
+                    assert_eq!(timeline.events().count(), 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn realtime_spring_trace_preserves_the_displayed_solve() {
+    let model = spring_model();
+    let doc = model.document();
+    let mut preview = MotionPreview::new(doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&doc.motion_order()[0], 0.).unwrap();
+    for dt in [0.5, 0.007, 0., 0.042] {
+        let shown = preview.advance(dt).unwrap().clone();
+        let operation = preview.operation().clone();
+        let frame = preview.evaluate_drawables().unwrap();
+        let (observed, trace) = preview
+            .observe_with_trace(
+                shown.time,
+                &doc.mesh_order()[0],
+                |_, total| total == 1,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(observed, frame);
+        assert_eq!(trace.operation, operation);
+        assert_eq!(preview.operation(), &operation);
+        assert_eq!(preview.snapshot(), &shown);
+    }
+}
+
+#[test]
+fn skeletal_substeps_consume_realtime_activations_only_in_preview() {
+    let model = spring_model();
     let doc = model.document();
     let direct = Snapshot::new(doc.clone(), model.resources().clone())
         .unwrap()

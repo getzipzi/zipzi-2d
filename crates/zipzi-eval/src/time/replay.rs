@@ -10,6 +10,15 @@ pub struct ReplayStep {
     pub last: bool,
 }
 
+impl ReplayStep {
+    /// Canonical solvers consume differences of displayed f32 timestamps.
+    /// Rounding the interval instead can move a spring substep across a tick.
+    /// The original f64 time still controls activation, events and sampling.
+    pub fn delta(self, previous: f32) -> f32 {
+        (self.time as f32 - previous).max(0.)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct ReplaySteps {
     target: f64,

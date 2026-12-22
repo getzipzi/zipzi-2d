@@ -85,6 +85,7 @@ impl Session {
             && self.recipe.motion == r.motion
             && self.recipe.identity.preview_mode == r.identity.preview_mode
             && self.recipe.motion_fades == r.motion_fades
+            && self.recipe.physics.bypass == r.physics.bypass
     }
 
     fn prepare(request: &AnimationRequest) -> Result<Option<AnimationPlayback>> {
@@ -100,7 +101,12 @@ impl Session {
         }
         let mut playback = request
             .source
-            .playback(motion, request.identity.preview_mode, request.motion_fades)
+            .prepare_playback(
+                motion,
+                request.identity.preview_mode,
+                request.motion_fades,
+                !request.physics.bypass,
+            )
             .map_err(|error| {
                 error.context(format!("Compile viewport motion {}", motion.clip_id))
             })?;

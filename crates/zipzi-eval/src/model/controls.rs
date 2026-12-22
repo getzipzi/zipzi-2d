@@ -636,6 +636,9 @@ impl ControlPlan {
 pub(super) struct History {
     pub editing: bool,
     baseline: Vec<f32>,
+    // Virtual PartOpacity inputs persist like the parameter baseline, even
+    // while motion field capture is disabled or their layer has ended.
+    virtual_parts: BTreeMap<usize, f32>,
     pub pending_inputs: Vec<(usize, Option<f32>)>,
     time: f64,
     blink: Option<crate::parameters::AutoEyeBlink>,
@@ -659,7 +662,7 @@ struct DenseSlots<'a> {
     c: &'a ControlPlan,
     parameters: &'a mut [f32],
     parts: &'a mut [f32],
-    baseline: Option<&'a mut [f32]>,
+    history: Option<&'a mut History>,
     meshes: &'a mut [Appearance],
     setup: &'a [Geometry],
 }
@@ -668,14 +671,16 @@ impl Slots<usize> for DenseSlots<'_> {
         ParameterSlot {
             parameter: &self.c.input.parameters[i],
             current: &mut self.parameters[i],
-            baseline: self.baseline.as_deref_mut().map(|v| &mut v[i]),
+            baseline: self.history.as_deref_mut().map(|h| &mut h.baseline[i]),
         }
     }
     fn part_parameter(&self, i: usize) -> Option<usize> {
         self.c.part_controls[i]
     }
     fn set_part(&mut self, i: usize, value: f32) -> Option<f32> {
-        if let Some(w) = &mut self.writes {
+        if let Some(h) = &mut self.history {
+            h.virtual_parts.insert(i, value);
+        } else if let Some(w) = &mut self.writes {
             w.parts.push((i, value));
         }
         Some(std::mem::replace(&mut self.parts[i], value))
@@ -888,6 +893,9 @@ impl Values {
             } else {
                 self.parameters.copy_from_slice(&h.baseline);
             }
+            for (&i, &value) in &h.virtual_parts {
+                self.parts[i] = value;
+            }
             if let Some(seed) = inputs.interactive {
                 h.blink.get_or_insert_with(|| {
                     crate::parameters::AutoEyeBlink::new(
@@ -1008,10 +1016,7 @@ impl Values {
                 parts: &mut self.parts,
                 meshes: &mut self.meshes,
                 setup: &p.meshes,
-                baseline: state
-                    .as_deref_mut()
-                    .filter(|h| !h.editing)
-                    .map(|h| h.baseline.as_mut_slice()),
+                history: state.as_deref_mut().filter(|h| !h.editing),
             };
             let model = motion_controls::apply(
                 direct.chain(linked),
@@ -1048,6 +1053,10 @@ impl Values {
                     *host = None;
                 }
             }
+        }
+        if let (Some(w), Some(h)) = (&mut self.writes, state.as_deref().filter(|h| !h.editing)) {
+            w.parts
+                .extend(h.virtual_parts.iter().map(|(&i, &v)| (i, v)));
         }
         for ((group, value), mapping) in c
             .effects
