@@ -1,7 +1,10 @@
 //! Scheduled playback. A checkpoint only contains committed integration steps.
 //! Fractional display samples have a separate event delivery boundary.
 use super::*;
-use crate::time::{playback_position, Position};
+use crate::{
+    executor::{due, Clock, Queue, Scheduler, Timing},
+    time::Position,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Activation {
@@ -56,7 +59,7 @@ impl CompiledModel {
             actor: self.instance(),
             state: TimelineSnapshot {
                 model: self.clone(),
-                queue: vec![],
+                queue: Queue::default(),
                 seed: None,
                 changes: vec![],
                 checkpoint: Default::default(),
@@ -65,27 +68,11 @@ impl CompiledModel {
                 frame_events: vec![],
                 time: None,
                 absolute: false,
-                serial: 0,
             },
             events: vec![],
             current: false,
         }
     }
-}
-#[derive(Clone, Copy)]
-struct Command {
-    at: f64,
-    serial: u64,
-    lane: u32,
-    start: Option<Activation>,
-}
-#[derive(Clone)]
-struct Active {
-    serial: u64,
-    input: Activation,
-    start: f64,
-    lifetime: crate::time::Lifetime,
-    previous: Option<Position<f64>>,
 }
 #[derive(Clone)]
 enum Change {
@@ -127,15 +114,14 @@ struct Checkpoint {
     cursors: Vec<(u64, Position<f64>)>,
     time: Option<f64>,
     tick: u32,
-    next: usize,
-    active: Vec<Active>,
+    scheduler: Scheduler,
     layers: Vec<Layer>,
     history: Option<Box<History>>,
 }
 #[derive(Clone)]
 pub struct TimelineSnapshot {
     model: CompiledModel,
-    queue: Vec<Command>,
+    queue: Queue<Activation>,
     seed: Option<u32>,
     changes: Vec<(f64, Change)>,
     checkpoint: Checkpoint,
@@ -144,13 +130,10 @@ pub struct TimelineSnapshot {
     frame_events: Vec<EventIndex>,
     time: Option<f64>,
     absolute: bool,
-    serial: u64,
 }
 impl TimelineSnapshot {
     fn has_pending(&self, cp: &Checkpoint, through: f64) -> bool {
-        self.queue
-            .get(cp.next)
-            .is_some_and(|entry| entry.at <= through)
+        cp.scheduler.pending(&self.queue, through)
             || self
                 .changes
                 .get(cp.change)
@@ -367,19 +350,25 @@ impl Timeline {
         if self.state.queue.len() >= 100_000 {
             return Err(invalid("Queue limit exceeded"));
         }
-        let serial = self.state.serial;
-        self.state.serial += 1;
-        let i = self.state.queue.partition_point(|c| c.at <= at);
-        self.state.queue.insert(
-            i,
-            Command {
-                at,
-                serial,
-                lane,
-                start,
-            },
-        );
-        Ok(serial)
+        let start = start.map(|input| {
+            let m = &self.state.model.0.motions[input.motion.index];
+            let fades = crate::mixing::fades(
+                (input.fade_in, input.fade_out),
+                (m.input.fade_in, m.input.fade_out),
+            );
+            (
+                input,
+                Timing {
+                    duration: m.duration(),
+                    period: m.playback_period(),
+                    looping: m.looping(),
+                    fades,
+                    enabled: input.fades_enabled,
+                    weight: input.weight,
+                },
+            )
+        });
+        Ok(self.state.queue.push(at, lane, start))
     }
     pub fn snapshot(&self) -> TimelineSnapshot {
         self.state.clone()
@@ -492,10 +481,8 @@ impl Timeline {
                 frame: last.then_some(&mut frame_events),
                 delivered: &state.display,
             };
-            while let Some((at, change)) = state.changes.get(cp.change).filter(|(t, _)| *t <= next)
-            {
+            for (at, change) in due(&state.changes, &mut cp.change, next, |c| c.0) {
                 cp.apply(change, *at);
-                cp.change += 1;
             }
             cp.settings.inputs.interactive = state.seed;
             cp.step(p, &state.queue, next, emitter)?;
@@ -602,7 +589,7 @@ impl Checkpoint {
     fn step(
         &mut self,
         p: &Program,
-        commands: &[Command],
+        commands: &Queue<Activation>,
         time: f64,
         mut delivery: Delivery<'_>,
     ) -> Result<(), Status> {
@@ -614,90 +601,56 @@ impl Checkpoint {
         self.layers.clear();
         self.settings.inputs.fades.clear();
         self.cursors.clear();
-        while let Some(c) = commands.get(self.next).filter(|c| c.at <= time) {
-            for old in self.active.iter_mut().filter(|a| a.input.lane == c.lane) {
-                old.lifetime
-                    .interrupt(time, old.input.fades_enabled, c.start.is_some());
-            }
-            if let Some(input) = c.start {
-                let m = &p.motions[input.motion.index].input;
-                let fades =
-                    crate::mixing::fades((input.fade_in, input.fade_out), (m.fade_in, m.fade_out));
-                self.active.push(Active {
-                    serial: c.serial,
-                    input,
-                    start: time,
-                    lifetime: crate::time::Lifetime::start(time, m.duration, m.looping, fades),
-                    previous: None,
-                });
-            }
-            self.next += 1;
-        }
-        for a in &mut self.active {
-            let i = a.input.motion.index;
-            let m = &p.motions[i];
-            let local = crate::time::game_elapsed(a.start, time);
-            let pos = playback_position(local, m.playback_period(), m.looping())?;
-            let previous = a.previous;
-            let interval = crate::time::Interval::new(previous, pos, m.playback_period());
-            if !m.input.events.is_empty()
-                && (delivery.pending.is_some() || delivery.frame.is_some())
-            {
-                let prior = delivery
-                    .delivered
-                    .cursors
-                    .iter()
-                    .find(|v| v.0 == a.serial)
-                    .map(|v| v.1);
-                if interval.cycles() > 100_000 {
-                    return Err(invalid("Event cycle limit"));
-                }
-                for (cycle, j) in
-                    interval.events(&m.input.events, crate::time::EventOrigin::Scheduled)
+        self.scheduler.step(
+            commands,
+            Clock::Host(time),
+            std::convert::identity,
+            |input, sample| {
+                let i = input.motion.index;
+                let m = &p.motions[i];
+                let interval = sample.interval;
+                if !m.input.events.is_empty()
+                    && (delivery.pending.is_some() || delivery.frame.is_some())
                 {
-                    let record = (a.serial, i, cycle, j);
-                    if let Some(frame) = &mut delivery.frame {
-                        append_event(frame, record)?;
+                    let prior = delivery
+                        .delivered
+                        .cursors
+                        .iter()
+                        .find(|v| v.0 == sample.serial)
+                        .map(|v| v.1);
+                    if interval.cycles() > 100_000 {
+                        return Err(invalid("Event cycle limit"));
                     }
-                    if let Some(pending) = &mut delivery.pending {
-                        if prior.is_none_or(|q| {
-                            cycle > q.cycle
-                                || cycle == q.cycle
-                                    && crate::time::key_time(m.input.events[j].time) > q.local
-                        }) {
-                            append_event(pending, record)?;
+                    for (cycle, j) in sample.events(&m.input.events) {
+                        let record = (sample.serial, i, cycle, j);
+                        if let Some(frame) = &mut delivery.frame {
+                            append_event(frame, record)?;
+                        }
+                        if let Some(pending) = &mut delivery.pending {
+                            if prior.is_none_or(|q| {
+                                cycle > q.cycle
+                                    || cycle == q.cycle
+                                        && crate::time::key_time(m.input.events[j].time) > q.local
+                            }) {
+                                append_event(pending, record)?;
+                            }
                         }
                     }
                 }
-            }
-            if let Some(h) = &mut self.history {
-                for (id, track) in &m.input.channels.physics_resets {
-                    if interval.resets(&track.keys) {
-                        h.springs.reset_constraint(id);
-                    }
+                if let Some(h) = &mut self.history {
+                    sample.reset(&m.input.channels.physics_resets, &mut h.springs, |_| {});
                 }
-            }
-            let elapsed = local - previous.map_or(0., |p| p.origin);
-            let envelope =
-                a.lifetime
-                    .envelope(time, elapsed as f32, a.input.fades_enabled, a.input.weight);
-            self.layers.push(Layer {
-                motion: a.input.motion,
-                mode: a.input.mode,
-                weight: envelope.contribution(),
-                time: pos.sample(m.playback_period()),
-            });
-            self.settings.inputs.fades.push(envelope);
-            self.cursors.push((
-                a.serial,
-                Position {
-                    origin: crate::time::game_advance(a.start, pos.origin),
-                    ..pos
-                },
-            ));
-            a.previous = Some(pos);
-        }
-        self.active.retain(|a| a.lifetime.continues(time));
+                self.layers.push(Layer {
+                    motion: input.motion,
+                    mode: input.mode,
+                    weight: sample.envelope.contribution(),
+                    time: sample.position.sample(m.playback_period()),
+                });
+                self.settings.inputs.fades.push(sample.envelope);
+                self.cursors.push((sample.serial, sample.position));
+                Ok(())
+            },
+        )?;
         Ok(())
     }
 }

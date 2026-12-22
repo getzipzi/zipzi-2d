@@ -66,3 +66,6 @@ fn failed_append_keeps_the_original_catalogue_and_slots() {
     assert!(std::ptr::eq(old.block(first), set.block(first)));
     assert_eq!(old.inner.1.len(), 1);
 }
+
+mod schedule;
+pub use schedule::{due, Clock, Queue, Sample, Scheduler, Timing};

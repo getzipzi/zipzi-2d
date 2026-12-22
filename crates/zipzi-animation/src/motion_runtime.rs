@@ -6,8 +6,9 @@ use crate::{
     AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
 };
 use std::collections::BTreeMap;
-use zipzi_eval::time::{
-    game_advance, game_elapsed, key_time, preview_position, Interval, Lifetime, Position,
+use zipzi_eval::{
+    executor::{due, Clock, Queue, Scheduler, Timing},
+    time::key_time,
 };
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 
@@ -17,10 +18,9 @@ use zipzi_core::{
 };
 #[derive(Clone)]
 struct Activation {
-    time: f32,
     motion_id: String,
     slot: usize,
-    fades: (f32, f32),
+    preview_event_count: usize,
 }
 
 #[derive(Clone)]
@@ -32,16 +32,6 @@ struct ParameterInput {
 }
 
 #[derive(Clone)]
-struct Playing {
-    activation: usize,
-    id: String,
-    start_time: f32,
-    lifetime: Lifetime,
-    previous: Option<Position<f64>>,
-    preview_event_count: usize,
-}
-
-#[derive(Clone)]
 pub(crate) struct MotionRuntime {
     pub(crate) springs: zipzi_core::skeleton::SkeletalPhysics,
     pub(crate) spring_pose:
@@ -50,11 +40,10 @@ pub(crate) struct MotionRuntime {
     pub(crate) pose_weights: Vec<f32>,
     motion_parameters: BTreeMap<String, f32>,
     curves: zipzi_eval::executor::Bindings<BTreeMap<String, CompiledCurve>>,
-    activations: Vec<Activation>,
+    activations: Queue<Activation>,
     parameter_inputs: Vec<ParameterInput>,
     next_parameter_input: usize,
-    next_activation: usize,
-    playing: Vec<Playing>,
+    scheduler: Scheduler,
     auto_eye_blink: Option<AutoEyeBlink>,
 }
 impl MotionRuntime {
@@ -63,7 +52,7 @@ impl MotionRuntime {
         // Count duplicate activations first: admission must not scan every key
         // or event once per activation on the Runtime owner thread.
         let mut counts = BTreeMap::new();
-        for activation in &self.activations {
+        for activation in self.activations.starts() {
             *counts
                 .entry(activation.motion_id.as_str())
                 .or_insert(0usize) += 1;
@@ -112,10 +101,10 @@ impl MotionRuntime {
             + self.spring_pose.keys().map(String::capacity).sum::<usize>()
             + vec_bytes(&self.pose_weights)
             + map_bytes(&self.motion_parameters)
-            + vec_bytes(&self.activations)
+            + self.activations.heap_bytes()
             + self
                 .activations
-                .iter()
+                .starts()
                 .map(|v| v.motion_id.capacity())
                 .sum::<usize>()
             + vec_bytes(&self.parameter_inputs)
@@ -124,8 +113,7 @@ impl MotionRuntime {
                 .iter()
                 .map(|v| v.parameter_id.capacity())
                 .sum::<usize>()
-            + vec_bytes(&self.playing)
-            + self.playing.iter().map(|v| v.id.capacity()).sum::<usize>()
+            + self.scheduler.heap_bytes()
             + self
                 .auto_eye_blink
                 .as_ref()
@@ -139,11 +127,10 @@ impl MotionRuntime {
             pose_weights: vec![],
             motion_parameters: parameters,
             curves: Default::default(),
-            activations: Vec::new(),
+            activations: Default::default(),
             parameter_inputs: Vec::new(),
             next_parameter_input: 0,
-            next_activation: 0,
-            playing: Vec::new(),
+            scheduler: Default::default(),
             auto_eye_blink: None,
         }
     }
@@ -171,8 +158,7 @@ impl MotionRuntime {
         self.pose_weights.clear();
         self.motion_parameters = parameters;
         self.next_parameter_input = 0;
-        self.next_activation = 0;
-        self.playing.clear();
+        self.scheduler = Default::default();
         if let Some(blink) = &mut self.auto_eye_blink {
             blink.reset();
         }
@@ -211,15 +197,27 @@ impl MotionRuntime {
                     .collect(),
             )
         })?;
-        let index = self.activations.partition_point(|item| item.time <= time);
-        self.activations.insert(
-            index,
-            Activation {
-                time,
-                motion_id: id.into(),
-                slot,
-                fades: zipzi_eval::mixing::fades(fades, (clip.fade_in, clip.fade_out)),
-            },
+        self.activations.push(
+            key_time(time),
+            0,
+            Some((
+                Activation {
+                    motion_id: id.into(),
+                    slot,
+                    preview_event_count: clip.preview_events().count(),
+                },
+                Timing {
+                    duration: clip.duration(),
+                    period: document
+                        .motion(id)
+                        .expect("scheduled clip")
+                        .playback_period(),
+                    looping: clip.looping(),
+                    fades: zipzi_eval::mixing::fades(fades, (clip.fade_in, clip.fade_out)),
+                    enabled: true,
+                    weight: 1.,
+                },
+            )),
         );
         Ok(())
     }
@@ -271,25 +269,18 @@ impl MotionRuntime {
         let mut model_written = false;
         // Bound event expansion before mutating state. Empty-event loops can
         // still sample arbitrarily large deltas in constant time.
-        let mut event_bound = 0.0f64;
-        for playing in &self.playing {
-            let clip = document
-                .motion_source(&playing.id)
-                .expect("scheduled motion");
-            if clip.looping() && playing.preview_event_count != 0 {
-                let cycle = clip.duration() + 1. / clip.fps();
-                let position = preview_position(playing.start_time, time, cycle, true);
-                let interval = Interval::new(playing.previous, position, cycle);
-                event_bound += (interval.cycles() as f64 + 1.) * playing.preview_event_count as f64;
-            }
-        }
+        let event_bound = self
+            .scheduler
+            .event_bound(&self.activations, time, |a| a.preview_event_count);
         if event_bound > MAX_FIRED_EVENTS as f64 {
             return Err(AnimationError::EventLimit);
         }
-        while self.next_parameter_input < self.parameter_inputs.len()
-            && self.parameter_inputs[self.next_parameter_input].time <= time
-        {
-            let input = &self.parameter_inputs[self.next_parameter_input];
+        for input in due(
+            &self.parameter_inputs,
+            &mut self.next_parameter_input,
+            key_time(time),
+            |c| key_time(c.time),
+        ) {
             let value = input.value.unwrap_or_else(|| {
                 document
                     .parameter(&input.parameter_id)
@@ -315,115 +306,88 @@ impl MotionRuntime {
             if let Some(blink) = &mut self.auto_eye_blink {
                 blink.set_input_override(&input.parameter_id, input.value.is_some());
             }
-            self.next_parameter_input += 1;
         }
         copy_values(&mut snapshot.parameters, &self.motion_parameters);
         snapshot.fired_events.clear();
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
         self.pose_weights.clear();
-        let now = key_time(time);
-        while self.next_activation < self.activations.len()
-            && self.activations[self.next_activation].time <= time
-        {
-            for old in &mut self.playing {
-                old.lifetime.interrupt(now, fades_enabled, true);
-                old.lifetime = old.lifetime.on_preview_clock();
-            }
-            let clip = document
-                .motion_source(&self.activations[self.next_activation].motion_id)
-                .expect("scheduled motion");
-            self.playing.push(Playing {
-                activation: self.next_activation,
-                id: self.activations[self.next_activation].motion_id.clone(),
-                start_time: time,
-                lifetime: Lifetime::start(
-                    now,
-                    clip.duration(),
-                    clip.looping(),
-                    self.activations[self.next_activation].fades,
-                )
-                .on_preview_clock(),
-                previous: None,
-                preview_event_count: clip.preview_events().count(),
-            });
-            self.next_activation += 1;
-        }
-        let motion_updated = !self.playing.is_empty();
-        for playing in &mut self.playing {
-            let clip = document.motion(&playing.id).expect("scheduled motion");
-            let cycle = clip.playback_period();
-            let position = preview_position(playing.start_time, time, cycle, clip.looping);
-            let offset = position.sample_time();
-            let start = key_time(playing.start_time);
-            snapshot.motion_positions.push(MotionPlaybackPosition {
-                motion_id: clip.id.clone(),
-                local_time: offset,
-                period: cycle,
-                loop_index: position.cycle,
-                cycle_origin: game_advance(start, position.origin) as f32,
-            });
-            let elapsed = game_elapsed(start, now) - playing.previous.map_or(0., |p| p.origin);
-            let envelope = playing
-                .lifetime
-                .envelope(now, elapsed as f32, fades_enabled, 1.);
-            let weight = envelope.contribution();
-            self.pose_weights.push(weight);
-            if let Some(t) = trace.as_deref_mut() {
-                t.pose_activations.push(playing.activation);
-            }
-            let curves = self.curves.block(self.activations[playing.activation].slot);
-            model_written |= apply_motion_tracks(
-                document,
-                clip,
-                offset,
-                None,
-                None,
-                |track| sample_track(track, &curves[&track.id], offset, clip),
-                weight,
-                |track| envelope.track(track, weight),
-                snapshot,
-                Some(&mut self.motion_parameters),
-                trace.as_deref_mut().map(|t| (t, playing.activation)),
-            )?;
-            let source = document
-                .motion_source(&playing.id)
-                .expect("scheduled motion");
-            let interval = Interval::new(playing.previous, position, cycle);
-            if playing.preview_event_count != 0 {
-                for (_, i) in
-                    interval.events(source.events(), zipzi_eval::time::EventOrigin::Scheduled)
-                {
-                    let event = &source.events()[i];
-                    snapshot.fired_events.push(MotionEventFired {
-                        motion_id: source.id.clone(),
-                        event_id: event.id.clone(),
-                        value: event.value.clone(),
-                    });
+        let motion_updated = self.scheduler.step(
+            &self.activations,
+            Clock::Preview {
+                time,
+                fades: fades_enabled,
+            },
+            |status| AnimationError::Evaluation(status.message),
+            |playing, sample| {
+                let clip = document
+                    .motion(&playing.motion_id)
+                    .expect("scheduled motion");
+                let cycle = clip.playback_period();
+                let position = sample.position;
+                let offset = position.sample_time();
+                snapshot.motion_positions.push(MotionPlaybackPosition {
+                    motion_id: clip.id.clone(),
+                    local_time: offset,
+                    period: cycle,
+                    loop_index: position.cycle,
+                    cycle_origin: position.origin as f32,
+                });
+                let envelope = sample.envelope;
+                let weight = envelope.contribution();
+                self.pose_weights.push(weight);
+                if let Some(t) = trace.as_deref_mut() {
+                    t.pose_activations.push(sample.index);
                 }
-            }
-            if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
-                for (id, track) in &skeletal.timelines.channels().physics_resets {
-                    let crossed = interval.resets(&track.keys);
-                    if crossed {
-                        self.springs.reset_constraint(id);
-                        if let Some(t) = trace.as_deref_mut() {
-                            t.write(
-                                zipzi_core::function::SourceKind::Motion,
-                                &playing.id,
-                                &track.id,
-                                crate::Contribution {
-                                    activation: Some(playing.activation),
-                                    ..Default::default()
-                                },
-                            );
-                        }
+                let curves = self.curves.block(playing.slot);
+                model_written |= apply_motion_tracks(
+                    document,
+                    clip,
+                    offset,
+                    None,
+                    None,
+                    |track| sample_track(track, &curves[&track.id], offset, clip),
+                    weight,
+                    |track| envelope.track(track, weight),
+                    snapshot,
+                    Some(&mut self.motion_parameters),
+                    trace.as_deref_mut().map(|t| (t, sample.index)),
+                )?;
+                let source = document
+                    .motion_source(&playing.motion_id)
+                    .expect("scheduled motion");
+                if playing.preview_event_count != 0 {
+                    for (_, i) in sample.events(source.events()) {
+                        let event = &source.events()[i];
+                        snapshot.fired_events.push(MotionEventFired {
+                            motion_id: source.id.clone(),
+                            event_id: event.id.clone(),
+                            value: event.value.clone(),
+                        });
                     }
                 }
-            }
-            playing.previous = Some(position);
-        }
-        self.playing.retain(|item| item.lifetime.continues(now));
+                if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
+                    sample.reset(
+                        &skeletal.timelines.channels().physics_resets,
+                        &mut self.springs,
+                        |track| {
+                            if let Some(t) = trace.as_deref_mut() {
+                                t.write(
+                                    zipzi_core::function::SourceKind::Motion,
+                                    &playing.motion_id,
+                                    track,
+                                    crate::Contribution {
+                                        activation: Some(sample.index),
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                        },
+                    );
+                }
+                Ok(())
+            },
+        )?;
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
             blink.apply(
                 document,
@@ -432,7 +396,11 @@ impl MotionRuntime {
                 trace,
             );
         }
-        snapshot.active_motions = self.playing.iter().map(|item| item.id.clone()).collect();
+        snapshot.active_motions = self
+            .scheduler
+            .active(&self.activations)
+            .map(|item| item.motion_id.clone())
+            .collect();
         Ok(model_written)
     }
 }
