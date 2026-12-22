@@ -237,16 +237,19 @@ impl Instance {
                 let p = &actor.state.model.0;
                 let w = &mut actor.workspace;
                 if let Some(c) = &p.controls {
-                    w.output
-                        .controls
-                        .get_or_insert_with(Default::default)
-                        .evaluate(
-                            p,
-                            c,
-                            &actor.state.inputs,
-                            layers,
-                            history.as_deref_mut().map(History::control_state),
-                        )?;
+                    let values = w.output.controls.get_or_insert_with(Default::default);
+                    if actor.observe && publish {
+                        values.writes.get_or_insert_with(Default::default);
+                    } else {
+                        values.writes = None;
+                    }
+                    values.evaluate(
+                        p,
+                        c,
+                        &actor.state.inputs,
+                        layers,
+                        history.as_deref_mut().map(History::control_state),
+                    )?;
                 }
 
                 Ok(())
@@ -270,7 +273,7 @@ impl Instance {
         &mut self,
         layers: &[Layer],
         local: Option<f32>,
-        history: Option<&mut History>,
+        mut history: Option<&mut History>,
         publish: bool,
     ) -> Result<(), Status> {
         let p = &self.state.model.0;
@@ -340,7 +343,19 @@ impl Instance {
             &owned
         };
         w.override_bones(&self.state);
-        w.solve(p, plan, layout, skins, &self.active, time, history)?;
+        w.solve(
+            p,
+            plan,
+            layout,
+            skins,
+            &self.active,
+            time,
+            history.as_deref_mut(),
+        )?;
+        w.output.springs.clear();
+        if let Some(h) = history.filter(|_| self.observe && publish) {
+            w.output.springs.clone_from(&h.offsets);
+        }
         if publish {
             w.draw(p, plan, layout, time)?;
         }

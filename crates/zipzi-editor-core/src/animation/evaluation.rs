@@ -6,6 +6,8 @@ use super::*;
 pub struct AnimationPlayback {
     source: Arc<AnimationSource>,
     pub(super) clock: PlaybackClock,
+    pub(super) inspector: Option<Box<zipzi_animation::PlaybackInspector>>,
+    pub(super) sampled: Option<f32>,
     pub(super) issues: Vec<zipzi_contract::animation::AnimationIssue>,
 }
 
@@ -60,6 +62,8 @@ impl AnimationSource {
         };
         Ok(AnimationPlayback {
             source: self.clone(),
+            inspector: None,
+            sampled: None,
             issues: model.motion_issues(handle)?.collect(),
             clock,
         })
@@ -302,7 +306,7 @@ impl AnimationEvaluator {
     pub fn seek_cache_stats(&self) -> Option<zipzi_animation::SeekCacheStats> {
         self.preview.as_ref().map(MotionPreview::seek_cache_stats)
     }
-    fn object_geometry(
+    pub(super) fn object_geometry(
         &mut self,
         request: &AnimationRequest,
         scene: &SceneSnapshot,

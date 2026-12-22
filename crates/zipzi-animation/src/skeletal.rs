@@ -931,8 +931,8 @@ impl<'a> SkeletalPlayer<'a> {
         }
         // The final integration and display read the same authored channels.
         // A display past the clip end still samples its own unclamped time.
-        while self.state.time != Some(end) {
-            let next = self.state.next_tick().min(end);
+        use zipzi_eval::time::{editing_steps, EditingTail};
+        for (_, next) in editing_steps(self.state.time, end, EditingTail::Include) {
             if next == f64::from(time) {
                 break;
             }

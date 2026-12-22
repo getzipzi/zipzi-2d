@@ -82,52 +82,33 @@ pub(super) struct Session {
 impl Session {
     fn matches(&self, r: &AnimationRequest) -> bool {
         Arc::ptr_eq(&self.recipe.source, &r.source)
-            && Arc::ptr_eq(&self.recipe.object_states, &r.object_states)
             && self.recipe.motion == r.motion
             && self.recipe.identity.preview_mode == r.identity.preview_mode
             && self.recipe.motion_fades == r.motion_fades
     }
 
     fn prepare(request: &AnimationRequest) -> Result<Option<AnimationPlayback>> {
-        use zipzi_contract::function::{PropertyKey, Target};
         let motion = request.motion.as_ref().unwrap();
         let model = request.source.document();
-        let clip = model
-            .motion(&motion.clip_id)
-            .ok_or_else(|| anyhow::anyhow!("Missing motion {}", motion.clip_id))?;
-        // These inputs have additional inspector observations, diagnostics or
-        // local offset channels. Request the complete authoring projection.
-        if request.object_states.hides_artwork()
-            || model.pose().is_some()
-            || request.identity.preview_mode == AnimationPreviewMode::Result
-                && model.physics().is_some()
-            // Both authored warps and mapped child outputs write fields read
-            // by the running inspector. The root applications already name
-            // the final destination, even for a chain of nested calls.
-            || clip.skeletal.as_ref().is_some_and(|s| !s.channels.warps.is_empty())
-            || model.function_applications(&motion.clip_id).any(|app| {
-                matches!(&app.target, Target::Property { key, .. }
-                    if key.scene_scalar().is_some() || matches!(key,
-                        PropertyKey::WarpPoints { .. } | PropertyKey::PartOpacity { .. } | PropertyKey::MeshAppearance { .. }))
-            })
-            || clip.tracks.iter().any(|t| {
-                use zipzi_contract::document::MotionTrackTarget;
-                !matches!(
-                    &t.target,
-                    MotionTrackTarget::Property {
-                        key: PropertyKey::Parameter { .. } | PropertyKey::ModelOpacity
-                    } | MotionTrackTarget::Unspecified
-                        | MotionTrackTarget::Unresolved { .. }
-                )
-            })
+        // Pose and particle inspectors require authoring diagnostics. Keep
+        // those sessions on the full projection for the entire recipe.
+        if model.pose().is_some()
+            || (request.identity.preview_mode == AnimationPreviewMode::Result
+                && model.physics().is_some())
         {
             return Ok(None);
         }
-        request
+        let mut playback = request
             .source
             .playback(motion, request.identity.preview_mode, request.motion_fades)
-            .map(Some)
-            .map_err(|error| error.context(format!("Compile viewport motion {}", motion.clip_id)))
+            .map_err(|error| {
+                error.context(format!("Compile viewport motion {}", motion.clip_id))
+            })?;
+        match &mut playback.clock {
+            PlaybackClock::Local(actor) => actor.capture_motion_fields(true),
+            PlaybackClock::Scheduled(timeline) => timeline.capture_motion_fields(true),
+        }
+        Ok(Some(playback))
     }
 }
 
@@ -136,13 +117,20 @@ impl AnimationPlayback {
         &mut self,
         request: &AnimationRequest,
         progress: impl FnMut(u32, u32) -> bool,
-    ) -> Result<AnimationEvaluated<ViewportScene>> {
+        inspect: bool,
+    ) -> Result<(
+        AnimationEvaluated<ViewportScene>,
+        Option<zipzi_core::evaluation::EvaluatedRigPose>,
+    )> {
         let time = request.identity.time;
         let model = request.source.document();
         let id = &request.motion.as_ref().unwrap().clip_id;
         let clip = model.motion(id).unwrap();
-        self.sample_with_progress(time, progress)
-            .map_err(|error| error.context(format!("Sample viewport motion {id} at {time}")))?;
+        if self.sampled != Some(time) {
+            self.sample_with_progress(time, progress)
+                .map_err(|error| error.context(format!("Sample viewport motion {id} at {time}")))?;
+            self.sampled = Some(time);
+        }
         let (view, position, active) = match &self.clock {
             PlaybackClock::Local(actor) => (
                 actor.frame(),
@@ -163,9 +151,7 @@ impl AnimationPlayback {
                     loop_index: p.cycle,
                     cycle_origin: p.origin as f32,
                 });
-                let active = p
-                    .as_ref()
-                    .is_some_and(|p| clip.looping || p.local_time < clip.duration);
+                let active = timeline.active_motions().next().is_some();
                 (timeline.frame(), p, active)
             }
         };
@@ -174,7 +160,7 @@ impl AnimationPlayback {
         } else {
             vec![]
         };
-        let snapshot = MotionSnapshot {
+        let mut snapshot = MotionSnapshot {
             time,
             parameters: view
                 .parameters()
@@ -206,16 +192,46 @@ impl AnimationPlayback {
             },
             diagnostics,
         };
-        Ok(AnimationEvaluated {
-            identity: request.identity,
-            scene: ViewportScene::Playback {
+        view.copy_motion_fields(&mut snapshot);
+        let mut capture = None;
+        let scene = if inspect {
+            let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+            let weight = match &self.clock {
+                PlaybackClock::Local(_) => 1.,
+                PlaybackClock::Scheduled(timeline) => {
+                    timeline.layers().first().map_or(0., |l| l.weight)
+                }
+            };
+            let inspector = self
+                .inspector
+                .get_or_insert_with(|| Box::new(zipzi_animation::PlaybackInspector::new(model)));
+            let frame = Arc::new(inspector.inspect(&snapshot, &[weight], view, &mut pose)?);
+            if request.capture_pose {
+                capture = Some(pose);
+            }
+            ViewportScene::Full(SceneSnapshot {
+                viewport_frame: request.object_states.viewport_frame(&frame),
+                modeling_rig_pose: None,
+                runtime_frame: frame,
+                textures: request.source.textures.clone(),
+                model_opacity: snapshot.model_opacity,
+            })
+        } else {
+            ViewportScene::Playback {
                 frame: Arc::new(view.retain()),
                 textures: request.source.textures.clone(),
+            }
+        };
+        Ok((
+            AnimationEvaluated {
+                identity: request.identity,
+                scene,
+                model: model.clone(),
+                snapshot: Arc::new(snapshot),
+                geometry: None,
             },
-            model: model.clone(),
-            snapshot: Arc::new(snapshot),
-            geometry: None,
-        })
+            capture,
+        ))
     }
 }
 
@@ -225,11 +241,14 @@ impl AnimationEvaluator {
         request: &AnimationRequest,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<AnimationEvaluated<ViewportScene>> {
-        if !request.capture_pose && !request.capture_meshes && request.is_plain_motion() {
+        let inspect =
+            request.capture_pose || request.capture_meshes || request.object_states.hides_artwork();
+        let same = self.playback.as_ref().is_some_and(|s| s.matches(request));
+        if request.is_plain_motion() {
             if !progress(0, 1) {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
-            if self.playback.as_ref().is_none_or(|s| !s.matches(request)) {
+            if !same {
                 let playback = Session::prepare(request)?;
                 self.playback = Some(Box::new(Session {
                     recipe: request.clone(),
@@ -237,7 +256,11 @@ impl AnimationEvaluator {
                 }));
             }
             if let Some(playback) = self.playback.as_mut().and_then(|s| s.playback.as_mut()) {
-                return playback.present(request, progress);
+                let (mut result, capture) = playback.present(request, progress, inspect)?;
+                if let (Some(pose), ViewportScene::Full(scene)) = (capture, &result.scene) {
+                    result.geometry = Some(self.object_geometry(request, scene, pose));
+                }
+                return Ok(result);
             }
         } else {
             self.playback = None;

@@ -284,15 +284,22 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
                     if let Some(inspect) = inspect {
                         // Switch capture on the same evaluator at a fractional
                         // time, then resume and check subsequent samples too.
-                        let detail = worker.evaluate_viewport(&inspect, |_, _| true)?;
+                        let detail =
+                            worker.evaluate_viewport(&inspect, |n, total| (n, total) == (0, 1))?;
                         assert!(detail.geometry.is_some());
                         assert_eq!(detail.snapshot, full.snapshot);
-                        let back = worker.evaluate_viewport(&request, |_, _| true)?;
+                        assert_eq!(
+                            detail.scene.runtime_frame().unwrap(),
+                            &full.scene.runtime_frame
+                        );
+                        let back =
+                            worker.evaluate_viewport(&request, |n, total| (n, total) == (0, 1))?;
                         assert_eq!(back.snapshot, full.snapshot);
                         let ViewportScene::Playback { frame: resumed, .. } = back.scene else {
                             panic!("failed to resume compact playback for {name} {mode:?}");
                         };
                         assert_eq!(frame.view().positions(), resumed.view().positions());
+                        assert_eq!(frame.view().generation(), resumed.view().generation());
                         switches[i] += 1;
                     }
                     retained
@@ -523,8 +530,27 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
             full.snapshot.mesh_offsets[&mesh][MeshAppearanceChannel::Opacity as usize],
             -0.25
         );
+        let inspect = request.clone();
         e.configure_playback_capture(&mut request);
-        let viewport = AnimationEvaluator::default().evaluate_viewport(&request, |_, _| true)?;
+        let mut worker = AnimationEvaluator::default();
+        let viewport = worker.evaluate_viewport(&request, |_, _| true)?;
+        let ViewportScene::Playback { frame, .. } = &viewport.scene else {
+            panic!("nested offsets must be available during compact playback");
+        };
+        assert_eq!(viewport.snapshot, full.snapshot);
+        let detail = worker.evaluate_viewport(&inspect, |n, total| (n, total) == (0, 1))?;
+        assert!(detail.geometry.is_some());
+        assert_eq!(detail.snapshot, full.snapshot);
+        assert_eq!(
+            detail.scene.runtime_frame().unwrap(),
+            &full.scene.runtime_frame
+        );
+        let back = worker.evaluate_viewport(&request, |n, total| (n, total) == (0, 1))?;
+        let ViewportScene::Playback { frame: resumed, .. } = back.scene else {
+            panic!("failed to resume nested motion");
+        };
+        assert_eq!(frame.view().generation(), resumed.view().generation());
+        assert_eq!(back.snapshot, full.snapshot);
         assert!(e.present_animation(viewport.identity, viewport.snapshot));
         assert_eq!(
             e.motion_field_value(&TimelineChannelId::Property(key.clone())),

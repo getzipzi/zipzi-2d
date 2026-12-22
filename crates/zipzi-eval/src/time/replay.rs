@@ -114,3 +114,47 @@ mod tests {
         }
     }
 }
+
+/// Editing advances from its own previous sample, never the absolute
+/// playback grid. Dragging can retain only full steps. An isolated seek
+/// may integrate the requested tail before reading the displayed pose.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EditingTail {
+    RetainWhole,
+    Include,
+}
+pub fn editing_steps(
+    mut previous: Option<f64>,
+    end: f64,
+    tail: EditingTail,
+) -> impl Iterator<Item = (Option<f64>, f64)> {
+    std::iter::from_fn(move || {
+        if previous.is_some_and(|t| t >= end) {
+            return None;
+        }
+        let tick = super::editing_tick(previous);
+        if tick > end && tail == EditingTail::RetainWhole {
+            return None;
+        }
+        let next = tick.min(end);
+        let before = previous.replace(next);
+        Some((before, next))
+    })
+}
+#[test]
+fn editing_can_keep_only_whole_steps_or_resume_from_a_displayed_tail() {
+    assert_eq!(
+        editing_steps(None, 0.01, EditingTail::RetainWhole).collect::<Vec<_>>(),
+        [(None, 0.)]
+    );
+    assert_eq!(
+        editing_steps(Some(0.01), 0.03, EditingTail::Include)
+            .map(|(_, t)| t)
+            .collect::<Vec<_>>(),
+        [0.01 + 1. / 60., 0.03]
+    );
+    assert_eq!(
+        editing_steps(Some(0.03), 0.03, EditingTail::Include).count(),
+        0
+    );
+}

@@ -163,8 +163,8 @@ impl EditingReplay {
         self.cache.resume(&mut self.state, end);
         let doc = clip.document();
         let error = |s: zipzi_core::Status| AnimationError::Evaluation(s.message);
-        while self.state.next_tick() <= end {
-            let next = self.state.next_tick();
+        use zipzi_eval::time::{editing_steps, EditingTail};
+        for (_, next) in editing_steps(self.state.time, end, EditingTail::RetainWhole) {
             // Only an exact match can share the display's sampled controls.
             let result = if next as f32 == time {
                 self.state.step(clip, next, displayed_base, None, drivers)

@@ -1541,6 +1541,70 @@ struct Projection<'a> {
     offsets: Option<&'a SpringOffsets>,
 }
 
+/// Authoring projection workspace pinned to a single frozen source.
+pub struct PlaybackInspector {
+    document: DocumentState,
+    geometry: GeometryWorkspace,
+}
+impl PlaybackInspector {
+    pub fn new(document: &DocumentState) -> Self {
+        Self {
+            document: document.clone(),
+            geometry: Default::default(),
+        }
+    }
+    /// Expand a compact sample without advancing time, re-running physics
+    /// or reading back clipped vertices.
+    pub fn inspect(
+        &mut self,
+        snapshot: &MotionSnapshot,
+        weights: &[f32],
+        view: zipzi_eval::model::RenderFrameView<'_>,
+        pose: &mut EvaluatedRigPose,
+    ) -> Result<DrawableFrame, AnimationError> {
+        let document = &self.document;
+        let mut parameters = snapshot.parameters.clone();
+        for (id, value) in view.character_inputs() {
+            if let Some(p) = parameters.get_mut(id) {
+                *p = value;
+            }
+        }
+        let controls = document
+            .apply_character_controls(&mut parameters)
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+        let offsets: SpringOffsets = view
+            .spring_offsets()
+            .map(|(id, value)| (id.to_owned(), value))
+            .collect();
+        let mut frame = DrawableFrame::default();
+        let projection = Projection {
+            document,
+            snapshot,
+            weights,
+            controls: controls.as_deref(),
+            offsets: (!offsets.is_empty()).then_some(&offsets),
+        };
+        zipzi_eval::executor::frame(
+            &mut frame,
+            zipzi_eval::executor::Output::Observe,
+            |_| unreachable!(),
+            |frame, _| {
+                projection.project(
+                    &mut self.geometry,
+                    frame,
+                    false,
+                    None,
+                    Some(pose),
+                    None,
+                    None,
+                )
+            },
+            |_| unreachable!(),
+        )?;
+        Ok(frame)
+    }
+}
+
 impl Projection<'_> {
     fn project(
         &self,

@@ -72,6 +72,8 @@ pub trait Slots<K> {
     fn set_part(&mut self, key: K, value: f32) -> Option<f32>;
     /// Current channel and the setup value from which offsets are measured.
     fn mesh(&mut self, key: K, channel: MeshAppearanceChannel) -> (&mut f32, f32);
+    /// Observe the actual authored offset, including a write of zero.
+    fn mesh_offset(&mut self, _key: K, _channel: MeshAppearanceChannel, _value: f32) {}
 }
 
 #[derive(Default)]
@@ -270,6 +272,7 @@ pub fn apply<'a, K: Copy + Eq + 'a, S: 'a, G: Iterator<Item = (K, &'a str)>>(
                 let before = *current - setup;
                 let after = offset.apply(before, value, w);
                 *current = setup + after;
+                slots.mesh_offset(id, ch, after);
                 (Some(before), Some(after))
             }
             Scene => {

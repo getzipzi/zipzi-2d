@@ -166,6 +166,9 @@ impl Timeline {
     pub fn time(&self) -> f64 {
         self.state.time.unwrap_or(0.)
     }
+    pub fn capture_motion_fields(&mut self, enabled: bool) {
+        self.actor.capture_motion_fields(enabled);
+    }
     pub fn layers(&self) -> &[Layer] {
         &self.state.display.layers
     }
@@ -179,6 +182,14 @@ impl Timeline {
     }
     pub fn worlds(&self) -> &[BoneWorld] {
         self.actor.worlds()
+    }
+    /// Activations remaining after sampling and releasing the display step.
+    pub fn active_motions(&self) -> impl Iterator<Item = MotionHandle> + '_ {
+        self.state
+            .display
+            .scheduler
+            .active(&self.state.queue)
+            .map(|a| a.motion)
     }
     /// Sample coordinates for each layer, including the held loop tail.
     pub fn positions(&self) -> impl Iterator<Item = crate::time::Position<f64>> + '_ {
@@ -378,6 +389,7 @@ impl Timeline {
             return Err(invalid("Foreign timeline snapshot"));
         }
         let mut next = snapshot.model.instance();
+        next.observe = self.actor.observe;
         if snapshot.time.is_some() {
             snapshot.render_into(&mut next)?;
         }
@@ -389,6 +401,7 @@ impl Timeline {
     }
     pub fn fork(&self) -> Result<Self, Status> {
         let mut timeline = self.state.model.timeline();
+        timeline.actor.observe = self.actor.observe;
         timeline.restore(&self.state)?;
         Ok(timeline)
     }

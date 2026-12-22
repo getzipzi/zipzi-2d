@@ -98,6 +98,7 @@ pub(super) struct Inputs {
 }
 #[derive(Clone, Default)]
 pub(super) struct Values {
+    pub writes: Option<Box<Writes>>,
     pub scene: scene::Frame,
     pub parameters: Vec<f32>,
     motion: crate::function::RigWrites,
@@ -647,7 +648,14 @@ impl crate::particles::Source for ControlPlan {
         self.parameters.get(id).map(|i| &self.input.parameters[*i])
     }
 }
+#[derive(Clone, Default)]
+pub(super) struct Writes {
+    pub before_character: Vec<f32>,
+    pub meshes: Vec<(usize, MeshAppearanceChannel, f32)>,
+    pub parts: Vec<(usize, f32)>,
+}
 struct DenseSlots<'a> {
+    writes: Option<&'a mut Writes>,
     c: &'a ControlPlan,
     parameters: &'a mut [f32],
     parts: &'a mut [f32],
@@ -667,7 +675,15 @@ impl Slots<usize> for DenseSlots<'_> {
         self.c.part_controls[i]
     }
     fn set_part(&mut self, i: usize, value: f32) -> Option<f32> {
+        if let Some(w) = &mut self.writes {
+            w.parts.push((i, value));
+        }
         Some(std::mem::replace(&mut self.parts[i], value))
+    }
+    fn mesh_offset(&mut self, i: usize, ch: MeshAppearanceChannel, value: f32) {
+        if let Some(w) = &mut self.writes {
+            w.meshes.push((i, ch, value));
+        }
     }
     fn mesh(&mut self, i: usize, ch: MeshAppearanceChannel) -> (&mut f32, f32) {
         (
@@ -685,6 +701,11 @@ impl Values {
         layers: &[Layer],
         history: Option<(f64, bool, &mut History)>,
     ) -> Result<(), Status> {
+        if let Some(w) = &mut self.writes {
+            w.before_character.clear();
+            w.parts.clear();
+            w.meshes.clear();
+        }
         self.scene.changes.clear();
         self.motion.clear();
         for layer in &mut self.layer_calls {
@@ -981,6 +1002,7 @@ impl Values {
                         }
                     });
             let mut slots = DenseSlots {
+                writes: self.writes.as_deref_mut(),
                 c,
                 parameters: &mut self.parameters,
                 parts: &mut self.parts,
@@ -1151,6 +1173,9 @@ impl Values {
             *x = normalize(&param.into(), *x).0;
         }
         if let Some(code) = c.calls.get("character") {
+            if let Some(w) = &mut self.writes {
+                w.before_character.clone_from(&self.parameters);
+            }
             code.execute(
                 &c.input.functions["character"],
                 clock as f32,

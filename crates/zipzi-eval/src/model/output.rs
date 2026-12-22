@@ -62,6 +62,7 @@ impl<'a> RenderFrameView<'a> {
             model: self.model.clone(),
             output: Output {
                 controls,
+                springs: Default::default(),
                 positions: src.positions.clone(),
                 commands: if src.fixed.is_none() {
                     src.commands.clone()
@@ -89,6 +90,54 @@ impl<'a> RenderFrameView<'a> {
                     .flat_map(|v| v.parameters.iter()),
             )
             .map(|(p, &value)| (p.id.as_str(), value))
+    }
+    /// Copy only observed motion fields. Geometry may have been clipped or
+    /// hidden, so the values come directly from the original control writes.
+    pub fn copy_motion_fields(self, snapshot: &mut zipzi_contract::animation::MotionSnapshot) {
+        snapshot.mesh_offsets.clear();
+        snapshot.scene_offsets.clear();
+        snapshot.part_opacity_channels.clear();
+        let (Some(c), Some(values)) = (&self.model.0.controls, &self.output.controls) else {
+            return;
+        };
+        snapshot.scene_offsets.clone_from(&values.scene.changes);
+        if let Some(writes) = &values.writes {
+            for &(i, ch, value) in &writes.meshes {
+                let id = &self.model.0.meshes[i].data.mesh.id;
+                snapshot.mesh_offsets.entry(id.clone()).or_default()[ch as usize] = value;
+            }
+            for &(i, value) in &writes.parts {
+                snapshot
+                    .part_opacity_channels
+                    .insert(c.input.parts[i].id.clone(), value);
+            }
+        }
+    }
+    pub fn character_inputs(self) -> impl Iterator<Item = (&'a str, f32)> {
+        self.model
+            .0
+            .controls
+            .iter()
+            .flat_map(|c| &c.input.parameters)
+            .zip(
+                self.output
+                    .controls
+                    .iter()
+                    .filter_map(|v| v.writes.as_ref())
+                    .flat_map(|w| &w.before_character),
+            )
+            .map(|(p, &value)| (p.id.as_str(), value))
+    }
+    pub fn spring_offsets(
+        self,
+    ) -> impl Iterator<Item = (&'a str, crate::physics::BonePhysicsOffset)> {
+        self.model
+            .0
+            .rig
+            .constraints
+            .iter()
+            .zip(&self.output.springs)
+            .filter_map(|(c, v)| v.map(|offset| (c.id.as_str(), offset)))
     }
     pub fn model_opacity(self) -> f32 {
         self.output.controls.as_ref().map_or(1., |v| v.model)
@@ -188,6 +237,7 @@ pub(super) struct Command {
 }
 #[derive(Clone, Default)]
 pub(super) struct Output {
+    pub springs: Vec<Option<crate::physics::BonePhysicsOffset>>,
     pub controls: Option<Box<controls::Values>>,
     positions: Vec<Vec2>,
     commands: Vec<Command>,

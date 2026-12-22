@@ -55,6 +55,7 @@ pub struct Instance {
     custom: Option<(usize, Layout)>,
     workspace: Workspace,
     published: Output,
+    observe: bool,
     events: Vec<(u64, usize)>,
 }
 #[derive(Default)]
@@ -92,8 +93,12 @@ impl Instance {
             custom: None,
             workspace: Workspace::default(),
             published: Default::default(),
+            observe: false,
             events: vec![],
         }
+    }
+    pub fn capture_motion_fields(&mut self, enabled: bool) {
+        self.observe = enabled;
     }
     pub fn set_parameter(&mut self, id: &str, value: Option<f32>) -> Result<(), Status> {
         let i = self
@@ -265,6 +270,7 @@ impl Instance {
             custom: None,
             workspace: Workspace::default(),
             published: self.published.clone(),
+            observe: self.observe,
             events: vec![],
         })
     }
@@ -348,9 +354,8 @@ impl Instance {
         } else {
             time.min(duration)
         });
-        let mut previous = None;
-        loop {
-            let next = crate::time::editing_tick(previous).min(end);
+        use crate::time::{editing_steps, EditingTail};
+        for (previous, next) in editing_steps(None, end, EditingTail::Include) {
             if !progress((next * 60.).ceil() as u32, (end * 60.).ceil() as u32) {
                 return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
             }
@@ -365,10 +370,6 @@ impl Instance {
             }
             history.time = crate::time::integration_clock(history.time, previous, next);
             self.evaluate(next as f32, Some(&mut history), false)?;
-            if next == end {
-                break;
-            }
-            previous = Some(next);
         }
         history.display = true;
         self.evaluate(time, Some(&mut history), true)?;
