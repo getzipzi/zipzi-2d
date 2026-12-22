@@ -471,12 +471,9 @@ impl Instance {
         if !self.state.model.0.physics {
             self.evaluate(end.sample(plan.playback_period()), None, true)?;
         } else {
-            if t * 60. > 1_000_000. {
-                return Err(Status::error(
-                    "RESOURCE_LIMIT",
-                    "Physics replay exceeds seek limit",
-                ));
-            }
+            let steps = crate::time::ReplaySteps::new(t).ok_or_else(|| {
+                Status::error("RESOURCE_LIMIT", "Physics replay exceeds seek limit")
+            })?;
             // Integrate only whole steps into the next checkpoint. A displayed
             // fractional tail is evaluated on a private copy of that checkpoint.
             let mut h = if resume {
@@ -488,15 +485,17 @@ impl Instance {
             if h.previous.is_none() {
                 self.integrate(0., &mut h, false)?;
             }
-            while f64::from(h.tick + 1) / 60. < t {
-                h.tick += 1;
-                self.integrate(f64::from(h.tick) / 60., &mut h, false)?;
-            }
-            if f64::from(h.tick + 1) / 60. == t {
-                h.tick += 1;
-                self.integrate(t, &mut h, true)?;
-            } else {
+            if steps.target_tick() == Some(h.tick) {
+                // Re-read the current pose with any changed manual overrides.
                 self.integrate(t, &mut h.clone(), true)?;
+            }
+            for update in steps.after(h.tick) {
+                if update.whole {
+                    h.tick = update.index;
+                    self.integrate(update.time, &mut h, update.last)?;
+                } else {
+                    self.integrate(update.time, &mut h.clone(), true)?;
+                }
             }
             self.state.physics = Some(h);
         }

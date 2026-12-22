@@ -767,7 +767,7 @@ impl MotionPreview {
         let before = (substeps || self.expressions.has_links())
             .then(|| self.checkpoint(canonical_step.unwrap_or_default()));
         let result = if substeps {
-            self.advance_skeletal_steps(crate::replay::ReplaySteps::new(dt)?)
+            self.advance_skeletal_steps(crate::replay::steps(dt)?)
         } else {
             self.advance_frame(dt, false)
         };
@@ -784,12 +784,15 @@ impl MotionPreview {
 
     fn advance_skeletal_steps(
         &mut self,
-        steps: crate::replay::ReplaySteps,
+        steps: zipzi_eval::time::ReplaySteps,
     ) -> Result<(), AnimationError> {
         let origin = self.snapshot.time;
         let initial = (origin == 0.).then_some(0.);
         let mut events = Vec::new();
-        for offset in initial.into_iter().chain(steps) {
+        for offset in initial
+            .into_iter()
+            .chain(steps.after(0).map(|s| s.time as f32))
+        {
             let target = origin + offset;
             self.advance_frame((target - self.snapshot.time).max(0.), false)?;
             if self.snapshot.fired_events.len()
@@ -1178,7 +1181,7 @@ impl MotionPreview {
         progress: &mut impl FnMut(u32, u32) -> bool,
         mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
-        let mut steps = crate::replay::ReplaySteps::new(time)?;
+        let steps = crate::replay::steps(time)?;
         let mut candidate = Self::from_shared(Arc::clone(&self.document), Arc::clone(&self.curves));
         candidate.breath_targets = Arc::clone(&self.breath_targets);
         candidate.physics_enabled = self.physics_enabled;
@@ -1218,19 +1221,15 @@ impl MotionPreview {
         if !progress(0, total) {
             return Err(AnimationError::SeekCancelled);
         }
-        steps.resume_after(start);
         let mut fractional_base = None;
-        for (index, next) in steps.enumerate() {
-            let step = start + index as u32 + 1;
-            if next > 0.0 && next != step as f32 / 60.0 {
+        for update in steps.after(start) {
+            let step = update.index;
+            let next = update.time as f32;
+            if next > 0.0 && !update.whole {
                 fractional_base = Some(candidate.checkpoint(step - 1));
             }
             // ReplaySteps already supplies the 60 Hz grid, including its fractional tail.
-            let mut observer = if step == start + total {
-                trace.take()
-            } else {
-                None
-            };
+            let mut observer = if update.last { trace.take() } else { None };
             if let Some(t) = observer.as_deref_mut() {
                 t.step = step;
             }
@@ -1240,7 +1239,7 @@ impl MotionPreview {
                 observer,
             )?;
             // Never retain partial tail steps, seek(0), or arbitrary advance state.
-            if !tracing && step.is_multiple_of(60) && next == step as f32 / 60.0 {
+            if !tracing && step.is_multiple_of(60) && update.whole {
                 cache.insert(candidate.checkpoint_bytes(), || Checkpoint {
                     step,
                     snapshot: candidate.snapshot.clone(),
@@ -1255,8 +1254,7 @@ impl MotionPreview {
                 return Err(AnimationError::SeekCancelled);
             }
         }
-        candidate.canonical_step = (time > 0.0 && time == (time * 60.0).round() / 60.0)
-            .then_some((time * 60.0).round() as u32);
+        candidate.canonical_step = steps.target_tick();
         candidate.cache = cache;
         candidate.operation.sequence = self.operation.sequence;
         candidate.commit_operation(MotionOperationKind::Seek {
@@ -1278,7 +1276,7 @@ impl MotionPreview {
         time: f32,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<&MotionSnapshot, AnimationError> {
-        let mut steps = crate::replay::ReplaySteps::new(time)?;
+        let steps = crate::replay::steps(time)?;
         let Some(start) = self
             .canonical_step
             .or_else(|| self.fractional_base.as_ref().map(|base| base.step))
@@ -1304,10 +1302,10 @@ impl MotionPreview {
         if let Some(base) = self.fractional_base.take() {
             self.restore_checkpoint(base);
         }
-        steps.resume_after(start);
-        for (index, next) in steps.enumerate() {
-            let step = start + index as u32 + 1;
-            let fractional_base = (next != step as f32 / 60.0).then(|| self.checkpoint(step - 1));
+        for update in steps.after(start) {
+            let step = update.index;
+            let next = update.time as f32;
+            let fractional_base = (!update.whole).then(|| self.checkpoint(step - 1));
             let dt = (next - self.snapshot.time).max(0.0);
             if let Err(error) = self.advance_frame(dt, false) {
                 if let Some((before, canonical, fractional, operation, cache)) = rollback {
@@ -1320,7 +1318,7 @@ impl MotionPreview {
                 return Err(error);
             }
             self.commit_operation(MotionOperationKind::Advance { dt });
-            self.canonical_step = (next == step as f32 / 60.0).then_some(step);
+            self.canonical_step = update.whole.then_some(step);
             if self.canonical_step.is_some() && step.is_multiple_of(60) {
                 self.remember_checkpoint(step);
             }

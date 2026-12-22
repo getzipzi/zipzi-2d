@@ -134,11 +134,11 @@ impl ExpressionPreview {
     /// `InvalidTime`; time * 60 above one million returns `SeekLimit` before reset.
     /// This standalone preview has no checkpoint cache.
     pub fn seek(&mut self, time: f32) -> Result<&RuntimeSnapshot, AnimationError> {
-        let steps = crate::replay::ReplaySteps::new(time)?;
+        let steps = crate::replay::steps(time)?;
         let mut candidate = self.clone();
         candidate.reset();
-        for next in steps {
-            candidate.advance_in_place(next)?;
+        for next in steps.after(0) {
+            candidate.advance_in_place(next.time as f32)?;
         }
         *self = candidate;
         Ok(&self.snapshot)

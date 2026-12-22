@@ -923,7 +923,7 @@ impl<'a> SkeletalPlayer<'a> {
     ) -> Result<SkeletalSample<'a>, Status> {
         let rig = self.document.rig();
         let end = f64::from(time.min(self.clip.duration()));
-        crate::replay::ReplaySteps::new(end as f32)
+        crate::replay::steps(end as f32)
             .map_err(|e| Status::error("SKELETAL_SEEK", e.to_string()))?;
         if self.state.time.is_some_and(|t| t > end) || self.skin.as_deref() != skin {
             self.reset();

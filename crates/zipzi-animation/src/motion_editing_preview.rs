@@ -158,7 +158,7 @@ impl EditingReplay {
         drivers: Option<&CharacterInputs>,
     ) -> Result<(), AnimationError> {
         let end = time.min(clip.duration());
-        crate::replay::ReplaySteps::new(end)?;
+        crate::replay::steps(end)?;
         let end = f64::from(end);
         self.cache.resume(&mut self.state, end);
         let doc = clip.document();

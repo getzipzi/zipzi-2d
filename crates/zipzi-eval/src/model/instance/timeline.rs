@@ -441,15 +441,13 @@ impl Timeline {
         render: bool,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<RenderFrameView<'_>, Status> {
-        if !t.is_finite() || t < 0. || t * 60. > 1_000_000. {
-            return Err(Status::error(
-                "INVALID_TIME",
-                "Time outside playback budget",
-            ));
-        }
+        let steps = crate::time::ReplaySteps::new(t)
+            .ok_or_else(|| Status::error("INVALID_TIME", "Time outside playback budget"))?;
         let state = &self.state;
         let p = &state.model.0;
-        let total = (t * 60.).ceil() as u32;
+        // The host counts absolute ticks, including zero. Preview
+        // progress instead counts the work remaining after its checkpoint.
+        let total = if t == 0. { 0 } else { steps.total() };
         let repeated = absolute && state.absolute && state.time == Some(t);
         if repeated && !seek && !state.has_pending(&state.display, t) {
             if !progress(total, total) {
@@ -513,24 +511,20 @@ impl Timeline {
             Ok(())
         };
         let display = if absolute {
-            while f64::from(cp.tick + 1) / 60. < t {
-                cp.tick += 1;
-                let next = f64::from(cp.tick) / 60.;
-                step(&mut cp, next, false)?;
+            // The zero sample and fractional tail never move the next
+            // integration origin or consume its scheduled commands.
+            let mut display = None;
+            for update in steps.after(cp.tick) {
+                if update.whole {
+                    cp.tick = update.index;
+                    step(&mut cp, update.time, update.last)?;
+                } else {
+                    let mut tail = cp.clone();
+                    step(&mut tail, update.time, true)?;
+                    display = Some(tail);
+                }
             }
-            if f64::from(cp.tick + 1) / 60. == t {
-                cp.tick += 1;
-            }
-            // The SDK displays time zero but commits only positive replay ticks.
-            // A read at zero must not move the activation origin one tick earlier.
-            if cp.tick != 0 && f64::from(cp.tick) / 60. == t {
-                step(&mut cp, t, true)?;
-                cp.clone()
-            } else {
-                let mut tail = cp.clone();
-                step(&mut tail, t, true)?;
-                tail
-            }
+            display.unwrap_or_else(|| cp.clone())
         } else {
             step(&mut cp, t, true)?;
             cp.clone()

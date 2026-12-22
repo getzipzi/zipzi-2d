@@ -52,6 +52,40 @@ fn incompatible_or_truncated_clips_are_rejected() {
 }
 
 #[test]
+fn progress_counts_grid_steps_without_rounding_up_exact_ticks() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut clock = model.timeline();
+    let tick = 31_f64 / 60.;
+    for (target, total) in [(0., 0), (tick, 31), (tick.next_up(), 32)] {
+        let mut last = None;
+        clock
+            .advance_to_with_progress(target, |step, end| {
+                assert_eq!(end, total);
+                last = Some(step);
+                true
+            })
+            .unwrap();
+        assert_eq!(last, Some(total));
+    }
+    let limit = 1_000_000_f64 / 60.;
+    let error = clock
+        .advance_to_with_progress(limit, |step, end| {
+            assert_eq!((step, end), (32, 1_000_000));
+            false
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "PLAYBACK_CANCELLED");
+    assert_eq!(clock.time(), tick.next_up());
+    let error = clock
+        .advance_to_with_progress(limit.next_up(), |_, _| panic!("invalid time"))
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "INVALID_TIME");
+    assert_eq!(clock.time(), tick.next_up());
+}
+
+#[test]
 fn scheduled_start_distinguishes_realtime_and_grid_and_preserves_delivery() {
     let model = GameModel::from_bytes(ASSET).unwrap().model;
     let h = model.motion_by_name("reach").unwrap();

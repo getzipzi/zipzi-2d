@@ -1,4 +1,7 @@
 //! Shared motion clocks. Only exact grid times use integer arithmetic.
+mod replay;
+pub use replay::{ReplayStep, ReplaySteps};
+
 /// Accept only an actual replay timestamp, never its adjacent floats.
 pub fn canonical_tick(time: f32) -> Option<u32> {
     let tick = (time * 60.).round();
