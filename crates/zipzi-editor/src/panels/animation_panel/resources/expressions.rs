@@ -9,11 +9,11 @@ impl AnimationExpressionsPanel {
         location: Option<ObjectRef>,
         disabled: bool,
     ) -> ResourceRows {
-        let animation = state.editor.animation().unwrap();
+        let revision = state.editor.document().unwrap().asset_index().content;
         let selection = state.editor.object_clipboard_selection(
             zipzi_editor_core::CommandTarget::AnimationLibrary {
                 document: id,
-                panel: PanelKind::AnimationExpressions,
+                section: zipzi_editor_core::AssetKind::Expressions,
             },
         );
         let selected_rows: HashSet<_> = selection
@@ -27,7 +27,7 @@ impl AnimationExpressionsPanel {
         let mut row_index = 0;
         for (index, resource) in catalog.expressions.iter().enumerate() {
             let selected = if selected_rows.is_empty() {
-                animation.preview_expression() == Some(resource.id.as_str())
+                state.editor.expression_target() == Some(resource.id.as_str())
             } else {
                 selected_rows.contains(resource.id.as_str())
             };
@@ -86,6 +86,13 @@ impl AnimationExpressionsPanel {
                             .text_ellipsis()
                             .child(resource.name.clone()),
                     )
+                    .child(panel.links_button(
+                        id,
+                        revision,
+                        zipzi_editor_core::AssetKey::Expression(resource.id.clone()),
+                        index,
+                        cx,
+                    ))
                     .when(!valid, |row| {
                         row.child(
                             div()
@@ -99,20 +106,25 @@ impl AnimationExpressionsPanel {
                                 ),
                         )
                     })
-                    .when(active, |row| {
-                        row.child(
-                            div()
-                                .id(("animation-expression-active", index))
-                                .test_support()
-                                .flex_shrink_0()
-                                .aria_label(t!("workspace.expression_active").into_owned())
-                                .tooltip(|window, cx| {
-                                    Tooltip::new(t!("workspace.expression_active").into_owned())
-                                        .build(window, cx)
-                                })
-                                .child(Icon::new(IconName::Eye).xsmall().text_color(theme.primary)),
-                        )
-                    })
+                    .child(
+                        div()
+                            .id((
+                                if active {
+                                    "animation-expression-active"
+                                } else {
+                                    "animation-expression-preview"
+                                },
+                                index,
+                            ))
+                            .test_support()
+                            .child(panel.preview_button(
+                                id,
+                                resource.id.clone(),
+                                active,
+                                disabled,
+                                cx,
+                            )),
+                    )
                     .on_click(
                         cx.listener(move |panel, event: &gpui::ClickEvent, window, cx| {
                             panel.content.resources_mut().view.cursor = Some(cursor);

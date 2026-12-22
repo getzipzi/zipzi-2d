@@ -40,70 +40,65 @@ impl EditorView {
         else {
             return;
         };
-        for kind in [
-            zipzi_editor_core::PanelKind::AnimationPose,
-            zipzi_editor_core::PanelKind::AnimationPhysics,
-        ] {
-            if dock.displayed(kind, cx)
-                && dock.animation_inspectors[&kind]
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window)
+        use zipzi_editor_core::{AssetKind, PanelKind};
+        let assets = dock.assets.read(cx);
+        let section = assets.management_section(cx);
+        let focused =
+            dock.displayed(PanelKind::Assets, cx) && assets.focus_handle(cx).is_focused(window);
+        let pose = &dock.animation_inspectors[&PanelKind::AnimationPose];
+        let pose_focus = dock.displayed(PanelKind::AnimationPose, cx)
+            && pose.read(cx).focus_handle(cx).is_focused(window);
+        if pose_focus || (focused && section == Some(AssetKind::Physics)) {
+            let object = if pose_focus {
+                pose.read(cx).business_movement_object()
+            } else {
+                None
+            }
+            .or_else(|| {
+                self.editor
+                    .active_inspection()
+                    .and_then(|i| i.object())
+                    .filter(|o| {
+                        o.kind.asset_kind()
+                            == if pose_focus {
+                                Some(AssetKind::Pose)
+                            } else {
+                                section
+                            }
+                    })
+            });
+            if let (Some(object), Some(context)) = (object, AuthoringContext::capture(&self.editor))
             {
-                let object = if kind == zipzi_editor_core::PanelKind::AnimationPose {
-                    dock.animation_inspectors[&kind]
-                        .read(cx)
-                        .business_movement_object()
-                        .or_else(|| self.editor.active_inspection().and_then(|i| i.object()))
+                if command.id == zipzi_editor_core::CommandId::PaletteMoveTo {
+                    if matches!(
+                        object.kind,
+                        zipzi_editor_core::ObjectKind::PoseEntry
+                            | zipzi_editor_core::ObjectKind::PoseLink
+                            | zipzi_editor_core::ObjectKind::PhysicsInput
+                            | zipzi_editor_core::ObjectKind::PhysicsOutput
+                    ) {
+                        self.open_business_destination(context, object, false, window, cx);
+                    }
                 } else {
-                    self.editor.active_inspection().and_then(|i| i.object())
-                };
-                if let (Some(object), Some(context)) =
-                    (object, AuthoringContext::capture(&self.editor))
-                {
-                    if command.id == zipzi_editor_core::CommandId::PaletteMoveTo {
-                        if matches!(
-                            object.kind,
-                            zipzi_editor_core::ObjectKind::PoseEntry
-                                | zipzi_editor_core::ObjectKind::PoseLink
-                                | zipzi_editor_core::ObjectKind::PhysicsInput
-                                | zipzi_editor_core::ObjectKind::PhysicsOutput
-                        ) {
-                            self.open_business_destination(context, object, false, window, cx);
-                        }
-                    } else {
-                        let action = zipzi_editor_core::BusinessAction::Step(
-                            object,
-                            command.id == zipzi_editor_core::CommandId::PaletteMoveDown,
-                        );
-                        if crate::authoring::business::availability(&self.editor, &action)
-                            .is_some_and(|a| a.enabled)
-                        {
-                            self.run_business_action(context, action, window, cx);
-                        }
+                    let action = zipzi_editor_core::BusinessAction::Step(
+                        object,
+                        command.id == zipzi_editor_core::CommandId::PaletteMoveDown,
+                    );
+                    if crate::authoring::business::availability(&self.editor, &action)
+                        .is_some_and(|a| a.enabled)
+                    {
+                        self.run_business_action(context, action, window, cx);
                     }
                 }
-                return;
             }
+            return;
         }
-        let mut resource_focus = None;
-        for (kind, panel) in [
-            (
-                zipzi_editor_core::PanelKind::AnimationMotions,
-                &dock.animation_motions,
-            ),
-            (
-                zipzi_editor_core::PanelKind::AnimationExpressions,
-                &dock.animation_expressions,
-            ),
-        ] {
-            if dock.displayed(kind, cx) && panel.read(cx).focus_handle(cx).is_focused(window) {
-                let object = panel.read(cx).movement_object();
-                resource_focus = Some(object);
-                break;
-            }
-        }
-        if let Some(object) = resource_focus {
+        if focused {
+            let object = if matches!(section, Some(AssetKind::Motions | AssetKind::Expressions)) {
+                assets.movement_object()
+            } else {
+                None
+            };
             if let (Some(object), Some(context)) = (object, AuthoringContext::capture(&self.editor))
             {
                 if command.id == zipzi_editor_core::CommandId::PaletteMoveTo {

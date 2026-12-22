@@ -17,7 +17,7 @@ impl EditorView {
                 .then(|| self.input_router.menu_target.get())
                 .flatten()
         });
-        crate::input_routing::command_at(&self.editor, CommandId::DeleteObject, local)
+        crate::input_routing::command_at(self, cx, CommandId::DeleteObject, local)
             .with_source(source)
     }
 
@@ -361,16 +361,19 @@ impl EditorView {
                 | CommandId::Pose
                 | CommandId::Resources
                 | CommandId::Assets
-                | CommandId::Motions
-                | CommandId::FunctionEditor
-                | CommandId::Expressions
-                | CommandId::Physics) => {
+                | CommandId::FunctionEditor) => {
                     if let (Some(kind), Some(dock)) =
                         (self.editor.panel_for_command(id), &mut self.dock)
                     {
                         dock.toggle(kind, window, cx);
                     }
                     cx.notify();
+                }
+                CommandId::SearchAssets => {
+                    self.show_panel(zipzi_editor_core::PanelKind::Assets, window, cx);
+                    if let Some(dock) = &self.dock {
+                        dock.assets.update(cx, |p, cx| p.focus_search(window, cx));
+                    }
                 }
                 CommandId::ApplyLive2dLayout => {
                     self.apply_layout_preset(crate::docking::LayoutPreset::Live2d, window, cx)

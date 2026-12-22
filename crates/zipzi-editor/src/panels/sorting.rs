@@ -84,7 +84,7 @@ pub(super) fn root_drop_target(
             .items_center()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(crate::t!("editor.tree_drop_root")),
+            .child(crate::t!("editor.drop_ungrouped")),
         state,
         item,
         None,

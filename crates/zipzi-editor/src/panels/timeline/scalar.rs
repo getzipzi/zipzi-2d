@@ -145,14 +145,16 @@ fn insert(
 }
 
 impl FunctionEditor {
-    pub(super) fn scalar_tools(&self, model: &DocumentState, at: &Address) -> Div {
+    pub(super) fn scalar_tools(
+        &self,
+        model: &DocumentState,
+        at: &Address,
+        count: Option<usize>,
+    ) -> Div {
         let owner = self.owner.clone();
         let addr = at.clone();
         let axis = at.view.axis.as_ref().map(|p| p.domain.unit());
-        let count = model
-            .function_program()
-            .unwrap()
-            .caller_count(&at.view.definition);
+        let count = count.map_or_else(|| "—".to_string(), |n| n.to_string());
         let add = compact::button(Button::new("definition-add-input"))
             .icon(IconName::Plus)
             .label(t!("timeline.scalar_add_input"))
@@ -203,6 +205,7 @@ impl FunctionEditor {
                     };
                     let key = SharedString::from(format!("input-{prefix}-{unit:?}"));
                     let label = format!("{kind} · {name}");
+                    let count = count.clone();
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
                             div().id(key.clone()).test_support().child(label.clone())

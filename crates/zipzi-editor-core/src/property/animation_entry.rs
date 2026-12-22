@@ -2,7 +2,7 @@
 use super::PreviewRefresh::Panels;
 use super::PropertyWrite::{ExpressionEntry, MotionRegistration};
 use super::*;
-use crate::PanelKind::{AnimationExpressions, AnimationMotions};
+use crate::PanelKind::Assets;
 use zipzi_core::document::{
     ExpressionBlend, ExpressionEdit, ExpressionEntryFields, ExpressionTarget, MotionEdit,
 };
@@ -18,7 +18,7 @@ pub const REG_FADE_IN: PropertySpec = PropertySpec::new(
 .preview(
     MotionRegistration,
     PropertyEffect::Properties,
-    Panels(&[AnimationMotions]),
+    Panels(&[Assets]),
 )
 .indexed();
 pub const REG_FADE_OUT: PropertySpec = PropertySpec::new(
@@ -31,7 +31,7 @@ pub const REG_FADE_OUT: PropertySpec = PropertySpec::new(
 .preview(
     MotionRegistration,
     PropertyEffect::Properties,
-    Panels(&[AnimationMotions]),
+    Panels(&[Assets]),
 )
 .indexed();
 pub const SOUND: PropertySpec = PropertySpec::new(
@@ -62,7 +62,7 @@ pub const VALUE: PropertySpec = PropertySpec::new(
 .preview(
     ExpressionEntry,
     PropertyEffect::Properties,
-    Panels(&[AnimationExpressions]),
+    Panels(&[Assets]),
 );
 pub const BLEND: PropertySpec = PropertySpec::new(
     ObjectKind::ExpressionEntry,

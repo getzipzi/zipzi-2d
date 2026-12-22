@@ -277,6 +277,7 @@ pub struct Document {
     pending_effect: std::sync::Mutex<DocumentEffect>,
     projections: Arc<view::DocumentProjections>,
     authoring_capability_cache: std::sync::Mutex<authoring::AuthoringCapabilityCache>,
+    pub(crate) asset_index: std::sync::Mutex<Option<Arc<crate::AssetIndex>>>,
     pub(crate) animation_catalog: std::sync::Mutex<Option<(u64, Arc<crate::AnimationCatalog>)>>,
     canvas_topology: std::sync::Mutex<Option<Arc<crate::canvas_topology::CanvasTopology>>>,
     canvas_topology_source:
@@ -697,6 +698,7 @@ impl Document {
             pending_effect: Default::default(),
             projections: Arc::new(view::DocumentProjections::new(captured, projection)),
             authoring_capability_cache: Default::default(),
+            asset_index: Default::default(),
             animation_catalog: std::sync::Mutex::new(None),
             canvas_topology: std::sync::Mutex::new(None),
             canvas_topology_source: std::sync::Mutex::new(None),

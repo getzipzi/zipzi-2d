@@ -338,6 +338,19 @@ impl Editor {
         self.edit_target() == EditTarget::Motion && !self.read_only_preview()
     }
 
+    pub fn active_asset(&self) -> Option<crate::AssetKey> {
+        let tabs = &self.active_session()?.document.tabs;
+        if tabs.mode != TargetMode::Function {
+            return None;
+        }
+        match &tabs.current()?.source {
+            Source::Motion { motion, .. } => Some(crate::AssetKey::Motion(motion.clone())),
+            Source::Definition(view) => Some(crate::AssetKey::Definition(view.definition.clone())),
+            Source::Expression(id) => Some(crate::AssetKey::Expression(id.clone())),
+            Source::Character(_) => None,
+        }
+    }
+
     pub fn function_tabs(&self) -> Vec<FunctionTab> {
         let Some(s) = self.active_session() else {
             return vec![];

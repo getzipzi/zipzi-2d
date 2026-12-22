@@ -29,6 +29,24 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Function-start.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
+        w.click("assets-all", cx);
+        w.render_frame(cx);
+        let index = h.view.read(cx).editor.document().unwrap().asset_index();
+        let blink = index
+            .rows
+            .iter()
+            .position(|row| row.name == "Blink")
+            .unwrap();
+        w.click(("asset-uses", blink), cx);
+        w.render_frame(cx);
+        assert!(w.find("asset-details").visible());
+    })?;
+    save(&h.capture()?, directory, "Assets-Blink.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("assets-motions", cx);
+        w.render_frame(cx);
+    })?;
+    h.cx.update_window(h.window, |_, w, cx| {
         w.click("edit-setup", cx);
         w.render_frame(cx);
         w.find("function-start-hint");

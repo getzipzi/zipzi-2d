@@ -31,7 +31,7 @@ pub enum CommandTarget {
     Document(DocumentId),
     AnimationLibrary {
         document: DocumentId,
-        panel: crate::PanelKind,
+        section: crate::AssetKind,
     },
     Hierarchy {
         document: DocumentId,
@@ -174,10 +174,10 @@ impl Editor {
     }
     fn command_target_valid(&self, command: Command) -> bool {
         match (command.id.spec().target, command.target) {
-            (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, panel }) => {
+            (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, section }) => {
                 command.id.is_object_clipboard()
                     && self.active_id() == Some(document)
-                    && self.library_clipboard_available(panel)
+                    && self.library_clipboard_available(section)
             }
             (CommandTargetKind::Objects, CommandTarget::Hierarchy { document, .. }) => {
                 self.active_id() == Some(document)
@@ -351,9 +351,10 @@ impl Editor {
         let enabled = match command.id {
             PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
             | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
-            | Assets | Motions | FunctionEditor | Expressions | Physics => {
+            | Assets | FunctionEditor => {
                 !self.exiting() && self.panel_for_command(command.id).is_some()
             }
+            SearchAssets => self.active_id().is_some() && !self.exiting(),
             TimelineDelete
             | TimelineSelectAll
             | TimelineCopy
@@ -936,9 +937,7 @@ impl Editor {
             | Constraints
             | Glue
             | Assets
-            | Motions
-            | Expressions
-            | Physics
+            | SearchAssets
             | Pose
             | Resources
             | ApplyLive2dLayout

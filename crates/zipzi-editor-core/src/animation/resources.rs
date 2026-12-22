@@ -11,8 +11,6 @@ pub struct MotionSelection {
 #[derive(Clone, Debug)]
 pub struct MotionResource {
     pub selection: MotionSelection,
-    /// Shared by every registration of this clip. Registrations are not calls.
-    pub referenced: bool,
     pub name: String,
     pub group: Option<String>,
     pub group_id: Option<String>,
@@ -29,7 +27,10 @@ pub struct MotionResource {
 }
 impl MotionResource {
     pub fn playable(&self) -> bool {
-        self.duration.is_finite() && self.duration > 0. && self.duration * 60. <= 1_000_000.
+        Self::valid_duration(self.duration)
+    }
+    pub(crate) fn valid_duration(seconds: f32) -> bool {
+        seconds.is_finite() && seconds > 0. && seconds * 60. <= 1_000_000.
     }
 }
 
@@ -120,13 +121,7 @@ impl Document {
         {
             for (index, entry) in entries.iter().enumerate() {
                 if let Some(clip) = model.motion(&entry.clip_id) {
-                    let referenced = model.function_program().is_some_and(|program| {
-                        model
-                            .motion_source(&clip.id)
-                            .is_some_and(|source| program.caller_count(&source.function_id) > 0)
-                    });
                     result.push(MotionResource {
-                        referenced,
                         selection: MotionSelection {
                             clip_id: clip.id.clone(),
                             entry: Some(entry.id.clone()),

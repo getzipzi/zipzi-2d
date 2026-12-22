@@ -61,6 +61,9 @@ impl AnimationPanel {
                 choices,
                 None,
             );
+            if result.is_ok() && !modifiers.shift && !crate::settings::primary_modifier(modifiers) {
+                owner.show_panel(PanelKind::Properties, window, cx);
+            }
             owner.complete_edit(result, cx);
         });
     }
@@ -141,7 +144,7 @@ impl AnimationPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut root = div()
-            .id("AnimationPhysics")
+            .id("asset-physics")
             .test_support()
             .size_full()
             .min_w_0()
@@ -177,6 +180,7 @@ impl AnimationPanel {
                 .into_any_element();
         };
         let index = selected(&state.editor, &asset);
+        let assets = doc.asset_index();
         root = sorting::scroll_div(root, &self.sorting, self.content.physics_scroll());
         let choices: std::sync::Arc<[_]> = asset
             .data
@@ -267,6 +271,10 @@ impl AnimationPanel {
             .pr_2()
             .aria_label(group_name(&asset, &rig.id).to_owned())
             .aria_selected(highlighted)
+            .when(
+                assets.rigs.contains_key(&rig.id) || assets.rigs.values().any(|k| k == &rig.id),
+                |r| r.child(Icon::new(IconName::Link).xsmall()),
+            )
             .child(
                 div()
                     .flex_1()

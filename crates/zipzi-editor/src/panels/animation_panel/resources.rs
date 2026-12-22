@@ -89,8 +89,8 @@ pub(super) fn select_rows(
         }
         return editor.inspect_authoring_object(document, row.clone());
     }
-    let panel = row.kind.library_panel().unwrap();
-    let target = zipzi_editor_core::CommandTarget::AnimationLibrary { document, panel };
+    let section = row.kind.asset_kind().unwrap();
+    let target = zipzi_editor_core::CommandTarget::AnimationLibrary { document, section };
     let objects = crate::authoring::object_clipboard::extend_selection(
         editor.object_clipboard_selection(target).into_owned(),
         row,
@@ -149,31 +149,39 @@ impl AnimationPanel {
                     return;
                 }
             }
-            if !play
-                && owner.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
-                && let Choice::Motion(selection) = &choice
-                && owner
-                    .editor
-                    .animation()
-                    .is_some_and(|animation| animation.motion.as_ref() == Some(selection))
-            {
-                let _ = owner.editor.inspect_animation_resource(
-                    document,
-                    zipzi_editor_core::ObjectRef::new(
-                        zipzi_editor_core::ObjectKind::Motion,
-                        &selection.clip_id,
-                    ),
-                );
-                cx.notify();
-                return;
-            }
+            let mut timeline = true;
+            let keep_clock = !play
+                && matches!(&choice, Choice::Motion(m)
+                if owner.editor.animation().is_some_and(|a| a.motion.as_ref() == Some(m)));
             let result = match choice {
-                Choice::Inspect(object) => owner.editor.inspect_authoring_object(document, object),
-                Choice::Motion(selection) => owner.editor.select_motion(document, selection),
-                Choice::Expression(id) => owner.editor.select_expression(document, id),
+                Choice::Inspect(object) => {
+                    timeline = false;
+                    owner.editor.inspect_authoring_object(document, object)
+                }
+                Choice::Motion(selection) => {
+                    let source = ObjectRef::new(ObjectKind::Motion, &selection.clip_id);
+                    let key = zipzi_editor_core::AssetKey::Motion(selection);
+                    let playable = owner.editor.document().is_some_and(|doc| {
+                        doc.asset_index().find(&key).is_some_and(|r| r.playable)
+                    });
+                    if !playable {
+                        timeline = false;
+                        owner.show_object_properties(document, source, window, cx)
+                    } else if play {
+                        owner.editor.open_asset(document, &key)
+                    } else {
+                        owner.editor.inspect_asset(document, &key)
+                    }
+                }
+                Choice::Expression(id) => owner.editor.open_expression(document, &id),
             };
-            let start = play && result.is_ok();
-            owner.presentation.animation_anchor = None;
+            if result.is_ok() && timeline {
+                owner.show_panel(PanelKind::FunctionEditor, window, cx);
+            }
+            let start = play && timeline && result.is_ok();
+            if !keep_clock && timeline {
+                owner.presentation.animation_anchor = None;
+            }
             owner.complete_edit(result, cx);
             if start {
                 owner.run_command(CommandId::PlayPause, window, cx);
@@ -194,7 +202,7 @@ impl AnimationPanel {
         if self.kind == PanelKind::AnimationPose {
             return self.pose_toolbar(window, cx);
         }
-        if self.kind == PanelKind::AnimationPhysics {
+        if self.content.browse.section == Some(AssetKind::Physics) {
             return self.physics_list_toolbar(window, cx);
         }
         let Some(owner) = self.owner.upgrade() else {
@@ -206,7 +214,7 @@ impl AnimationPanel {
             return Empty.into_any_element();
         };
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let motion_panel = matches!(self.content, AnimationPanelContent::Motions(_));
+        let motion_panel = self.content.browse.section == Some(AssetKind::Motions);
         let prefix = if motion_panel {
             "animation-motion"
         } else {
@@ -398,7 +406,7 @@ impl AnimationPanel {
         });
         let expressions_visible = animation.preview_effects().expressions;
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let motion_panel = matches!(self.content, AnimationPanelContent::Motions(_));
+        let motion_panel = self.content.browse.section == Some(AssetKind::Motions);
         let prefix = if motion_panel {
             "animation-motion"
         } else {
@@ -409,14 +417,14 @@ impl AnimationPanel {
             rows,
             choices,
             selected_cursor,
-        } = match &mut self.content {
-            AnimationPanelContent::Motions(panel) => {
-                panel.list_rows(id, document, state, &catalog, location, disabled)
-            }
-            AnimationPanelContent::Expressions(panel) => {
-                panel.list_rows(id, state, &catalog, location, disabled)
-            }
-            _ => unreachable!("Animation resources panel required"),
+        } = if motion_panel {
+            self.content
+                .motions
+                .list_rows(id, document, state, &catalog, location, disabled)
+        } else {
+            self.content
+                .expressions
+                .list_rows(id, state, &catalog, location, disabled)
         };
         let view = &mut self.content.resources_mut().view;
         view.objects = choices.iter().map(|(_, choice)| choice.object()).collect();
@@ -460,7 +468,11 @@ impl AnimationPanel {
             .into_any_element()
         };
         div()
-            .id(self.kind.name())
+            .id(if motion_panel {
+                "asset-motions"
+            } else {
+                "asset-expressions"
+            })
             .map(|e| sorting::panel_actions(e, &self.sorting))
             .test_support()
             .track_focus(&self.focus)

@@ -1,6 +1,8 @@
 # Assets Panel 管理工程资产与引用
 
-待评审，尚未实施。2026-12-19 核对 `codex/function` 工作区，基于 `f8341eba4` 及当时的本地改动。
+实现分支为 `codex/assets-panel`，基于 `codex/function` 的 `56555e9ba`。见[操作说明](../../crates/zipzi-editor/WORKFLOWS.md#function-editor)、[目录与引用索引](../../crates/zipzi-editor-core/src/function_assets.rs)和[面板实现](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs)。
+
+动画布局默认打开「动作」，建模布局默认打开「全部」。总览与搜索结果用于打开、预览和定位。多选、批量操作和拖动排序沿用动作、表情、参数物理各自的列表，需先进入单个分类并清除筛选。命名函数的重命名、复制和删除在引用详情中。旧版停靠布局会回到各自的默认布局，工程文件格式保持不变。
 
 **Assets 管理用户能独立命名、保存、选择和使用的工程内容。** 首批收录动作、表情、可复用函数、参数物理和姿势。用户在这里组织资产、预览效果、查找使用位置，再到 Function Editor 或 Properties 修改内容。
 
@@ -88,9 +90,9 @@
 
 ## 代码和样例核对
 
-用 `ProjectIo::load` 只读加载九份样例。按 [Asset::list](../../crates/zipzi-editor/src/panels/assets.rs) 的算法，从 `function_program()` 缓存图取非空路径，再对照同一文档 `function_snapshot()` 完整图中的 `call_sites()`、`caller_count()` 和 `locations()`。本次核对了数据和代码分支，未跑界面自动化。末列是实施后的验收目标。
+以下记录来自 2026-12-19 的实施前调查，基于 `f8341eba4` 及当时的本地改动。用 `ProjectIo::load` 只读加载九份样例，按旧 `Asset::list` 的算法从 `function_program()` 缓存图取非空路径，再对照同一文档 `function_snapshot()` 完整图中的 `call_sites()`、`caller_count()` 和 `locations()`。实施后的回归用例见[核心测试](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)与[界面测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)。
 
-| 样例 | 当前数据和行为 | 验收目标 |
+| 样例 | 改动前的数据和行为 | 验收目标 |
 | --- | --- | --- |
 | [Face](../../fixtures/function/calls/face-v53.zipzi) | AngleX、AngleY 是输入轴，五类资产均为空。旧「打开」菜单可打开参数轴 | Assets 不列出参数。移除「打开」后仍能从空态进入 Parameters，两轴各自复用标签 |
 | [Happy](../../fixtures/function/properties/happy-v53.zipzi) | 「笑容」即 `SmileResponse`，缓存图有 0 处直接调用，完整图有 2 处。NarrowEyes 在缓存图中有 1 处直接调用，却没有实例路径 | 「笑容」列出两个表情。NarrowEyes 显示 1 处直接调用、2 条路径 |
@@ -110,7 +112,7 @@
 
 ## 替换旧面板前要补齐的能力
 
-[当前 Assets](../../crates/zipzi-editor/src/panels/assets.rs) 以搜索和打开为主。新面板接管下表的列表操作。已有的候选校验、属性编辑和撤销机制继续复用。
+[当前 Assets](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs) 以搜索和打开为主。新面板接管下表的列表操作。已有的候选校验、属性编辑和撤销机制继续复用。
 
 | 来源 | 迁入 Assets 的行为 | 容易丢失的区别 |
 | --- | --- | --- |

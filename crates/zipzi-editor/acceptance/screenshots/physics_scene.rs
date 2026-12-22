@@ -1,7 +1,7 @@
 use super::super::{fixture, harness::Harness};
 use super::common::save;
 use gpui_kit::test::TestWindowExt;
-use zipzi_editor_core::{CommandId, Editor, PanelKind};
+use zipzi_editor_core::{CommandId, Editor};
 
 pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     for locale in ["en", "zh-CN"] {
@@ -47,10 +47,11 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     }
                     view.editor.advance_animation_clock(0.5);
                     view.editor.pause_animation();
-                    view.dock
-                        .as_ref()
-                        .unwrap()
-                        .show(PanelKind::AnimationPhysics, None, window, cx);
+                    view.dock.as_ref().unwrap().show_assets(
+                        zipzi_editor_core::AssetKind::Physics,
+                        window,
+                        cx,
+                    );
                     view.redraw(cx);
                 });
                 window.render_frame(cx);

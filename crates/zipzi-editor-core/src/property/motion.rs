@@ -2,7 +2,7 @@
 use super::PreviewRefresh::Panels;
 use super::{PropertyEffect, PropertySpec, PropertyType, PropertyWrite};
 use crate::ObjectKind;
-use crate::PanelKind::{AnimationMotions, FunctionEditor};
+use crate::PanelKind::{Assets, FunctionEditor};
 use zipzi_core::document::{MotionClip, MotionClipEditing};
 
 pub const NAME: PropertySpec =
@@ -16,7 +16,7 @@ pub const FADE_IN: PropertySpec = PropertySpec::new(
     PropertyType::OptionalFloat,
 )
 .range(0., f32::MAX as f64, 0.1)
-.scalar_preview(PropertyEffect::Properties, Panels(&[AnimationMotions]));
+.scalar_preview(PropertyEffect::Properties, Panels(&[Assets]));
 pub const FADE_OUT: PropertySpec = PropertySpec::new(
     ObjectKind::Motion,
     "fade_out",
@@ -24,7 +24,7 @@ pub const FADE_OUT: PropertySpec = PropertySpec::new(
     PropertyType::OptionalFloat,
 )
 .range(0., f32::MAX as f64, 0.1)
-.scalar_preview(PropertyEffect::Properties, Panels(&[AnimationMotions]));
+.scalar_preview(PropertyEffect::Properties, Panels(&[Assets]));
 
 pub const DURATION: PropertySpec = PropertySpec::new(
     ObjectKind::Motion,
@@ -36,14 +36,14 @@ pub const DURATION: PropertySpec = PropertySpec::new(
 .preview(
     PropertyWrite::FromBaseline,
     PropertyEffect::Properties,
-    Panels(&[AnimationMotions, FunctionEditor]),
+    Panels(&[Assets, FunctionEditor]),
 );
 pub const FPS: PropertySpec =
     PropertySpec::new(ObjectKind::Motion, "fps", "fps", PropertyType::Float)
         .range(0.001, 1e5, 1.)
         .scalar_preview(
             PropertyEffect::Properties,
-            Panels(&[AnimationMotions, FunctionEditor]),
+            Panels(&[Assets, FunctionEditor]),
         );
 
 pub const MIX_MODE: PropertySpec = PropertySpec::new(

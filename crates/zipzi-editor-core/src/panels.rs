@@ -38,10 +38,7 @@ panels! {
     (Pose, Some(C::Pose), Some(Modeling)),
     (Resources, Some(C::Resources), Some(Modeling)),
     (Assets, Some(C::Assets), None),
-    (AnimationMotions, Some(C::Motions), Some(Animation)),
     (FunctionEditor, Some(C::FunctionEditor), None),
-    (AnimationExpressions, Some(C::Expressions), Some(Animation)),
-    (AnimationPhysics, Some(C::Physics), Some(Animation)),
     (AnimationPose, Some(C::Pose), Some(Animation)),
 }
 impl PanelSpec {

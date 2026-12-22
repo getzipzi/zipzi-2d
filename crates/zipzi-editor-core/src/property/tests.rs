@@ -146,27 +146,15 @@ fn continuous_fields_keep_their_declared_writes_and_consumers() {
             Panels(&[Parameters, Keyforms]),
         ),
         (document::PADDING_PIXELS, ScalarPatch, Panels(&[])),
-        (
-            motion::FPS,
-            ScalarPatch,
-            Panels(&[AnimationMotions, FunctionEditor]),
-        ),
-        (
-            expression::FADE_IN,
-            ScalarPatch,
-            Panels(&[AnimationExpressions]),
-        ),
-        (
-            animation_entry::VALUE,
-            ExpressionEntry,
-            Panels(&[AnimationExpressions]),
-        ),
+        (motion::FPS, ScalarPatch, Panels(&[Assets, FunctionEditor])),
+        (expression::FADE_IN, ScalarPatch, Panels(&[Assets])),
+        (animation_entry::VALUE, ExpressionEntry, Panels(&[Assets])),
         (
             animation_entry::REG_FADE_OUT,
             MotionRegistration,
-            Panels(&[AnimationMotions]),
+            Panels(&[Assets]),
         ),
-        (physics::RADIUS, Physics, Panels(&[AnimationPhysics])),
+        (physics::RADIUS, Physics, Panels(&[Assets])),
         (SLOT_DRAW_ORDER, FromBaseline, Panels(&[DrawOrder])),
         (bone::ROTATION, BoneKeyformPose, PreviewRefresh::Bone),
     ] {

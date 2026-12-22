@@ -33,7 +33,7 @@ fn changing_layout_without_a_brush_does_not_create_brush_controls(cx: &mut TestA
         );
         let dock = view.dock.as_ref().unwrap();
         assert!(dock.contains(PanelKind::FunctionEditor, cx));
-        assert!(dock.contains(PanelKind::AnimationMotions, cx));
+        assert!(dock.contains(PanelKind::Assets, cx));
         assert!(
             dock.viewport_surfaces()
                 .all(|surface| surface.read(cx).brush_bar_id().is_none())
@@ -162,11 +162,11 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert!(window.try_find("tool_manual_mesh").is_some());
         assert!(window.try_find("draw-bone-chain").is_some());
         assert!(window.try_find("function-editor").is_some());
-        assert!(window.try_find("AnimationMotions").is_some());
+        assert!(window.try_find("workspace-assets").is_some());
         assert!(window.try_find("properties-panel").is_some());
         assert!(window.try_find("animation-open-parameters").is_none());
-        let motions = window.find("AnimationMotions").bounds();
-        assert!(window.try_find("AnimationExpressions").is_none());
+        let motions = window.find("workspace-assets").bounds();
+        assert!(window.try_find("animation-expression-list").is_none());
         let info = window.find("properties-panel").bounds();
         let canvas_bounds = window.find("canvas-body").bounds();
         let playback = window.find("function-editor").bounds();
@@ -175,7 +175,7 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert!(playback.right() >= info.right());
         assert!(info.bottom() <= playback.top());
         assert!(canvas_bounds.bottom() <= playback.top());
-        assert!(window.find("AnimationMotions").visible());
+        assert!(window.find("workspace-assets").visible());
         assert!(playback.left() + px(40.) < canvas_bounds.left());
         assert!(info.left() >= canvas_bounds.right());
         assert!(info.size.width <= px(308.));
@@ -274,7 +274,7 @@ fn project_select_restores_tools_without_replacing_the_window_layout(cx: &mut Te
         window.click(format!("project-select-{second:?}"), cx);
         window.render_frame(cx);
         assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Animation);
-        assert!(window.try_find("AnimationMotions").is_some());
+        assert!(window.try_find("workspace-assets").is_some());
         assert!(window.try_find("function-editor").is_some());
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::Close, window, cx)
@@ -553,13 +553,12 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
-            view.dock.as_ref().unwrap().show(
-                zipzi_editor_core::PanelKind::AnimationPhysics,
-                None,
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
                 window,
                 cx,
             );
-            view.run_command(CommandId::Expressions, window, cx);
+            view.run_command(CommandId::Assets, window, cx);
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
@@ -585,17 +584,7 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
         view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let area = dock.area.read(cx);
-            assert!(
-                area.panel(PanelId::from(
-                    dock.animation_inspectors[&zipzi_editor_core::PanelKind::AnimationPhysics]
-                        .entity_id()
-                ))
-                .is_some()
-            );
-            assert!(
-                area.panel(PanelId::from(dock.animation_expressions.entity_id()))
-                    .is_none()
-            );
+            assert!(area.panel(PanelId::from(dock.assets.entity_id())).is_none());
             crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Animation).unwrap();
             assert!(
                 crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Modeling).is_err()
@@ -649,17 +638,7 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
         view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let area = dock.area.read(cx);
-            assert!(
-                area.panel(PanelId::from(
-                    dock.animation_inspectors[&zipzi_editor_core::PanelKind::AnimationPhysics]
-                        .entity_id()
-                ))
-                .is_some()
-            );
-            assert!(
-                area.panel(PanelId::from(dock.animation_expressions.entity_id()))
-                    .is_some()
-            );
+            assert!(area.panel(PanelId::from(dock.assets.entity_id())).is_some());
             assert!(
                 area.panel(PanelId::from(dock.properties.entity_id()))
                     .is_some()
@@ -762,7 +741,7 @@ fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestA
                     for (group, expected) in [
                         (
                             left,
-                            &["BoneTree", "Deformers", "PartsTree", "DrawOrder", "Assets"][..],
+                            &["BoneTree", "Deformers", "PartsTree", "DrawOrder"][..],
                         ),
                         (&right.children[0], &["Properties", "Relations"]),
                         (
@@ -789,10 +768,7 @@ fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestA
                     let widths = bottom.info.sizes().unwrap();
                     let window_width = window.viewport_size().width;
                     assert!((widths[0] - window_width * 0.16).abs() < px(1.));
-                    assert_eq!(
-                        bottom.children[0].children[0].panel_name,
-                        "AnimationMotions"
-                    );
+                    assert_eq!(bottom.children[0].children[0].panel_name, "Assets");
                     assert_eq!(bottom.children[1].children[0].panel_name, "FunctionEditor");
                 }
             }

@@ -234,7 +234,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert!(editor.command_available(editor.command(CommandId::Parameters)));
     for (command, kind) in [
         (CommandId::Properties, PanelKind::Properties),
-        (CommandId::Physics, PanelKind::AnimationPhysics),
+        (CommandId::Assets, PanelKind::Assets),
         (CommandId::Pose, PanelKind::AnimationPose),
         (CommandId::FunctionEditor, PanelKind::FunctionEditor),
     ] {
@@ -261,13 +261,13 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
         PanelKind::for_command(CommandId::FunctionEditor, editor.workspace()),
         Some(PanelKind::FunctionEditor)
     );
-    assert!(editor.command_available(editor.command(CommandId::Motions)));
+    assert!(editor.command_available(editor.command(CommandId::Assets)));
     assert_eq!(
         PanelKind::for_command(CommandId::Properties, editor.workspace()),
         Some(PanelKind::Properties)
     );
     assert_eq!(
-        PanelKind::for_command(CommandId::Physics, editor.workspace()),
+        PanelKind::for_command(CommandId::SearchAssets, editor.workspace()),
         None
     );
     assert_eq!(

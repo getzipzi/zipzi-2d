@@ -383,8 +383,8 @@ pub(crate) fn append_menu(
     };
     let target = row
         .kind
-        .library_panel()
-        .map(|panel| zipzi_editor_core::CommandTarget::AnimationLibrary { document, panel })
+        .asset_kind()
+        .map(|section| zipzi_editor_core::CommandTarget::AnimationLibrary { document, section })
         .unwrap_or(zipzi_editor_core::CommandTarget::Document(document));
     let can_paste = editor.object_clipboard_can_paste(target);
     let kind = editor.object_clipboard_kind();

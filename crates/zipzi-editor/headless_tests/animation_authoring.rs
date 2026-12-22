@@ -112,7 +112,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
         crate::workspace::choose_layout(window, "layout-default", cx);
         super::animation::show_resource_panel(
             &h,
-            zipzi_editor_core::PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             window,
             cx,
         );
@@ -643,7 +643,6 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
 #[gpui_kit::test]
 fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, px, size, test::ClickOptions};
-    use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     h.in_window(cx, |window, cx| {
@@ -652,7 +651,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
     });
     for (panel, row, expected) in [
         (
-            PanelKind::AnimationMotions,
+            zipzi_editor_core::AssetKind::Motions,
             ("animation-motion", 0usize),
             vec![
                 "New Motion",
@@ -663,7 +662,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
             ],
         ),
         (
-            PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             ("animation-expression", 0usize),
             vec![
                 "New Expression",
@@ -672,14 +671,14 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
             ],
         ),
         (
-            PanelKind::AnimationPhysics,
+            zipzi_editor_core::AssetKind::Physics,
             ("physics-group-row", 0usize),
             vec!["Add group", "Duplicate", "Delete"],
         ),
     ] {
         h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
-                v.dock.as_ref().unwrap().show(panel, None, window, cx)
+                v.dock.as_ref().unwrap().show_assets(panel, window, cx)
             });
             window.render_frame(cx);
             window.click_with_options(row, ClickOptions::new().with_button(MouseButton::Right), cx);

@@ -40,5 +40,5 @@ pub(crate) fn click_expression(
         gpui_kit::ScrollDelta::Pixels(point(px(0.), viewport.center().y - bounds.center().y)),
         cx,
     );
-    window.click(("animation-expression", index), cx);
+    window.click(("animation-expression-preview", index), cx);
 }

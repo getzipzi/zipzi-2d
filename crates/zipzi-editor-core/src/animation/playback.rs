@@ -340,6 +340,26 @@ impl Editor {
         animation.expression_schedule_changed();
         Ok(())
     }
+    /// Remove this expression from the temporary schedule, including earlier
+    /// triggers so a rewind cannot re-activate the muted expression.
+    pub fn remove_preview_expression(&mut self, document: DocumentId, id: &str) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        self.cancel_timeline_edit();
+        let animation = &mut self.active_session_mut().unwrap().animation.playback;
+        if let Some(cursor) = animation.mode.cursor_mut() {
+            cursor.expressions.retain(|e| e.expression_id != id);
+        } else {
+            animation.expressions.retain(|e| e.expression_id != id);
+            animation.expression = animation
+                .expressions
+                .iter()
+                .rev()
+                .find(|e| e.time <= animation.time)
+                .map(|e| e.expression_id.clone());
+        }
+        animation.expression_schedule_changed();
+        Ok(())
+    }
     pub fn clear_expression(&mut self) -> Result<()> {
         let id = self
             .active_id()

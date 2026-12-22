@@ -683,12 +683,8 @@ specs![
     (Glue, "editor.glue", Window, false, []),
     #[serde(rename = "panel.assets")]
     (Assets, "editor.assets", Window, false, []),
-    #[serde(rename = "panel.motions")]
-    (Motions, "editor.motions", Window, false, []),
-    #[serde(rename = "panel.expressions")]
-    (Expressions, "editor.expressions", Window, false, []),
-    #[serde(rename = "panel.physics")]
-    (Physics, "editor.physics", Window, false, []),
+    #[serde(rename = "assets.search")]
+    (SearchAssets, "editor.asset_command", Window, false, []),
     #[serde(rename = "panel.pose")]
     (Pose, "editor.pose", Window, false, []),
     #[serde(rename = "panel.resources")]

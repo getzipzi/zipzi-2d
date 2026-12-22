@@ -484,13 +484,10 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
         harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             for (kind, panel) in [
-                (
-                    "animation-motion",
-                    zipzi_editor_core::PanelKind::AnimationMotions,
-                ),
+                ("animation-motion", zipzi_editor_core::AssetKind::Motions),
                 (
                     "animation-expression",
-                    zipzi_editor_core::PanelKind::AnimationExpressions,
+                    zipzi_editor_core::AssetKind::Expressions,
                 ),
             ] {
                 super::animation::show_resource_panel(&harness, panel, window, cx);
@@ -744,7 +741,7 @@ fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
         assert!(window.find(("animation-motion", 2usize)).visible());
         super::animation::show_resource_panel(
             &harness,
-            zipzi_editor_core::PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             window,
             cx,
         );
@@ -850,18 +847,20 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
         let (input_value, output_value, opacity) = harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             view.editor.seek_animation(original, 0.25).unwrap();
             view.editor
                 .set_animation_preview_mode(
@@ -925,10 +924,11 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         assert!(window.try_find("animation-pose-empty").is_some());
         assert!(window.try_find(pose_row.clone()).is_none());
         harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             cx.notify();
         });
         window.render_frame(cx);
@@ -982,7 +982,7 @@ fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext
             let dock = view.dock.as_ref().unwrap();
             for kind in [
                 PanelKind::Properties,
-                PanelKind::AnimationPhysics,
+                PanelKind::Assets,
                 PanelKind::AnimationPose,
             ] {
                 assert!(dock.contains(kind, cx));
@@ -1005,18 +1005,18 @@ fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext
         let view = harness.view.read(cx);
         let dock = view.dock.as_ref().unwrap();
         assert!(dock.contains(PanelKind::Properties, cx));
-        assert!(!dock.contains(PanelKind::AnimationPhysics, cx));
+        assert!(dock.contains(PanelKind::Assets, cx));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
-            assert!(dock.contains(PanelKind::AnimationPhysics, cx));
+            assert!(dock.contains(PanelKind::Assets, cx));
             assert!(dock.contains(PanelKind::AnimationPose, cx));
             assert!(!dock.contains(PanelKind::Properties, cx));
             view.reset_layout(window, cx);
             let dock = view.dock.as_ref().unwrap();
             assert!(dock.contains(PanelKind::Properties, cx));
-            assert!(dock.contains(PanelKind::AnimationPhysics, cx));
+            assert!(dock.contains(PanelKind::Assets, cx));
             assert!(!dock.contains(PanelKind::AnimationPose, cx));
         });
     });
