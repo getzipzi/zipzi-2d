@@ -11,6 +11,10 @@ description = "Standalone CPU playback of compiled Zipzi game animations"
 default = []
 authoring = ["dep:zipzi-core", "dep:zipzi-project", "dep:zipzi-animation", "dep:tempfile"]
 sdk = ["authoring", "dep:zipzi-sdk"]
+player = [
+    "dep:zipzi-core", "dep:zipzi-render", "dep:zipzi-render-metal",
+    "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation",
+]
 
 [dependencies]
 zipzi-eval.workspace = true
@@ -71,3 +75,20 @@ required-features = ["authoring"]
 [[example]]
 name = "sdk_cost"
 required-features = ["sdk"]
+
+[[example]]
+name = "player"
+required-features = ["player"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+zipzi-render = { workspace = true, optional = true }
+zipzi-render-metal = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
+    "std", "NSApplication", "NSRunningApplication", "NSWindow", "NSGraphics", "NSView",
+    "NSResponder", "NSEvent", "NSControl", "NSCell", "NSButton", "NSButtonCell",
+    "NSPopUpButton", "NSSlider", "NSTextField", "NSScreen", "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
+    "std", "NSString", "NSGeometry", "NSRunLoop", "NSDate", "objc2-core-foundation",
+] }

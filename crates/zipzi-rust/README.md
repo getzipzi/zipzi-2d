@@ -35,6 +35,26 @@ texture edge, total PNG bytes and total RGBA8 bytes before switching models.
 Shared payloads count once. Include mipmaps and device overhead separately
 when budgeting for the GPU.
 
+## Interactive player on macOS
+
+Run the [player example](examples/player/main.rs) with the package directory
+produced by `zipzi-bake`. The optional `player` feature uses AppKit and Metal.
+The default runtime stays CPU-only.
+
+```sh
+cargo run --locked --release -p zipzi-rust --features player --example player -- /tmp/hero
+cargo run --locked --release -p zipzi-rust --features player --example player -- /tmp/hero idle --canvas 1920x1080
+```
+
+The player starts with the first motion. Pass a motion ID or a unique name
+to start with another clip. Choose a motion from the menu, press Space or
+click Pause to toggle playback, and drag the slider to scrub. The preview
+repeats each clip over its raw duration.
+
+The camera fits the first nonempty frame of each motion and stays fixed
+during playback. Use `--canvas WIDTHxHEIGHT` to frame a known canvas centered
+on the model origin across all clips.
+
 ## Embed in a Rust game
 
 ```toml
