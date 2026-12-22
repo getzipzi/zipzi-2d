@@ -137,9 +137,14 @@ impl ExpressionPreview {
         let steps = crate::replay::steps(time)?;
         let mut candidate = self.clone();
         candidate.reset();
-        for next in steps.after(0) {
-            candidate.advance_in_place(next.time as f32)?;
-        }
+        zipzi_eval::executor::replay(
+            &mut candidate,
+            steps,
+            0,
+            |_, _| (),
+            |c, u| c.advance_in_place(u.time as f32),
+            |_, _, _| Ok(()),
+        )?;
         *self = candidate;
         Ok(&self.snapshot)
     }

@@ -1952,6 +1952,14 @@ fn late_motion_matches_cold_replay_without_crossing_model_generations() {
             assert!(frame.motion_positions.iter().any(|p| p.motion_id == *happy));
         }
     }
+    let mut cached = MotionPreview::new(doc);
+    cached.schedule_motion(idle, 0.).unwrap();
+    cached.seek(1.025).unwrap();
+    cached.schedule_motion(happy, 1.1).unwrap();
+    let frame = cached.seek(1.25).unwrap().clone();
+    assert_eq!(cached.seek_cache_stats().last_restored_time, 1.);
+    cached.clear_seek_cache();
+    assert_eq!(cached.seek(1.25).unwrap(), &frame);
     // Restart at the current tick while the previous layers are fading.
     late.schedule_motion(idle, 0.45).unwrap();
     cold.schedule_motion(idle, 0.45).unwrap();

@@ -498,20 +498,29 @@ impl Timeline {
             Ok(())
         };
         let display = if absolute {
-            // The zero sample and fractional tail never move the next
-            // integration origin or consume its scheduled commands.
-            let mut display = None;
-            for update in steps.after(cp.tick) {
-                if update.whole {
-                    cp.tick = update.index;
-                    step(&mut cp, update.time, update.last)?;
-                } else {
-                    let mut tail = cp.clone();
-                    step(&mut tail, update.time, true)?;
-                    display = Some(tail);
-                }
+            let mut base = None;
+            let completed = cp.tick;
+            crate::executor::replay(
+                &mut cp,
+                steps,
+                completed,
+                |cp, _| cp.clone(),
+                |cp, update| {
+                    if update.whole {
+                        cp.tick = update.index;
+                    }
+                    step(cp, update.time, update.last)
+                },
+                |_, _, tail| {
+                    base = tail;
+                    Ok(())
+                },
+            )?;
+            if let Some(base) = base {
+                std::mem::replace(&mut cp, base)
+            } else {
+                cp.clone()
             }
-            display.unwrap_or_else(|| cp.clone())
         } else {
             step(&mut cp, t, true)?;
             cp.clone()

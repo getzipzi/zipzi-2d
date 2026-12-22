@@ -254,19 +254,11 @@ impl Player {
 
     /// Advance in seconds. The returned drawables already include model opacity.
     pub fn advance(&mut self, dt: f32) -> Result<&DrawableFrame, AnimationError> {
-        self.playback.advance(dt)?;
-        self.evaluate()
+        self.playback.advance_drawables(dt, &mut self.frame)?;
+        Ok(&self.frame)
     }
     pub fn seek(&mut self, seconds: f32) -> Result<&DrawableFrame, AnimationError> {
-        self.playback.seek(seconds)?;
-        self.evaluate()
-    }
-    fn evaluate(&mut self) -> Result<&DrawableFrame, AnimationError> {
-        self.playback.evaluate_drawables_into(&mut self.frame)?;
-        zipzi_animation::apply_model_opacity(
-            &mut self.frame,
-            self.playback.snapshot().model_opacity,
-        )?;
+        self.playback.seek_drawables(seconds, &mut self.frame)?;
         Ok(&self.frame)
     }
 }

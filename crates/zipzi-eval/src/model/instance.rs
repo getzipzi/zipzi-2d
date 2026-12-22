@@ -489,14 +489,25 @@ impl Instance {
                 // Re-read the current pose with any changed manual overrides.
                 self.integrate(t, &mut h.clone(), true)?;
             }
-            for update in steps.after(h.tick) {
-                if update.whole {
-                    h.tick = update.index;
-                    self.integrate(update.time, &mut h, update.last)?;
-                } else {
-                    self.integrate(update.time, &mut h.clone(), true)?;
-                }
-            }
+            let completed = h.tick;
+            crate::executor::replay(
+                &mut h,
+                steps,
+                completed,
+                |h, _| h.clone(),
+                |h, update| {
+                    if update.whole {
+                        h.tick = update.index;
+                    }
+                    self.integrate(update.time, h, update.last)
+                },
+                |h, _, base| {
+                    if let Some(base) = base {
+                        *h = base;
+                    }
+                    Ok(())
+                },
+            )?;
             self.state.physics = Some(h);
         }
         self.state.elapsed = Some(t);

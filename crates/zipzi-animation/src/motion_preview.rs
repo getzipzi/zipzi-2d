@@ -357,7 +357,9 @@ impl MotionPreview {
     }
 
     fn commit_operation(&mut self, kind: MotionOperationKind) {
-        self.fractional_base = None;
+        if matches!(kind, MotionOperationKind::Advance { .. }) {
+            self.fractional_base = None;
+        }
         self.operation.sequence += 1;
         self.operation.kind = kind;
         self.operation.actual_time = self.snapshot.time;
@@ -368,12 +370,14 @@ impl MotionPreview {
     /// Equal-time calls retain order; activation starts on the first update at or after time.
     /// Returns `InvalidTime`, `PastActivation` or `MissingMotion` on invalid input.
     /// Unresolved imported tracks are skipped and reported in snapshot diagnostics.
-    /// Success clears seek checkpoints/statistics; failure changes nothing.
+    /// Success invalidates checkpoints from that time; failure changes nothing.
     pub fn schedule_motion(&mut self, id: &str, time: f32) -> Result<(), AnimationError> {
         self.motion
             .schedule_motion(&self.document, self.snapshot.time, id, time, (None, None))?;
-        self.cache.clear();
-        self.canonical_step = None;
+        self.cache.retain_before(time);
+        if time == self.snapshot.time {
+            self.canonical_step = None;
+        }
         self.commit_operation(MotionOperationKind::ScheduleMotion {
             motion_id: id.into(),
             time,
@@ -386,7 +390,7 @@ impl MotionPreview {
     /// `group` is an exact group name and `index` is zero-based. Parameter-curve
     /// fades override registration fades, which override clip fades (default:
     /// one second). Each activation retains its own fades. Sound is not played.
-    /// Success clears seek checkpoints and statistics without resetting playback.
+    /// Success invalidates checkpoints at and after the activation.
     ///
     /// # Errors
     /// Returns [`AnimationError::MissingMotionEntry`] for an unknown group/index,
@@ -418,8 +422,10 @@ impl MotionPreview {
             time,
             (entry.fade_in, entry.fade_out),
         )?;
-        self.cache.clear();
-        self.canonical_step = None;
+        self.cache.retain_before(time);
+        if time == self.snapshot.time {
+            self.canonical_step = None;
+        }
         self.commit_operation(MotionOperationKind::ScheduleMotionEntry {
             group: group.into(),
             index,
@@ -447,8 +453,10 @@ impl MotionPreview {
             (entry.fade_in, entry.fade_out),
         )?;
         let motion_id = entry.clip_id.clone();
-        self.cache.clear();
-        self.canonical_step = None;
+        self.cache.retain_before(time);
+        if time == self.snapshot.time {
+            self.canonical_step = None;
+        }
         self.commit_operation(MotionOperationKind::ScheduleMotionRegistration {
             registration_id: id.into(),
             motion_id,
@@ -524,12 +532,14 @@ impl MotionPreview {
     /// Activation starts on the first update at or after the scheduled time.
     /// Returns `InvalidTime` for nonfinite/negative time, `PastActivation` for past time,
     /// `MissingExpression` for an unknown UUID, or `UnresolvedParameter` for unresolved
-    /// targets. Failure preserves state; Motion preview clears its cache on success.
+    /// targets. Failure preserves state; only earlier checkpoints survive.
     pub fn schedule_expression(&mut self, id: &str, time: f32) -> Result<(), AnimationError> {
         self.expressions
             .schedule(&self.document, self.snapshot.time, id, time)?;
-        self.cache.clear();
-        self.canonical_step = None;
+        self.cache.retain_before(time);
+        if time == self.snapshot.time {
+            self.canonical_step = None;
+        }
         self.commit_operation(MotionOperationKind::ScheduleExpression {
             expression_id: id.into(),
             time,
@@ -578,13 +588,7 @@ impl MotionPreview {
         if self.snapshot.time >= changed_at {
             self.fractional_base = None;
             if let Some(state) = self.cache.nearest(changed_at) {
-                self.snapshot.clone_from(&state.snapshot);
-                self.controls = state.controls.clone();
-                self.motion.clone_from(&state.motion);
-                self.expressions.clone_from(&state.expressions);
-                self.physics.clone_from(&state.physics);
-                self.pose.clone_from(&state.pose);
-                self.canonical_step = Some(state.step);
+                self.restore_checkpoint((*state).clone());
             } else {
                 self.reset_state();
             }
@@ -739,27 +743,56 @@ impl MotionPreview {
             return Err(AnimationError::InvalidTime);
         }
         let substeps = self.skeletal_physics && dt > 1. / 60.;
-        let canonical_step = self.canonical_step;
-        // A linked expression can fail after motion has consumed inputs and
-        // events. Keep the whole operation atomic, including the queue cursors.
-        let before = (substeps || self.expressions.has_links())
-            .then(|| self.checkpoint(canonical_step.unwrap_or_default()));
-        let result = if substeps {
-            self.advance_skeletal_steps(crate::replay::steps(dt)?)
-        } else {
-            self.advance_frame(dt, false)
-        };
-        if let Err(error) = result {
-            if let Some(before) = before {
-                self.restore_checkpoint(before);
-                self.canonical_step = canonical_step;
-            }
-            return Err(error);
-        }
-        self.commit_operation(MotionOperationKind::Advance { dt });
+        self.guarded(|p| p.advance_checked(dt, substeps), false)?;
         Ok(&self.snapshot)
     }
 
+    fn advance_checked(&mut self, dt: f32, substeps: bool) -> Result<(), AnimationError> {
+        if substeps {
+            self.advance_skeletal_steps(crate::replay::steps(dt)?)?;
+        } else {
+            self.advance_frame(dt, false)?;
+        }
+        self.commit_operation(MotionOperationKind::Advance { dt });
+        Ok(())
+    }
+
+    /// Composite playback requests publish only after geometry and opacity succeed.
+    pub fn advance_drawables(
+        &mut self,
+        dt: f32,
+        frame: &mut DrawableFrame,
+    ) -> Result<(), AnimationError> {
+        if !dt.is_finite() || dt < 0. || !(self.snapshot.time + dt).is_finite() {
+            return Err(AnimationError::InvalidTime);
+        }
+        self.guarded(
+            |p| {
+                p.advance_checked(dt, p.skeletal_physics && dt > 1. / 60.)?;
+                p.draw_composed(frame)
+            },
+            false,
+        )
+    }
+    pub fn seek_drawables(
+        &mut self,
+        time: f32,
+        frame: &mut DrawableFrame,
+    ) -> Result<(), AnimationError> {
+        self.guarded(
+            |p| {
+                p.seek(time)?;
+                p.draw_composed(frame)
+            },
+            false,
+        )
+    }
+    fn draw_composed(&self, frame: &mut DrawableFrame) -> Result<(), AnimationError> {
+        let mut next = self.evaluate_drawables()?;
+        crate::apply_model_opacity(&mut next, self.snapshot.model_opacity)?;
+        *frame = next;
+        Ok(())
+    }
     fn advance_skeletal_steps(
         &mut self,
         steps: zipzi_eval::time::ReplaySteps,
@@ -1010,6 +1043,7 @@ impl MotionPreview {
             return;
         }
         self.canonical_step = None;
+        self.fractional_base = None;
         self.stabilize_snapshot();
         self.commit_operation(MotionOperationKind::StabilizePhysics);
     }
@@ -1082,32 +1116,37 @@ impl MotionPreview {
         capture: Option<&mut EvaluatedRigPose>,
         vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
     ) -> Result<(DrawableFrame, crate::FunctionTrace), AnimationError> {
-        let mut trace = self.traced_seek(time, object, progress, true)?;
-        let frame = if trace.needs_rig() {
-            let mut tmp = EvaluatedRigPose::default();
-            let pose = capture.unwrap_or(&mut tmp);
-            pose.function_trace = Some(Default::default());
-            let frame = self.evaluate_drawables_with_hidden_geometry(
-                true,
-                None,
-                Some(pose),
-                vertex_trace,
-                Some(&mut trace),
-            )?;
-            trace.local_appearance(&frame);
-            if let Some(rig) = pose.function_trace.take() {
-                trace.rig_writes(rig);
-            }
-            if trace.contributions.len() > 100_000 {
-                return Err(AnimationError::Evaluation(
-                    "Function trace limit exceeded".into(),
-                ));
-            }
-            frame
-        } else {
-            self.evaluate_observation(capture, vertex_trace)?
-        };
-        Ok((frame, trace))
+        self.guarded(
+            |candidate| {
+                let mut trace = candidate.traced_seek(time, object, progress, true)?;
+                let frame = if trace.needs_rig() {
+                    let mut tmp = EvaluatedRigPose::default();
+                    let pose = capture.unwrap_or(&mut tmp);
+                    pose.function_trace = Some(Default::default());
+                    let frame = candidate.evaluate_drawables_with_hidden_geometry(
+                        true,
+                        None,
+                        Some(pose),
+                        vertex_trace,
+                        Some(&mut trace),
+                    )?;
+                    trace.local_appearance(&frame);
+                    if let Some(rig) = pose.function_trace.take() {
+                        trace.rig_writes(rig);
+                    }
+                    if trace.contributions.len() > 100_000 {
+                        return Err(AnimationError::Evaluation(
+                            "Function trace limit exceeded".into(),
+                        ));
+                    }
+                    frame
+                } else {
+                    candidate.evaluate_observation(capture, vertex_trace)?
+                };
+                Ok((frame, trace))
+            },
+            false,
+        )
     }
 
     fn traced_seek(
@@ -1182,62 +1221,17 @@ impl MotionPreview {
         let start = checkpoint.as_ref().map_or(0, |state| state.step);
         if let Some(state) = checkpoint {
             candidate.live_physics = self.live_physics;
-            candidate.snapshot.clone_from(&state.snapshot);
-            candidate.controls = state.controls.clone();
-            candidate.motion.clone_from(&state.motion);
-            candidate.motion.copy_schedule_from(&self.motion);
-            candidate.expressions.clone_from(&state.expressions);
-            // Retained checkpoints may predate an edit to future activations.
-            candidate.expressions.copy_schedule_from(&self.expressions);
-            candidate.physics.clone_from(&state.physics);
-            candidate.pose.clone_from(&state.pose);
+            candidate.restore_checkpoint((*state).clone());
         }
         let total = steps.total() - start;
         cache.stats.last_restored_time = candidate.snapshot.time;
         cache.stats.last_replayed_steps = total;
-        if !progress(0, total) {
-            return Err(AnimationError::SeekCancelled);
-        }
-        let mut fractional_base = None;
-        for update in steps.after(start) {
-            let step = update.index;
-            let next = update.time as f32;
-            if next > 0.0 && !update.whole {
-                fractional_base = Some(candidate.checkpoint(step - 1));
-            }
-            // ReplaySteps already supplies the 60 Hz grid, including its fractional tail.
-            let mut observer = if update.last { trace.take() } else { None };
-            if let Some(t) = observer.as_deref_mut() {
-                t.step = step;
-            }
-            candidate.advance_observed(
-                (next - candidate.snapshot.time).max(0.0),
-                false,
-                observer,
-            )?;
-            // Never retain partial tail steps, seek(0), or arbitrary advance state.
-            if !tracing && step.is_multiple_of(60) && update.whole {
-                cache.insert(candidate.checkpoint_bytes(), || Checkpoint {
-                    step,
-                    snapshot: candidate.snapshot.clone(),
-                    controls: candidate.controls.clone(),
-                    motion: candidate.motion.clone(),
-                    expressions: candidate.expressions.clone(),
-                    physics: candidate.physics.clone(),
-                    pose: candidate.pose.clone(),
-                });
-            }
-            if !progress(step - start, total) {
-                return Err(AnimationError::SeekCancelled);
-            }
-        }
-        candidate.canonical_step = steps.target_tick();
         candidate.cache = cache;
+        candidate.replay(steps, start, progress, trace.take(), false)?;
         candidate.operation.sequence = self.operation.sequence;
         candidate.commit_operation(MotionOperationKind::Seek {
             requested_time: time,
         });
-        candidate.fractional_base = fractional_base;
         *self = candidate;
         Ok(())
     }
@@ -1261,53 +1255,89 @@ impl MotionPreview {
         else {
             return self.seek_with_progress(time, progress);
         };
+        self.guarded(|p| p.replay(steps, start, &mut progress, None, true), true)?;
+        Ok(&self.snapshot)
+    }
+
+    fn replay(
+        &mut self,
+        steps: zipzi_eval::time::ReplaySteps,
+        start: u32,
+        progress: &mut impl FnMut(u32, u32) -> bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
+        continuous: bool,
+    ) -> Result<(), AnimationError> {
         let total = steps.total() - start;
         if !progress(0, total) {
             return Err(AnimationError::SeekCancelled);
         }
-        // Keep one rollback point for the request, not one per replay step.
-        // Explicit cancellation still retains completed canonical steps.
-        let rollback = self.expressions.has_links().then(|| {
-            (
-                self.checkpoint(start),
-                self.canonical_step,
-                self.fractional_base.clone(),
-                self.operation.clone(),
-                self.cache.clone(),
-            )
-        });
         if let Some(base) = self.fractional_base.take() {
             self.restore_checkpoint(base);
         }
-        for update in steps.after(start) {
-            let step = update.index;
-            let next = update.time as f32;
-            let fractional_base = (!update.whole).then(|| self.checkpoint(step - 1));
-            let dt = (next - self.snapshot.time).max(0.0);
-            if let Err(error) = self.advance_frame(dt, false) {
-                if let Some((before, canonical, fractional, operation, cache)) = rollback {
-                    self.restore_checkpoint(before);
-                    self.canonical_step = canonical;
-                    self.fractional_base = fractional;
-                    self.operation = operation;
-                    self.cache = cache;
+        let tracing = trace.is_some();
+        zipzi_eval::executor::replay(
+            self,
+            steps,
+            start,
+            |p, n| p.checkpoint(n),
+            |p, u| {
+                let mut observer = if u.last { trace.take() } else { None };
+                if let Some(t) = observer.as_deref_mut() {
+                    t.step = u.index;
                 }
-                return Err(error);
-            }
-            self.commit_operation(MotionOperationKind::Advance { dt });
-            self.canonical_step = update.whole.then_some(step);
-            if self.canonical_step.is_some() && step.is_multiple_of(60) {
-                self.remember_checkpoint(step);
-            }
-            self.fractional_base = fractional_base;
-            if !progress(step - start, total) {
-                if let Some(base) = self.fractional_base.take() {
-                    self.restore_checkpoint(base);
+                let dt = (u.time as f32 - p.snapshot.time).max(0.);
+                p.advance_observed(dt, false, observer)?;
+                if continuous && u.whole {
+                    p.commit_operation(MotionOperationKind::Advance { dt });
                 }
-                return Err(AnimationError::SeekCancelled);
+                Ok(())
+            },
+            |p, u, base| {
+                p.canonical_step = u.whole.then_some(u.index);
+                if !tracing && u.whole && u.index.is_multiple_of(60) {
+                    p.remember_checkpoint(u.index);
+                }
+                if !progress(u.index - start, total) {
+                    if let Some(base) = base {
+                        p.restore_checkpoint(base);
+                    }
+                    return Err(AnimationError::SeekCancelled);
+                }
+                if let Some(origin) = base.as_ref().filter(|_| continuous) {
+                    let dt = (u.time as f32 - origin.snapshot.time).max(0.);
+                    p.commit_operation(MotionOperationKind::Advance { dt });
+                }
+                p.fractional_base = base.filter(|_| u.time > 0.);
+                Ok(())
+            },
+        )
+    }
+
+    // Snapshot mutable history once per transaction. The frozen source, bound
+    // curves, cached checkpoints and geometry workspace stay shared or in place.
+    fn guarded<R>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<R, AnimationError>,
+        keep_cancelled_steps: bool,
+    ) -> Result<R, AnimationError> {
+        let canonical = self.canonical_step;
+        let before = self.checkpoint(canonical.unwrap_or_default());
+        let operation = self.operation.clone();
+        let cache = self.cache.clone();
+        let live = self.live_physics;
+        let fractional = self.fractional_base.clone();
+        match run(self) {
+            Err(err) if !keep_cancelled_steps || !matches!(err, AnimationError::SeekCancelled) => {
+                self.restore_checkpoint(before);
+                self.canonical_step = canonical;
+                self.fractional_base = fractional;
+                self.operation = operation;
+                self.cache = cache;
+                self.live_physics = live;
+                Err(err)
             }
+            result => result,
         }
-        Ok(&self.snapshot)
     }
 
     fn checkpoint(&self, step: u32) -> Checkpoint {
@@ -1560,4 +1590,39 @@ impl MotionPreview {
             )))
         }
     }
+}
+
+#[test]
+fn failure_after_geometry_restores_operation_display_and_cache() {
+    let doc = DocumentState::new(
+        "60000000-0000-4000-8000-000000000001",
+        zipzi_core::Canvas::new(100., 100., Default::default(), 1.).into(),
+    )
+    .unwrap();
+    let mut p = MotionPreview::new(&doc);
+    let before = p.seek(1.015).unwrap().clone();
+    let operation = p.operation().clone();
+    let cache = p.seek_cache_stats();
+    let result = p.guarded(
+        |p| {
+            p.seek(2.5)?;
+            p.evaluate_drawables()?;
+            Err::<(), _>(AnimationError::Evaluation("after draw".into()))
+        },
+        false,
+    );
+    assert!(matches!(result,Err(AnimationError::Evaluation(message)) if message=="after draw"));
+    assert_eq!(p.snapshot(), &before);
+    assert_eq!(p.operation(), &operation);
+    assert_eq!(p.seek_cache_stats(), cache);
+    let mut steps = vec![];
+    let frame = p
+        .advance_to_with_progress(1.025, |n, total| {
+            steps.push((n, total));
+            true
+        })
+        .unwrap()
+        .clone();
+    assert_eq!(steps, [(0, 2), (1, 2), (2, 2)]);
+    assert_eq!(&frame, MotionPreview::new(&doc).seek(1.025).unwrap());
 }
