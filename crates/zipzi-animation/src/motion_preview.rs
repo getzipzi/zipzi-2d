@@ -16,7 +16,7 @@ use crate::motion_runtime::MotionRuntime;
 use crate::physics::PhysicsStage;
 use crate::pose::PoseRuntime;
 use crate::seek_cache::{Checkpoint, SeekCache};
-use crate::{AnimationError, CompiledCurve, SeekCacheStats};
+use crate::{AnimationError, SeekCacheStats};
 
 pub use zipzi_contract::animation::{MotionEventFired, MotionPlaybackPosition, MotionSnapshot};
 
@@ -107,7 +107,6 @@ pub struct PreviewGeometryTimings {
 /// Create a new preview after authoring edits; playback never edits the source document.
 pub struct MotionPreview {
     document: Arc<DocumentState>,
-    curves: Arc<BTreeMap<String, CompiledCurve>>,
     source_identity: Option<zipzi_contract::kernel::QuerySource>,
     base: BTreeMap<String, f32>,
     snapshot: MotionSnapshot,
@@ -137,24 +136,7 @@ pub struct MotionPreview {
 impl MotionPreview {
     /// Capture an independent document snapshot at time zero. Later document edits are not observed.
     pub fn new(document: &DocumentState) -> Self {
-        let curves = document
-            .motion_order()
-            .iter()
-            .flat_map(|id| {
-                let clip = document.motion_source(id).expect("ordered motion");
-                clip.curves.iter().map(move |track| {
-                    (
-                        track.application.id.clone(),
-                        CompiledCurve::compile(
-                            track.definition.initial.point(),
-                            &track.definition.segments,
-                            clip.fps(),
-                        ),
-                    )
-                })
-            })
-            .collect();
-        Self::from_shared(Arc::new(document.clone()), Arc::new(curves))
+        Self::from_shared(Arc::new(document.clone()))
     }
 
     /// Create an interactive preview with automatic blinking and breathing.
@@ -172,10 +154,7 @@ impl MotionPreview {
         preview
     }
 
-    fn from_shared(
-        document: Arc<DocumentState>,
-        curves: Arc<BTreeMap<String, CompiledCurve>>,
-    ) -> Self {
+    fn from_shared(document: Arc<DocumentState>) -> Self {
         let base: BTreeMap<String, f32> = document
             .parameter_order()
             .iter()
@@ -195,7 +174,6 @@ impl MotionPreview {
         let (model_opacity, diagnostics) = crate::model_opacity::initial(&document, &parameters);
         Self {
             document: Arc::clone(&document),
-            curves,
             source_identity: None,
             geometry: Mutex::default(),
             canonical_step: None,
@@ -587,7 +565,7 @@ impl MotionPreview {
         &mut self,
         schedule: impl IntoIterator<Item = (&'a str, f32, ExpressionTransition)>,
     ) -> Result<(), AnimationError> {
-        let mut replacement = ExpressionRuntime::default();
+        let mut replacement = self.expressions.empty_schedule();
         let mut activations = Vec::new();
         for (id, time, transition) in schedule {
             replacement.schedule_with_transition(&self.document, 0.0, id, time, transition)?;
@@ -822,7 +800,6 @@ impl MotionPreview {
         self.snapshot.mesh_offsets.clear();
         let model_written = self.motion.evaluate(
             &self.document,
-            &self.curves,
             time,
             skeletal_physics,
             self.motion_fades_enabled,
@@ -1182,7 +1159,7 @@ impl MotionPreview {
         mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
         let steps = crate::replay::steps(time)?;
-        let mut candidate = Self::from_shared(Arc::clone(&self.document), Arc::clone(&self.curves));
+        let mut candidate = Self::from_shared(Arc::clone(&self.document));
         candidate.breath_targets = Arc::clone(&self.breath_targets);
         candidate.physics_enabled = self.physics_enabled;
         candidate.motion_fades_enabled = self.motion_fades_enabled;
@@ -1361,6 +1338,7 @@ impl MotionPreview {
         // A full-step checkpoint can predate inputs appended while displaying
         // its fractional tail. Keep the live schedule and the saved cursors.
         state.motion.copy_schedule_from(&self.motion);
+        state.expressions.copy_schedule_from(&self.expressions);
         self.snapshot = state.snapshot;
         self.controls = state.controls;
         self.motion = state.motion;

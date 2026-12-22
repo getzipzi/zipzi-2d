@@ -21,6 +21,7 @@ pub enum ExpressionTransition {
 struct Activation {
     time: f32,
     expression_id: String,
+    slot: usize,
     transition: ExpressionTransition,
 }
 
@@ -41,10 +42,15 @@ pub(crate) struct ExpressionRuntime {
     has_links: bool,
     next_activation: usize,
     playing: Vec<PlayingExpression>,
-    projection_source: Option<zipzi_core::state::ContentId>,
-    projections: BTreeMap<String, std::sync::Arc<zipzi_core::state::ExpressionProjection>>,
+    projections: zipzi_eval::executor::Bindings<zipzi_core::state::ExpressionProjection>,
 }
 impl ExpressionRuntime {
+    pub(crate) fn empty_schedule(&self) -> Self {
+        Self {
+            projections: self.projections.clone(),
+            ..Self::default()
+        }
+    }
     pub(crate) fn has_links(&self) -> bool {
         self.has_links
     }
@@ -68,6 +74,7 @@ impl ExpressionRuntime {
     pub(crate) fn copy_schedule_from(&mut self, other: &Self) {
         self.activations.clone_from(&other.activations);
         self.has_links = other.has_links;
+        self.projections.clone_from(&other.projections);
     }
 
     pub(crate) fn heap_bytes(&self) -> usize {
@@ -78,11 +85,7 @@ impl ExpressionRuntime {
                 .iter()
                 .map(|v| v.expression_id.capacity())
                 .sum::<usize>()
-            + self
-                .projections
-                .iter()
-                .map(|(id, p)| id.capacity() + p.estimated_bytes())
-                .sum::<usize>()
+            + self.projections.estimated_bytes(|p| p.estimated_bytes())
             + vec_bytes(&self.playing)
             + self.playing.iter().map(|v| v.id.capacity()).sum::<usize>()
     }
@@ -114,6 +117,11 @@ impl ExpressionRuntime {
         let _expression = document
             .expression(id)
             .ok_or_else(|| AnimationError::MissingExpression(id.into()))?;
+        let slot = self.projections.bind(id, || {
+            document
+                .expression_projection(id)
+                .map_err(|e| AnimationError::Evaluation(e.message))
+        })?;
         let insertion = self.activations.partition_point(|item| item.time <= time);
         self.has_links |= document.expression_calls(id).next().is_some();
         self.activations.insert(
@@ -121,6 +129,7 @@ impl ExpressionRuntime {
             Activation {
                 time,
                 expression_id: id.into(),
+                slot,
                 transition,
             },
         );
@@ -171,23 +180,6 @@ impl ExpressionRuntime {
         values: &mut BTreeMap<String, f32>,
         mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
-        if self.projection_source != Some(document.content_id()) {
-            self.projections.clear();
-            self.projection_source = Some(document.content_id());
-        }
-        for playing in &self.playing {
-            let stale = !self.projections.contains_key(&playing.id);
-            if stale {
-                self.projections.insert(
-                    playing.id.clone(),
-                    std::sync::Arc::new(
-                        document
-                            .expression_projection(&playing.id)
-                            .map_err(|e| AnimationError::Evaluation(e.message))?,
-                    ),
-                );
-            }
-        }
         let mut components = BTreeMap::<String, Components>::new();
         let mut expression_weight = 0.0_f32;
         let mut latest_fade = 0.0_f32;
@@ -211,7 +203,9 @@ impl ExpressionRuntime {
             let weight = in_weight * out_weight;
             expression_weight += in_weight;
             latest_fade = weight;
-            let projection = &self.projections[&playing.id];
+            let projection = self
+                .projections
+                .block(self.activations[playing.activation].slot);
             let elapsed = time - self.activations[playing.activation].time;
             // The manager writes values only after the entire queue, so every
             // activation sees the same pre-expression parameter snapshot.

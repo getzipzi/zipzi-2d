@@ -1952,4 +1952,13 @@ fn late_motion_matches_cold_replay_without_crossing_model_generations() {
             assert!(frame.motion_positions.iter().any(|p| p.motion_id == *happy));
         }
     }
+    // Restart at the current tick while the previous layers are fading.
+    late.schedule_motion(idle, 0.45).unwrap();
+    cold.schedule_motion(idle, 0.45).unwrap();
+    for at in [0.45, 0.5, 0.25, 0.6] {
+        assert_eq!(
+            late.advance_to_with_progress(at, |_, _| true).unwrap(),
+            cold.seek(at).unwrap()
+        );
+    }
 }

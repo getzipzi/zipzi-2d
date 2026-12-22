@@ -19,6 +19,7 @@ use zipzi_core::{
 struct Activation {
     time: f32,
     motion_id: String,
+    slot: usize,
     fades: (f32, f32),
 }
 
@@ -48,6 +49,7 @@ pub(crate) struct MotionRuntime {
     pub(crate) spring_clock: f64,
     pub(crate) pose_weights: Vec<f32>,
     motion_parameters: BTreeMap<String, f32>,
+    curves: zipzi_eval::executor::Bindings<BTreeMap<String, CompiledCurve>>,
     activations: Vec<Activation>,
     parameter_inputs: Vec<ParameterInput>,
     next_parameter_input: usize,
@@ -136,6 +138,7 @@ impl MotionRuntime {
             spring_clock: 0.,
             pose_weights: vec![],
             motion_parameters: parameters,
+            curves: Default::default(),
             activations: Vec::new(),
             parameter_inputs: Vec::new(),
             next_parameter_input: 0,
@@ -152,6 +155,7 @@ impl MotionRuntime {
         self.auto_eye_blink = Some(AutoEyeBlink::new(seed, timing));
     }
     pub(crate) fn copy_schedule_from(&mut self, other: &Self) {
+        self.curves.clone_from(&other.curves);
         self.activations.clone_from(&other.activations);
         self.parameter_inputs.clone_from(&other.parameter_inputs);
         // Fresh replay candidates inherit the setting. Checkpoints already
@@ -190,12 +194,30 @@ impl MotionRuntime {
         let clip = document
             .motion_source(id)
             .ok_or_else(|| AnimationError::MissingMotion(id.into()))?;
+        let slot = self.curves.bind(id, || {
+            Ok::<_, AnimationError>(
+                clip.curves
+                    .iter()
+                    .map(|track| {
+                        (
+                            track.application.id.clone(),
+                            CompiledCurve::compile(
+                                track.definition.initial.point(),
+                                &track.definition.segments,
+                                clip.fps(),
+                            ),
+                        )
+                    })
+                    .collect(),
+            )
+        })?;
         let index = self.activations.partition_point(|item| item.time <= time);
         self.activations.insert(
             index,
             Activation {
                 time,
                 motion_id: id.into(),
+                slot,
                 fades: zipzi_eval::mixing::fades(fades, (clip.fade_in, clip.fade_out)),
             },
         );
@@ -240,7 +262,6 @@ impl MotionRuntime {
     pub(crate) fn evaluate(
         &mut self,
         document: &DocumentState,
-        curves: &BTreeMap<String, CompiledCurve>,
         time: f32,
         apply_skeletal_resets: bool,
         fades_enabled: bool,
@@ -351,6 +372,7 @@ impl MotionRuntime {
             if let Some(t) = trace.as_deref_mut() {
                 t.pose_activations.push(playing.activation);
             }
+            let curves = self.curves.block(self.activations[playing.activation].slot);
             model_written |= apply_motion_tracks(
                 document,
                 clip,

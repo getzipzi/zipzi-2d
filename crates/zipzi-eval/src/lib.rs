@@ -13,6 +13,7 @@ pub mod constraints;
 pub mod curve;
 pub mod deformation;
 pub mod deformers;
+pub mod executor;
 pub mod function;
 pub mod grid;
 pub mod keyforms;
