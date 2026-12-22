@@ -100,6 +100,8 @@ impl DocumentPanel {
                     editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
                 })
             });
+            use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+            use zipzi_core::skeleton::ConstraintKind;
             for (order, id) in model.skeletal_constraint_order().iter().enumerate() {
                 let Some(constraint) = model.skeletal_constraint(id) else {
                     continue;
@@ -145,6 +147,75 @@ impl DocumentPanel {
                             .flex_shrink_0()
                             .text_color(cx.theme().muted_foreground)
                             .child(kind_label),
+                    )
+                    .when(
+                        matches!(
+                            constraint.kind,
+                            ConstraintKind::Slider { .. } | ConstraintKind::Function { .. }
+                        ),
+                        |row| {
+                            let owner = self.owner.clone();
+                            let key = id.clone();
+                            row.child(
+                                Button::new(SharedString::from(format!("constraint-assets-{id}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Link)
+                                    .tooltip(t!("editor.asset_outgoing"))
+                                    .dropdown_menu(move |menu, _, cx| {
+                                        let mut menu = compact::menu(menu);
+                                        let Some(view) = owner.upgrade() else {
+                                            return menu;
+                                        };
+                                        let Some(doc) = view.read(cx).editor.document() else {
+                                            return menu;
+                                        };
+                                        let index = doc.asset_index();
+                                        let content = index.content;
+                                        for link in index.constraint_assets(&key) {
+                                            for (host, name) in link.destinations() {
+                                                let owner = owner.clone();
+                                                let host = host.clone();
+                                                menu = menu.item(
+                                                    PopupMenuItem::new(name.to_owned()).on_click(
+                                                        move |_, w, cx| {
+                                                            _ = owner.update(cx, |o, cx| {
+                                                                if o.modal
+                                                                    || o.editor.active_id()
+                                                                        != Some(document)
+                                                                    || !o.prepare_property_inputs(
+                                                                        document, w, cx,
+                                                                    )
+                                                                    || o.editor
+                                                                        .document()
+                                                                        .is_none_or(|d| {
+                                                                            d.asset_index().content
+                                                                                != content
+                                                                        })
+                                                                {
+                                                                    return;
+                                                                }
+                                                                let result = o
+                                                                    .editor
+                                                                    .follow_asset(document, &host);
+                                                                if result.is_ok() {
+                                                                    o.show_panel(
+                                                                        PanelKind::FunctionEditor,
+                                                                        w,
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                                o.complete_edit(result, cx);
+                                                            });
+                                                        },
+                                                    ),
+                                                );
+                                            }
+                                        }
+                                        menu
+                                    }),
+                            )
+                        },
                     )
                     .when_some(context.filter(|_| !disabled), |row, context| {
                         let owner = self.owner.clone();

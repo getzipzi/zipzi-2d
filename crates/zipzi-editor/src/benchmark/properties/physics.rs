@@ -1,7 +1,7 @@
 //! Real Physics inspector controls, with candidate values and history verified.
 use super::*;
 use crate::properties::physics::{NumberField, field_key};
-use zipzi_editor_core::{CommandId, PanelKind, property::physics as schema};
+use zipzi_editor_core::{CommandId, property::physics as schema};
 
 async fn reveal(cx: &mut AsyncWindowContext, id: &str) -> anyhow::Result<Bounds<Pixels>> {
     cx.update(|w, cx| w.blur(cx))?;
@@ -105,7 +105,7 @@ pub(super) async fn run(
             "inputs": rig.inputs.len(), "outputs": rig.outputs.len(), "nodes": rig.vertices.len(),
         }));
         v.run_command(CommandId::AnimationWorkspace, w, cx);
-        v.dock.as_ref().unwrap().show(PanelKind::AnimationPhysics, None, w, cx);
+        v.dock.as_ref().unwrap().show_assets(zipzi_editor_core::AssetKind::Physics,w,cx);
         Ok((index, object))
     })??;
     pause(cx, 300).await;

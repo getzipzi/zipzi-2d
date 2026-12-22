@@ -1862,7 +1862,7 @@ fn property_choices_and_rows_survive_redraws_and_refresh_after_history(cx: &mut 
 
 fn physics_properties_harness(cx: &mut TestAppContext) -> super::Harness {
     use gpui_kit::{px, size};
-    use zipzi_editor_core::{CommandId, PanelKind};
+    use zipzi_editor_core::CommandId;
 
     let (document, assets) = super::document_fixture::combined_animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
@@ -1872,10 +1872,11 @@ fn physics_properties_harness(cx: &mut TestAppContext) -> super::Harness {
         window.activate_window();
         h.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);

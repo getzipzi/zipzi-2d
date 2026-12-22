@@ -63,6 +63,18 @@ impl EditorView {
             cx.stop_propagation();
             return;
         }
+        // Escape dismisses the query both in the header input and after
+        // Enter moves focus to the results. It takes priority over canvas keys.
+        if event.keystroke.key == "escape"
+            && !window.has_active_dialog(cx)
+            && let Some(dock) = &self.dock
+            && dock.assets.read(cx).search_active(window, cx)
+        {
+            dock.assets
+                .update(cx, |panel, cx| panel.cancel_search(window, cx));
+            cx.stop_propagation();
+            return;
+        }
         let snapshot = self.collect_key_facts(event, window, cx);
         if self.constraint_draft().is_some()
             && !snapshot.facts.focus.blocked
@@ -213,7 +225,7 @@ impl EditorView {
                 cx.stop_propagation();
             }
             KeyDecision::Invoke { id, target: local } => {
-                let command = target::command_at(&self.editor, id, local);
+                let command = target::command_at(self, cx, id, local);
                 // Disabled local commands still consume their key.
                 cx.stop_propagation();
                 self.run_invocation(command, window, cx);

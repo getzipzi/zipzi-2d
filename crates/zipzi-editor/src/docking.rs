@@ -52,8 +52,7 @@ pub struct DockWorkspace {
     viewports: viewports::ViewportPanels,
     pub timeline: Entity<crate::panels::timeline::FunctionEditor>,
     pub timeline_id: zipzi_editor_core::TimelineId,
-    pub animation_motions: Entity<crate::panels::animation_panel::AnimationPanel>,
-    pub animation_expressions: Entity<crate::panels::animation_panel::AnimationPanel>,
+    pub assets: Entity<crate::panels::animation_panel::AnimationPanel>,
     pub animation_inspectors:
         HashMap<PanelKind, Entity<crate::panels::animation_panel::AnimationPanel>>,
     pub properties: Entity<crate::panels::PropertiesPanel>,
@@ -192,21 +191,17 @@ impl DockWorkspace {
                     .find(|kind| self.contains(*kind, cx)),
                 Placement::Bottom,
             ),
+            Assets if self.layout_id.template() == LayoutTemplate::Animation => {
+                (&[], Some(FunctionEditor), Placement::Left)
+            }
             Deformers | BoneTree | Assets => (
                 &[Deformers, BoneTree, Assets],
                 Some(PartsTree),
                 Placement::Top,
             ),
-            AnimationMotions | AnimationExpressions | AnimationPhysics => (
-                &[AnimationMotions, AnimationExpressions, AnimationPhysics],
-                Some(FunctionEditor),
-                Placement::Left,
-            ),
             FunctionEditor => (
                 &[],
-                [AnimationMotions, AnimationExpressions, AnimationPhysics]
-                    .into_iter()
-                    .find(|kind| self.contains(*kind, cx)),
+                (self.layout_id.template() == LayoutTemplate::Animation).then_some(Assets),
                 Placement::Right,
             ),
             Parameters | Constraints | AnimationPose => (
@@ -256,6 +251,18 @@ impl DockWorkspace {
         }
     }
 
+    #[cfg(any(test, feature = "benchmark", feature = "test-support"))]
+    pub(crate) fn show_assets(
+        &self,
+        kind: zipzi_editor_core::AssetKind,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        self.show(PanelKind::Assets, None, w, cx);
+        self.assets
+            .update(cx, |p, cx| p.choose_section(Some(kind), w, cx));
+    }
+
     /// Add once at an explicit live target, or reveal an existing singleton.
     pub(crate) fn show(
         &self,
@@ -269,24 +276,14 @@ impl DockWorkspace {
         }
         let panel = self.panels[&kind].handle.clone();
         let id = panel.panel_id(cx);
-        let animation_bottom = matches!(
-            kind,
-            PanelKind::FunctionEditor
-                | PanelKind::AnimationMotions
-                | PanelKind::AnimationExpressions
-                | PanelKind::AnimationPhysics
-        );
+        let animation_bottom = kind == PanelKind::FunctionEditor
+            || (kind == PanelKind::Assets
+                && self.layout_id.template() == LayoutTemplate::Animation);
         if animation_bottom
             && target.is_none()
-            && !self.contains(kind, cx)
-            && [
-                PanelKind::FunctionEditor,
-                PanelKind::AnimationMotions,
-                PanelKind::AnimationExpressions,
-                PanelKind::AnimationPhysics,
-            ]
-            .iter()
-            .all(|kind| !self.contains(*kind, cx))
+            && !self.contains(PanelKind::FunctionEditor, cx)
+            && (self.layout_id.template() != LayoutTemplate::Animation
+                || !self.contains(PanelKind::Assets, cx))
         {
             self.area.update(cx, |area, cx| {
                 let new_dock = !area.has_dock(DockPlacement::Bottom);
@@ -386,7 +383,7 @@ mod tests {
     #[test]
     fn workspace_layouts_require_their_concrete_viewport_and_version() {
         let mut state = DockAreaState {
-            version: Some(5),
+            version: Some(super::layout::layout_version(LayoutTemplate::Modeling)),
             center: PanelState::new("ModelingViewport"),
             ..Default::default()
         };
@@ -400,7 +397,7 @@ mod tests {
     }
     fn layout() -> DockAreaState {
         DockAreaState {
-            version: Some(5),
+            version: Some(super::layout::layout_version(LayoutTemplate::Modeling)),
             center: PanelState {
                 panel_name: "StackPanel".into(),
                 children: vec![

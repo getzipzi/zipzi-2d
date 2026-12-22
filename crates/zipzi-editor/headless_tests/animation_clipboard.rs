@@ -113,10 +113,21 @@ fn expression_clipboard_range_copies_one_batch_without_switching_preview(cx: &mu
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationExpressions, None, w, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Expressions, w, cx)
         });
         w.render_frame(cx);
-        w.click(("animation-expression", 2usize), cx);
+        let expr = h.document(cx).expression_resources()[2].id.clone();
+        w.click(format!("asset-preview-{expr}"), cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).expression_target().is_none());
+        w.click_with_modifiers(
+            ("animation-expression", 2usize),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
         let active = h
             .editor(cx)
             .animation()
@@ -169,7 +180,7 @@ fn physics_clipboard_warns_before_shared_writes_and_cancel_keeps_the_clipboard(
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, w, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, w, cx)
         });
         w.render_frame(cx);
         w.click(("physics-group-row", 0usize), cx);

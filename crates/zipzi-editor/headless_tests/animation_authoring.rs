@@ -112,7 +112,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
         crate::workspace::choose_layout(window, "layout-default", cx);
         super::animation::show_resource_panel(
             &h,
-            zipzi_editor_core::PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             window,
             cx,
         );
@@ -184,6 +184,7 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
         let registration_field = format!("property-input-registration_fade_in-{entry}");
         let registration_status = format!("registration-status-registration_fade_in-{entry}");
         assert!(window.find("property-input-name").visible());
+        super::properties::reveal(window, &registration_field, cx);
         assert!(window.find(registration_field.clone()).visible());
         assert!(
             window
@@ -195,10 +196,13 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
         window.render_frame(cx);
         assert!(window.try_find(registration_field.clone()).is_none());
         assert!(window.try_find(registration_status).is_none());
+        super::properties::reveal(window, "property-input-name", cx);
         assert!(window.find("property-input-name").visible());
 
+        super::properties::reveal(window, &registration_group, cx);
         window.click(registration_group, cx);
         window.render_frame(cx);
+        super::properties::reveal(window, &registration_field, cx);
         assert!(window.find(registration_field).visible());
         assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
@@ -639,7 +643,6 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
 #[gpui_kit::test]
 fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, px, size, test::ClickOptions};
-    use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     h.in_window(cx, |window, cx| {
@@ -648,7 +651,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
     });
     for (panel, row, expected) in [
         (
-            PanelKind::AnimationMotions,
+            zipzi_editor_core::AssetKind::Motions,
             ("animation-motion", 0usize),
             vec![
                 "New Motion",
@@ -659,7 +662,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
             ],
         ),
         (
-            PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             ("animation-expression", 0usize),
             vec![
                 "New Expression",
@@ -668,14 +671,14 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
             ],
         ),
         (
-            PanelKind::AnimationPhysics,
+            zipzi_editor_core::AssetKind::Physics,
             ("physics-group-row", 0usize),
             vec!["Add group", "Duplicate", "Delete"],
         ),
     ] {
         h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
-                v.dock.as_ref().unwrap().show(panel, None, window, cx)
+                v.dock.as_ref().unwrap().show_assets(panel, window, cx)
             });
             window.render_frame(cx);
             window.click_with_options(row, ClickOptions::new().with_button(MouseButton::Right), cx);

@@ -598,7 +598,7 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
     harness.view.read_with(cx, |view, cx| {
         let dock = view.dock.as_ref().unwrap();
         let layout = dock.area.read(cx).dump(cx);
-        assert_eq!(layout.version, Some(5));
+        assert_eq!(layout.version, Some(6));
         let columns = &layout.center.children;
         assert_eq!(columns.len(), 3);
         assert_eq!(

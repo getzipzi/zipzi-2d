@@ -142,6 +142,7 @@ fn compact_select_keeps_plain_and_searchable_selection_at_every_scale(cx: &mut T
                     window.find("property-select-kind").value(),
                     Some("BlendShape")
                 );
+                super::properties::reveal(window, "property-select-group_id", cx);
                 window.within("property-select-group_id").click("input", cx);
                 window.input("Ungrouped", cx);
             });

@@ -2170,9 +2170,21 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        w.click("function-open", cx);
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show_assets(zipzi_editor_core::AssetKind::Functions, w, cx)
+        });
         w.render_frame(cx);
-        w.click("open-definition-turn", cx);
+        let index = h
+            .document(cx)
+            .asset_index()
+            .rows
+            .iter()
+            .position(|r| r.key == zipzi_editor_core::AssetKey::Definition("turn".into()))
+            .unwrap();
+        w.click(("workbench-asset", index), cx);
         w.render_frame(cx);
         w.find("definition-editor");
         w.click("definition-input-x", cx);
@@ -2860,16 +2872,23 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             assert_eq!(h.editor(cx).edit_target(), target);
             let hint = w.find("function-start-hint").bounds().center();
             assert!((hint.x - center.x).abs() <= px(1.));
-            assert!((hint.y - center.y).abs() <= px(1.));
-            assert!(w.try_find("function-start").is_none());
+            assert!(hint.y <= center.y);
+            assert!(w.find("function-start").visible());
+            assert!(w.try_find("function-open").is_none());
         }
-        w.click("function-open", cx);
+        assert!(w.find("start-new-motion").visible());
+        w.click("start-assets", cx);
         w.render_frame(cx);
         w.render_frame(cx);
-        assert!(w.find("open-new-motion").visible());
-        let happy = "open-motion-30000000-0000-4000-8000-000000000099";
-        let blink = "open-motion-54000000-0000-4000-8000-000000000003";
-        assert!(w.find(happy).bounds().top() < w.find(blink).bounds().top());
+        let index = h.document(cx).asset_index();
+        let row = |name: &str| {
+            (
+                "workbench-asset",
+                index.rows.iter().position(|r| r.name == name).unwrap(),
+            )
+        };
+        let happy = row("Happy");
+        assert!(w.find(row("Blink")).visible());
         w.click(happy, cx);
         w.render_frame(cx);
     });
@@ -2931,10 +2950,10 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             h.editor(cx).current_function_name().as_deref(),
             Some("Happy")
         );
-        w.click("function-open", cx);
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::Parameters, w, cx));
         w.render_frame(cx);
-        w.render_frame(cx);
-        w.click(format!("open-axis-{eye}"), cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
     });
     cx.run_until_parked();
@@ -3043,7 +3062,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, w, cx);
+                .show_assets(zipzi_editor_core::AssetKind::Physics, w, cx);
             v.redraw(cx);
         });
         w.render_frame(cx);
@@ -3077,19 +3096,16 @@ fn function_editor_asset_search_and_shared_source_open_the_entry_motion(cx: &mut
         h.view
             .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
         w.render_frame(cx);
-        let [(title, _, entries), (_, _, references)] =
-            crate::panels::assets::motion_sections(h.document(cx));
-        assert_eq!(title, "Entry motions");
-        assert!(entries.iter().any(|m| m.name == "Happy"));
-        assert!(references.iter().any(|m| m.name == "Blink"));
-        let entries: Vec<_> = entries.into_iter().chain(references).collect();
-        let index = |name: &str| {
+        w.click("assets-all", cx);
+        let entries = h.document(cx).asset_index();
+        let index = |name: &str| entries.rows.iter().position(|r| r.name == name).unwrap();
+        let uses = |name: &str| {
             entries
-                .iter()
-                .filter(|m| m.playable())
-                .position(|m| m.name == name)
+                .direct_count(entries.rows[index(name)].definition.as_ref().unwrap())
                 .unwrap()
         };
+        assert_eq!(uses("Happy"), 0);
+        assert_eq!(uses("Blink"), 2);
         (index("Happy"), index("Blink"))
     });
     cx.run_until_parked();
@@ -3588,9 +3604,21 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        w.click("function-open", cx);
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show_assets(zipzi_editor_core::AssetKind::Functions, w, cx)
+        });
         w.render_frame(cx);
-        w.click("open-definition-SmileResponse", cx);
+        let index = h
+            .document(cx)
+            .asset_index()
+            .rows
+            .iter()
+            .position(|r| r.key == zipzi_editor_core::AssetKey::Definition("SmileResponse".into()))
+            .unwrap();
+        w.click(("workbench-asset", index), cx);
         w.render_frame(cx);
         w.click("definition-axis-strength", cx);
         w.render_frame(cx);
@@ -4207,10 +4235,20 @@ fn weight_grid_insert_y_and_edit_cell_by_sample_id(cx: &mut TestAppContext) {
             panic!()
         };
         let layout = zipzi_core::function::GridLayout::new(&grid.axes);
-        grid.scalar("value").unwrap().1.iter().enumerate().map(|(slot, &value)| zipzi_core::function::ScalarCell {
-            samples: layout.coordinates(slot).unwrap().map(|(_, s)| s.id.clone()).collect(),
-            value,
-        }).collect::<Vec<_>>()
+        grid.scalar("value")
+            .unwrap()
+            .1
+            .iter()
+            .enumerate()
+            .map(|(slot, &value)| zipzi_core::function::ScalarCell {
+                samples: layout
+                    .coordinates(slot)
+                    .unwrap()
+                    .map(|(_, s)| s.id.clone())
+                    .collect(),
+                value,
+            })
+            .collect::<Vec<_>>()
     };
     let before = cx.update(|cx| cells(h.document(cx)));
     let mut inserted = None;
@@ -4625,9 +4663,21 @@ fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        w.click("function-open", cx);
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show_assets(zipzi_editor_core::AssetKind::Functions, w, cx)
+        });
         w.render_frame(cx);
-        w.click("open-definition-SmileResponse", cx);
+        let index = h
+            .document(cx)
+            .asset_index()
+            .rows
+            .iter()
+            .position(|r| r.key == zipzi_editor_core::AssetKey::Definition("SmileResponse".into()))
+            .unwrap();
+        w.click(("workbench-asset", index), cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
     });
@@ -4828,9 +4878,21 @@ fn value_only_definition_edits_raw_numbers_without_a_ruler(cx: &mut TestAppConte
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        w.click("function-open", cx);
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show_assets(zipzi_editor_core::AssetKind::Functions, w, cx)
+        });
         w.render_frame(cx);
-        w.click("open-definition-raw", cx);
+        let index = h
+            .document(cx)
+            .asset_index()
+            .rows
+            .iter()
+            .position(|r| r.key == zipzi_editor_core::AssetKey::Definition("raw".into()))
+            .unwrap();
+        w.click(("workbench-asset", index), cx);
         w.render_frame(cx);
         assert!(
             h.view
@@ -5035,7 +5097,14 @@ fn weight_grid_move_delete_and_reorder_preview_the_published_slices(cx: &mut Tes
             10.
         );
         v.editor.execute(EditorCommand::Redo).unwrap();
-        assert_eq!(grid(v.editor.document().unwrap()).scalar("value").unwrap().1.len(), 6);
+        assert_eq!(
+            grid(v.editor.document().unwrap())
+                .scalar("value")
+                .unwrap()
+                .1
+                .len(),
+            6
+        );
     });
 }
 
@@ -5247,10 +5316,7 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
             assert_eq!(
                 doc.skeletal_document()
                     .function_applications(CHARACTER_INSTANCE)
-                    .any(|a| matches!(
-                        a.target.selection(),
-                        Some(StepTarget::Sequence { .. })
-                    )),
+                    .any(|a| matches!(a.target.selection(), Some(StepTarget::Sequence { .. }))),
                 apply
             );
             if !apply {
@@ -5421,7 +5487,8 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
             });
             let index = h
                 .document(cx)
-                .parameter_property_candidates(&view(cx)).scalars
+                .parameter_property_candidates(&view(cx))
+                .scalars
                 .iter()
                 .filter(|p| {
                     !matches!(
@@ -5689,7 +5756,8 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
         let doc = h.document(cx);
         let history = doc.history_lengths();
         let index = doc
-            .parameter_property_candidates(&doc.parameter_timeline().unwrap()).scalars
+            .parameter_property_candidates(&doc.parameter_timeline().unwrap())
+            .scalars
             .iter()
             .filter(|p| {
                 !matches!(
@@ -5756,7 +5824,8 @@ fn joint_picker_uses_inputs_without_an_ordinary_binding(cx: &mut TestAppContext)
         let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
         let index = h
             .document(cx)
-            .parameter_property_candidates(&view(cx)).scalars
+            .parameter_property_candidates(&view(cx))
+            .scalars
             .iter()
             .filter(|p| {
                 !matches!(
@@ -5818,7 +5887,8 @@ fn face_shape_expansion_isolates_and_keys_only_opacity(cx: &mut TestAppContext) 
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
-    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)]).unwrap();
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])
+        .unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
         w.activate_window();
@@ -5910,5 +5980,125 @@ fn face_shared_layout_reviews_all_members_before_joint_key(cx: &mut TestAppConte
         });
         w.render_frame(cx);
         assert_eq!(axis(cx).rows, before.rows);
+    });
+}
+
+#[gpui_kit::test]
+fn function_assets_search_preserves_cursor_and_cannot_open_a_hidden_result(
+    cx: &mut TestAppContext,
+) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        let before = h.editor(cx).animation().unwrap().edit_time;
+        h.view.update(cx, |v, cx| {
+            v.run_command(zipzi_editor_core::CommandId::SearchAssets, w, cx)
+        });
+        w.render_frame(cx);
+        let index = h.document(cx).asset_index();
+        let row = |name: &str| {
+            (
+                "workbench-asset",
+                index.rows.iter().position(|row| row.name == name).unwrap(),
+            )
+        };
+        w.click(row("Happy"), cx);
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, before);
+        w.render_frame(cx);
+        w.click("assets-search", cx);
+        w.input("Blink", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(row("Happy")).is_none());
+        assert!(w.find("assets-current").visible());
+        w.press("enter", cx);
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, before);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        let assets = h.view.read(cx).dock.as_ref().unwrap().assets.clone();
+        assert!(
+            assets.read(cx).search_active(w, cx),
+            "search lost focus on Enter"
+        );
+        w.press("escape", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let index = h.document(cx).asset_index();
+        let happy = index
+            .rows
+            .iter()
+            .position(|row| row.name == "Happy")
+            .unwrap();
+        assert!(w.find(("workbench-asset", happy)).visible());
+        // A command should accept typing immediately. Escape must also
+        // work before Enter and when there are no result rows to focus.
+        let previous = w.focused(cx);
+        h.view.update(cx, |v, cx| {
+            v.run_command(zipzi_editor_core::CommandId::SearchAssets, w, cx)
+        });
+        w.render_frame(cx);
+        w.input("no-such-asset", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(("workbench-asset", happy)).is_none());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.find(("workbench-asset", happy)).visible());
+        assert!(w.focused(cx) == previous);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn function_assets_usage_link_opens_a_mapping_without_previewing_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("happy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/properties/happy-v53.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.resize(gpui_kit::size(px(1500.), px(1450.)));
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        w.render_frame(cx);
+        w.click("assets-functions", cx);
+        w.render_frame(cx);
+        let index = h.document(cx).asset_index();
+        let i = index
+            .rows
+            .iter()
+            .position(|r| r.key == zipzi_editor_core::AssetKey::Definition("NarrowEyes".into()))
+            .unwrap();
+        w.click(("workbench-asset", i), cx);
+        w.render_frame(cx);
+        w.click(("asset-uses", i), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).current_function_name().as_deref(),
+            Some("NarrowEyes")
+        );
+        w.find("asset-link-1-0-0");
+        w.find("asset-link-2-1-0");
+        w.scroll(
+            "asset-details",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-500.))),
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("asset-link-2-1-0", cx);
+        w.render_frame(cx);
+        let e = h.editor(cx);
+        assert!(e.expression_target().is_some());
+        assert!(e.animation().unwrap().preview_expression().is_none());
+        assert!(e.can_return_to_function_source());
+        assert_eq!(
+            e.function_view_state().unwrap().focused_call.as_deref(),
+            Some("face")
+        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
 }

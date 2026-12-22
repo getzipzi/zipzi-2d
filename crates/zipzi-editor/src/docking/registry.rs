@@ -48,16 +48,16 @@ impl DockWorkspace {
         let bone_tree = tree(HierarchyKind::Bone);
         let parameters = crate::panels::ParametersPanel::new(owner.clone(), window, cx);
         use crate::panels::animation_panel::AnimationPanel;
-        let animation_motions =
-            AnimationPanel::new(owner.clone(), PanelKind::AnimationMotions, window, cx);
-        let animation_expressions =
-            AnimationPanel::new(owner.clone(), PanelKind::AnimationExpressions, window, cx);
-
-        let animation_inspectors: HashMap<_, _> =
-            [PanelKind::AnimationPhysics, PanelKind::AnimationPose]
-                .into_iter()
-                .map(|kind| (kind, AnimationPanel::new(owner.clone(), kind, window, cx)))
-                .collect();
+        let assets = AnimationPanel::new(owner.clone(), PanelKind::Assets, window, cx);
+        if layout_id.template() == zipzi_editor_core::LayoutTemplate::Animation {
+            assets.update(cx, |p, cx| {
+                p.choose_section(Some(zipzi_editor_core::AssetKind::Motions), window, cx)
+            });
+        }
+        let animation_inspectors: HashMap<_, _> = [PanelKind::AnimationPose]
+            .into_iter()
+            .map(|kind| (kind, AnimationPanel::new(owner.clone(), kind, window, cx)))
+            .collect();
         let mut panels: PanelViews = animation_inspectors
             .iter()
             .map(|(kind, panel)| (*kind, RegisteredPanel::new(panel.clone())))
@@ -74,14 +74,6 @@ impl DockWorkspace {
             (
                 PanelKind::FunctionEditor,
                 RegisteredPanel::new(timeline.clone()),
-            ),
-            (
-                PanelKind::AnimationMotions,
-                RegisteredPanel::new(animation_motions.clone()),
-            ),
-            (
-                PanelKind::AnimationExpressions,
-                RegisteredPanel::new(animation_expressions.clone()),
             ),
             (
                 PanelKind::Properties,
@@ -104,7 +96,6 @@ impl DockWorkspace {
             panels.insert(kind, handle);
         }
 
-        let assets = crate::panels::assets::Assets::new(owner.clone(), window, cx);
         panels.insert(PanelKind::Assets, RegisteredPanel::new(assets.clone()));
         let mut document_panels = std::collections::HashMap::new();
         for kind in PanelKind::DOCUMENT_PANELS {
@@ -136,13 +127,6 @@ impl DockWorkspace {
         );
         header::register(&mut headers, &timeline, cx);
         header::register(&mut headers, &assets, cx);
-        header::register(&mut headers, &animation_motions, cx);
-        header::register(&mut headers, &animation_expressions, cx);
-        header::register(
-            &mut headers,
-            &animation_inspectors[&PanelKind::AnimationPhysics],
-            cx,
-        );
         header::register(
             &mut headers,
             &animation_inspectors[&PanelKind::AnimationPose],
@@ -229,8 +213,7 @@ impl DockWorkspace {
             viewports: viewports::ViewportPanels::new(modeling, animation, cx),
             timeline_id: timeline.read(cx).id,
             timeline,
-            animation_motions,
-            animation_expressions,
+            assets,
             animation_inspectors,
             properties,
             part_tree,

@@ -83,6 +83,8 @@ pub use workspace::{
 
 mod panels;
 pub use panels::*;
+mod function_assets;
+pub use function_assets::*;
 
 mod commands;
 mod keyboard;

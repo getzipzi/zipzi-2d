@@ -11,10 +11,15 @@ impl AnimationMotionsPanel {
         disabled: bool,
     ) -> ResourceRows {
         let animation = state.editor.animation().unwrap();
+        let mut counts = HashMap::new();
+        for r in &catalog.motions {
+            *counts.entry(&r.name).or_insert(0) += 1;
+        }
+        let revision = document.asset_index().content;
         let selection = state.editor.object_clipboard_selection(
             zipzi_editor_core::CommandTarget::AnimationLibrary {
                 document: id,
-                panel: PanelKind::AnimationMotions,
+                section: zipzi_editor_core::AssetKind::Motions,
             },
         );
         let mut selected_rows: HashSet<_> = selection.iter().map(|o| o.id.as_str()).collect();
@@ -28,6 +33,7 @@ impl AnimationMotionsPanel {
                 selected_rows.insert(entry);
             }
         }
+        let active_asset = state.editor.active_asset();
         let active_duration = animation.motion.as_ref().and_then(|motion| {
             document
                 .motion_duration(&motion.clip_id)
@@ -245,7 +251,7 @@ impl AnimationMotionsPanel {
                         || resource.selection.entry.as_ref() == Some(&object.id)
                 });
                 let selected = if selection.is_empty() {
-                    animation.motion.as_ref() == Some(&resource.selection)
+                    matches!(&active_asset,Some(zipzi_editor_core::AssetKey::Motion(m))if m==&resource.selection)
                 } else {
                     resource
                         .selection
@@ -271,6 +277,7 @@ impl AnimationMotionsPanel {
                 let duration = active_duration
                     .filter(|(clip, _)| *clip == resource.selection.clip_id)
                     .map_or(resource.duration, |(_, duration)| duration);
+                let duplicate = counts[&resource.name] > 1;
                 let resource = resource.clone();
                 let depth = usize::from(group.is_some());
                 rows.push(Box::new(move |panel, window, cx| {
@@ -280,8 +287,8 @@ impl AnimationMotionsPanel {
                     let playable = resource.playable();
                     let mut hint =
                         format!("{} · {}", resource.name, motion_info(resource).join(" · "));
-                    if resource.referenced {
-                        hint.push_str(&format!(" · {}", t!("timeline.motion_references")));
+                    if let Some(sound) = &resource.sound {
+                        hint.push_str(&format!(" · {sound}"));
                     }
                     if playable {
                         hint.push_str(&format!(" · {}", t!("workspace.double_click_to_play")));
@@ -296,13 +303,13 @@ impl AnimationMotionsPanel {
                             cx,
                         )
                         .pl(group_header::left_padding(depth))
-                        .when(resource.referenced, |row| {
-                            row.child(
-                                Icon::new(IconName::Link)
-                                    .small()
-                                    .text_color(theme.muted_foreground),
-                            )
-                        })
+                        .child(panel.links_button(
+                            id,
+                            revision,
+                            zipzi_editor_core::AssetKey::Motion(selection.clone()),
+                            index,
+                            cx,
+                        ))
                         .test_support()
                         .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
                         .child(
@@ -311,7 +318,11 @@ impl AnimationMotionsPanel {
                                 .min_w_0()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .child(resource.name.clone()),
+                                .child(if duplicate {
+                                    format!("{} #{}", resource.name, resource.entry_index + 1)
+                                } else {
+                                    resource.name.clone()
+                                }),
                         );
                     row = row.child(
                         div()

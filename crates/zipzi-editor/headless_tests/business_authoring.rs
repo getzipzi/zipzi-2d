@@ -338,7 +338,7 @@ fn physics_child_inspection_tracks_same_input_after_native_reorder(cx: &mut Test
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -557,7 +557,7 @@ fn dedicated_node_copy_preserves_reference_and_root_inspection_stays_on_root(
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -626,7 +626,7 @@ fn physics_child_inspection_receives_presented_frame_notifications(cx: &mut Test
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx);
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -703,10 +703,11 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
         });
         h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
-                v.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::AnimationPhysics, None, window, cx);
+                v.dock.as_ref().unwrap().show_assets(
+                    zipzi_editor_core::AssetKind::Physics,
+                    window,
+                    cx,
+                );
             });
             window.render_frame(cx);
             window.click(("physics-group-row", 0usize), cx);

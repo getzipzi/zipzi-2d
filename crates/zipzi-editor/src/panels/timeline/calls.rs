@@ -939,11 +939,14 @@ impl FunctionEditor {
                     }),
             );
         }
-        if let Some(program) = model.function_program()
+        if let Some(doc) = e.document()
             && let Some(token) = e.editing_context_token()
         {
             let definition = projection.context.definition.clone();
-            let count = program.caller_count(&definition);
+            let count = doc
+                .asset_index()
+                .direct_count(&definition)
+                .unwrap_or_default();
             if count > 0 {
                 has_context = true;
                 let owner = self.owner.clone();

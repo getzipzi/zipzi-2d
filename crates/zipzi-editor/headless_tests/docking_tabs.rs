@@ -329,7 +329,7 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
             let dock = view.dock.as_ref().unwrap();
             (
                 dock.area.clone(),
-                PanelId::from(dock.animation_motions.entity_id()),
+                PanelId::from(dock.assets.entity_id()),
                 PanelId::from(dock.bone_tree.entity_id()),
             )
         });
@@ -598,21 +598,22 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.find("bone-tree-panel").visible());
         assert!(window.find("properties-panel").visible());
-        assert!(window.find("AnimationMotions").visible());
+        assert!(window.find("workspace-assets").visible());
     });
 }
 
 #[gpui_kit::test]
 fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{CommandId, PanelKind};
+    use zipzi_editor_core::CommandId;
     let harness = setup(cx);
     harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             view.run_command(CommandId::ModelingWorkspace, window, cx);
         });
         let saved = cx
@@ -622,7 +623,7 @@ fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppCont
             .unwrap()
             .unwrap();
         fn contains(node: &gpui_kit::component::dock::PanelState) -> bool {
-            node.panel_name == "AnimationPhysics" || node.children.iter().any(contains)
+            node.panel_name == "Assets" || node.children.iter().any(contains)
         }
         assert!(contains(saved.layout.bottom_dock.as_ref().unwrap().panel()));
     });

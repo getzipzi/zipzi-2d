@@ -140,7 +140,7 @@ impl EditorInvalidation {
                 return match panel {
                     DrawOrder | AnimationPose => true,
                     Parameters => parameters,
-                    AnimationExpressions => expressions,
+                    Assets => expressions,
                     FunctionEditor => timeline,
                     Properties => inspector,
                     _ => false,
@@ -161,7 +161,7 @@ impl EditorInvalidation {
         if self.includes(ObjectNames) && !panel.is_viewport() {
             return true;
         }
-        if self.includes(ExpressionPreview) && panel == AnimationExpressions {
+        if self.includes(ExpressionPreview) && panel == Assets {
             return true;
         }
         if self.includes(TreeState)
@@ -183,10 +183,7 @@ impl EditorInvalidation {
             && matches!(
                 panel,
                 Assets
-                    | AnimationMotions
                     | FunctionEditor
-                    | AnimationExpressions
-                    | AnimationPhysics
                     | AnimationPose
                     | Pose
                     | Relations
@@ -199,8 +196,7 @@ impl EditorInvalidation {
         }
         match panel {
             PartsTree | Deformers | BoneTree | Skins | Constraints | Relations | BlendShapes
-            | Glue | Pose | Resources | Assets | AnimationMotions | AnimationExpressions
-            | AnimationPhysics => self.includes(PropertyValues),
+            | Glue | Pose | Resources | Assets => self.includes(PropertyValues),
             Properties | DrawOrder | Parameters | Keyforms | FunctionEditor | AnimationPose
             | ModelingViewport | AnimationViewport => {
                 self.includes(PropertyValues)

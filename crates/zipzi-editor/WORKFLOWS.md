@@ -4,9 +4,17 @@
 
 ## Function Editor
 
-Open the Workbench at the bottom of the window. Use **Open** or **Assets** to find a function. Click a motion, expression or function definition in **Assets** to open it in the Function Editor. Double-click a motion in **Assets** to play it from the start. Middle-click a tab to close it without first selecting it.
+Use **Window → Search assets** or **Browse assets** on the empty Function Editor to find a motion, expression or reusable function. You can assign a shortcut to **Search assets**. Search by name, group, ID or caller. Click a name to open a tab. Middle-click the tab to close it. To edit a character input, double-click its name in **Parameters**.
 
-In a project with motion calls, **Open** and **Assets** list **Entry motions** first. These have no incoming calls. **Referenced motions** remain available for direct editing. Open **Shared source** on a referenced motion to jump to an entry that uses it, including through nested calls. The badge counts direct calls. The menu lists individual call paths below the entries.
+**Assets** has an overview and five categories. The animation layout opens on **Motions** beside the Function Editor. The modeling layout keeps **Assets** with the hierarchy. Switch to the matching category and clear the filter to reorder entries.
+
+- **Motions** keeps the project’s groups and registrations in order. The filter cycles through entry motions, referenced motions and all registrations. Click the current registration to keep the playhead. Double-click a playable motion to restart it. Copy a registration to reuse its source or copy the motion content to make a separate source.
+- **Expressions** opens the selected expression for editing. The eye previews it or removes just that expression from the preview. Clear all previews from the expression toolbar.
+- **Functions** lists named definitions, including ones with no calls. Create a function with **+**. Use the link button to rename, duplicate or delete it. Remove incoming calls before deleting a definition.
+- **Physics** manages parameter physics groups in execution order. Inspect inputs, outputs, particles and shared rigs in **Properties**. Bone physics and solver order stay in **Constraints**. The link button on a Slider or Function constraint opens its source.
+- **Pose** opens the group’s members and links in the pose inspector.
+
+Use the link button to compare direct calls with usage paths. A call inside a shared function can appear on multiple paths. A path opens the host without adding a call or activating an expression. **Back** restores the prior function. Use **Add** in the Function Editor to insert a call.
 
 Use the visibility and lock buttons in the hierarchy while editing a function. These flags are saved with the project and support Undo. They leave animation keys unchanged. Parent previews are read-only. In the viewport header, use **Preview effects** to enable expressions, motion fades or physics. With a motion open, enabling any effect makes the preview read-only. Turn off the last effect to return to editing.
 

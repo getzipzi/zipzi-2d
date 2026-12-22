@@ -272,12 +272,9 @@ impl EditorView {
             clipboard_target,
             Some(crate::input_routing::LocalTarget::Timeline(_))
         );
-        let copy_target = crate::input_routing::command_at(
-            &self.editor,
-            CommandId::CopyObjects,
-            clipboard_target,
-        )
-        .target;
+        let copy_target =
+            crate::input_routing::command_at(self, cx, CommandId::CopyObjects, clipboard_target)
+                .target;
         let rows = self.editor.object_clipboard_selection(copy_target);
         let clipboard_counts = (rows.len(), self.editor.object_clipboard_count());
         let clipboard_kinds = (
@@ -303,7 +300,7 @@ impl EditorView {
                                 | CommandId::TimelinePaste
                                 | CommandId::TimelineSelectAll
                         ) {
-                        crate::input_routing::command_at(&self.editor, s.id, clipboard_target)
+                        crate::input_routing::command_at(self, cx, s.id, clipboard_target)
                             .with_source(zipzi_editor_core::CommandSource::NativeMenu)
                     } else if s.id == CommandId::DeleteObject {
                         self.object_deletion_invocation(
@@ -570,6 +567,7 @@ impl EditorView {
             ),
             view_menu(item, theme::current(cx)),
             Menu::new(t!("menu.window")).items([
+                item(CommandId::SearchAssets),
                 item(CommandId::FunctionEditor),
                 MenuItem::separator(),
                 item(CommandId::Previous),

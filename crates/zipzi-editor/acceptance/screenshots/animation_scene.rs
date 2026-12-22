@@ -295,9 +295,8 @@ pub(crate) fn animation_playback_screenshots(
     });
     harness.cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
-            view.dock.as_ref().unwrap().show(
-                zipzi_editor_core::PanelKind::AnimationExpressions,
-                None,
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Expressions,
                 window,
                 cx,
             );
@@ -474,12 +473,17 @@ pub(crate) fn animation_panel_review_screenshots(
     save(&dark, directory, "animation-panels-mao.png")?;
     use zipzi_editor_core::PanelKind;
     for (panel, file) in [
-        (PanelKind::AnimationPhysics, "animation-physics-mao.png"),
+        (PanelKind::Assets, "animation-physics-mao.png"),
         (PanelKind::AnimationPose, "animation-pose-mao.png"),
     ] {
         harness.cx.update_window(harness.window, |_, window, cx| {
             harness.view.update(cx, |view, cx| {
-                view.dock.as_ref().unwrap().show(panel, None, window, cx)
+                let dock = view.dock.as_ref().unwrap();
+                if panel == PanelKind::Assets {
+                    dock.show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
+                } else {
+                    dock.show(panel, None, window, cx)
+                }
             });
         })?;
         save(&harness.capture()?, directory, file)?;
@@ -488,7 +492,7 @@ pub(crate) fn animation_panel_review_screenshots(
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             dock.toggle(PanelKind::AnimationPose, window, cx);
-            dock.show(PanelKind::AnimationMotions, None, window, cx);
+            dock.show_assets(zipzi_editor_core::AssetKind::Motions, window, cx);
         });
     })?;
     harness.cx.update_window(harness.window, |_, window, cx| {

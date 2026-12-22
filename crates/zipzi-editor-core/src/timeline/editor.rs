@@ -383,3 +383,36 @@ pub(crate) fn preview_curve(
     })?;
     Ok(())
 }
+
+impl Editor {
+    /// A use points to a local call on its owner, not to another sample of
+    /// the callee. Preserve the owner's cursor and highlight its mapped rows.
+    pub(crate) fn focus_asset_call(&mut self, key: &crate::AssetKey, call: &str) {
+        use crate::{AssetKey, ObjectKind, ObjectRef};
+        let rows = if let AssetKey::Expression(id) = key {
+            let model = self.document().unwrap().skeletal_document();
+            model
+                .expression_calls(id)
+                .filter(|c| c.id == call)
+                .flat_map(|c| c.outputs.keys())
+                .map(|entry| {
+                    TimelineRowId::Object(ObjectRef::new(ObjectKind::ExpressionEntry, entry))
+                })
+                .collect()
+        } else {
+            Default::default()
+        };
+        if let Some(view) = self.function_view_mut() {
+            view.focused_call = Some(call.into());
+            if let AssetKey::Expression(id) = key {
+                view.collapsed.remove(&TimelineRowId::Object(ObjectRef::new(
+                    ObjectKind::Expression,
+                    id,
+                )));
+                view.channels = rows;
+                view.reveal_row = view.channels.first().cloned();
+            }
+            view.selection_revision += 1;
+        }
+    }
+}

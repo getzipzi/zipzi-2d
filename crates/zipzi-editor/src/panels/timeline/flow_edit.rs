@@ -267,7 +267,15 @@ impl FunctionEditor {
                     .on_drag(src.clone(), |drag, _, _, cx| cx.new(|_| drag.clone())),
             );
         }
-        let uses = program.caller_count(owner);
+        let uses = self
+            .owner
+            .upgrade()?
+            .read(cx)
+            .editor
+            .document()?
+            .asset_index()
+            .direct_count(owner)
+            .map_or_else(|| "—".to_string(), |n| n.to_string());
         let impact = format!("{} · {uses}", t!("timeline.flow_uses"));
         let selected = self
             .extraction
@@ -411,8 +419,16 @@ impl FunctionEditor {
         for (index, call) in body.calls.iter().enumerate() {
             let child = model.function_catalog().get(&call.function_id);
             let name = format!("#{} {}", index + 1, title(call));
+            let focus = self
+                .owner
+                .upgrade()?
+                .read(cx)
+                .editor
+                .function_view_state()
+                .is_some_and(|s| s.focused_call.as_ref() == Some(&call.id));
             let mut row = div()
                 .id(("flow-ports", index))
+                .when(focus, |r| r.bg(cx.theme().primary.opacity(0.16)))
                 .flex()
                 .gap_1()
                 .items_center()

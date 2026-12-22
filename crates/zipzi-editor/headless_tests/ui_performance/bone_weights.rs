@@ -1,4 +1,3 @@
-use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     canvas::common::present_canvas,
     document_fixture, setup_with_document,
@@ -8,6 +7,7 @@ use gpui_kit::{
     App, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, MouseMoveEvent, Pixels,
     Point, TestAppContext, Window, point, px, test::TestWindowExt,
 };
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{
     Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
 };
@@ -2394,7 +2394,8 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        assert!(w.find("function-open").visible());
+        assert!(w.try_find("function-open").is_none());
+        assert!(w.find("function-tabs").visible());
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.animation().unwrap().edit_time, time);
         assert_eq!(editor.current_function_name().as_deref(), Some("Idle"));

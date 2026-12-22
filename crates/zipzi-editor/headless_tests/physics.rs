@@ -1,6 +1,6 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::{TestAppContext, point, px, size, test::TestWindowExt};
-use zipzi_editor_core::{CommandId, PanelKind};
+use zipzi_editor_core::CommandId;
 
 #[gpui_kit::test]
 fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppContext) {
@@ -33,10 +33,11 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
             view.reset_layout(window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window
@@ -340,10 +341,11 @@ fn adding_physics_channels_preserves_bindings_after_runtime_id_reuse(cx: &mut Te
         window.resize(size(px(1100.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -406,11 +408,9 @@ fn physics_list_and_properties_are_visible_together_and_numbers_commit_once_or_c
             let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
             assert_ne!(
                 tree.find_panel_node(PanelId::from(dock.properties.entity_id())),
-                tree.find_panel_node(PanelId::from(
-                    dock.animation_inspectors[&PanelKind::AnimationPhysics].entity_id()
-                ))
+                tree.find_panel_node(PanelId::from(dock.assets.entity_id()))
             );
-            dock.show(PanelKind::AnimationPhysics, None, window, cx);
+            dock.show_assets(zipzi_editor_core::AssetKind::Physics, window, cx);
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -482,10 +482,11 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
             view.editor
                 .set_physics_bypass(view.editor.active_id().unwrap(), true)
                 .unwrap();
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         let toolbar = window.within("canvas-zoom-toolbar");
@@ -621,10 +622,11 @@ fn physics_table_cells_keep_their_mapping_and_paired_fields_stay_inline(cx: &mut
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -729,10 +731,11 @@ fn manual_input_drag_updates_before_release_and_uses_one_decimal_display(cx: &mu
             view.editor
                 .set_physics_input(id, &parameter, 0.723)
                 .unwrap();
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -811,10 +814,11 @@ fn physics_node_deletion_review_keeps_the_selected_node_until_confirmation(
         window.resize(size(px(1100.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -951,7 +955,7 @@ fn physics_list_toggle_is_undoable_without_selecting_the_group(cx: &mut TestAppC
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
@@ -1016,7 +1020,7 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         for id in [

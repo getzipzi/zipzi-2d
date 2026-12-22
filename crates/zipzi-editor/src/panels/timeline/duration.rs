@@ -242,7 +242,7 @@ impl FunctionEditor {
                 drag.candidate = time;
                 owner.refresh_motion_candidate(frame_trace::current_input(), cx);
                 if let Some(dock) = &owner.dock {
-                    dock.notify_displayed(&[zipzi_editor_core::PanelKind::AnimationMotions], cx);
+                    dock.notify_displayed(&[zipzi_editor_core::PanelKind::Assets], cx);
                 }
             }
             Ok(())

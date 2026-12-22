@@ -1,4 +1,3 @@
-use crate::Editor;
 use zipzi_editor_core::{
     Command, CommandId, CommandScope, CommandSource, CommandTarget, TimelineBinding,
     ViewportBinding,
@@ -25,21 +24,35 @@ impl InputTarget {
     }
 }
 
-pub(crate) fn command_at(editor: &Editor, id: CommandId, target: Option<LocalTarget>) -> Command {
+pub(crate) fn command_at(
+    view: &crate::EditorView,
+    cx: &gpui_kit::App,
+    id: CommandId,
+    target: Option<LocalTarget>,
+) -> Command {
+    let editor = &view.editor;
     if id.is_object_clipboard()
         && let Some(LocalTarget::Panel(panel)) = target
     {
         use zipzi_editor_core::PanelKind::*;
-        if matches!(
-            panel,
-            AnimationMotions | AnimationExpressions | AnimationPose | AnimationPhysics
-        ) {
+        if matches!(panel, Assets | AnimationPose) {
+            let section = if panel == AnimationPose {
+                Some(zipzi_editor_core::AssetKind::Pose)
+            } else {
+                view.dock
+                    .as_ref()
+                    .and_then(|d| d.assets.read(cx).management_section(cx))
+            };
             return Command {
                 id,
                 source: CommandSource::Shortcut,
                 target: editor
                     .active_id()
-                    .map(|document| CommandTarget::AnimationLibrary { document, panel })
+                    .zip(section)
+                    .map(|(document, section)| CommandTarget::AnimationLibrary {
+                        document,
+                        section,
+                    })
                     .unwrap_or(CommandTarget::Unavailable),
             };
         }
@@ -186,9 +199,7 @@ pub(super) fn object_panel(panel: zipzi_editor_core::PanelKind) -> bool {
             | Pose
             | Resources
             | Relations
-            | AnimationMotions
-            | AnimationExpressions
-            | AnimationPhysics
+            | Assets
             | AnimationPose
     )
 }

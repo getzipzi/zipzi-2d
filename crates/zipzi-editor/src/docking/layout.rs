@@ -31,8 +31,8 @@ pub(super) fn config_file(id: LayoutId) -> String {
 
 pub(super) fn layout_version(workspace: LayoutTemplate) -> usize {
     match workspace {
-        LayoutTemplate::Modeling => 5,
-        LayoutTemplate::Animation => 11,
+        LayoutTemplate::Modeling => 6,
+        LayoutTemplate::Animation => 12,
     }
 }
 
@@ -64,12 +64,11 @@ impl LayoutPreset {
         }
     }
 
-    pub(super) const ANIMATION_HIERARCHY: [PanelKind; 5] = [
+    pub(super) const ANIMATION_HIERARCHY: [PanelKind; 4] = [
         PanelKind::BoneTree,
         PanelKind::Deformers,
         PanelKind::PartsTree,
         PanelKind::DrawOrder,
-        PanelKind::Assets,
     ];
 }
 
@@ -100,11 +99,7 @@ fn default_layout(
         (LayoutPreset::Live2d, Animation) => &[Parameters, Constraints],
         (LayoutPreset::Spine, Animation) => &[Constraints, Parameters],
     };
-    let resources: &[_] = if spine {
-        &[AnimationMotions]
-    } else {
-        &[AnimationMotions, AnimationExpressions, AnimationPhysics]
-    };
+    let resources = &[Assets];
     let height = content_height(viewport.height);
     let timeline = timeline_height(viewport.height);
     let height = if animation { height - timeline } else { height };
@@ -288,6 +283,10 @@ impl DockWorkspace {
         // Preserve accepted structure even if switching again before the
         // measurement callback. DockArea::dump supplies valid fallback sizes.
         let saved = self.writer.save(previous);
+        if self.layout_id.template() != id.template() {
+            self.assets
+                .update(cx, |p, cx| p.switch_layout(id.template(), window, cx));
+        }
         self.layout_id = id;
         self.layout_epoch += 1;
         self.pending_layout_measurement = true;

@@ -62,7 +62,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 v.dock
                     .as_ref()
                     .unwrap()
-                    .show(PanelKind::AnimationMotions, None, w, cx);
+                    .show_assets(zipzi_editor_core::AssetKind::Motions, w, cx);
             });
             w.render_frame(cx);
         }
@@ -205,7 +205,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, w, cx);
+                .show_assets(zipzi_editor_core::AssetKind::Physics, w, cx);
             v.redraw(cx);
         });
         w.render_frame(cx);

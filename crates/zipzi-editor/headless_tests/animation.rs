@@ -330,12 +330,7 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
         assert!(animation.expression.is_none());
         assert!(animation.expressions.is_empty());
         window.render_frame(cx);
-        show_resource_panel(
-            &harness,
-            zipzi_editor_core::PanelKind::AnimationMotions,
-            window,
-            cx,
-        );
+        show_resource_panel(&harness, zipzi_editor_core::AssetKind::Motions, window, cx);
         window.click(("animation-motion", 0usize), cx);
         click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
@@ -523,12 +518,12 @@ fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut Te
                 .dock
                 .as_ref()
                 .unwrap()
-                .animation_expressions
+                .assets
                 .entity_id(),
         );
         for visible in [false, true] {
             harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::Expressions, window, cx)
+                view.run_command(CommandId::Assets, window, cx)
             });
             window.render_frame(cx);
             let area = harness.view.read(cx).dock.as_ref().unwrap().area.read(cx);
@@ -671,7 +666,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
         );
         show_resource_panel(
             &harness,
-            zipzi_editor_core::PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             window,
             cx,
         );
@@ -695,12 +690,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
             );
             assert!(view.feedback.error.is_none());
         });
-        show_resource_panel(
-            &harness,
-            zipzi_editor_core::PanelKind::AnimationMotions,
-            window,
-            cx,
-        );
+        show_resource_panel(&harness, zipzi_editor_core::AssetKind::Motions, window, cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -904,15 +894,13 @@ pub(super) fn toggle_preview_effect(
 
 pub(super) fn show_resource_panel(
     harness: &super::Harness,
-    panel: zipzi_editor_core::PanelKind,
+    panel: zipzi_editor_core::AssetKind,
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::App,
 ) {
     harness.view.update(cx, |view, cx| {
         let dock = view.dock.as_ref().unwrap();
-        if !dock.displayed(panel, cx) {
-            dock.show(panel, None, window, cx);
-        }
+        dock.show_assets(panel, window, cx);
     });
     window.render_frame(cx);
 }
@@ -925,7 +913,7 @@ pub(super) fn click_expression(
 ) {
     show_resource_panel(
         harness,
-        zipzi_editor_core::PanelKind::AnimationExpressions,
+        zipzi_editor_core::AssetKind::Expressions,
         window,
         cx,
     );
@@ -939,5 +927,12 @@ pub(super) fn click_expression(
         )),
         cx,
     );
-    window.click(("animation-expression", index), cx);
+    let id = &harness
+        .editor(cx)
+        .document()
+        .unwrap()
+        .animation_catalog()
+        .expressions[index]
+        .id;
+    window.click(format!("asset-preview-{id}"), cx);
 }

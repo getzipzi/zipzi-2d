@@ -135,9 +135,17 @@ impl FunctionEditor {
             channels.add = Some(self.add_button(address, true, cx));
             if self.add_panel.is_some() {
                 channels.add_actions = Some(
-                    self.scalar_tools(&model, address)
-                        .children(self.template_menu(&model, address, true))
-                        .into_any_element(),
+                    self.scalar_tools(
+                        &model,
+                        address,
+                        editor
+                            .document()
+                            .unwrap()
+                            .asset_index()
+                            .direct_count(&address.view.definition),
+                    )
+                    .children(self.template_menu(&model, address, true))
+                    .into_any_element(),
                 );
             }
         }
@@ -266,7 +274,12 @@ impl FunctionEditor {
                     at.axis().name,
                     at.at,
                     t!("timeline.call_uses"),
-                    program.locations(&view.definition).count()
+                    editor
+                        .document()
+                        .unwrap()
+                        .asset_index()
+                        .direct_count(&view.definition)
+                        .map_or_else(|| "—".to_owned(), |n| n.to_string())
                 );
                 row = row.child(
                     value_button(

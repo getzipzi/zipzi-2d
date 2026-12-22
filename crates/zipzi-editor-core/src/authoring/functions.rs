@@ -422,3 +422,107 @@ impl Document {
         )?)
     }
 }
+
+impl crate::Editor {
+    /// Check the complete published graph (including dormant and stage callers)
+    /// at commit time, even when the dialog was opened on an unused function.
+    pub fn edit_definition_asset(
+        &mut self,
+        document: crate::DocumentId,
+        action: crate::DefinitionEdit,
+        name: &str,
+    ) -> Result<String> {
+        use crate::DefinitionEdit::*;
+        use zipzi_core::function::FunctionDef;
+        self.ensure_authoring_session(document, "Function")?;
+        let doc = self.document().unwrap();
+        doc.ensure_authoring_idle()?;
+        ensure!(!doc.has_pending_edit(), "Finish the pending edit first");
+        let name = name.trim().to_owned();
+        ensure!(
+            matches!(action, Delete(_)) || (!name.is_empty() && !name.contains('\0')),
+            "Invalid name"
+        );
+        let id = match &action {
+            Rename(id) | Delete(id) => id.clone(),
+            _ => uuid::Uuid::new_v4().to_string(),
+        };
+        let assets = doc.asset_index();
+        if let Delete(source) = &action {
+            ensure!(
+                assets.direct_count(source) == Some(0),
+                "Function is in use or its references could not be checked"
+            );
+        }
+        let plan = EditPreview::prepare(&doc.session, "Edit function catalog", None, |commands| {
+            if matches!(action, Create) {
+                return commands.edit_function_batch(vec![FunctionEdit::CreateComposite {
+                    id: id.clone(),
+                    name,
+                    inputs: vec![],
+                }]);
+            }
+            commands.edit_functions(|graph, catalog| {
+                let source = match &action {
+                    Rename(k) | Delete(k) | Duplicate(k) => k,
+                    Create => unreachable!(),
+                };
+                let Some(template) = catalog.get_mut(source) else {
+                    return Err(zipzi_sdk::Status::error(
+                        "MISSING_FUNCTION_TEMPLATE",
+                        source,
+                    ));
+                };
+                match action {
+                    Rename(_) => template.name = name,
+                    Delete(_) => {
+                        if graph.instances.values().any(|i| i.function_id == *source) {
+                            return Err(zipzi_sdk::Status::error("FUNCTION_IN_USE", source));
+                        }
+                        graph.functions.remove(source);
+                        catalog.remove(source);
+                    }
+                    Duplicate(_) => {
+                        let mut copy = template.clone();
+                        copy.name = name;
+                        // Copy private operations and keys. Retain explicit references
+                        // to published definitions, motion sources and shared leaves.
+                        let mut todo = vec![(source.clone(), id.clone())];
+                        while let Some((old, new)) = todo.pop() {
+                            let Some(mut def) = graph.functions.get(&old).cloned() else {
+                                return Err(zipzi_sdk::Status::error("MISSING_FUNCTION", old));
+                            };
+                            if let FunctionDef::Composite(c) = &mut def {
+                                for call in &mut c.calls {
+                                    let key = &call.function_id;
+                                    if assets.direct_count(key) == Some(1)
+                                        && !assets
+                                            .rows
+                                            .iter()
+                                            .any(|r| r.definition.as_ref() == Some(key))
+                                        && !graph.instances.values().any(|i| i.function_id == *key)
+                                    {
+                                        let fresh = uuid::Uuid::new_v4().to_string();
+                                        todo.push((key.clone(), fresh.clone()));
+                                        call.function_id = fresh;
+                                    }
+                                }
+                            }
+                            graph.functions.insert(new, def);
+                        }
+                        catalog.insert(id.clone(), copy);
+                    }
+                    Create => unreachable!(),
+                }
+                Ok(())
+            })
+        })?;
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|doc| {
+                let receipt = doc.publish_preview(&plan)?;
+                Ok(doc.authoring_result(receipt).with_preview(&plan))
+            })?;
+        Ok(id)
+    }
+}

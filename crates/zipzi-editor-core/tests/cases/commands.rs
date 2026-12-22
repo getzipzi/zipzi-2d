@@ -77,12 +77,12 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
     support::attach_viewports(&mut editor);
     assert!(!editor.can_bind_selected_mesh());
     assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
-    for id in [CommandId::Motions, CommandId::Expressions] {
+    for id in [CommandId::Assets, CommandId::SearchAssets] {
         assert!(editor.command_available(editor.command(id)));
     }
     editor.set_workspace(LayoutTemplate::Animation)?;
     assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
-    for id in [CommandId::Motions, CommandId::Expressions] {
+    for id in [CommandId::Assets, CommandId::SearchAssets] {
         assert!(editor.command_available(editor.command(id)));
     }
     editor.set_workspace(LayoutTemplate::Modeling)?;
@@ -424,7 +424,7 @@ fn shortcuts_use_the_canonical_command_names() {
         (CommandId::FunctionEditor, "panel.function-editor"),
         (CommandId::PartsTree, "panel.parts-tree"),
         (CommandId::Assets, "panel.assets"),
-        (CommandId::Motions, "panel.motions"),
+        (CommandId::SearchAssets, "assets.search"),
     ] {
         assert_eq!(serde_json::to_value(command).unwrap(), name);
         assert_eq!(

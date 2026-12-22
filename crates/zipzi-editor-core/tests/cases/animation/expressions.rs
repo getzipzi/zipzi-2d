@@ -402,3 +402,46 @@ fn paused_click_on_the_selected_fading_expression_settles_it_and_rejects_old_fra
     assert_eq!(frame.snapshot.active_expressions.len(), 1);
     Ok(())
 }
+
+#[test]
+fn function_assets_turn_off_only_one_expression_across_replay() -> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let doc = editor.active_id().unwrap();
+    select(&mut editor, 2)?;
+    editor.toggle_animation()?;
+    expression(&mut editor, 0)?;
+    editor.advance_animation_clock(0.2);
+    expression(&mut editor, 1)?;
+    let before = editor.animation_request().unwrap();
+    assert_eq!(before.expressions.len(), 2);
+    let first = &before.expressions[0].expression_id;
+    editor.remove_preview_expression(doc, first)?;
+    assert_eq!(
+        editor.animation_request().unwrap().expressions,
+        &before.expressions[1..]
+    );
+    editor.seek_animation(doc, 0.)?;
+    assert!(
+        editor
+            .animation_request()
+            .unwrap()
+            .expressions
+            .iter()
+            .all(|e| &e.expression_id != first)
+    );
+    expression(&mut editor, 0)?;
+    editor.clear_expression()?;
+    assert!(editor.animation_request().unwrap().expressions.is_empty());
+    editor.set_physics_cursor(doc, true)?;
+    expression(&mut editor, 0)?;
+    editor.advance_animation_clock(0.2);
+    expression(&mut editor, 1)?;
+    editor.remove_preview_expression(doc, first)?;
+    assert!(editor.cursor_physics_active());
+    let frame = evaluate(&mut editor, &mut AnimationEvaluator::default())?;
+    assert!(!frame.snapshot.active_expressions.contains(first));
+    editor.set_physics_cursor(doc, false)?;
+    assert!(editor.animation_request().unwrap().expressions.is_empty());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}

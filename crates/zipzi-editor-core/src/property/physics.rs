@@ -2,7 +2,7 @@
 use super::PreviewRefresh::Panels;
 use super::PropertyWrite::Physics;
 use super::*;
-use crate::PanelKind::AnimationPhysics;
+use crate::PanelKind::Assets;
 use zipzi_core::{
     document::{
         PhysicsAsset, PhysicsAssetProperty, PhysicsPatch, PhysicsProperty, PhysicsRigPatch,
@@ -21,11 +21,7 @@ pub const ENABLED: PropertySpec = PropertySpec::new(
 pub const FPS: PropertySpec =
     PropertySpec::new(ObjectKind::PhysicsGroup, "fps", "fps", PropertyType::Float)
         .range(0.0, 240.0, 1.0)
-        .preview(
-            Physics,
-            PropertyEffect::Properties,
-            Panels(&[AnimationPhysics]),
-        );
+        .preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const INPUT_WEIGHT: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "input_weight",
@@ -34,11 +30,7 @@ pub const INPUT_WEIGHT: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 100.0, 0.1)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const OUTPUT_WEIGHT: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "output_weight",
@@ -47,11 +39,7 @@ pub const OUTPUT_WEIGHT: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 100.0, 0.1)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const OUTPUT_SCALE: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "output_scale",
@@ -60,11 +48,7 @@ pub const OUTPUT_SCALE: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const RADIUS: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "radius",
@@ -73,11 +57,7 @@ pub const RADIUS: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 10000.0, 0.1)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const MOBILITY: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "mobility",
@@ -86,11 +66,7 @@ pub const MOBILITY: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 1.0, 0.01)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const DELAY: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "delay",
@@ -99,11 +75,7 @@ pub const DELAY: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 10000.0, 0.01)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const ACCELERATION: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "acceleration",
@@ -112,11 +84,7 @@ pub const ACCELERATION: PropertySpec = PropertySpec::new(
 )
 .range(0.0, 10000.0, 0.01)
 .indexed()
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const INPUT_PARAMETER: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "input_parameter",
@@ -176,11 +144,7 @@ pub const POSITION_MINIMUM: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("position")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const POSITION_DEFAULT: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "position_default",
@@ -189,11 +153,7 @@ pub const POSITION_DEFAULT: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("position")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const POSITION_MAXIMUM: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "position_maximum",
@@ -202,11 +162,7 @@ pub const POSITION_MAXIMUM: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("position")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const ANGLE_MINIMUM: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "angle_minimum",
@@ -215,11 +171,7 @@ pub const ANGLE_MINIMUM: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("angle")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const ANGLE_DEFAULT: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "angle_default",
@@ -228,11 +180,7 @@ pub const ANGLE_DEFAULT: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("angle")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const ANGLE_MAXIMUM: PropertySpec = PropertySpec::new(
     ObjectKind::PhysicsGroup,
     "angle_maximum",
@@ -241,11 +189,7 @@ pub const ANGLE_MAXIMUM: PropertySpec = PropertySpec::new(
 )
 .range(-10000.0, 10000.0, 0.1)
 .grouped("angle")
-.preview(
-    Physics,
-    PropertyEffect::Properties,
-    Panels(&[AnimationPhysics]),
-);
+.preview(Physics, PropertyEffect::Properties, Panels(&[Assets]));
 pub const FIELDS: &[PropertySpec] = &[
     NAME,
     ENABLED,

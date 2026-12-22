@@ -1166,8 +1166,24 @@ fn function_editor_tree_state_follows_history_without_changing_the_motion() -> a
             .find(|r| r.selection.clip_id == clip)
             .unwrap()
     };
-    assert!(!motion(HAPPY).referenced);
-    assert!(motion(BLINK).referenced);
+    assert_eq!(
+        doc.asset_index().direct_count(
+            &doc.skeletal_document()
+                .motion_source(&motion(HAPPY).selection.clip_id)
+                .unwrap()
+                .function_id
+        ),
+        Some(0)
+    );
+    assert_eq!(
+        doc.asset_index().direct_count(
+            &doc.skeletal_document()
+                .motion_source(&motion(BLINK).selection.clip_id)
+                .unwrap()
+                .function_id
+        ),
+        Some(2)
+    );
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
     editor.select_motion(id, motion(HAPPY).selection.clone())?;
@@ -3246,6 +3262,160 @@ fn parameter_canvas_bone_rotation_preserves_the_other_axis_weighted_offset() -> 
         editor.execute(EditorCommand::Undo)?;
         assert_eq!(angle(&editor), 10.);
         assert_eq!(state(&editor).binding_for_scene(LID).is_some(), key_first);
+    }
+    Ok(())
+}
+
+#[test]
+fn function_assets_distinguish_calls_paths_and_unpublished_sources() -> anyhow::Result<()> {
+    let (doc, _dir) = open("../properties/happy")?;
+    let assets = doc.asset_index();
+    assert!(!assets.references_loaded());
+    assert!(Arc::ptr_eq(&assets, &doc.asset_index()));
+    assert_eq!(assets.direct_count("SmileResponse"), Some(2));
+    assert_eq!(assets.direct_count("NarrowEyes"), Some(1));
+    let paths = assets.paths("NarrowEyes", 0, 8);
+    assert_eq!(paths.len(), 2);
+    for (i, p) in paths.iter().enumerate() {
+        assert!(matches!(p.host, AssetHost::Asset(AssetKey::Expression(_))));
+        assert_eq!(p.path, ["face", "narrow"]);
+        assert_eq!(assets.paths("NarrowEyes", i, 1)[0].host, p.host);
+    }
+    assert!(assets.used_by("happy reprise").contains("NarrowEyes"));
+    assert_eq!(doc.history_lengths(), (0, 0));
+    for (name, n) in [("shared", 2), ("face", 0)] {
+        let (doc, _dir) = open(name)?;
+        assert_eq!(doc.asset_index().rows.len(), n);
+    }
+    let (doc, _dir) = open("blink")?;
+    let assets = doc.asset_index();
+    let blink = assets.rows.iter().find(|r| r.name == "Blink").unwrap();
+    assert_eq!(
+        assets.direct_count(blink.definition.as_ref().unwrap()),
+        Some(2)
+    );
+    let (doc, _dir) = open("../playback/slider")?;
+    let assets = doc.asset_index();
+    assert!(
+        assets
+            .rows
+            .iter()
+            .any(|r| r.definition.as_ref().is_some_and(|d| assets
+                .calls(d, true)
+                .iter()
+                .any(|l| matches!(l.host, AssetHost::Constraint(_)))))
+    );
+    Ok(())
+}
+
+#[test]
+fn function_assets_named_definition_edits_recheck_complete_graph_and_undo() -> anyhow::Result<()> {
+    use DefinitionEdit::*;
+    let (doc, _dir) = open("../properties/happy")?;
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    let source = "SmileResponse";
+    assert!(
+        e.edit_definition_asset(id, Delete(source.into()), "")
+            .is_err()
+    );
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    let copy = e.edit_definition_asset(id, Duplicate(source.into()), "Second")?;
+    assert_ne!(copy, source);
+    let index = e.document().unwrap().asset_index();
+    assert_eq!(index.direct_count("NarrowEyes"), Some(2));
+    assert_eq!(index.direct_count(&copy), Some(0));
+    let key = AssetKey::Definition(copy.clone());
+    assert_eq!(
+        e.edit_definition_asset(id, Rename(copy.clone()), "Renamed")?,
+        copy
+    );
+    assert_eq!(
+        e.document().unwrap().asset_index().find(&key).unwrap().name,
+        "Renamed"
+    );
+    e.edit_definition_asset(id, Delete(copy.clone()), "")?;
+    assert!(e.document().unwrap().asset_index().find(&key).is_none());
+    e.execute(EditorCommand::Undo)?;
+    assert!(e.document().unwrap().asset_index().find(&key).is_some());
+    let new = e.edit_definition_asset(id, Create, "Scalar")?;
+    e.open_asset(id, &AssetKey::Definition(new))?;
+    assert_eq!(e.current_function_name().as_deref(), Some("Scalar"));
+    Ok(())
+}
+
+#[test]
+fn function_assets_registration_identity_does_not_multiply_occurrences() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open("blink")?;
+    let before = doc.asset_index();
+    let source = before
+        .rows
+        .iter()
+        .find(|r| r.name == "Blink")
+        .unwrap()
+        .definition
+        .as_ref()
+        .unwrap();
+    let edit = doc.plan_motion_reference(HAPPY, None)?;
+    doc.execute_motion_copy(&edit)?;
+    let after = doc.asset_index();
+    assert_ne!(after.content, before.content);
+    let registrations: Vec<_> = after.rows.iter().filter(|r| r.name == "Happy").collect();
+    assert_eq!(registrations.len(), 2);
+    assert_ne!(registrations[0].key, registrations[1].key);
+    assert_eq!(after.direct_count(source), Some(2));
+    let paths = after.paths(source, 0, 3);
+    assert_eq!(paths.len(), 2);
+    assert_eq!(
+        paths
+            .iter()
+            .map(|p| p.destinations().count())
+            .sum::<usize>(),
+        3
+    );
+    Ok(())
+}
+
+#[test]
+fn function_assets_preserve_parameter_physics_and_constraint_owners() -> anyhow::Result<()> {
+    let (doc, _dir) = open("../playback/strands")?;
+    let assets = doc.asset_index();
+    assert!(!assets.rigs.is_empty());
+    assert!(assets.rows.iter().any(|r| r.key.kind() == AssetKind::Pose));
+    assert!(
+        assets
+            .rows
+            .iter()
+            .any(|r| r.key.kind() == AssetKind::Physics && !assets.relations(&r.key).is_empty())
+    );
+    for (name, expected) in [
+        ("../properties/look-at", AssetKind::Functions),
+        ("../playback/slider", AssetKind::Motions),
+    ] {
+        let (doc, _dir) = open(name)?;
+        let assets = doc.asset_index();
+        assert!(
+            doc.skeletal_document()
+                .skeletal_constraint_order()
+                .iter()
+                .any(|k| assets.constraint_assets(k).iter().any(
+                    |item| matches!(&item.host,AssetHost::Asset(key) if key.kind()==expected)
+                )),
+            "{name}"
+        );
+    }
+    for name in ["../scalar/slider", "../properties/soften"] {
+        let (doc, _dir) = open(name)?;
+        let assets = doc.asset_index();
+        assert!(
+            assets
+                .rows
+                .iter()
+                .filter_map(|r| r.definition.as_deref())
+                .any(|d| assets.direct_count(d).is_some_and(|n| n > 0)
+                    && !assets.paths(d, 0, 1).is_empty()),
+            "{name}"
+        );
     }
     Ok(())
 }

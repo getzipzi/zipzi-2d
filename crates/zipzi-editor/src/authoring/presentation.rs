@@ -51,27 +51,14 @@ fn primary_panel(
         | K::MotionRegistration
         | K::MotionTrack
         | K::MotionKey
-        | K::MotionEvent => {
-            if animation {
-                PanelKind::AnimationMotions
-            } else {
-                PanelKind::Relations
-            }
-        }
-        K::Expression | K::ExpressionEntry => {
-            if animation {
-                PanelKind::AnimationExpressions
-            } else {
-                PanelKind::Relations
-            }
-        }
-        K::Physics | K::PhysicsGroup | K::PhysicsInput | K::PhysicsOutput | K::PhysicsNode => {
-            if animation {
-                PanelKind::AnimationPhysics
-            } else {
-                PanelKind::Properties
-            }
-        }
+        | K::MotionEvent
+        | K::Expression
+        | K::ExpressionEntry
+        | K::Physics
+        | K::PhysicsGroup
+        | K::PhysicsInput
+        | K::PhysicsOutput
+        | K::PhysicsNode => PanelKind::Assets,
         K::Pose | K::PoseGroup | K::PoseEntry | K::PoseLink => {
             if animation {
                 PanelKind::AnimationPose
@@ -423,8 +410,7 @@ fn locate(
     let parts = dock.part_tree.clone();
     let deformer = dock.deformer_tree.clone();
     let parameters = dock.parameters.clone();
-    let motions = dock.animation_motions.clone();
-    let expressions = dock.animation_expressions.clone();
+    let assets = dock.assets.clone();
     let document_panel = dock.document_panels.get(&kind).cloned();
     let animation_panel = dock.animation_inspectors.get(&kind).cloned();
     match kind {
@@ -440,17 +426,14 @@ fn locate(
         PanelKind::Parameters => parameters.update(cx, |p, cx| {
             p.locate_moved_object(document, &object, window, cx)
         }),
-        PanelKind::AnimationMotions => {
-            motions.update(cx, |p, cx| p.locate_object(document, &object, cx))
-        }
-        PanelKind::AnimationExpressions => {
-            expressions.update(cx, |p, cx| p.locate_object(document, &object, cx))
+        PanelKind::Assets => {
+            assets.update(cx, |p, cx| p.locate_object(document, &object, window, cx))
         }
         _ => {
             if let Some(p) = document_panel {
                 p.update(cx, |p, cx| p.locate_object(document, object, cx));
             } else if let Some(p) = animation_panel {
-                p.update(cx, |p, cx| p.locate_object(document, &object, cx));
+                p.update(cx, |p, cx| p.locate_object(document, &object, window, cx));
             }
         }
     }

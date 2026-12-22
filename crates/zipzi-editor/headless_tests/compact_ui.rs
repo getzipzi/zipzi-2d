@@ -260,13 +260,7 @@ fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestA
         window.render_frame(cx);
         // Leave the timeline as the bottom dock's last panel.
         harness.view.update(cx, |view, cx| {
-            for command in [
-                CommandId::Motions,
-                CommandId::Expressions,
-                CommandId::Physics,
-            ] {
-                view.run_command(command, window, cx);
-            }
+            view.run_command(CommandId::Assets, window, cx);
         });
         let dock = harness.view.read(cx).dock.as_ref().unwrap();
         let area = dock.area.clone();

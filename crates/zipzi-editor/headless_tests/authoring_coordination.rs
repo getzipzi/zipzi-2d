@@ -23,16 +23,11 @@ fn locating_a_later_registration_expands_the_whole_group_before_rendering(cx: &m
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.click(("animation-motion-group", 0usize), cx);
         assert!(window.try_find(("animation-motion", 0usize)).is_none());
-        let panel = h
-            .view
-            .read(cx)
-            .dock
-            .as_ref()
-            .unwrap()
-            .animation_motions
-            .clone();
+        let panel = h.view.read(cx).dock.as_ref().unwrap().assets.clone();
         let document = h.editor(cx).active_id().unwrap();
-        panel.update(cx, |panel, cx| panel.locate_object(document, &entry, cx));
+        panel.update(cx, |panel, cx| {
+            panel.locate_object(document, &entry, window, cx)
+        });
         window.render_frame(cx);
         assert!(window.find(("animation-motion", 0usize)).visible());
         assert!(window.find(("animation-motion", 1usize)).visible());

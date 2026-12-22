@@ -574,7 +574,7 @@ pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyho
                 let dock = view.dock.as_ref().unwrap();
                 let canvas = window.find("canvas-body").bounds();
                 let timeline = window.find("function-editor").bounds();
-                let motions = window.find("AnimationMotions").bounds();
+                let motions = window.find("workspace-assets").bounds();
                 anyhow::ensure!(
                     canvas.bottom() <= timeline.top()
                         && motions.right() <= timeline.left()
@@ -583,7 +583,7 @@ pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyho
                 );
                 anyhow::ensure!(
                     dock.displayed(PanelKind::Properties, cx)
-                        && dock.displayed(PanelKind::AnimationMotions, cx)
+                        && dock.displayed(PanelKind::Assets, cx)
                 );
                 anyhow::ensure!(
                     (motions.size.width - px(width * 0.16)).abs() < px(12.),

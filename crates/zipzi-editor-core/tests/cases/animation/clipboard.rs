@@ -35,7 +35,7 @@ fn registration_captures_overrides_but_keeps_live_clip_and_undo_restores_workspa
     let row = Row::new(K::MotionRegistration, &entry.id);
     let target = CommandTarget::AnimationLibrary {
         document: d,
-        panel: PanelKind::AnimationMotions,
+        section: zipzi_editor_core::AssetKind::Motions,
     };
     assert_eq!(
         &*e.object_clipboard_selection(target),

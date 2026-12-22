@@ -1,18 +1,16 @@
 //! Tab navigation opens existing targets. Only the commands in the channel
 //! toolbar create a call in the current function.
 use super::*;
-use gpui_kit::base::StyledExt as _;
 use gpui_kit::component::{Icon, tooltip::Tooltip};
-use zipzi_editor_core::{EditTarget, EditingContextToken, MotionSelection, PanelKind};
+use zipzi_editor_core::{AssetHost, AssetKey, EditTarget, EditingContextToken, PanelKind};
 
 #[derive(Clone)]
 enum Destination {
     ReturnToSource,
     CreateMotion,
-    Motion(MotionSelection),
-    Axis(String),
-    Expression(String),
-    Definition(String),
+    Follow(AssetHost, String),
+    Browse,
+    Parameters,
     Tab(String),
     Close(String),
     Sample(f32),
@@ -37,25 +35,25 @@ impl Destination {
             let result = match self {
                 Self::ReturnToSource => o.editor.return_to_function_source(doc),
                 Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
-                Self::Motion(motion) => o.editor.select_motion(doc, motion.clone()),
-                Self::Expression(id) => o.editor.open_expression(doc, id),
-                Self::Axis(id) => o.editor.open_character_axis(doc, id),
-                Self::Definition(id) => o.editor.open_function_definition(doc, id),
+                Self::Follow(host, call) => o.editor.follow_asset_at(doc, host, Some(call)),
+                Self::Browse => {
+                    return o.run_command(zipzi_editor_core::CommandId::SearchAssets, w, cx);
+                }
+                Self::Parameters => return o.show_panel(PanelKind::Parameters, w, cx),
                 Self::Tab(id) => o.editor.activate_function_tab(doc, id),
                 Self::Close(id) => o.editor.close_function_tab(doc, id),
                 Self::Sample(value) => o.editor.seek_timeline(doc, *value),
             };
-            if result.is_ok()
-                && matches!(
-                    self,
-                    Self::Motion(_)
-                        | Self::Expression(_)
-                        | Self::CreateMotion
-                        | Self::Axis(_)
-                        | Self::Definition(_)
-                )
-            {
-                o.show_panel(PanelKind::FunctionEditor, w, cx);
+            if result.is_ok() {
+                match self {
+                    Self::Follow(AssetHost::Constraint(_), _) => {
+                        o.show_panel(PanelKind::Constraints, w, cx)
+                    }
+                    Self::Follow(..) | Self::CreateMotion => {
+                        o.show_panel(PanelKind::FunctionEditor, w, cx)
+                    }
+                    _ => {}
+                }
             }
             o.complete_edit(result, cx);
         });
@@ -114,247 +112,119 @@ pub(super) fn motion_uses_menu(
     else {
         return menu;
     };
-    let model = doc.skeletal_document();
-    let Some(program) = model.function_program() else {
-        return menu;
-    };
-    // Locations include indirect calls. Show each entry once above the individual paths.
-    let mut instances = std::collections::HashSet::new();
-    let mut paths = vec![];
-    for loc in program
-        .locations(definition)
-        .filter(|loc| !loc.path.is_empty())
-    {
-        let name = model
-            .motion_source(&loc.instance)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| t!("timeline.character").into_owned());
-        paths.push(format!("{name} › {}", loc.path.join(" › ")));
-        instances.insert(loc.instance);
-    }
-    let mut has_entry = false;
-    for motion in &doc.animation_catalog().motions {
-        if motion.referenced || !motion.playable() || !instances.remove(&motion.selection.clip_id) {
-            continue;
-        }
-        if !has_entry {
-            menu = menu.label(t!("timeline.motion_entries").into_owned());
-            has_entry = true;
-        }
-        menu = menu.item(menu_item(
-            owner,
-            token,
-            format!("motion-entry-{}", motion.selection.clip_id),
-            motion.name.clone(),
-            IconName::Film,
-            Destination::Motion(motion.selection.clone()),
-        ));
-    }
+    let index = doc.asset_index();
+    let mut seen = std::collections::HashSet::new();
     menu = menu.label(t!("editor.asset_uses").into_owned());
-    for path in paths {
-        menu = menu.label(path);
-    }
-    menu
-}
-
-/// Construct the catalog only when the menu opens.
-fn function_menu(
-    menu: PopupMenu,
-    owner: &WeakEntity<EditorView>,
-    token: EditingContextToken,
-    filter: Option<EditTarget>,
-    cx: &App,
-) -> PopupMenu {
-    let mut menu = compact::menu(menu).scrollable(true);
-    let Some(host) = owner.upgrade() else {
-        return menu;
-    };
-    let editor = &host.read(cx).editor;
-    let Some(doc) = editor.document() else {
-        return menu;
-    };
-    let model = doc.skeletal_document();
-    let item = |id, label, icon, to| menu_item(owner, token, id, label, icon, to);
-    if filter.is_none_or(|f| f == EditTarget::Motion) {
-        let create = !matches!(
-            editor.edit_target(),
-            EditTarget::Result | EditTarget::SetupWeights
-        );
-        for (index, (title, icon, motions)) in crate::panels::assets::motion_sections(doc)
-            .into_iter()
-            .enumerate()
-        {
-            let show_create = index == 0 && create;
-            if !show_create && motions.is_empty() {
+    for (i, link) in index.paths(definition, 0, 32).into_iter().enumerate() {
+        for (j, (host, name)) in link.destinations().enumerate() {
+            let name = if matches!(host, AssetHost::Character) {
+                t!("timeline.character").into_owned()
+            } else {
+                name.to_string()
+            };
+            let label = format!("{} › {}", name, link.path.join(" › "));
+            if matches!(host, AssetHost::Unknown | AssetHost::Character) {
+                menu = menu.label(label);
                 continue;
             }
-            menu = menu.label(title);
-            if show_create {
-                menu = menu.item(item(
-                    "open-new-motion".into(),
-                    t!("timeline.new_motion").into_owned(),
-                    IconName::Plus,
-                    Destination::CreateMotion,
-                ));
-            }
-            for resource in motions {
-                menu = menu.item(item(
-                    format!("open-motion-{}", resource.selection.clip_id),
-                    resource.name,
-                    icon,
-                    Destination::Motion(resource.selection),
-                ));
-            }
-        }
-    }
-    if filter.is_none_or(|f| f == EditTarget::Expression) && !model.expression_order().is_empty() {
-        menu = menu.label(t!("editor.expressions").into_owned());
-        for r in doc.expression_resources() {
-            menu = menu.item(item(
-                format!("open-expression-{}", r.id),
-                r.name,
-                IconName::Shapes,
-                Destination::Expression(r.id),
+            let key = match host {
+                AssetHost::Asset(AssetKey::Motion(m)) if seen.insert(m.clip_id.clone()) => {
+                    format!("motion-entry-{}", m.clip_id)
+                }
+                _ => format!("function-use-{i}-{j}"),
+            };
+            menu = menu.item(menu_item(
+                owner,
+                token,
+                key,
+                label,
+                IconName::Link,
+                Destination::Follow(host.clone(), link.path[0].clone()),
             ));
         }
     }
-    if filter.is_none_or(|f| f == EditTarget::Definition) && !model.function_catalog().is_empty() {
-        menu = menu.label(t!("timeline.definitions").into_owned());
-        for (id, template) in model.function_catalog() {
-            menu = menu.item(item(
-                format!("open-definition-{id}"),
-                template.name.clone(),
-                IconName::GitBranch,
-                Destination::Definition(id.clone()),
-            ));
-        }
-    }
-    if filter.is_none_or(|f| f == EditTarget::Character) && !model.parameter_order().is_empty() {
-        menu = menu.label(t!("timeline.axes").into_owned());
-        for id in model.parameter_order() {
-            if let Some(p) = model.parameter(id) {
-                menu = menu.item(item(
-                    format!("open-axis-{id}"),
-                    p.name.clone(),
-                    IconName::SlidersHorizontal,
-                    Destination::Axis(id.clone()),
-                ));
-            }
-        }
-    }
-    menu
+    menu.item(menu_item(
+        owner,
+        token,
+        "browse-uses".into(),
+        t!("editor.asset_browse").into_owned(),
+        IconName::FolderOpen,
+        Destination::Browse,
+    ))
 }
 
 impl FunctionEditor {
     pub(super) fn start_view(&self, target: EditTarget, cx: &App) -> AnyElement {
-        if matches!(target, EditTarget::Setup | EditTarget::ChooseFunction) {
-            return div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .px_3()
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    div()
-                        .id("function-start-hint")
-                        .test_support()
-                        .min_w_0()
-                        .text_center()
-                        .whitespace_normal()
-                        .child(t!("timeline.choose_function")),
-                )
-                .into_any_element();
-        }
-        let Some(host) = self.owner.upgrade() else {
-            return div().into_any_element();
-        };
-        let editor = &host.read(cx).editor;
         let hint = match target {
+            EditTarget::Setup | EditTarget::ChooseFunction => t!("timeline.choose_function"),
             EditTarget::SetupWeights => t!("timeline.setup_weights"),
             EditTarget::Unavailable => t!("timeline.call_stale"),
             _ => t!("timeline.empty"),
         };
-        let Some((token, doc)) = editor.editing_context_token().zip(editor.document()) else {
-            return div().p_3().child(hint).into_any_element();
-        };
-        let mut options = div()
-            .id("function-start")
-            .test_support()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2();
-        let model = doc.skeletal_document();
-        for (mode, id, description, show) in [
-            (
-                EditTarget::Motion,
-                "start-motion",
-                t!("timeline.edit_motion"),
-                true,
-            ),
-            (
-                EditTarget::Character,
-                "start-axis",
-                t!("timeline.edit_axis"),
-                !model.parameter_order().is_empty(),
-            ),
-            (
-                EditTarget::Expression,
-                "start-expression",
-                t!("timeline.entries"),
-                !model.expression_order().is_empty(),
-            ),
-            (
-                EditTarget::Definition,
-                "start-definition",
-                t!("timeline.edit_definition"),
-                !model.function_catalog().is_empty(),
-            ),
-        ] {
-            if !show {
-                continue;
-            }
-            let owner = self.owner.clone();
-            let (icon, label) = kind(mode);
-            options = options.child(
-                compact::button(Button::new(id))
-                    .h(compact::rem(42.))
-                    .px_3()
-                    .icon(icon)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_start()
-                            .gap_0()
-                            .child(div().font_semibold().child(label))
-                            .child(
-                                div()
-                                    .text_size(compact::rem(11.))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(description),
-                            ),
-                    )
-                    .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, Some(mode), cx)),
-            );
-        }
-        div()
-            .id("function-start-body")
+        let mut body = div()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .p_3()
             .flex()
             .flex_col()
             .items_center()
+            .justify_center()
             .gap_2()
-            .child(div().font_semibold().child(hint))
-            .when(!matches!(target, EditTarget::SetupWeights), |d| {
-                d.child(options)
-            })
-            .into_any_element()
+            .px_3()
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                div()
+                    .id("function-start-hint")
+                    .test_support()
+                    .min_w_0()
+                    .text_center()
+                    .whitespace_normal()
+                    .child(hint),
+            );
+        if matches!(
+            target,
+            EditTarget::Setup | EditTarget::ChooseFunction | EditTarget::Unavailable
+        ) && let Some(host) = self.owner.upgrade()
+            && let Some(token) = host.read(cx).editor.editing_context_token()
+        {
+            let mut options = div()
+                .id("function-start")
+                .test_support()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1();
+            for (key, title, icon, to) in [
+                (
+                    "start-assets",
+                    t!("editor.asset_browse"),
+                    IconName::FolderOpen,
+                    Destination::Browse,
+                ),
+                (
+                    "start-parameters",
+                    t!("editor.parameters"),
+                    IconName::SlidersHorizontal,
+                    Destination::Parameters,
+                ),
+                (
+                    "start-new-motion",
+                    t!("timeline.new_motion"),
+                    IconName::Plus,
+                    Destination::CreateMotion,
+                ),
+            ] {
+                let owner = self.owner.clone();
+                options = options.child(
+                    compact::button(Button::new(key))
+                        .ghost()
+                        .icon(icon)
+                        .label(title)
+                        .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
+                );
+            }
+            body = body.child(options);
+        }
+        body.into_any_element()
     }
 
     pub(super) fn function_tabs(&mut self, cx: &App) -> AnyElement {
@@ -366,7 +236,6 @@ impl FunctionEditor {
             return div().into_any_element();
         };
         let tabs = editor.function_tabs();
-        let owner = self.owner.clone();
         let nav = div()
             .flex()
             .items_center()
@@ -375,18 +244,7 @@ impl FunctionEditor {
             .flex_shrink_0()
             .min_w_0()
             .pl_1()
-            .gap_1()
-            .child(
-                compact::header_button(Button::new("function-open"))
-                    .ghost()
-                    .icon(IconName::FolderOpen)
-                    .when(!self.header_compact, |b| {
-                        b.label(t!("timeline.open_function"))
-                    })
-                    .accessibility_label(t!("timeline.open_existing").into_owned())
-                    .tooltip(t!("timeline.open_existing"))
-                    .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, None, cx)),
-            );
+            .gap_1();
         let active = tabs.iter().position(|tab| tab.active);
         let selected = active.map(|i| tabs[i].definition.clone());
         if self.revealed_tab != selected {
