@@ -1038,6 +1038,18 @@ fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_ar
             sample.parameters[eye]
         );
         assert!((sample.parameters[CHEEK] - cheek).abs() < 1e-6);
+        let mut timeline = zipzi_animation::playback::model_input(doc)
+            .unwrap()
+            .prepare()
+            .unwrap()
+            .timeline();
+        timeline.set_parameter(0., eye, Some(1.)).unwrap();
+        timeline.set_parameter(0., smile, Some(0.8)).unwrap();
+        timeline.set_expression(0., &id(n), Some(1.)).unwrap();
+        timeline.advance_to(1.).unwrap();
+        for key in [eye.as_str(), CHEEK] {
+            assert!((timeline.parameter(key).unwrap() - sample.parameters[key]).abs() < 1e-6);
+        }
     };
     let doc = session.snapshot().document();
     for n in [10, 20] {
@@ -1047,6 +1059,7 @@ fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_ar
     let mut asset = doc.expression(&id(10)).unwrap().clone();
     asset.entries[0].value = 0.25;
     assert!(prepared(&session, |c| c.replace_expression(asset)).is_err());
+    let original = session.snapshot().compile_playback().unwrap();
     let mut usage = doc.expression_calls(&id(10)).next().unwrap().clone();
     usage.arguments.insert(
         "strength".into(),
@@ -1075,6 +1088,13 @@ fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_ar
     );
     check(session.snapshot().document(), 10, 0.8, 0.4);
     check(session.snapshot().document(), 20, 0.6, 0.8);
+    let changed = session.snapshot().compile_playback().unwrap();
+    for n in [10, 20] {
+        let shared = original.shared_expression_ports(&changed, &id(n));
+        let all = original.shared_expression_ports(&original, &id(n));
+        assert!(shared > 0);
+        assert_eq!(shared == all, n == 20);
+    }
     apply(
         &mut session,
         FunctionEdit::ScalarKey {
@@ -1088,6 +1108,11 @@ fn expression_library_edits_are_shared_but_argument_changes_and_disconnection_ar
     );
     check(session.snapshot().document(), 10, 0.7, 0.4);
     check(session.snapshot().document(), 20, 0.4, 0.8);
+    let shared_curve = session.snapshot().compile_playback().unwrap();
+    for n in [10, 20] {
+        let shared = changed.shared_expression_ports(&shared_curve, &id(n));
+        assert!(shared > 0 && shared < changed.shared_expression_ports(&changed, &id(n)));
+    }
     apply(
         &mut session,
         FunctionEdit::DisconnectExpression { entry: id(11) },
@@ -1139,6 +1164,13 @@ fn ordered_look_at_reads_the_current_local_and_updates_the_next_world_solver() {
             .observe_with_trace(0., &id(4), |_, _| true, Some(&mut traced), None)
             .unwrap();
         assert_eq!(pose.worlds, traced.worlds);
+        let mut player = zipzi_animation::playback::model_input(doc)
+            .unwrap()
+            .prepare()
+            .unwrap()
+            .instance();
+        player.sample(0.).unwrap();
+        assert_eq!(player.worlds(), pose.worlds);
         let close = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "got {a}, expected {b}");
         let rig = doc.rig().unwrap();
         for (bone, expected) in [(2, 15.), (4, eye), (5, eye / 2.), (6, eye)] {
@@ -1388,6 +1420,10 @@ fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_paramete
     assert_eq!(observed.inputs["x"], Some(0.8));
     assert_eq!(observed.outputs[0].value, None);
     assert_eq!(observed.outputs[1].after, 8.);
+    let mut player = session.snapshot().compile_playback().unwrap().instance();
+    player.set_parameter(&id(20), Some(0.8)).unwrap();
+    player.sample(0.).unwrap();
+    assert_eq!(player.worlds(), pose.worlds);
     let [x, y] = pose.worlds[3].x_axis;
     assert!((y.atan2(x).to_degrees() - 172.).abs() < 1e-5);
     for output in [true, false] {

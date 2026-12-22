@@ -18,3 +18,7 @@ cargo run --locked -p zipzi-sdk --example native_authoring -- INPUT.zipzi NEW_OU
 ./tools/test-sdk.sh fast
 cargo test --locked -p zipzi-sdk --doc
 ```
+
+## Shared playback
+
+`Snapshot::compile_playback()` lazily prepares a shared model on the CPU. Snapshot clones share the result, including a preparation error. A new candidate owns its own cache. Keep the snapshot for its paired resources. Resolve motion handles again after recompiling.

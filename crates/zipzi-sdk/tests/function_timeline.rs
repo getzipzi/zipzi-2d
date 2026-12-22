@@ -1814,3 +1814,81 @@ fn function_mix_survives_link_edits_and_duplicate_and_is_removed_with_its_owner(
     assert_eq!(doc.function_mix(Motion(HAPPY)), Some(MixMode::Additive));
     doc.function_data().unwrap();
 }
+
+#[test]
+fn playback_reuses_untouched_ports_across_timing_shared_key_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(&io(dir.path()));
+    let old = s.snapshot().compile_playback().unwrap();
+    let eye = s.snapshot().document().parameter_order()[0].clone();
+    let check = |snapshot: &Snapshot, changed: &[&str]| {
+        let plan = snapshot.compile_playback().unwrap();
+        let cold = Snapshot::new(snapshot.document().clone(), snapshot.resources().clone())
+            .unwrap()
+            .compile_playback()
+            .unwrap();
+        assert!(plan.shares_geometry(&old));
+        assert!(plan.shares_topology(&old));
+        for id in [HAPPY, IDLE] {
+            let delta = plan.motion_port_changes(&old, id);
+            assert!(!delta.retained.is_empty(), "{id} {delta:?}");
+            assert!(delta.removed.is_empty());
+            assert_eq!(
+                delta.rebuilt.len(),
+                usize::from(changed.contains(&id)),
+                "{id} {delta:?}"
+            );
+            if changed.contains(&id) {
+                assert!(delta.affected.len() > 1, "{id} {delta:?}");
+            } else {
+                assert!(delta.affected.is_empty());
+            }
+            let mut editing = MotionEditingPreview::new(snapshot.document());
+            let mut incremental = plan.instance();
+            let mut reference = cold.instance();
+            incremental.select(plan.motion(id).unwrap()).unwrap();
+            reference.select(cold.motion(id).unwrap()).unwrap();
+            for frame in (0..=50).chain([30, 5, 48, 0]) {
+                let t = frame as f32 / 30.;
+                let expected = editing.sample(Some(id), t).unwrap().parameters[&eye];
+                let actual = incremental.sample_editing(t).unwrap();
+                let comparison = reference.sample_editing(t).unwrap();
+                assert_eq!(actual.positions(), comparison.positions());
+                assert_eq!(incremental.worlds(), reference.worlds());
+                assert_eq!(
+                    incremental.parameter(&eye),
+                    Some(expected),
+                    "{id} at {frame}"
+                );
+                assert!(incremental.motion_ports(0).eq(reference.motion_ports(0)));
+            }
+        }
+        plan
+    };
+    let (_, change) = prepared(&s, |c| c.edit_function(pace(HAPPY, 48, 5, false))).unwrap();
+    s.publish(change).unwrap();
+    let paced = check(s.snapshot(), &[HAPPY]);
+    assert!(paced.plan(old.motion(HAPPY).unwrap()).is_err());
+    s.undo(s.version()).unwrap();
+    check(s.snapshot(), &[]);
+    let (_, change) = prepared(&s, |c| {
+        let mut clip = c.read_document()?.motion(BLINK).unwrap().clone();
+        let tracks = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+        Arc::make_mut(&mut tracks.scalars[0].curve.segments)[0]
+            .end
+            .value = 24.;
+        c.replace_motion(clip)
+    })
+    .unwrap();
+    s.publish(change).unwrap();
+    let rekeyed = check(s.snapshot(), &[HAPPY, IDLE]);
+    for (plan, degrees) in [(&old, 18.), (&paced, 9.), (&rekeyed, 24.)] {
+        let mut instance = plan.instance();
+        instance.select(plan.motion(HAPPY).unwrap()).unwrap();
+        instance.sample_editing(48. / 30.).unwrap();
+        let [x, y] = instance.worlds()[0].x_axis;
+        assert!((y.atan2(x).to_degrees() - degrees).abs() < 1e-4);
+    }
+    s.undo(s.version()).unwrap();
+    check(s.snapshot(), &[]);
+}

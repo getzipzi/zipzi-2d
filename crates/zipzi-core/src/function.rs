@@ -45,41 +45,8 @@ pub fn physics_instance(owner: &str) -> String {
 
 pub const CHARACTER_INSTANCE: &str = "character";
 
-/// Match the same chain, mapping and clock conditions as the Motion picker.
-pub fn constraint_input_unit(
-    constraint: &crate::skeleton::RigConstraint,
-    channel: crate::skeleton::ConstraintChannel,
-) -> Option<Unit> {
-    use crate::skeleton::{ConstraintChannel as C, ConstraintKind as K, PathSpacing};
-    constraint
-        .setup_channels()
-        .into_iter()
-        .find(|(ch, _)| *ch == channel)?;
-    Some(match (&constraint.kind, channel) {
-        (
-            K::Path {
-                position_percent: true,
-                ..
-            },
-            C::Position,
-        )
-        | (
-            K::Path {
-                spacing: PathSpacing::Proportional | PathSpacing::Percent,
-                ..
-            },
-            C::Spacing,
-        ) => Unit::Ratio,
-        _ => channel.input_unit(),
-    })
-}
-
-pub(crate) fn check_constraint_value(ch: crate::skeleton::ConstraintChannel, value: f32) -> bool {
-    ch.input_unit().accepts(value)
-        && ch.accepts_key_value(value)
-        && (!ch.is_discrete() || matches!(value, 0. | 1.))
-        && (ch != crate::skeleton::ConstraintChannel::Softness || value >= 0.)
-}
+pub(crate) use zipzi_eval::function::check_constraint_value;
+pub use zipzi_eval::function::constraint_input_unit;
 
 pub fn constraint_input(app: &Application) -> Option<(&str, crate::skeleton::ConstraintChannel)> {
     match &app.target {

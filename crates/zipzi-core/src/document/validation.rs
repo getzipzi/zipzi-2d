@@ -1,25 +1,5 @@
 use crate::types::{Appearance, RotationPose, Status};
 
-pub fn valid_uuid(id: &str) -> bool {
-    if id.len() != 36 {
-        return false;
-    }
-    let mut nonzero = false;
-    for (i, b) in id.bytes().enumerate() {
-        if i == 8 || i == 13 || i == 18 || i == 23 {
-            if b != b'-' {
-                return false;
-            }
-        } else {
-            if !b.is_ascii_digit() && !(b'a'..=b'f').contains(&b) {
-                return false;
-            }
-            nonzero |= b != b'0';
-        }
-    }
-    nonzero
-}
-
 pub fn validate_appearance(a: &Appearance, id: &str) -> Status {
     // MOC3 keyform opacity can exceed 1 (e.g. authored 1.00005).
     // Core interpolates it without clamping; retain that value for roundtrips.

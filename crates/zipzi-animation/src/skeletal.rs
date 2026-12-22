@@ -1,7 +1,4 @@
 //! Sample native skeletal animation tracks against an immutable document.
-mod deform;
-pub use deform::{sample_packed_deform, BoundDeform};
-pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
@@ -16,22 +13,14 @@ use zipzi_core::{
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues, Status,
 };
-
-pub(crate) fn reset_in_range(
-    keys: &[zipzi_core::skeleton::PhysicsResetKey],
-    previous: Option<f32>,
-    through: f32,
-) -> bool {
-    let start = previous.map_or(0, |time| keys.partition_point(|key| key.time <= time));
-    keys.get(start).is_some_and(|key| key.time <= through)
-}
-
-pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
-fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
-    keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
-}
+pub use zipzi_eval::deformation::{sample_packed_deform, BoundDeform};
+pub use zipzi_eval::deformation::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 
 use zipzi_core::curve::sequence_frame;
+pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
+use zipzi_eval::curve::at;
+use zipzi_eval::model::{CallTarget, GeometryTargets, GeometryTracks};
+pub(crate) use zipzi_eval::physics::reset_in_range;
 
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
@@ -99,11 +88,9 @@ pub struct SkeletalClip {
     pub(crate) editing_samples: Option<std::sync::Arc<zipzi_core::function::Samples>>,
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
-    targets: Vec<usize>,
-    call_targets: std::collections::HashMap<String, usize>,
-    deforms: std::collections::HashMap<String, BoundDeform>,
-    sequence_lengths: std::collections::HashMap<String, usize>,
-    source_point_counts: std::collections::HashMap<String, usize>,
+    scalars: zipzi_eval::model::ScalarPlan,
+    call_targets: Vec<Option<CallTarget>>,
+    geometry: GeometryTracks,
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
     last_event_time: f32,
     duration: f32,
@@ -260,97 +247,34 @@ impl SkeletalClip {
             None if calls => Default::default(),
             None => return Err(Status::error("MISSING_CLIP", &motion.id)),
         };
-        let bones: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.bones)
-            .enumerate()
-            .map(|(i, b)| (&b.id, i))
-            .collect();
-        let slots: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.slots)
-            .enumerate()
-            .map(|(i, s)| (&s.id, i))
-            .collect();
-        let constraints: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(|rig| &rig.constraints)
-            .enumerate()
-            .map(|(i, c)| (&c.id, i))
-            .collect();
-        let index = |channel, target: &String| {
-            match channel {
-                Channel::Bone(_) => bones.get(target),
-                Channel::Constraint(_) => constraints.get(target),
-                _ => slots.get(target),
-            }
-            .copied()
-            .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", target))
+        let prepared = document.prepared_rig().map_err(Clone::clone)?;
+        let scalars = zipzi_eval::model::ScalarPlan::for_clip(
+            prepared.map(|r| r.binding()),
+            &motion.id,
+            &clip,
+        )?;
+        let evaluation = document.prepared_evaluation().map_err(Clone::clone)?;
+        let mesh = |i: usize| document.mesh(&document.mesh_order()[i]).unwrap();
+        let geometry = if GeometryTargets::needed(&clip) {
+            evaluation.geometry_targets(document).bind(&clip, mesh)?
+        } else {
+            GeometryTracks::default()
         };
-        let targets = clip
-            .scalars
-            .iter()
-            .map(|t| index(t.channel, &t.target))
-            .collect::<Result<_, _>>()?;
-        let mut call_targets = std::collections::HashMap::new();
-        let mut sources: std::collections::HashSet<_> = clip.source_deforms.keys().collect();
-        let mut meshes: std::collections::HashSet<_> = clip.deforms.keys().collect();
-        for a in document.function_applications(&motion.id) {
-            match &a.target {
-                t if let Some((target, channel)) = t.skeletal_channel() => {
-                    call_targets.insert(a.id.clone(), index(channel, target)?);
-                }
-                Target::Property {
-                    key: PropertyKey::MeshGeometry { mesh },
-                    ..
-                } => {
-                    meshes.insert(mesh);
-                }
-                Target::Timeline {
-                    channel: TimelineTarget::SourceDeform { attachment },
-                } => {
-                    sources.insert(attachment);
-                }
-                _ => {}
-            }
-        }
-        let members: std::collections::HashMap<_, _> = rig
-            .into_iter()
-            .flat_map(Skeleton::members)
-            .filter(|member| sources.iter().any(|id| id.as_str() == member.target_id()))
-            .map(|m| (m.target_id(), m))
-            .collect();
-        let sequence_lengths = document
-            .mesh_order()
-            .iter()
-            .filter_map(|id| Some((id.clone(), document.mesh_sequence(id)?.frames.len())))
-            .collect();
-        let deforms = meshes
-            .into_iter()
-            .map(|id| {
-                let mesh = document
-                    .mesh(id)
-                    .ok_or_else(|| Status::error("MISSING_DEFORM_TARGET", id))?;
-                Ok((id.clone(), BoundDeform::bind(mesh)))
-            })
-            .collect::<Result<_, Status>>()?;
-        let source_point_counts = sources
-            .into_iter()
-            .map(|id| {
-                let a = members
-                    .get(id.as_str())
-                    .ok_or_else(|| Status::error("MISSING_DEFORM_TARGET", id))?;
-                let mesh = document.mesh(id);
-                let n = if let Some(skinning) = mesh.and_then(|mesh| mesh.skinning.as_deref()) {
-                    skinning.influence_count()
-                } else if let Some(control) = a.control() {
-                    control.deform_point_count()
-                } else {
-                    mesh.expect("validated mesh").vertex_ids.len()
-                };
-                Ok((id.clone(), n))
-            })
-            .collect::<Result<_, Status>>()?;
+        let call_targets = if calls {
+            document
+                .function_applications(&motion.id)
+                .map(|a| {
+                    CallTarget::bind(
+                        &a.target,
+                        prepared.map(|r| r.binding()),
+                        || evaluation.geometry_targets(document),
+                        mesh,
+                    )
+                })
+                .collect::<Result<_, _>>()?
+        } else {
+            Vec::new()
+        };
         let last_event_time = motion
             .events
             .iter()
@@ -376,10 +300,8 @@ impl SkeletalClip {
             channels: clip,
             call_targets,
             source_events: motion.events.clone(),
-            targets,
-            deforms,
-            source_point_counts,
-            sequence_lengths,
+            scalars,
+            geometry,
             events: Default::default(),
             last_event_time,
             duration,
@@ -412,15 +334,32 @@ impl SkeletalClip {
                 .iter()
                 .zip(&next.scalars)
                 .any(|(old, new)| old.target != new.target || old.channel != new.channel)
-            || !self
-                .channels
-                .source_deforms
-                .keys()
-                .eq(next.source_deforms.keys())
-            || !self.channels.deforms.keys().eq(next.deforms.keys())
         {
             return false;
         }
+        let Ok(rig) = document.prepared_rig() else {
+            return false;
+        };
+        let Ok(scalars) =
+            zipzi_eval::model::ScalarPlan::for_clip(rig.map(|r| r.binding()), &motion.id, next)
+        else {
+            return false;
+        };
+        self.geometry = if GeometryTargets::needed(next) {
+            let Ok(evaluation) = document.prepared_evaluation() else {
+                return false;
+            };
+            let Ok(binding) = evaluation
+                .geometry_targets(document)
+                .bind(next, |i| document.mesh(&document.mesh_order()[i]).unwrap())
+            else {
+                return false;
+            };
+            binding
+        } else {
+            GeometryTracks::default()
+        };
+        self.scalars = scalars;
         self.duration = if has_rig_calls(document, &motion.id) {
             motion.duration
         } else {
@@ -550,19 +489,15 @@ impl SkeletalClip {
                     observe(record, v, Some(before), *component);
                 }
             };
-        for (t, &index) in data.scalars.iter().zip(&self.targets) {
-            if time < t.curve.initial.time
-                || self
-                    .filter
-                    .as_ref()
-                    .is_some_and(|f| !f.includes_track(&t.id))
-            {
-                continue;
-            }
-            let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
-            apply_scalar(&t.id, t.channel, &t.target, index, v);
+        for (ordinal, channel, index, v) in self.scalars.samples(time, |i| {
+            self.filter
+                .as_ref()
+                .is_none_or(|f| f.includes_track(&data.scalars[i].id))
+        }) {
+            let t = &data.scalars[ordinal];
+            apply_scalar(&t.id, channel, &t.target, index, v);
         }
-        let calls = if has_rig_calls(&self.document, &self.motion_id) {
+        let calls = if !self.call_targets.is_empty() {
             crate::motion_tracks::motion_calls(
                 &self.document,
                 &self.motion_id,
@@ -572,9 +507,12 @@ impl SkeletalClip {
         } else {
             Vec::new()
         };
-        for (a, s) in &calls {
+        for (ordinal, a, s) in &calls {
             if let (Some((target, channel)), Some(v)) = (a.target.skeletal_channel(), s.scalar()) {
-                apply_scalar(&a.id, channel, target, self.call_targets[&a.id], v);
+                let Some(CallTarget::Scalar(index)) = self.call_targets[*ordinal] else {
+                    unreachable!()
+                };
+                apply_scalar(&a.id, channel, target, index, v);
             }
         }
         use zipzi_core::skeleton::DiscreteWrite;
@@ -593,19 +531,19 @@ impl SkeletalClip {
                 );
             }
         };
-        let mut slots: Vec<_> = data
-            .attachments
-            .iter()
-            .filter(|t| self.filter.as_ref().is_none_or(|f| f.includes_track(&t.id)))
-            .filter_map(|t| {
-                let key = t.key_at(time)?;
+        let mut slots = Vec::new();
+        let order = zipzi_eval::model::sample_discrete(
+            data,
+            time,
+            |id| self.filter.as_ref().is_none_or(|f| f.includes_track(id)),
+            |t, key| {
                 record(&|| DiscreteWrite::attachment(&t.id, &t.slot, time, key));
-                Some(SlotSelection {
+                slots.push(SlotSelection {
                     slot_id: &t.slot,
                     placeholder_id: key.placeholder_id.as_deref(),
-                })
-            })
-            .collect();
+                });
+            },
+        );
         let mut draw_order_written = false;
         let mut apply_order =
             |record: &mut dyn FnMut(&dyn Fn() -> DiscreteWrite),
@@ -642,15 +580,10 @@ impl SkeletalClip {
                     });
                 }
             };
-        let order = &data.draw_order.keys;
-        if let Some(i) = at(order, time, |k| k.time).filter(|_| {
-            self.filter
-                .as_ref()
-                .is_none_or(|f| f.includes_track(&data.draw_order.id))
-        }) {
-            apply_order(&mut record, &data.draw_order.id, time, &order[i]);
+        if let Some(key) = order {
+            apply_order(&mut record, &data.draw_order.id, time, key);
         }
-        for (id, track) in &data.sequences {
+        for ((id, track), &len) in data.sequences.iter().zip(self.geometry.lengths()) {
             if self
                 .filter
                 .as_ref()
@@ -658,28 +591,22 @@ impl SkeletalClip {
             {
                 continue;
             }
-            if let Some(index) = sequence_frame(
-                self.sequence_lengths.get(id).copied().unwrap_or(1),
-                &track.keys,
-                time,
-            ) {
+            if let Some(index) = sequence_frame(len, &track.keys, time) {
                 record(&|| DiscreteWrite::sequence(&track.id, id, time, &track.keys, index));
                 channels.sequences.insert(id.clone(), index);
             }
         }
-        for (id, track) in &data.source_deforms {
-            if let Some(offsets) =
-                sample_packed_deform(&track.keys, time, self.source_point_counts[id])?
-            {
+        for ((id, track), &n) in data.source_deforms.iter().zip(self.geometry.points()) {
+            if let Some(offsets) = sample_packed_deform(&track.keys, time, n)? {
                 channels.source_deforms.insert(id.clone(), offsets);
             }
         }
-        for (id, track) in &data.deforms {
-            if let Some(offsets) = self.deforms[id].sample(&track.keys, time) {
+        for ((id, track), bound) in data.deforms.iter().zip(self.geometry.native()) {
+            if let Some(offsets) = bound.sample(&track.keys, time) {
                 channels.deforms.insert(id.clone(), offsets);
             }
         }
-        for (a, sample) in calls {
+        for (ordinal, a, sample) in calls {
             let SampleValue::Timeline { seconds: t } = sample.value else {
                 continue;
             };
@@ -732,9 +659,10 @@ impl SkeletalClip {
                     },
                     Timeline::Sequence(keys),
                 ) => {
-                    if let Some(index) =
-                        sequence_frame(self.sequence_lengths.get(id).copied().unwrap_or(1), keys, t)
-                    {
+                    let Some(CallTarget::Sequence(len)) = self.call_targets[ordinal] else {
+                        unreachable!()
+                    };
+                    if let Some(index) = sequence_frame(len, keys, t) {
                         record(&|| DiscreteWrite::sequence(&a.id, id, t, keys, index));
                         channels.sequences.insert(id.clone(), index);
                     }
@@ -745,9 +673,10 @@ impl SkeletalClip {
                     },
                     Timeline::SourceDeform(keys),
                 ) => {
-                    if let Some(offsets) =
-                        sample_packed_deform(keys, t, self.source_point_counts[id])?
-                    {
+                    let Some(CallTarget::Source(n)) = self.call_targets[ordinal] else {
+                        unreachable!()
+                    };
+                    if let Some(offsets) = sample_packed_deform(keys, t, n)? {
                         channels.source_deforms.insert(id.clone(), offsets);
                     }
                 }
@@ -758,7 +687,10 @@ impl SkeletalClip {
                     },
                     Timeline::MeshDeform(keys),
                 ) => {
-                    if let Some(offsets) = self.deforms[id].sample(keys, t) {
+                    let Some(CallTarget::Native(bound)) = &self.call_targets[ordinal] else {
+                        unreachable!()
+                    };
+                    if let Some(offsets) = bound.sample(keys, t) {
                         channels.deforms.insert(id.clone(), offsets);
                     }
                 }
@@ -882,7 +814,7 @@ impl SkeletalState {
     }
 
     pub(crate) fn next_tick(&self) -> f64 {
-        self.time.map_or(0., |t| t + 1. / 60.)
+        zipzi_eval::time::editing_tick(self.time)
     }
 
     pub(crate) fn step(
@@ -915,7 +847,7 @@ impl SkeletalState {
                 self.history.reset_constraint(id);
             }
         }
-        let clock = self.clock + f64::from((next - self.time.unwrap_or(0.)) as f32);
+        let clock = zipzi_eval::time::integration_clock(self.clock, self.time, next);
         self.output = prepared.advance_physics(
             RigPoseInput {
                 mesh_offsets: None,
@@ -991,7 +923,7 @@ impl<'a> SkeletalPlayer<'a> {
     ) -> Result<SkeletalSample<'a>, Status> {
         let rig = self.document.rig();
         let end = f64::from(time.min(self.clip.duration()));
-        crate::replay::ReplaySteps::new(end as f32)
+        crate::replay::steps(end as f32)
             .map_err(|e| Status::error("SKELETAL_SEEK", e.to_string()))?;
         if self.state.time.is_some_and(|t| t > end) || self.skin.as_deref() != skin {
             self.reset();
@@ -999,8 +931,8 @@ impl<'a> SkeletalPlayer<'a> {
         }
         // The final integration and display read the same authored channels.
         // A display past the clip end still samples its own unclamped time.
-        while self.state.time != Some(end) {
-            let next = self.state.next_tick().min(end);
+        use zipzi_eval::time::{editing_steps, EditingTail};
+        for (_, next) in editing_steps(self.state.time, end, EditingTail::Include) {
             if next == f64::from(time) {
                 break;
             }
@@ -1021,6 +953,17 @@ impl<'a> SkeletalPlayer<'a> {
 /// Blend only authored channels before solving constraints and skinning.
 /// Angles take the shorter arc, and discrete state changes at the midpoint.
 impl<'a> SkeletalSample<'a> {
+    /// A sample with stepped slot selections borrows the bound clip.
+    /// Otherwise the geometry workspace can retain the pose without copying it.
+    pub(crate) fn into_unborrowed(self) -> Option<SkeletalSample<'static>> {
+        self.slots.is_empty().then(|| SkeletalSample {
+            locals: self.locals,
+            written: self.written,
+            draw_order_written: self.draw_order_written,
+            slots: vec![],
+            channels: self.channels,
+        })
+    }
     pub(crate) fn from_base(locals: Vec<BoneLocal>) -> Self {
         Self {
             locals,
@@ -1034,31 +977,16 @@ impl<'a> SkeletalSample<'a> {
         if w == 0. {
             return;
         }
-        let lerp = |a: f32, b: f32| {
-            if w == 1. {
-                b
-            } else {
-                MixMode::Override.apply(a, b, w)
-            }
-        };
-        use zipzi_core::function::Contribution;
+        let mix = zipzi_eval::mixing::Blend { weight: w, mode };
         for (i, c, raw) in other.written {
             let x = c.value(self.locals[i]);
             let y = c.value(other.locals[i]);
-            let value = match c {
-                _ if mode.for_delta(Contribution::bone(c)) != MixMode::Override => {
-                    c.compose_weighted(x, raw, w)
-                }
-                BoneChannel::Rotation | BoneChannel::ShearX | BoneChannel::ShearY if w != 1. => {
-                    x + ((y - x + 180.).rem_euclid(360.) - 180.) * w
-                }
-                _ => lerp(x, y),
-            };
+            let value = mix.bone(c, x, y, raw);
             c.set(&mut self.locals[i], value);
         }
         let a = &mut self.channels;
         let b = other.channels;
-        if w >= 0.5 {
+        if mix.discrete() {
             for selection in other.slots {
                 self.slots.retain(|old| old.slot_id != selection.slot_id);
                 self.slots.push(selection);
@@ -1082,16 +1010,16 @@ impl<'a> SkeletalSample<'a> {
                 if weight == 0. {
                     continue;
                 }
-                old[i] = lerp(old[i], weight);
+                old[i] = mix.scalar(old[i], weight);
                 if i < 4 {
                     let color = a.colors.entry(slot.id.clone()).or_insert(slot.color);
-                    color[i] = lerp(color[i], b.colors[&slot.id][i]);
+                    color[i] = mix.scalar(color[i], b.colors[&slot.id][i]);
                 } else {
                     let color = a
                         .dark_colors
                         .entry(slot.id.clone())
                         .or_insert(slot.dark_color.unwrap_or_default());
-                    color[i - 4] = lerp(color[i - 4], b.dark_colors[&slot.id][i - 4]);
+                    color[i - 4] = mix.scalar(color[i - 4], b.dark_colors[&slot.id][i - 4]);
                 }
             }
         }
@@ -1100,10 +1028,7 @@ impl<'a> SkeletalSample<'a> {
             (&mut a.source_deforms, b.source_deforms),
         ] {
             for (id, values) in right {
-                let old = left.entry(id).or_insert_with(|| vec![0.; values.len()]);
-                for (x, y) in old.iter_mut().zip(values) {
-                    *x = mode.for_delta(Contribution::Offset).apply(*x, y, w);
-                }
+                mix.offsets(left.entry(id).or_default(), &values);
             }
         }
         for c in rig.into_iter().flat_map(|rig| &rig.constraints) {
@@ -1116,19 +1041,7 @@ impl<'a> SkeletalSample<'a> {
                     continue;
                 };
                 let x = *old.get(key).unwrap_or(&base);
-                use zipzi_core::skeleton::ConstraintChannel::*;
-                old.insert(
-                    *key,
-                    if matches!(key, BendPositive | Stretch | Compress) {
-                        if w >= 0.5 {
-                            y
-                        } else {
-                            x
-                        }
-                    } else {
-                        lerp(x, y)
-                    },
-                );
+                old.insert(*key, mix.constraint(*key, x, y));
             }
         }
         a.physics.extend(b.physics);

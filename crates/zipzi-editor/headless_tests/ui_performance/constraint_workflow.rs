@@ -1,4 +1,3 @@
-use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     Harness,
     canvas::common::present_canvas,
@@ -6,6 +5,7 @@ use super::super::{
     slide_number_input::{press, press_with_modifiers, release, slide},
 };
 use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef, PanelKind};
 
 fn arm(cx: &mut TestAppContext, imported_ik: bool) -> (Harness, Vec<String>, String) {
@@ -1853,8 +1853,10 @@ fn constraint_workflow_swing_presents_bound_artwork_and_returns_to_setup(cx: &mu
                 .unwrap()
                 .take_pending()
                 .expect("posed artwork");
-            let points = r
-                .scene
+            let zipzi_editor_core::ViewportScene::Full(scene) = r.scene else {
+                panic!("modeling requires a full frame")
+            };
+            let points = scene
                 .viewport_frame
                 .drawables
                 .iter()

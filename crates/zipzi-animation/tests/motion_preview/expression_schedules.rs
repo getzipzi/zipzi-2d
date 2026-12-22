@@ -323,6 +323,18 @@ fn linked_expression_failure_preserves_frame_queue_and_motion_history() {
             assert!((retry.parameters[&eye] - 0.7).abs() < 1e-6);
         }};
     }
+    let mut appended = MotionPreview::new(&doc);
+    appended.schedule_expression(&id(10), 0.).unwrap();
+    appended.seek(0.501).unwrap();
+    assert!(appended.schedule_expression("unknown", 1.).is_err());
+    appended.schedule_expression(&id(20), 1.).unwrap();
+    assert!(appended.advance_to_with_progress(1., |_, _| true).is_err());
+    assert_eq!(appended.snapshot().time, 0.501);
+    let continued = appended
+        .advance_to_with_progress(0.75, |_, _| true)
+        .unwrap()
+        .clone();
+    assert_eq!(appended.seek(0.75).unwrap(), &continued);
     check!(solo);
     check!(motion);
     for time in [0.5, 0.501] {

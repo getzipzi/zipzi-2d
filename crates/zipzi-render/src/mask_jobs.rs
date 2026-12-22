@@ -3,7 +3,7 @@
 use crate::gpu::{fit_mask_budget, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT};
 use crate::{Affine2, MaskId, MeshId, ScenePlan, TargetId, ViewportConfig, OFFSCREEN_BUDGET_BYTES};
 use std::{collections::HashMap, sync::Arc};
-use zipzi_core::{DrawableFrame, Status, Vec2};
+use zipzi_contract::model::{Status, Vec2};
 
 /// Some recorders allocate independent slots for distinct requested densities,
 /// even if both requests eventually clip to the same dimensions.
@@ -153,7 +153,6 @@ impl MaskJobs {
     /// successful density attempt, before doing any GPU allocation or caching.
     pub fn fit(
         scene: &ScenePlan,
-        frame: &DrawableFrame,
         view: ViewportConfig,
         device_limit: u32,
         color_bytes: u64,
@@ -161,7 +160,7 @@ impl MaskJobs {
     ) -> Result<Self, Status> {
         let mut result = Self::default();
         fit_mask_budget(view, device_limit, |v, crop| {
-            result = Self::collect(scene, frame, crop, v.mask_scale, sharing)?;
+            result = Self::collect(scene, crop, v.mask_scale, sharing)?;
             result.attachment_bytes = result.jobs.iter().fold(color_bytes, |sum, job| {
                 let [w, h] = job.extent();
                 sum.saturating_add(u64::from(w) * u64::from(h) * 4)
@@ -180,7 +179,6 @@ impl MaskJobs {
 
     fn collect(
         scene: &ScenePlan,
-        frame: &DrawableFrame,
         crop: MaskViewport,
         scale: f64,
         sharing: MaskSharing,
@@ -217,9 +215,9 @@ impl MaskJobs {
         };
         out.meshes.resize(scene.meshes().len(), None);
         out.groups.resize(scene.targets().len(), None);
-        for (index, (mesh, d)) in scene.meshes().iter().zip(&frame.drawables).enumerate() {
+        for (index, mesh) in scene.meshes().iter().enumerate() {
             if let Some(mask) = mesh.mask {
-                if crate::scene::draws_color(d) && scene.targets()[mesh.target.0].active {
+                if mesh.draws_color && scene.targets()[mesh.target.0].active {
                     out.meshes[index] = Some(add(mask, false)?);
                 }
             }
@@ -238,7 +236,7 @@ impl MaskJobs {
     pub fn source_inputs<V: Copy, S>(
         &self,
         scene: &ScenePlan,
-        frame: &DrawableFrame,
+        frame: &dyn crate::Materials,
         textures: &crate::sources::SourceTextures<V>,
         retain: impl Fn(V) -> S,
         revision: impl Fn(usize) -> u64,
@@ -247,8 +245,8 @@ impl MaskJobs {
             .iter()
             .map(|job| {
                 job.inputs(scene, |id| {
-                    let d = &frame.drawables[id.0];
-                    let asset = &d.texture_asset_id;
+                    let d = frame.material(id.0);
+                    let asset = frame.texture(id.0);
                     let t = textures
                         .get(asset)
                         .ok_or_else(|| Status::error("MISSING_TEXTURE", asset))?;
@@ -256,7 +254,7 @@ impl MaskJobs {
                         texture: retain(t.view),
                         revision: textures.revision(asset),
                         geometry: revision(id.0),
-                        repeat: crate::draw::texture_repeat(d, |id| textures.repeats(id)),
+                        repeat: d.texture_repeat.unwrap_or_else(|| textures.repeats(asset)),
                         double_sided: d.double_sided,
                     })
                 })

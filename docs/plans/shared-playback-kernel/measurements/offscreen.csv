@@ -1,0 +1,9 @@
+sample,mode,frames,evaluate_p50_us,evaluate_p95_us,submit_p50_us,submit_p95_us,complete_p50_us,complete_p95_us,vertex_bytes,index_bytes
+hair,Editing,60,40,99,179,414,2625,6440,24000,0
+hair,Result,60,59,146,195,364,3260,6202,24000,0
+joy,Editing,60,75,157,378,716,1990,6947,776160,3072
+joy,Result,60,114,228,479,927,4888,7274,776160,3072
+strands,Editing,60,43,95,208,438,3274,6336,24000,0
+strands,Result,60,63,128,191,358,2595,6360,24000,0
+slider,Editing,60,17,44,121,275,1707,6263,0,0
+slider,Result,60,25,62,129,253,3206,6322,0,0

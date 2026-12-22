@@ -57,6 +57,10 @@ impl AnimationCanvasGeometry {
 }
 
 impl Editor {
+    pub(crate) fn animation_pointer_present(&self, binding: ViewportBinding) -> bool {
+        self.viewport_presentation(binding.viewport)
+            .is_some_and(|p| p.animation_pointer.is_some())
+    }
     pub fn animation_object_frame(
         &self,
         identity: AnimationViewportIdentity,

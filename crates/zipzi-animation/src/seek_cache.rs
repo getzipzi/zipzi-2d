@@ -4,34 +4,22 @@ use crate::{
     expression::ExpressionRuntime, motion_runtime::MotionRuntime, physics::PhysicsStage,
     pose::PoseRuntime, MotionSnapshot,
 };
-use std::{
-    collections::{BTreeMap, LinkedList},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
-/// Retained cache usage and work performed by the last successful seek.
-///
-/// Clearing the cache resets all fields except `budget_bytes` to zero.
-/// Expression schedule edits retain unaffected checkpoints and reset replay statistics.
-/// Failed or cancelled seeks leave these statistics unchanged.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SeekCacheStats {
-    /// Configured retained-memory budget in bytes; zero disables caching.
-    pub budget_bytes: usize,
-    /// Conservative retained allocation estimate in bytes, at most the budget.
-    /// Excludes shared document/curve data and temporary seek state.
-    pub estimated_bytes: usize,
-    /// Number of retained complete playback checkpoints.
-    pub checkpoints: usize,
-    /// Complete checkpoints removed to stay within the retained memory budget.
-    pub evictions: u64,
-    /// Restored checkpoint time in seconds; zero means replay from the initial state.
-    pub last_restored_time: f32,
-    /// Steps actually replayed by the last successful seek, including a partial tail.
-    /// An exact cache hit takes zero steps; seek to zero without a checkpoint takes one.
-    pub last_replayed_steps: u32,
+pub use zipzi_eval::executor::SeekCacheStats;
+pub(crate) type SeekCache = zipzi_eval::executor::SeekCache<CachedStep>;
+
+// Keep a single predecessor per checkpoint, never a chain of older entries.
+#[derive(Clone)]
+pub(crate) struct CachedStep {
+    pub state: Checkpoint,
+    pub before: Option<Arc<Checkpoint>>,
 }
-
+impl zipzi_eval::executor::CheckpointTime for CachedStep {
+    fn time(&self) -> f32 {
+        self.state.snapshot.time
+    }
+}
 #[derive(Clone)]
 pub(crate) struct Checkpoint {
     pub step: u32,
@@ -43,70 +31,59 @@ pub(crate) struct Checkpoint {
     pub pose: PoseRuntime,
 }
 
-#[derive(Clone)]
-pub(crate) struct SeekCache {
-    entries: LinkedList<(usize, Arc<Checkpoint>)>,
-    pub stats: SeekCacheStats,
-}
-impl Default for SeekCache {
-    fn default() -> Self {
-        Self {
-            entries: LinkedList::new(),
-            stats: SeekCacheStats {
-                budget_bytes: 16 * 1024 * 1024,
-                estimated_bytes: 0,
-                checkpoints: 0,
-                evictions: 0,
-                last_restored_time: 0.0,
-                last_replayed_steps: 0,
-            },
-        }
-    }
-}
-impl SeekCache {
-    pub fn clear(&mut self) {
-        self.entries = LinkedList::new();
-        self.stats.estimated_bytes = 0;
-        self.stats.checkpoints = 0;
-        self.stats.evictions = 0;
-        self.stats.last_restored_time = 0.0;
-        self.stats.last_replayed_steps = 0;
-    }
-    pub fn set_budget(&mut self, bytes: usize) {
-        self.clear();
-        self.stats.budget_bytes = bytes;
-    }
-    pub fn retain_before(&mut self, time: f32) {
-        self.entries = std::mem::take(&mut self.entries)
-            .into_iter()
-            .filter(|(_, state)| state.snapshot.time < time)
-            .collect();
-        self.stats.estimated_bytes = self.entries.iter().map(|(bytes, _)| bytes).sum();
-        self.stats.checkpoints = self.entries.len();
-        self.stats.evictions = 0;
-        self.stats.last_restored_time = 0.0;
-        self.stats.last_replayed_steps = 0;
-    }
-    pub fn nearest(&self, time: f32) -> Option<Arc<Checkpoint>> {
-        self.entries
-            .iter()
-            .filter(|(_, state)| state.snapshot.time <= time)
-            .max_by_key(|(_, state)| state.step)
-            .map(|(_, state)| Arc::clone(state))
-    }
-    pub fn insert(&mut self, bytes: usize, checkpoint: impl FnOnce() -> Checkpoint) {
-        if bytes > self.stats.budget_bytes {
-            return;
-        }
-        while self.stats.estimated_bytes > self.stats.budget_bytes - bytes {
-            if let Some((size, _)) = self.entries.pop_front() {
-                self.stats.estimated_bytes -= size;
-                self.stats.evictions += 1;
-            }
-        }
-        self.entries.push_back((bytes, Arc::new(checkpoint())));
-        self.stats.estimated_bytes += bytes;
-        self.stats.checkpoints = self.entries.len();
+impl Checkpoint {
+    pub fn estimated_bytes(&self) -> usize {
+        // Include Arc and cache-entry allocation overhead in each estimate.
+        std::mem::size_of::<Checkpoint>()
+            + 128
+            + self.controls.as_ref().map_or(0, |c| c.estimated_bytes())
+            + map_bytes(&self.snapshot.parameters)
+            + map_bytes(&self.snapshot.part_opacity_channels)
+            + map_bytes(&self.snapshot.part_opacities)
+            + self
+                .snapshot
+                .mesh_offsets
+                .keys()
+                .map(|id| id.capacity() + 1024)
+                .sum::<usize>()
+            + self
+                .snapshot
+                .scene_offsets
+                .iter()
+                .map(|(id, delta)| id.capacity() + 2048 + vec_bytes(&delta.warp))
+                .sum::<usize>()
+            + strings_bytes(&self.snapshot.active_motions)
+            + vec_bytes(&self.snapshot.motion_positions)
+            + self
+                .snapshot
+                .motion_positions
+                .iter()
+                .map(|position| position.motion_id.capacity())
+                .sum::<usize>()
+            + strings_bytes(&self.snapshot.active_expressions)
+            + vec_bytes(&self.snapshot.diagnostics)
+            + self
+                .snapshot
+                .diagnostics
+                .iter()
+                .map(|issue| {
+                    issue.owner_id.capacity()
+                        + issue.object_id.capacity()
+                        + issue.reference.capacity()
+                        + issue.category.capacity()
+                })
+                .sum::<usize>()
+            + vec_bytes(&self.snapshot.fired_events)
+            + self
+                .snapshot
+                .fired_events
+                .iter()
+                .map(|e| e.motion_id.capacity() + e.event_id.capacity() + e.value.capacity())
+                .sum::<usize>()
+            + self.motion.heap_bytes()
+            + self.expressions.heap_bytes()
+            + self.physics.runtime.heap_bytes()
+            + self.pose.heap_bytes()
     }
 }
 

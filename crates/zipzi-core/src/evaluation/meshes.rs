@@ -4,11 +4,12 @@ use crate::function::MixMode;
 
 use crate::types::{Appearance, DeltaKeyforms, Status, Vec2};
 
-use super::appearance::{self, blend_appearance, inherit_appearance};
+use super::appearance;
 use super::evaluator::EvalContext;
 use super::prepared::PreparedEvaluation;
-use super::selection::{blend_positions, default_selection};
+use super::selection::{blend_appearance, blend_positions, default_selection, inherit_appearance};
 use crate::draw_order::sampled_order;
+use zipzi_eval::grid;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
@@ -265,7 +266,7 @@ pub(super) fn evaluate(
                             if let Some(d_do) = f.draw_order.filter(|_| slot_order.is_none()) {
                                 order = MixMode::Additive.apply(order, d_do, eff_w);
                             }
-                            appearance::add_delta(
+                            grid::add_delta(
                                 &mut appearance,
                                 f.opacity,
                                 f.multiply,
@@ -277,32 +278,23 @@ pub(super) fn evaluate(
                 }
 
                 order = sampled_order(order.clamp(0.0, 1000.0)) as f32;
-                appearance::clamp_blend(&mut appearance);
+                grid::clamp_blend(&mut appearance);
             }
 
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("after_blend_shapes", &d.positions);
             }
-            match crate::skeleton::RigidMeshGeometry::resolve(mesh, source, index, channels) {
-                Ok(frame) => frame.apply(mesh, &mut d.positions),
-                Err(status) => return status,
-            }
-            if let Some(rig) = &prepared.rig {
+            let offsets = crate::skeleton::RigPoseChannels::offsets(channels, source, id);
+            if mesh.skinning.is_none() {
+                match zipzi_eval::skinning::RigidMeshGeometry::resolve(mesh, index, offsets) {
+                    Ok(frame) => frame.apply(&mesh.base_positions, &mut d.positions),
+                    Err(status) => return status,
+                }
+            } else if let Some(rig) = &prepared.rig {
                 if let Err(status) =
-                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, channels)
+                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, offsets)
                 {
                     return status;
-                }
-            }
-            if mesh.skinning.is_none() {
-                if let Some(offsets) = channels.and_then(|channels| channels.deforms.get(id)) {
-                    if offsets.len() != d.positions.len() * 2 {
-                        return Status::error("INVALID_MESH_DEFORM_SIZE", id);
-                    }
-                    for (point, offset) in d.positions.iter_mut().zip(offsets.chunks_exact(2)) {
-                        point.x = MixMode::Additive.apply(point.x, offset[0], 1.);
-                        point.y = MixMode::Additive.apply(point.y, offset[1], 1.);
-                    }
                 }
             }
             if let Some(t) = trace.as_deref_mut() {
@@ -325,16 +317,16 @@ pub(super) fn evaluate(
             order = 0.0;
         }
 
-        d.draw_order = slot_order
-            .or_else(|| {
-                state
-                    .frame
-                    .mesh_draw_orders
-                    .get(mesh_index)
-                    .copied()
-                    .flatten()
-            })
-            .unwrap_or_else(|| sampled_order(order));
+        let authored = slot_order.or_else(|| {
+            state
+                .frame
+                .mesh_draw_orders
+                .get(mesh_index)
+                .copied()
+                .flatten()
+        });
+        d.draw_order =
+            zipzi_eval::model::DrawPriority::mesh(authored, sampled_order(order)).resolve(None);
         d.opacity = appearance.opacity;
         d.visible &= d.opacity != 0.0;
         for c in 0..3 {

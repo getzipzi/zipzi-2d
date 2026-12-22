@@ -485,6 +485,15 @@ impl ControlPlan {
 
 impl FunctionProgram {
     /// Policy compiled for one character output, shared by playback and inspection.
+    pub fn playback_controls(&self) -> impl Iterator<Item = (&Application, MixMode)> {
+        self.controls.steps.iter().filter_map(|step| match step {
+            Step::Apply(i, _, mode) => Some((
+                &self.instances()[CHARACTER_INSTANCE].applications[*i],
+                *mode,
+            )),
+            Step::Call(..) => None,
+        })
+    }
     pub fn character_mix(&self, output: &str) -> Option<MixMode> {
         self.controls.modes.get(output).copied()
     }

@@ -1,38 +1,8 @@
 //! Local appearance is evaluated before inheriting the parent's colors.
-use super::selection::Selection;
 use crate::document::MeshAppearanceChannel as Channel;
 use crate::function::MixMode;
 use crate::types::{Appearance, Status};
 use zipzi_contract::evaluation::LocalMeshAppearance;
-
-pub(super) fn blend_appearance<F>(s: &Selection, mut get: F) -> Appearance
-where
-    F: FnMut(usize) -> Appearance,
-{
-    let mut a = Appearance {
-        opacity: 0.0,
-        multiply: [0.0, 0.0, 0.0],
-        screen: [0.0, 0.0, 0.0],
-    };
-    for k in 0..s.indices.len() {
-        let f = get(s.indices[k]);
-        let w = s.weights[k];
-        a.opacity += f.opacity * w;
-        for c in 0..3 {
-            a.multiply[c] += f.multiply[c] * w;
-            a.screen[c] += f.screen[c] * w;
-        }
-    }
-    a
-}
-
-pub(super) fn inherit_appearance(child: &mut Appearance, parent: &Appearance) {
-    child.opacity *= parent.opacity;
-    for c in 0..3 {
-        child.multiply[c] *= parent.multiply[c];
-        child.screen[c] = child.screen[c] + parent.screen[c] - child.screen[c] * parent.screen[c];
-    }
-}
 
 /// The character and motion each see the previous stage's bounded colors.
 /// Opacity may exceed 1 until a BlendShape or compositing stage bounds it.
@@ -76,40 +46,10 @@ pub(super) fn mesh_offsets(
     })
 }
 
-// Mesh, warp and rotation keyforms store signed deltas. Accumulate all
-// bindings before clamping so that positive and negative changes can cancel.
-pub(super) fn add_delta(
-    appearance: &mut Appearance,
-    opacity: Option<f32>,
-    multiply: Option<[f32; 3]>,
-    screen: Option<[f32; 3]>,
-    weight: f32,
-) {
-    if let Some(delta) = opacity {
-        appearance.opacity = MixMode::Additive.apply(appearance.opacity, delta, weight);
-    }
-    for (channels, deltas) in [
-        (&mut appearance.multiply, multiply),
-        (&mut appearance.screen, screen),
-    ] {
-        if let Some(deltas) = deltas {
-            for (channel, delta) in channels.iter_mut().zip(deltas) {
-                *channel = MixMode::Additive.apply(*channel, delta, weight);
-            }
-        }
-    }
-}
-
-pub(super) fn clamp_blend(appearance: &mut Appearance) {
-    appearance.opacity = appearance.opacity.clamp(0., 1.);
-    for channel in appearance.multiply.iter_mut().chain(&mut appearance.screen) {
-        *channel = channel.clamp(0., 1.);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zipzi_eval::grid::{add_delta, clamp_blend};
 
     #[test]
     fn offsets_bound_each_stage_and_preserve_authored_values() {

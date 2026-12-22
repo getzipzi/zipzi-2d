@@ -43,7 +43,7 @@ impl MetalRenderer {
         textures: &MetalTextureCatalog<'_>,
     ) -> Result<MetalRenderStats, Status> {
         let viewport = self.state.view()?;
-        let frame = self.state.frame();
+        let frame = self.state.materials();
         let target = self.state.target();
         if output.width() != target.width as u64
             || output.height() != target.height as u64
@@ -79,7 +79,6 @@ impl MetalRenderer {
         }
         let color = ColorPlan::new(
             self.state.plan(),
-            frame,
             viewport,
             (target.width, target.height),
             output_mode == MetalOutputMode::Composite,
@@ -87,7 +86,6 @@ impl MetalRenderer {
         )?;
         let plan = MaskJobs::fit(
             self.state.plan(),
-            frame,
             viewport,
             4096,
             color.layout.bytes_with_output(),
@@ -166,7 +164,7 @@ impl MetalRenderer {
 }
 pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) renderer: &'a MetalRenderer,
-    pub(super) frame: &'a DrawableFrame,
+    pub(super) frame: &'a dyn zipzi_render::Materials,
     pub(super) mask_jobs: &'a MaskJobs,
     pub(super) textures: &'a MetalTextureCatalog<'tex>,
     pub(super) command: &'a CommandBufferRef,

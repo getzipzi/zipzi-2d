@@ -4,6 +4,7 @@ members = [
     "crates/zipzi-api-derive",
     "crates/zipzi-contract",
     "crates/zipzi-core",
+    "crates/zipzi-eval",
     "crates/zipzi-live2d",
     "crates/zipzi-animation",
     "crates/zipzi-render",
@@ -19,6 +20,7 @@ members = [
     "crates/zipzi-project-preview",
     "crates/zipzi-sdk",
     "crates/zipzi-runtime",
+    "crates/zipzi-rust",
     "crates/zipzi-observe",
     "crates/zipzi-observe-backend",
     "crates/zipzi-python",
@@ -58,6 +60,7 @@ async-channel = "2"
 zipzi-contract = { version = "=0.9.0-alpha.1", path = "crates/zipzi-contract" }
 zipzi-spine = { version = "=0.9.0-alpha.1", path = "crates/zipzi-spine" }
 zipzi-animation = { version = "=0.9.0-alpha.1", path = "crates/zipzi-animation" }
+zipzi-eval = { version = "=0.9.0-alpha.1", path = "crates/zipzi-eval" }
 zipzi-core = { version = "=0.9.0-alpha.1", path = "crates/zipzi-core" }
 zipzi-sdk = { version = "=0.9.0-alpha.1", path = "crates/zipzi-sdk" }
 zipzi-runtime = { version = "=0.9.0-alpha.1", path = "crates/zipzi-runtime" }

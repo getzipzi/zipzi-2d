@@ -1,6 +1,125 @@
 //! Background-owned SDK evaluation and completed-pose reuse.
 use super::*;
 
+/// A render-only session pins its source even while another draft is published.
+/// Inspection and picking use AnimationEvaluator for complete authored slots.
+pub struct AnimationPlayback {
+    source: Arc<AnimationSource>,
+    pub(super) clock: PlaybackClock,
+    pub(super) inspector: Option<Box<zipzi_animation::PlaybackInspector>>,
+    pub(super) sampled: Option<f32>,
+    pub(super) issues: Vec<zipzi_contract::animation::AnimationIssue>,
+}
+
+pub(super) enum PlaybackClock {
+    Local(zipzi_animation::playback::EditingSession),
+    Scheduled(zipzi_animation::playback::Timeline),
+}
+
+pub struct PlaybackFrame<'a> {
+    pub view: zipzi_animation::playback::RenderFrameView<'a>,
+    pub textures: &'a [SceneTexture],
+}
+
+impl AnimationSource {
+    /// Prepare an unfiltered animation without a file round trip. Selection
+    /// and registration must both refer to this exact frozen document.
+    pub fn playback(
+        self: &Arc<Self>,
+        motion: &MotionSelection,
+        mode: AnimationPreviewMode,
+        fades: bool,
+    ) -> Result<AnimationPlayback> {
+        self.prepare_playback(motion, mode, fades, true)
+    }
+
+    pub(super) fn prepare_playback(
+        self: &Arc<Self>,
+        motion: &MotionSelection,
+        mode: AnimationPreviewMode,
+        fades: bool,
+        skeletal_physics: bool,
+    ) -> Result<AnimationPlayback> {
+        use zipzi_animation::playback::Activation;
+        let model = self
+            .evaluation_snapshot()
+            .compile_motion_playback(&motion.clip_id)?;
+        let handle = model.motion(&motion.clip_id)?;
+        let registration = motion
+            .entry
+            .as_ref()
+            .map(|id| model.registration(id))
+            .transpose()?;
+        ensure!(
+            registration
+                .as_ref()
+                .is_none_or(|entry| entry.motion == handle),
+            "Motion registration changed"
+        );
+        let clock = match mode {
+            AnimationPreviewMode::Editing => {
+                let mut actor = model.instance();
+                actor.select(handle)?;
+                PlaybackClock::Local(actor.into_editing())
+            }
+            AnimationPreviewMode::Result => {
+                let mut activation = registration.unwrap_or_else(|| Activation::new(handle));
+                activation.fades_enabled = fades;
+                let mut timeline = model.timeline_with_skeletal_physics(skeletal_physics);
+                timeline.schedule(0., activation)?;
+                PlaybackClock::Scheduled(timeline)
+            }
+        };
+        Ok(AnimationPlayback {
+            source: self.clone(),
+            inspector: None,
+            sampled: None,
+            issues: model.motion_issues(handle)?.collect(),
+            clock,
+        })
+    }
+}
+
+impl AnimationPlayback {
+    /// Matrices from the last successful sample, in frozen rig order.
+    pub fn worlds(&self) -> &[zipzi_core::skeleton::BoneWorld] {
+        match &self.clock {
+            PlaybackClock::Local(local) => local.actor().worlds(),
+            PlaybackClock::Scheduled(timeline) => timeline.worlds(),
+        }
+    }
+
+    /// Editing samples clip-local time. Results follow the canonical replay
+    /// clock, including a held last frame and event-free backward seeks.
+    pub fn sample(&mut self, time: f32) -> Result<PlaybackFrame<'_>> {
+        self.sample_with_progress(time, |_, _| true)
+    }
+    pub(super) fn sample_with_progress(
+        &mut self,
+        time: f32,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<PlaybackFrame<'_>> {
+        let view = match &mut self.clock {
+            PlaybackClock::Local(actor) => actor.sample_editing_with_progress(time, progress),
+            PlaybackClock::Scheduled(timeline) => {
+                let t = zipzi_animation::playback::editor_time(time);
+                timeline.advance_to_with_progress(t, progress)
+            }
+        }
+        .map_err(|error| {
+            if error.code == "PLAYBACK_CANCELLED" {
+                anyhow::Error::from(zipzi_animation::AnimationError::SeekCancelled)
+            } else {
+                error.into()
+            }
+        })?;
+        Ok(PlaybackFrame {
+            view,
+            textures: &self.source.textures,
+        })
+    }
+}
+
 fn expression_activations(
     expressions: &[ExpressionTrigger],
 ) -> impl Iterator<Item = (&str, f32, ExpressionTransition)> {
@@ -126,9 +245,9 @@ impl Editor {
 }
 
 #[derive(Clone)]
-pub struct AnimationEvaluated {
+pub struct AnimationEvaluated<S = SceneSnapshot> {
     pub identity: AnimationIdentity,
-    pub scene: SceneSnapshot,
+    pub scene: S,
     /// Layout and rig identities used to interpret the presented drawable frame.
     pub model: zipzi_core::state::DocumentState,
     pub snapshot: Arc<MotionSnapshot>,
@@ -151,6 +270,10 @@ pub struct AnimationCanvasGeometry {
 }
 
 impl AnimationCanvasGeometry {
+    pub fn bone_world(&self, id: &str) -> Option<zipzi_core::skeleton::BoneWorld> {
+        self.skeleton.worlds.get(id).copied()
+    }
+
     /// Visible vertex identities and positions from the rendered editing pose.
     pub fn mesh_vertices(&self, id: &str) -> Option<&[(zipzi_core::VertexId, crate::ModelPoint)]> {
         let scene = self.meshes.as_ref()?;
@@ -166,6 +289,7 @@ impl AnimationCanvasGeometry {
 /// coalescing safe: each recipe contains the motion and full expression schedule.
 #[derive(Default)]
 pub struct AnimationEvaluator {
+    pub(super) playback: Option<Box<super::viewport_playback::Session>>,
     preview: Option<MotionPreview>,
     identity: Option<AnimationIdentity>,
     motion: Option<MotionSelection>,
@@ -192,7 +316,7 @@ impl AnimationEvaluator {
     pub fn seek_cache_stats(&self) -> Option<zipzi_animation::SeekCacheStats> {
         self.preview.as_ref().map(MotionPreview::seek_cache_stats)
     }
-    fn object_geometry(
+    pub(super) fn object_geometry(
         &mut self,
         request: &AnimationRequest,
         scene: &SceneSnapshot,

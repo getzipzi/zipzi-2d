@@ -5,7 +5,10 @@ use crate::{
     mask_jobs::{MaskJobs, MaskSourceStamp},
     Affine2, ColorLayout, ColorPass, SurfaceLayout, TargetItem,
 };
-use zipzi_core::{BlendMode, Drawable, DrawableFrame, Status};
+use zipzi_contract::{
+    evaluation::Drawable,
+    model::{BlendMode, Status},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawBlend {
@@ -22,8 +25,10 @@ impl DrawBlend {
     #[inline]
     pub(crate) fn mesh(d: &Drawable) -> Self {
         // An explicit raw zero still samples the destination.
-        d.raw_blend_mode
-            .map_or(Self::Legacy(d.blend_mode), Self::extended)
+        Self::from_modes(d.blend_mode, d.raw_blend_mode)
+    }
+    pub(crate) fn from_modes(mode: BlendMode, raw: Option<u32>) -> Self {
+        raw.map_or(Self::Legacy(mode), Self::extended)
     }
 
     pub(crate) fn group(raw: u32) -> Self {
@@ -138,12 +143,6 @@ pub struct DrawParams {
     pub double_sided: bool,
 }
 
-/// The material override also applies to mask coverage and cache identity.
-pub fn texture_repeat(d: &Drawable, fallback: impl FnOnce(&str) -> bool) -> bool {
-    d.texture_repeat
-        .unwrap_or_else(|| fallback(&d.texture_asset_id))
-}
-
 impl DrawParams {
     fn plain(size: (u32, u32), view: Affine2) -> Self {
         Self {
@@ -169,11 +168,15 @@ impl DrawParams {
     pub fn mask_source(
         size: (u32, u32),
         view: Affine2,
-        d: &Drawable,
+        frame: &dyn crate::Materials,
+        slot: usize,
         fallback: impl FnOnce(&str) -> bool,
     ) -> Self {
+        let d = frame.material(slot);
         Self {
-            repeat: texture_repeat(d, fallback),
+            repeat: d
+                .texture_repeat
+                .unwrap_or_else(|| fallback(frame.texture(slot))),
             double_sided: d.double_sided,
             ..Self::plain(size, view)
         }
@@ -218,7 +221,7 @@ impl ColorPass {
     pub fn draw_params(
         &self,
         layout: &ColorLayout,
-        frame: &DrawableFrame,
+        frame: &dyn crate::Materials,
         masks: &MaskJobs,
         item: TargetItem,
         fallback: impl FnOnce(&str) -> bool,
@@ -226,7 +229,7 @@ impl ColorPass {
         let parent = layout.surfaces[self.target.0];
         Ok(match item {
             TargetItem::Draw(id) => {
-                let d = &frame.drawables[id.0];
+                let d = frame.material(id.0);
                 let [r, g, b] = d.dark_color;
                 DrawParams {
                     size: parent.size,
@@ -235,17 +238,19 @@ impl ColorPass {
                     screen_color: d.screen_color,
                     dark_color: [r, g, b, 0.],
                     opacity: d.opacity,
-                    blend: DrawBlend::mesh(d),
+                    blend: d.blend,
                     composite: false,
                     mask: masks
                         .mesh(id)
                         .map(|slot| DrawMask::new(masks, slot, d.inverted_mask, Affine2::IDENTITY)),
-                    repeat: texture_repeat(d, fallback),
+                    repeat: d
+                        .texture_repeat
+                        .unwrap_or_else(|| fallback(frame.texture(id.0))),
                     double_sided: d.double_sided,
                 }
             }
             TargetItem::Composite(id) => {
-                let group = &frame.offscreens[id.0 - 1];
+                let group = &frame.groups()[id.0 - 1];
                 let child = layout.surfaces[id.0];
                 let mask = if let Some(slot) = masks.group(id) {
                     Some(DrawMask::new(
@@ -319,7 +324,7 @@ impl<'a, T: Copy + 'a> ColorBatch<'a, T> {
     #[inline]
     pub fn draws(
         self,
-        frame: &'a DrawableFrame,
+        frame: &'a dyn crate::Materials,
         masks: &'a MaskJobs,
         repeat: impl Fn(&str) -> bool + 'a,
     ) -> impl Iterator<Item = Result<(DrawSource<'a>, Option<T>, DrawParams), Status>> + 'a {
@@ -329,9 +334,7 @@ impl<'a, T: Copy + 'a> ColorBatch<'a, T> {
                 .pass
                 .draw_params(&self.plan.layout, frame, masks, item, &repeat)?;
             let source = match item {
-                TargetItem::Draw(id) => {
-                    DrawSource::Mesh(id, &frame.drawables[id.0].texture_asset_id)
-                }
+                TargetItem::Draw(id) => DrawSource::Mesh(id, frame.texture(id.0)),
                 TargetItem::Composite(child) => DrawSource::Composite(
                     self.plan
                         .slot(child)

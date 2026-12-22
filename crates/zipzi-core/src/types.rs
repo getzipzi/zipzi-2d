@@ -9,17 +9,8 @@ pub use zipzi_contract::model::{
     RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpTransform,
 };
 
-/// Borrowed projection for interpolation and external formats. Neutral values
-/// are synthesized, never stored in the document as irrelevant source fields.
-pub struct SceneSample<'a> {
-    pub keys: &'a [f32],
-    pub positions: &'a [Vec2],
-    pub rotation: RotationPose,
-    pub appearance: Appearance,
-    pub draw_order: f32,
-}
-
 pub use zipzi_contract::model::Mesh;
+pub use zipzi_eval::transform::{SceneSample, SceneSamples};
 
 pub use zipzi_contract::model::{MeshConstraint, MeshConstraintKind, MeshMeshing};
 
@@ -68,86 +59,7 @@ pub use zipzi_contract::model::{
     MeshBinding, MeshCellValue, MeshSamples, Offscreen, OffscreenKeyform,
 };
 
-/// Immutable inputs to compositing. The scene owns metadata and masks, while
-/// the mapped appearance function owns its selection table and samples.
-pub struct OffscreenView<'a> {
-    pub id: &'a str,
-    pub runtime_id: &'a str,
-    pub part_id: &'a str,
-    pub enabled: bool,
-    pub flags: u8,
-    pub blend_mode: u32,
-    pub masks: &'a [String],
-    pub part_keyform_indices: &'a [i32],
-    pub keyforms: &'a [OffscreenKeyform],
-}
-
-impl<'a> From<&'a Offscreen> for OffscreenView<'a> {
-    fn from(o: &'a Offscreen) -> Self {
-        Self {
-            id: &o.id,
-            runtime_id: &o.runtime_id,
-            part_id: &o.part_id,
-            enabled: o.enabled,
-            flags: o.flags,
-            blend_mode: o.blend_mode,
-            masks: &o.masks,
-            part_keyform_indices: &o.part_keyform_indices,
-            keyforms: &o.keyforms,
-        }
-    }
-}
-
-pub trait OffscreenLookup {
-    fn keyform_index(
-        &self,
-        slot: usize,
-        bound_key_count: Option<usize>,
-    ) -> Result<Option<usize>, Status>;
-}
-impl OffscreenLookup for Offscreen {
-    fn keyform_index(
-        &self,
-        slot: usize,
-        bound_key_count: Option<usize>,
-    ) -> Result<Option<usize>, Status> {
-        OffscreenView::from(self).keyform_index(slot, bound_key_count)
-    }
-}
-impl OffscreenLookup for OffscreenView<'_> {
-    /// Resolve a Part key slot. None is a neutral appearance, including negative
-    /// sentinels. Only an unbound Part may implicitly use static keyform zero.
-    fn keyform_index(
-        &self,
-        slot: usize,
-        bound_key_count: Option<usize>,
-    ) -> Result<Option<usize>, Status> {
-        let count = bound_key_count.unwrap_or(1);
-        if slot >= count
-            || (!self.part_keyform_indices.is_empty() && self.part_keyform_indices.len() != count)
-        {
-            return Err(Status::error("INVALID_LENGTH", self.id));
-        }
-        let index = self
-            .part_keyform_indices
-            .get(slot)
-            .copied()
-            .unwrap_or_else(|| {
-                if bound_key_count.is_none() && !self.keyforms.is_empty() {
-                    0
-                } else {
-                    -1
-                }
-            });
-        if index < 0 {
-            return Ok(None);
-        }
-        if index as usize >= self.keyforms.len() {
-            return Err(Status::error("INDEX_OUT_OF_BOUNDS", self.id));
-        }
-        Ok(Some(index as usize))
-    }
-}
+pub use zipzi_eval::composite::{OffscreenLookup, OffscreenView};
 
 pub use zipzi_contract::model::{PartId, SpaceParentId, TransformId};
 
@@ -159,79 +71,6 @@ pub trait SceneTrackEvaluation {
     fn replace(&mut self, slot: usize, form: SceneKeyform) -> Status;
     fn samples(&self) -> impl ExactSizeIterator<Item = SceneSample<'_>>;
 }
-/// Borrow the same rows from a frozen Function or a transient authoring track.
-#[derive(Clone, Copy)]
-pub enum SceneSamples<'a> {
-    Warp(&'a [WarpKeyform]),
-    Rotation(&'a [RotationKeyform]),
-    Part(&'a [PartKeyform]),
-    Bone(&'a [BoneKeyform]),
-}
-
-impl<'a> From<&'a SceneTrack> for SceneSamples<'a> {
-    fn from(track: &'a SceneTrack) -> Self {
-        match track {
-            SceneTrack::Warp { keyforms, .. } => Self::Warp(keyforms),
-            SceneTrack::Rotation { keyforms, .. } => Self::Rotation(keyforms),
-            SceneTrack::Part { keyforms, .. } => Self::Part(keyforms),
-            SceneTrack::Bone { keyforms, .. } => Self::Bone(keyforms),
-        }
-    }
-}
-
-impl<'a> SceneSamples<'a> {
-    pub fn is_empty(self) -> bool {
-        match self {
-            Self::Warp(f) => f.is_empty(),
-            Self::Rotation(f) => f.is_empty(),
-            Self::Part(f) => f.is_empty(),
-            Self::Bone(f) => f.is_empty(),
-        }
-    }
-
-    pub fn sample(self, index: usize) -> SceneSample<'a> {
-        match self {
-            Self::Warp(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &f.positions,
-                    rotation: RotationPose::default(),
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Rotation(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: f.rotation,
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Part(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: RotationPose::default(),
-                    appearance: Appearance::default(),
-                    draw_order: f.draw_order,
-                }
-            }
-            Self::Bone(keyforms) => SceneSample {
-                keys: &keyforms[index].keys,
-                positions: &[],
-                rotation: RotationPose::default(),
-                appearance: Appearance::default(),
-                draw_order: 0.,
-            },
-        }
-    }
-}
-
 impl SceneTrackEvaluation for SceneTrack {
     fn sample(&self, index: usize) -> SceneSample<'_> {
         SceneSamples::from(self).sample(index)

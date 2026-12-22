@@ -21,6 +21,7 @@ pub struct MetalRenderer {
     pub(super) clamp_sampler: SamplerState,
     pub(super) repeat_sampler: SamplerState,
     pub(super) meshes: Vec<MeshBuffers>,
+    topology: Vec<Option<(u64, usize)>>,
     pub(super) quad: MeshBuffers,
     pub(super) next_geometry_revision: u64,
     pub(super) pending_uploads: usize,
@@ -40,6 +41,7 @@ impl MetalRenderer {
             clamp_sampler,
             repeat_sampler,
             meshes: Vec::new(),
+            topology: vec![],
             quad: MeshBuffers::new(
                 context.device(),
                 quad_vertices((1, 1), Affine2::IDENTITY, Affine2::IDENTITY),
@@ -59,6 +61,7 @@ impl MetalRenderer {
     pub fn clear_model(&mut self) {
         self.state.clear();
         self.meshes.clear();
+        self.topology.clear();
         self.pending_uploads = 0;
         self.mask_cache.clear();
     }
@@ -90,6 +93,7 @@ impl MetalRenderer {
         let max_buffer = self.device.max_buffer_length();
         validate_buffer_sizes(&frame, size_of::<Vertex>(), max_buffer, "Metal")?;
         let old = self.state.sync(frame, textures)?;
+        self.topology.clear();
         let frame = self.state.frame();
         // All fallible preflight checks are complete. Retain unchanged slots
         // in place, including their revisions for mask cache lookups.
@@ -137,6 +141,77 @@ impl MetalRenderer {
                 meshes[i].index_offset = offset;
             },
             |i| frame.drawables[i].indices.len(),
+        );
+        Ok(())
+    }
+
+    /// Upload directly from the actor. Submitted command buffers retain their
+    /// immutable slabs while subsequent samples replace the current bindings.
+    pub fn sync_playback(
+        &mut self,
+        frame: zipzi_render::RenderFrameView<'_>,
+        textures: &MetalTextureCatalog<'_>,
+    ) -> Result<(), Status> {
+        let max_buffer = self.device.max_buffer_length();
+        let mut streams = vec![None; frame.mesh_count()];
+        for d in frame.draws().chain(frame.dependencies()) {
+            if d.positions.len() as u64 > max_buffer / size_of::<Vertex>() as u64
+                || d.indices.len() as u64 > max_buffer / 4
+            {
+                return Err(Status::error("GPU_BUFFER_LIMIT", d.id));
+            }
+            streams[d.mesh] = Some((d.positions, d.uvs, d.indices, d.static_image));
+        }
+        self.state.sync_playback(frame, textures)?;
+        self.meshes.resize_with(streams.len(), || self.quad.clone());
+        self.topology.resize(streams.len(), None);
+        let mut vertices = vec![];
+        let mut indices = vec![];
+        for (i, s) in streams.iter().enumerate() {
+            let Some((_, _, triangles, image)) = s.filter(|(_, _, t, _)| !t.is_empty()) else {
+                self.meshes[i] = self.quad.clone();
+                self.meshes[i].index_count = 0;
+                self.topology[i] = None;
+                continue;
+            };
+            vertices.push(i);
+            let key = image.map(|j| (frame.generation(), j));
+            if key.is_none() || key != self.topology[i] {
+                indices.push(i);
+            }
+            self.topology[i] = key;
+            self.meshes[i].index_count = triangles.len() as u64;
+            self.meshes[i].revision = self.next_geometry_revision;
+            self.next_geometry_revision += 1;
+        }
+        let meshes = &mut self.meshes;
+        self.pending_uploads += upload_slabs(
+            &vertices,
+            max_buffer,
+            |i, data| {
+                let (p, u, ..) = streams[i].unwrap();
+                zipzi_render::gpu::append_vertices(p, u, data)
+            },
+            |data| upload_buffer(&self.device, data),
+            |i, buffer, offset, _| {
+                meshes[i].vertex = buffer.clone();
+                meshes[i].vertex_offset = offset;
+            },
+            |i| streams[i].unwrap().0.len(),
+        );
+        self.pending_uploads += upload_slabs(
+            &indices,
+            max_buffer,
+            |i, data| {
+                let (triangles, _) = streams[i].unwrap().2.as_chunks::<3>();
+                data.extend(triangles.iter().flat_map(|t| [t[0], t[2], t[1]]));
+            },
+            |data| upload_buffer(&self.device, data),
+            |i, buffer, offset, _| {
+                meshes[i].index = buffer.clone();
+                meshes[i].index_offset = offset;
+            },
+            |i| streams[i].unwrap().2.len(),
         );
         Ok(())
     }

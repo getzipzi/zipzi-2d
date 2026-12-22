@@ -11,7 +11,11 @@ description = "Backend-neutral frame validation and render planning for Zipzi 2D
 test-support = []
 
 [dependencies]
+zipzi-eval.workspace = true
 bytemuck = { workspace = true }
+zipzi-contract.workspace = true
+
+[dev-dependencies]
 zipzi-core = { version = "=0.9.0-alpha.1", path = "../zipzi-core" }
 
 [[bench]]

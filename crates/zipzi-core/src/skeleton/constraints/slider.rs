@@ -25,7 +25,7 @@ impl Slider {
     pub(super) fn bind(
         data: &mut RigConstraint,
         rig: &Skeleton,
-        ids: &HashMap<&str, usize>,
+        ids: &HashMap<String, usize>,
         slots: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         duration: f32,
@@ -175,31 +175,14 @@ impl Slider {
         values: &Values<'_>,
         looping: bool,
     ) -> (f64, f64) {
-        match source {
-            SliderSource::Manual => {
-                let t = values.get(ConstraintChannel::Time, 0.);
-                (t, t)
-            }
-            SliderSource::Bone {
-                property,
-                local,
-                from,
-                to,
-                scale,
-                ..
-            } => {
-                let input = s.property(driver, *property, *local, &[0.; 6]);
-                let t = to + (input - from) * scale;
-                (
-                    input,
-                    if looping && self.duration > 0. {
-                        self.duration + t % self.duration
-                    } else {
-                        t.max(0.)
-                    },
-                )
-            }
-        }
+        zipzi_eval::slider::time(
+            &s.kinematics,
+            driver,
+            source,
+            values,
+            looping,
+            self.duration,
+        )
     }
 
     pub(super) fn apply(
@@ -222,13 +205,7 @@ impl Slider {
         // Round only after both signed remainders. A time just below the loop
         // boundary must still select the last discrete key, not the first.
         let mapped_time = time;
-        let time = if self.duration == 0. {
-            0.
-        } else if looping {
-            time % self.duration
-        } else {
-            time.min(self.duration)
-        };
+        let time = zipzi_eval::slider::local(time, looping, self.duration);
         if let Some(t) = functions.as_deref_mut() {
             t.slider(SliderStep {
                 instance: self.root.clone(),
@@ -272,27 +249,11 @@ impl Slider {
                     if !active[i] {
                         continue;
                     }
-                    let setup = ch.value(s.tree.setup()[i]);
-                    let current = ch.value(s.locals[i]);
-                    let target = ch.compose(setup, value);
-                    let v = if additive {
-                        current + (target - setup) * mix
-                    } else if mix == 1. {
-                        target
-                    } else {
-                        let base = if matches!(ch, BoneChannel::ScaleX | BoneChannel::ScaleY) {
-                            if target == 0. {
-                                0.
-                            } else {
-                                current.abs() * target.signum()
-                            }
-                        } else {
-                            current
-                        };
-                        base + (target - base) * mix
-                    };
+                    let setup = ch.value(s.kinematics.tree.setup()[i]);
+                    let current = ch.value(s.kinematics.locals[i]);
+                    let v = zipzi_eval::slider::bone(*ch, setup, current, value, mix, additive);
                     observe(Some(current), value, v)?;
-                    ch.set(&mut s.locals[i], v);
+                    ch.set(&mut s.kinematics.locals[i], v);
                     if !touched.contains(&i) {
                         touched.push(i);
                     }
@@ -308,13 +269,7 @@ impl Slider {
                         .get(ch)
                         .or_else(|| s.driven?.channels.get(target)?.get(ch))
                         .unwrap_or(setup);
-                    let result = if additive {
-                        current + mix * value
-                    } else if mix == 1. {
-                        value
-                    } else {
-                        current + mix * (value - current)
-                    };
+                    let result = zipzi_eval::slider::control(*current, value, mix, additive);
                     if !result.is_finite() {
                         return Err(Status::error("INVALID_SLIDER_OUTPUT", id));
                     }
@@ -371,10 +326,7 @@ impl Slider {
                 _ => return Err(Status::error("INVALID_SLIDER_OUTPUT", id)),
             }
         }
-        for i in touched {
-            s.update(i);
-            s.descendants(i);
-        }
+        s.kinematics.propagate(touched);
         Ok(())
     }
 }

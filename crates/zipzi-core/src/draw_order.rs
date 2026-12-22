@@ -4,15 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 pub use zipzi_contract::document::DrawOrderGroup;
 
-/// Quantize sampled priorities while keeping authored integers exact, including negative values.
-pub(crate) fn sampled_order(value: f32) -> i32 {
-    let adjusted = if value.fract() == 0.0 {
-        value
-    } else {
-        value + 0.001
-    };
-    adjusted.clamp(-2147483648.0, 2147483520.0) as i32
-}
+pub(crate) use zipzi_eval::grid::sampled_order;
 
 pub(crate) trait DrawingModel {
     fn get_part(&self, id: &str) -> Option<&crate::Part>;

@@ -20,6 +20,10 @@ impl ViewportSurface {
         );
         if let Some(frame) = frame {
             content.overlay = owner.editor.animation_object_overlay(frame.state.viewport);
+            if frame.state.geometry.is_none() {
+                content.overlay.origin_crosshair =
+                    Some(frame.state.transform.to_viewport(Default::default()));
+            }
         }
         if owner.editor.cursor_physics_active() {
             content.controls = Some(Self::cursor_preview_hint);

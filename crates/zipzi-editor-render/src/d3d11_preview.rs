@@ -1,5 +1,5 @@
 //! Model preview on GPUI's device. The worker records, and the UI submits.
-use crate::scene_cache::{SceneCache, same_scene, viewport_config};
+use crate::scene_cache::{SceneCache, SceneInput, same_scene, viewport_config};
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashSet, sync::Arc};
 use windows::{Win32::Graphics::Direct3D11::*, core::Interface};
@@ -62,8 +62,29 @@ impl D3d11Preview {
         extent: [u32; 2],
         scene: &SceneSnapshot,
         transform: ViewportTransform,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<Option<RecordedD3d11Preview>> {
+        self.record_scene(extent, SceneInput::Full(scene), transform, boundary)
+    }
+
+    pub fn record_playback(
+        &mut self,
+        extent: [u32; 2],
+        frame: zipzi_editor_core::PlaybackFrame<'_>,
+        transform: ViewportTransform,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<Option<RecordedD3d11Preview>> {
+        self.record_scene(extent, SceneInput::Playback(frame), transform, boundary)
+    }
+
+    pub fn record_scene(
+        &mut self,
+        extent: [u32; 2],
+        scene: SceneInput<'_>,
+        transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<Option<RecordedD3d11Preview>> {
+        let sources = scene.textures();
         let Some(slot) = self.acquire(extent)? else {
             return Ok(None);
         };
@@ -71,7 +92,7 @@ impl D3d11Preview {
         boundary("worker_begin");
         let keys = self
             .cache
-            .prepare(scene, 16384, false, |source, prepared| {
+            .prepare(sources, 16384, false, |source, prepared| {
                 upload_rgba8(
                     &self.device,
                     source.width,
@@ -80,26 +101,39 @@ impl D3d11Preview {
                     &prepared.mipmaps,
                 )
             })?;
-        let catalog =
-            D3d11TextureCatalog::new(
-                scene.textures.iter().zip(&keys).map(|(source, key)| {
-                    (source.asset_id.as_str(), &self.cache.texture(key).value)
-                }),
-            );
+        let catalog = D3d11TextureCatalog::new(
+            sources
+                .iter()
+                .zip(&keys)
+                .map(|(source, key)| (source.asset_id.as_str(), &self.cache.texture(key).value)),
+        );
         boundary("textures_ready");
-        if self
-            .synced_scene
-            .as_ref()
-            .is_none_or(|(previous, _)| !same_scene(previous, scene))
-        {
-            self.synced_scene = Some((scene.clone(), scene.render_frame()?));
-        }
-        let frame = self.synced_scene.as_ref().unwrap().1.clone();
         let view = viewport_config(extent, transform);
         let slot = &self.slots[slot];
-        let commands = self
-            .renderer
-            .record(&slot.target, frame, view, &catalog, &mut boundary)?;
+        let commands = match scene {
+            SceneInput::Full(scene) => {
+                if self
+                    .synced_scene
+                    .as_ref()
+                    .is_none_or(|(previous, _)| !same_scene(previous, scene))
+                {
+                    self.synced_scene = Some((scene.clone(), scene.render_frame()?));
+                }
+                let frame = self.synced_scene.as_ref().unwrap().1.clone();
+                self.renderer
+                    .record(&slot.target, frame, view, &catalog, &mut boundary)?
+            }
+            SceneInput::Playback(frame) => {
+                self.synced_scene = None;
+                self.renderer.record_playback(
+                    &slot.target,
+                    frame.view,
+                    view,
+                    &catalog,
+                    &mut boundary,
+                )?
+            }
+        };
         boundary("native_d3d11_recorded");
         self.draws += 1;
         Ok(Some(RecordedD3d11Preview {

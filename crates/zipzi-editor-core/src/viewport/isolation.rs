@@ -84,25 +84,50 @@ impl Editor {
         source: &crate::AnimationEvaluated,
     ) -> crate::AnimationEvaluated {
         let mut output = source.clone();
+        self.project_animation_scene(binding, &mut output.scene, &mut output.geometry);
+        output
+    }
+    pub fn project_playback_viewport(
+        &self,
+        binding: ViewportBinding,
+        source: &crate::AnimationEvaluated<crate::ViewportScene>,
+    ) -> Option<crate::AnimationEvaluated<crate::ViewportScene>> {
+        let mut output = source.clone();
+        match &mut output.scene {
+            crate::ViewportScene::Full(scene) => {
+                self.project_animation_scene(binding, scene, &mut output.geometry)
+            }
+            crate::ViewportScene::Playback { .. } if self.viewport_isolated(binding) => {
+                return None;
+            }
+            _ => {}
+        }
+        Some(output)
+    }
+    fn project_animation_scene(
+        &self,
+        binding: ViewportBinding,
+        scene: &mut SceneSnapshot,
+        geometry: &mut Option<Arc<crate::AnimationCanvasGeometry>>,
+    ) {
         let Some(scope) = self
             .viewport_presentation(binding.viewport)
             .filter(|_| self.viewport_binding_valid(binding))
             .and_then(|p| p.isolation.scope.as_ref())
         else {
-            return output;
+            return;
         };
-        output.scene = ViewportIsolation::project_artwork(
-            &source.scene,
+        *scene = ViewportIsolation::project_artwork(
+            scene,
             scope,
             self.viewport_isolation_display(binding),
         );
-        if let Some(geometry) = output.geometry.as_mut()
+        if let Some(geometry) = geometry.as_mut()
             && let Some(meshes) = &geometry.meshes
         {
             let projected = Arc::new(meshes.isolate(scope.clone()));
             Arc::make_mut(geometry).meshes = Some(projected);
         }
-        output
     }
     pub(crate) fn viewport_contains(&self, binding: ViewportBinding, object: &ObjectRef) -> bool {
         self.viewport_presentation(binding.viewport)

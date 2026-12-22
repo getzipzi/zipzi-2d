@@ -9,7 +9,7 @@ pub enum UploadError {
     Count,
 }
 
-impl From<UploadError> for zipzi_core::Status {
+impl From<UploadError> for zipzi_contract::model::Status {
     fn from(error: UploadError) -> Self {
         Self::error(
             "INVALID_TEXTURE",

@@ -75,17 +75,7 @@ pub struct FunctionProgram {
     units: Arc<HashMap<String, Unit>>,
 }
 
-fn coordinate(domain: Domain, v: f32) -> f32 {
-    match domain {
-        Domain::Value { .. } => v,
-        Domain::Control(c) | Domain::Degrees(c) => {
-            crate::evaluation::parameters::normalize(&c, v).0
-        }
-        Domain::Weight => v.clamp(0., 1.),
-        Domain::Seconds { duration, .. } => v.clamp(0., duration),
-    }
-}
-
+use zipzi_eval::function::{coordinate, timing};
 fn checked_coordinate(id: &str, port: &Input, v: f32, path: &[String]) -> Result<f32, Status> {
     if !port.domain.is_axis() && !port.domain.contains(v) {
         return Err(Status::error(
@@ -100,33 +90,6 @@ fn checked_coordinate(id: &str, port: &Input, v: f32, path: &[String]) -> Result
         ));
     }
     Ok(coordinate(port.domain, v))
-}
-
-fn timing(scope: &Composite, call: &Call, curve: &Curve) -> (f32, bool) {
-    let domain = curve
-        .signature
-        .map(|s| s.domain)
-        .or_else(|| {
-            call.arguments[&curve.input_id]
-                .input()
-                .and_then(|id| scope.inputs.iter().find(|p| p.id == id))
-                .map(|p| p.domain)
-        })
-        .or_else(|| {
-            scope
-                .inputs
-                .iter()
-                .find(|p| p.domain.unit() == Unit::Seconds)
-                .map(|p| p.domain)
-        });
-    match domain {
-        Some(Domain::Seconds {
-            fps,
-            restricted_beziers,
-            ..
-        }) => (fps, restricted_beziers),
-        _ => (1., false),
-    }
 }
 
 /// Optional view-only override. No attempt to invert the parent's time mapping.

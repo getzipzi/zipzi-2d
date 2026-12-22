@@ -1,0 +1,16 @@
+{
+  "skeleton":{"spine":"4.2.0"},
+  "bones":[{"name":"root"}],
+  "slots":[
+    {"name":"start","bone":"root","attachment":"crop"},
+    {"name":"inside","bone":"root","attachment":"tile"},
+    {"name":"end","bone":"root"},
+    {"name":"outside","bone":"root","attachment":"tile"}
+  ],
+  "skins":[{"name":"default","attachments":{
+    "start":{"crop":{"type":"clipping","end":"end","convex":true,"vertexCount":4,"vertices":[-2,-2,-2,2,0,2,0,-2]}},
+    "inside":{"tile":{"width":2,"height":2}},
+    "outside":{"tile":{"x":4,"width":2,"height":2}}
+  }}],
+  "animations":{"still":{"bones":{"root":{"translate":[{},{"time":1}]}}}}
+}

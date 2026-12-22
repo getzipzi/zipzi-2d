@@ -524,6 +524,32 @@ fn nested_discrete_writes_override_direct_tracks_only_when_executed() -> Result<
     })?;
     let doc = session.snapshot().document();
     let nested = bind(doc, &seq, &doc.motion_source(&parent).unwrap().function_id)?;
+    let snap = Snapshot::new(nested.clone(), session.snapshot().resources().clone())?;
+    let model = snap.compile_playback()?;
+    let mut actor = model.instance();
+    let parent_handle = model.motion(&parent)?;
+    let lower = model.motion(&seq)?;
+    actor.select(parent_handle)?;
+    assert!(!actor.sample(0.)?.draws().any(|d| d.id == mesh));
+    let layer = |motion, weight| zipzi_animation::playback::Layer {
+        motion,
+        weight,
+        time: 0.,
+        mode: MixMode::Override,
+    };
+    for weight in [0.49, 0.5, 0.75, 0.] {
+        let layers = [layer(lower, 1.), layer(parent_handle, weight)];
+        let frame = actor.sample_layers(&layers)?;
+        assert_eq!(frame.draws().any(|d| d.id == mesh), weight < 0.5);
+        let choice = &nested.slot(&slot).unwrap().placeholders[0].id;
+        actor.set_attachment(&slot, Some(choice))?;
+        let frame = actor.sample_layers(&layers)?;
+        let draw = frame.draws().find(|d| d.id == mesh).unwrap();
+        let image = &nested.mesh_sequence(&mesh).unwrap().frames[usize::from(weight >= 0.5)];
+        assert_eq!(draw.uvs, image.uvs.as_slice());
+        assert_eq!(draw.texture_id, image.asset);
+        actor.clear_overrides();
+    }
     let exclude = ClipSelection {
         mode: ClipSelectionMode::Exclude,
         items: vec![ClipSelectionItem::Call {
@@ -759,6 +785,35 @@ fn character_discrete_outputs_apply_before_skin_motion_and_slider() -> Result<()
     );
     let snap = Snapshot::new(doc.clone(), session.snapshot().resources().clone())?;
     let saved = super::support::roundtrip(&snap);
+    let model = saved.compile_playback()?;
+    let mut actor = model.instance();
+    for (x, visible) in [(0.499, true), (0.5, false), (0.25, true), (0.5, false)] {
+        actor.set_parameter(PHASE, Some(x))?;
+        assert_eq!(actor.sample(0.)?.draws().any(|d| d.id == mesh), visible);
+    }
+    actor.set_attachment(&slot.id, normal[0].placeholder_id)?;
+    let image = |frame: usize| &doc.mesh_sequence(&mesh).unwrap().frames[frame];
+    let frame = actor.sample(0.)?;
+    let draw = frame.draws().find(|d| d.id == mesh).unwrap();
+    assert_eq!(draw.uvs, image(1).uvs.as_slice());
+    assert_eq!(draw.texture_id, image(1).asset);
+    actor.set_skins(&[model.skin(alt)?])?;
+    assert!(!actor.sample(0.)?.draws().any(|d| d.id == mesh));
+    actor.setup_skins();
+    actor.select(model.motion(&id)?)?;
+    assert_eq!(
+        actor
+            .sample(0.25)?
+            .draws()
+            .find(|d| d.id == mesh)
+            .unwrap()
+            .uvs,
+        image(0).uvs.as_slice()
+    );
+    actor.clear_overrides();
+    assert!(actor.sample(0.25)?.draws().any(|d| d.id == mesh));
+    actor.set_parameter(PHASE, Some(0.5))?;
+    assert!(!actor.sample(0.25)?.draws().any(|d| d.id == mesh));
     assert_eq!(
         read(saved.document(), 0.5, &[], None, None),
         (None, Some(1))
@@ -1301,6 +1356,21 @@ fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Resu
     assert_eq!(read(doc, -0.5).0, false);
     assert_eq!(read(doc, 0.), (false, Some(1), 9));
     assert_eq!(read(doc, 0.5), (true, Some(1), 9));
+    let model = saved.compile_playback()?;
+    let mut actor = model.instance();
+    for x in [-1., -0.5, 0., 0.5, -1.] {
+        actor.set_parameter(PHASE, Some(x))?;
+        let (visible, image, _) = read(doc, x);
+        let frame = actor.sample(0.)?;
+        let draw = frame.draws().find(|d| d.id == mesh);
+        assert_eq!(draw.is_some(), visible, "phase {x}");
+        if let Some(draw) = draw {
+            let table = doc.mesh_sequence(&mesh).unwrap();
+            let expected = &table.frames[image.unwrap_or(table.setup)];
+            assert_eq!(draw.uvs, expected.uvs.as_slice());
+            assert_eq!(draw.texture_id, expected.asset);
+        }
+    }
     assert!(doc.check_flat_export(Some(CHARACTER_INSTANCE)).is_err());
     let mut preview = zipzi_animation::MotionPreview::new(doc);
     preview.set_base_parameter(PHASE, 0.5).unwrap();

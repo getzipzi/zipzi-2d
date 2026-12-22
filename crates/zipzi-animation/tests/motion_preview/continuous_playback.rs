@@ -150,6 +150,49 @@ fn canonical_continuous_playback_matches_cold_and_cached_seek_with_physics_pose_
 }
 
 #[test]
+fn realtime_observation_and_explicit_seek_use_their_respective_clocks() {
+    let mut preview = combined_cache_preview();
+    let mut cold = combined_cache_preview();
+    let shown = preview.advance(0.5).unwrap().clone();
+    let operation = preview.operation().clone();
+    let stats = preview.seek_cache_stats();
+    assert!(matches!(
+        preview.observe_with_trace(0.5, PARAM, |n, total| n < total, None, None),
+        Err(zipzi_animation::AnimationError::SeekCancelled)
+    ));
+    let (_, trace) = preview
+        .observe_with_trace(0.5, PARAM, |_, total| total == 1, None, None)
+        .unwrap();
+    assert_eq!(trace.operation, operation);
+    assert_eq!(preview.operation(), &operation);
+    assert_eq!(preview.seek_cache_stats(), stats);
+    assert_eq!(preview.snapshot(), &shown);
+
+    let expected = cold.seek(0.5).unwrap();
+    assert_ne!(expected.motion_positions, shown.motion_positions);
+    preview.seek_with_trace(0.5, PARAM, |_, _| true).unwrap();
+    assert_eq!(preview.snapshot(), expected);
+}
+
+#[test]
+fn cancelling_the_first_tail_does_not_publish_an_unplayed_zero() {
+    let mut preview = combined_cache_preview();
+    let mut cold = combined_cache_preview();
+    let shown = preview.seek(0.005).unwrap().clone();
+    assert!(matches!(
+        preview.advance_to_with_progress(0.01, |done, total| done < total),
+        Err(zipzi_animation::AnimationError::SeekCancelled)
+    ));
+    assert_eq!(preview.snapshot(), &shown);
+    for time in [0., 0.005, 1. / 60.] {
+        assert_eq!(
+            preview.advance_to_with_progress(time, |_, _| true).unwrap(),
+            cold.seek(time).unwrap()
+        );
+    }
+}
+
+#[test]
 fn canonical_playback_cancellation_resumes_without_skipping_simulation_steps() {
     let mut preview = combined_cache_preview();
     let mut cold = combined_cache_preview();
@@ -196,7 +239,16 @@ fn display_samples_reuse_full_steps_and_match_cold_seek() {
             assert!(steps <= 2, "{hz} Hz frame {frame} replayed {steps} steps");
         }
         // A fractional seek can also resume without replaying old history.
-        live.seek(1.007).unwrap();
+        let shown = live.seek(1.007).unwrap().clone();
+        let operation = live.operation().clone();
+        let stats = live.seek_cache_stats();
+        assert_eq!(
+            live.advance_to_with_progress(1.007, |done, total| (done, total) == (0, 0))
+                .unwrap(),
+            &shown
+        );
+        assert_eq!(live.operation(), &operation);
+        assert_eq!(live.seek_cache_stats(), stats);
         assert_eq!(
             live.advance_to_with_progress(1.014, |_, total| {
                 assert_eq!(total, 1);

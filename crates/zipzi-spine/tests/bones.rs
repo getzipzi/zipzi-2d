@@ -447,7 +447,16 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     assert!(merged.slot_for_mesh(&fixed.id).is_none());
     assert_eq!(fixed.parent(), rig.bones[0].id);
     assert_eq!(fixed.draw_order, Some(2.));
-    for time in [0., 0.5, 1.] {
+    let compiled = [&original, &merged].map(|doc| {
+        let input = zipzi_animation::playback::model_input(doc).unwrap();
+        zipzi_animation::playback::prepare_model(doc, input, None).unwrap()
+    });
+    let mut actors = compiled.each_ref().map(|model| {
+        let mut actor = model.instance();
+        actor.select(model.motion_by_name("move").unwrap()).unwrap();
+        actor
+    });
+    for time in [0., 0.5, 1., 0.25] {
         for coat in [false, true] {
             let frame = |doc: &DocumentState, clip: &zipzi_animation::skeletal::SkeletalClip| {
                 let mut frame = DrawableFrame::default();
@@ -464,6 +473,34 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             };
             let before = frame(&original, &original_clip);
             let after = frame(&merged, &merged_clip);
+            for (i, expected) in [&before, &after].into_iter().enumerate() {
+                let skin = compiled[i]
+                    .skins()
+                    .find(|(_, s)| s.name == "coat")
+                    .unwrap()
+                    .0;
+                actors[i]
+                    .set_skins(if coat {
+                        std::slice::from_ref(&skin)
+                    } else {
+                        &[]
+                    })
+                    .unwrap();
+                let compact = actors[i].sample(time).unwrap();
+                let mut full: Vec<_> = expected.drawables.iter().filter(|d| d.visible).collect();
+                full.sort_by_key(|d| d.render_order);
+                assert_eq!(
+                    compact.draws().len(),
+                    full.len(),
+                    "time {time} coat {coat} merged {i}"
+                );
+                for (draw, reference) in compact.draws().zip(full) {
+                    assert_eq!(draw.id, reference.id);
+                    assert_eq!(draw.positions, reference.positions.as_slice());
+                    assert_eq!(draw.texture_id, reference.texture_asset_id);
+                    assert_eq!(draw.appearance.opacity, reference.opacity);
+                }
+            }
             assert_eq!(before.drawables.len(), after.drawables.len());
             for (a, b) in before.drawables.iter().zip(&after.drawables) {
                 assert_eq!(

@@ -1,7 +1,10 @@
 //! Incremental geometry for backends retaining immutable mesh buffers.
 
 use std::sync::Arc;
-use zipzi_core::{evaluation::Drawable, DrawableFrame, Status};
+use zipzi_contract::{
+    evaluation::{Drawable, DrawableFrame},
+    model::Status,
+};
 
 pub fn validate_buffer_sizes(
     frame: &DrawableFrame,

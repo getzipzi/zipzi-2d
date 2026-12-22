@@ -1,13 +1,10 @@
 use crate::evaluation::EvaluationModel;
-use crate::function::MixMode;
 
-use crate::types::{DeltaKeyforms, Status};
-use zipzi_core::OffscreenLookup;
+use crate::types::Status;
 
 use super::drawing::DrawItemSource;
 use super::evaluator::EvalContext;
 use super::prepared::PreparedEvaluation;
-use super::types::OffscreenFrame;
 
 pub(super) fn evaluate(
     doc: &impl EvaluationModel,
@@ -62,126 +59,36 @@ pub(super) fn evaluate(
                     .part_slots
                     .get(part_id)
                     .is_some_and(|&slot| state.enabled_parts[slot]);
-            let mut opacity = 0.0f32;
-            let mut mul_color = [1.0f32, 1.0, 1.0, 1.0];
-            let mut scr_color = [0.0f32, 0.0, 0.0, 1.0];
-
-            if owner_enabled {
-                if let Some(crate::SceneSamples::Part(forms)) = doc
-                    .scene_samples(part_id)
-                    .filter(|_| state.exclusions.includes_shape(part_id))
-                {
-                    let s = &state.selections[prepared.scene_selections[part_id]];
-                    let mut interp_opa = 0.0f32;
-                    let mut interp_mul = [0.0f32; 3];
-                    let mut interp_scr = [0.0f32; 3];
-                    let mut has_color = false;
-                    for k in 0..s.indices.len() {
-                        let kf_idx = s.indices[k];
-                        let w = s.weights[k];
-                        let index = match os.keyform_index(kf_idx, Some(forms.len())) {
-                            Ok(index) => index,
-                            Err(status) => return status,
-                        };
-                        if let Some(index) = index {
-                            let kf = &os.keyforms[index];
-                            interp_opa += kf.opacity * w;
-                            if let Some(m) = kf.multiply {
-                                interp_mul[0] += m[0] * w;
-                                interp_mul[1] += m[1] * w;
-                                interp_mul[2] += m[2] * w;
-                                has_color = true;
-                            } else {
-                                interp_mul[0] += 1.0 * w;
-                                interp_mul[1] += 1.0 * w;
-                                interp_mul[2] += 1.0 * w;
-                            }
-                            if let Some(scr) = kf.screen {
-                                interp_scr[0] += scr[0] * w;
-                                interp_scr[1] += scr[1] * w;
-                                interp_scr[2] += scr[2] * w;
-                                has_color = true;
-                            }
-                        } else {
-                            interp_opa += 1.0 * w;
-                            interp_mul[0] += 1.0 * w;
-                            interp_mul[1] += 1.0 * w;
-                            interp_mul[2] += 1.0 * w;
-                        }
-                    }
-                    opacity = interp_opa;
-                    if has_color {
-                        mul_color = [interp_mul[0], interp_mul[1], interp_mul[2], 1.0];
-                        scr_color = [interp_scr[0], interp_scr[1], interp_scr[2], 1.0];
-                    }
-                } else {
-                    let index = match os.keyform_index(0, None) {
-                        Ok(index) => index,
-                        Err(status) => return status,
-                    };
-                    opacity = 1.0;
-                    if let Some(index) = index {
-                        let kf = &os.keyforms[index];
-                        opacity = kf.opacity;
-                        if let Some(m) = kf.multiply {
-                            mul_color = [m[0], m[1], m[2], 1.0];
-                        }
-                        if let Some(scr) = kf.screen {
-                            scr_color = [scr[0], scr[1], scr[2], 1.0];
-                        }
-                    }
-                }
-
-                // Apply blendshapes
-                for (_, rows, slot) in prepared.deltas(doc, os_id) {
-                    if let DeltaKeyforms::Offscreen(forms) = rows {
-                        for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
-                            if kf_idx < forms.len() {
-                                let df = &forms[kf_idx];
-                                opacity = MixMode::Additive.apply(opacity, df.opacity, eff_w);
-                                if let Some(m) = df.multiply {
-                                    mul_color[0] =
-                                        MixMode::Additive.apply(mul_color[0], m[0] - 1.0, eff_w);
-                                    mul_color[1] =
-                                        MixMode::Additive.apply(mul_color[1], m[1] - 1.0, eff_w);
-                                    mul_color[2] =
-                                        MixMode::Additive.apply(mul_color[2], m[2] - 1.0, eff_w);
-                                }
-                                if let Some(scr) = df.screen {
-                                    scr_color[0] =
-                                        MixMode::Additive.apply(scr_color[0], scr[0], eff_w);
-                                    scr_color[1] =
-                                        MixMode::Additive.apply(scr_color[1], scr[1], eff_w);
-                                    scr_color[2] =
-                                        MixMode::Additive.apply(scr_color[2], scr[2], eff_w);
-                                }
-                            }
-                        }
-                    }
-                }
-                opacity = opacity.clamp(0.0, 1.0);
-            }
-
             let ro = state.offscreen_orders[prepared.offscreen_slots[os.id]];
             let parent_os_id = doc
                 .parent_offscreen_for_part(os.part_id)
                 .map(|p| p.id.clone());
 
-            state.frame.offscreens.push(OffscreenFrame {
-                renderable: prepared.scene.composite_slots.contains_key(os_id),
-                id: os.id.to_owned(),
-                runtime_id: os.runtime_id.to_owned(),
-                owner_part_id: os.part_id.to_owned(),
-                parent_offscreen_id: parent_os_id,
-                render_order: ro,
-                opacity,
-                enabled: owner_enabled,
-                blend_mode: os.blend_mode,
-                flags: os.flags,
-                masks: os.masks.to_vec(),
-                multiply_color: mul_color,
-                screen_color: scr_color,
-            });
+            let selection = match doc
+                .scene_samples(part_id)
+                .filter(|_| state.exclusions.includes_shape(part_id))
+            {
+                Some(crate::SceneSamples::Part(forms)) => Some((
+                    forms.len(),
+                    &state.selections[prepared.scene_selections[part_id]],
+                )),
+                _ => None,
+            };
+            match zipzi_eval::composite::group(
+                os,
+                owner_enabled,
+                selection,
+                prepared
+                    .deltas(doc, os_id)
+                    .map(|(_, rows, slot)| (rows, slot)),
+                state.blend_selections,
+                ro,
+                parent_os_id,
+                prepared.scene.composite_slots.contains_key(os_id),
+            ) {
+                Ok(group) => state.frame.offscreens.push(group),
+                Err(e) => return e,
+            }
         }
     }
 

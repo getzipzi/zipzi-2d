@@ -197,6 +197,14 @@ fn render_fixture_with_texture_change(
     frame: &DrawableFrame,
     texture_change: Option<(&str, [u8; 4])>,
 ) -> (Vec<u8>, zipzi_render_wgpu::WgpuRenderStats) {
+    render_input(frame, texture_change, None)
+}
+
+fn render_input(
+    frame: &DrawableFrame,
+    texture_change: Option<(&str, [u8; 4])>,
+    playback: Option<zipzi_render::RenderFrameView<'_>>,
+) -> (Vec<u8>, zipzi_render_wgpu::WgpuRenderStats) {
     let instance = wgpu::Instance::default();
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         .expect("GPU adapter required for the WGPU acceptance test");
@@ -290,10 +298,17 @@ fn render_fixture_with_texture_change(
         },
     )
     .unwrap();
-    renderer.sync_model(&device, frame, &textures).unwrap();
-    for drawable in &frame.drawables {
-        assert_eq!(Arc::strong_count(&drawable.uvs), 2);
-        assert_eq!(Arc::strong_count(&drawable.indices), 2);
+    if let Some(view) = playback {
+        renderer.sync_playback(&device, view, &textures).unwrap();
+        assert!(renderer
+            .sync_playback(&device, view, &WgpuTextureCatalog::new(HashMap::new()))
+            .is_err());
+    } else {
+        renderer.sync_model(&device, frame, &textures).unwrap();
+        for drawable in &frame.drawables {
+            assert_eq!(Arc::strong_count(&drawable.uvs), 2);
+            assert_eq!(Arc::strong_count(&drawable.indices), 2);
+        }
     }
     renderer
         .update_view(
@@ -822,4 +837,31 @@ fn renderer_validates_format_and_rebuilds_for_resize() {
             .code,
         "DEVICE_MISMATCH"
     );
+}
+
+#[test]
+fn borrowed_playback_matches_hidden_masks_and_nested_groups_pixel_for_pixel() {
+    for inverted in [false, true] {
+        let (full, model) = zipzi_render::test_support::playback_mask(inverted, quad);
+        let mut actor = model.instance();
+        let view = actor.sample(0.).unwrap();
+        assert_eq!(view.draws().len(), 1);
+        assert_eq!(view.dependencies().len(), 1);
+        let (expected, _) = render_fixture(&full);
+        assert!(center(&expected)[3] > 120);
+        let (actual, stats) = render_input(&full, None, Some(view));
+        assert_eq!(stats.masks, 1);
+        let queued = view.retain();
+        drop(actor);
+        drop(model);
+        let (retained, stats) = render_input(&full, None, Some(queued.view()));
+        assert_eq!(stats.masks, 1);
+        assert!(retained == actual);
+        assert!(
+            expected == actual,
+            "{:?} != {:?}",
+            center(&expected),
+            center(&actual)
+        );
+    }
 }

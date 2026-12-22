@@ -139,9 +139,9 @@ impl PreviewBackend for Renderer {
                 };
                 trace("dequeued");
                 trace("worker_begin");
-                let frame = renderer.scene.submit_transformed_traced(
+                let frame = renderer.scene.submit_scene(
                     wgpu_target(extent),
-                    &request.scene,
+                    request.input(),
                     transform,
                     trace,
                 )?;
@@ -149,7 +149,7 @@ impl PreviewBackend for Renderer {
             }
             Self::D3d11(renderer) => {
                 let Some(RecordedD3d11Preview { surface, commands }) =
-                    renderer.record(extent, &request.scene, transform, trace)?
+                    renderer.record_scene(extent, request.input(), transform, trace)?
                 else {
                     return Ok(None);
                 };

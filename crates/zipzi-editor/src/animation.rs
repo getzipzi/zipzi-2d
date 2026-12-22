@@ -8,9 +8,9 @@ use std::sync::{
 #[cfg(test)]
 use std::time::Duration;
 use std::time::Instant;
-use zipzi_editor_core::{
-    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest,
-};
+use zipzi_editor_core::{AnimationEvaluator, AnimationIdentity, AnimationRequest};
+pub(crate) type AnimationEvaluated =
+    zipzi_editor_core::AnimationEvaluated<zipzi_editor_core::ViewportScene>;
 
 enum Work {
     Evaluate(AnimationRequest, u64, Option<Box<DirectTarget>>),
@@ -113,13 +113,24 @@ impl AnimationWorker {
                     let identity = request.identity;
                     frame_trace::emit(trace_id, "animation_evaluate_begin", &[]);
                     let cpu_start = worker::cpu_time(trace_id);
-                    let result = evaluator.evaluate(&request, |_, _| {
+                    let result = evaluator.evaluate_viewport(&request, |_, _| {
                         cancellation.load(Ordering::Acquire) == version
                     });
                     frame_trace::emit(
                         trace_id,
                         "animation_evaluate_end",
-                        &[("success", result.is_ok() as u64)],
+                        &[
+                            ("success", result.is_ok() as u64),
+                            (
+                                "compact",
+                                result.as_ref().is_ok_and(|frame| {
+                                    matches!(
+                                        frame.scene,
+                                        zipzi_editor_core::ViewportScene::Playback { .. }
+                                    )
+                                }) as u64,
+                            ),
+                        ],
                     );
                     worker::record_cpu_time(trace_id, "animation_cpu", cpu_start);
                     if trace_id != 0 {
@@ -159,7 +170,7 @@ impl AnimationWorker {
         let Work::Evaluate(request, trace_id, direct) = work else {
             return None;
         };
-        let result = evaluator.evaluate(&request, |_, _| true);
+        let result = evaluator.evaluate_viewport(&request, |_, _| true);
         Some(ResultFrame::complete(
             request.identity,
             trace_id,
@@ -251,7 +262,7 @@ pub struct Presentation {
     pub viewport: zipzi_editor_core::AnimationViewportIdentity,
     pub snapshot: Arc<zipzi_animation::MotionSnapshot>,
     pub drawing_model: zipzi_core::state::DocumentState,
-    pub drawable_frame: Arc<zipzi_core::DrawableFrame>,
+    pub drawable_frame: Option<Arc<zipzi_core::DrawableFrame>>,
     pub transform: zipzi_editor_core::ViewportTransform,
     pub geometry: Option<Arc<zipzi_editor_core::AnimationCanvasGeometry>>,
 }
@@ -278,7 +289,7 @@ fn render_request(
             viewport,
             snapshot: evaluated.snapshot,
             drawing_model: evaluated.model,
-            drawable_frame: evaluated.scene.runtime_frame.clone(),
+            drawable_frame: evaluated.scene.runtime_frame().cloned(),
             transform,
             geometry: evaluated.geometry,
         }),
@@ -429,7 +440,9 @@ impl EditorView {
             else {
                 continue;
             };
-            let projected = self.editor.project_animation_viewport(binding, &evaluated);
+            let Some(projected) = self.editor.project_playback_viewport(binding, &evaluated) else {
+                continue;
+            };
             if let Some(request) = render_request(viewport, transform, projected, trace_id) {
                 self.send_viewport_request(request);
             }
@@ -494,7 +507,7 @@ impl EditorView {
                 // Display cadence chooses the sample time, never the physics
                 // integration step. The SDK retains its canonical 60 Hz history.
                 this.settle_animation_clock();
-                this.request_preview();
+                this.request_playback_frame(cx);
                 if !this.editor.animation().is_some_and(|a| a.playing) {
                     this.presentation.animation_anchor = None;
                     this.notify_animation(cx);
@@ -505,6 +518,18 @@ impl EditorView {
         });
     }
 
+    pub(crate) fn request_playback_frame(&mut self, cx: &App) {
+        let drawing = self
+            .dock
+            .as_ref()
+            .is_some_and(|dock| dock.displayed(zipzi_editor_core::PanelKind::DrawOrder, cx));
+        #[cfg(feature = "benchmark")]
+        let drawing = drawing || {
+            static CAPTURE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *CAPTURE.get_or_init(|| std::env::var("ZIPZI_BENCH_CAPTURE_POSE").as_deref() == Ok("1"))
+        };
+        self.request_edit_preview(frame_trace::current_input(), false, !drawing);
+    }
     pub(crate) fn settle_animation_clock(&mut self) {
         self.settle_animation_clock_at(Instant::now());
     }
@@ -693,8 +718,8 @@ mod tests {
         assert_eq!(frame.identity, evaluated.identity);
         assert!(std::sync::Arc::ptr_eq(&frame.snapshot, &evaluated.snapshot));
         assert!(std::sync::Arc::ptr_eq(
-            &pending.scene.runtime_frame,
-            &frame.drawable_frame
+            pending.scene.runtime_frame().unwrap(),
+            frame.drawable_frame.as_ref().unwrap()
         ));
         if commit {
             editor.execute(zipzi_editor_core::EditorCommand::Undo)?;

@@ -1,8 +1,7 @@
 //! CPU animation state. The authoring document is copied once; advancing a
 //! preview never edits it or the owning SDK session.
 
-mod range_events;
-pub use range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
+pub use zipzi_eval::range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
 mod mesh_deform_sample;
 pub use mesh_deform_sample::{
     sample_mesh_deform, MeshDeformPose, MeshDeformSample, MeshDeformSpace,
@@ -15,6 +14,7 @@ pub use zipzi_core::curve::{
     compile_motion_auto_smooth, motion_easing_controls, motion_frame_step_boundary,
     motion_frame_step_time, MotionCurveError,
 };
+pub mod playback;
 mod replay;
 mod seek_cache;
 pub use seek_cache::SeekCacheStats;
@@ -36,7 +36,7 @@ pub use physics::{
 mod pose;
 pub use motion_preview::{
     MotionEventFired, MotionOperation, MotionOperationKind, MotionPlaybackPosition, MotionPreview,
-    MotionSnapshot, PreviewGeometryTimings,
+    MotionSnapshot, PlaybackInspector, PreviewGeometryTimings,
 };
 mod clip_selection;
 pub use clip_selection::ClipFilter;

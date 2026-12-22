@@ -475,15 +475,7 @@ impl Content {
             crate::draw_order::validate_groups(&model, groups)?;
         }
         if let Some(rig) = model.content.rig {
-            let meshes = self
-                .meshes
-                .order()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, id)| (id, i))
-                .collect();
-            crate::skeleton::PreparedRig::new(&model, rig, &meshes)?;
+            crate::skeleton::PreparedRig::new(&model, rig)?;
         } else {
             if let Some(mesh) = model
                 .mesh_order()

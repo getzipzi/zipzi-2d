@@ -431,9 +431,13 @@ fn turn_uses_the_control_input_even_when_only_rotation_reads_an_extra_node() {
         assert_eq!(snapshot.parameters[&key("Amount")], 0.5);
         preview.evaluate_drawables_with_pose(&mut pose).unwrap();
         assert_eq!(pose.locals[index].rotation, 15.);
+        let operation = preview.operation().clone();
+        let cache = preview.seek_cache_stats();
         let (_, trace) = preview
-            .observe_with_trace(0.5, head, |_, _| true, Some(&mut pose), None)
+            .observe_with_trace(0.5, head, |_, n| n == 1, Some(&mut pose), None)
             .unwrap();
+        assert_eq!(preview.operation(), &operation);
+        assert_eq!(preview.seek_cache_stats(), cache);
         assert_eq!(preview.snapshot(), &snapshot);
         assert_eq!(pose.locals[index].rotation, 15.);
         assert!(trace

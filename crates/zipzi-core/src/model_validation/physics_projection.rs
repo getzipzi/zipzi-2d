@@ -23,11 +23,7 @@ pub struct PhysicsGroupSlots {
     pub outputs: PhysicsSlotMap,
     pub nodes: Vec<String>,
 }
-#[derive(Debug, Clone)]
-pub struct ExecutablePhysics {
-    pub data: crate::physics::PhysicsDefinition,
-    pub parameter_bindings: BTreeMap<String, String>,
-}
+pub use zipzi_eval::particles::ExecutablePhysics;
 #[derive(Debug, Clone)]
 pub struct PhysicsProjection {
     pub executable: ExecutablePhysics,

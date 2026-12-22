@@ -2,7 +2,7 @@
 //! every result, then publish the offsets and propagate the updated matrices.
 use super::*;
 use crate::function::{Arguments, FunctionProgram, ScalarPlan, Unit};
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub(super) struct Step {
@@ -19,43 +19,17 @@ impl Step {
     pub(super) fn bind(
         c: &RigConstraint,
         rig: &Skeleton,
-        ids: &HashMap<&str, usize>,
+        ids: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
         let ConstraintKind::Function {
-            inputs,
-            outputs,
-            after,
+            inputs, outputs, ..
         } = &c.kind
         else {
             unreachable!()
         };
         let invalid = || Status::error("INVALID_FUNCTION_STEP", &c.id);
-        if c.bones.is_empty()
-            || c.bones.len() != outputs.len()
-            || c.bones.len() > 4096
-            || inputs.len() > 4096
-            || !c.globals.is_empty()
-            || !c.setup.is_empty()
-            || c.legacy_spine_42
-            || c.bones.iter().collect::<HashSet<_>>().len() != c.bones.len()
-        {
-            return Err(invalid());
-        }
-        if let Some(id) = after {
-            if !rig
-                .constraints
-                .iter()
-                .take_while(|s| s.id != c.id)
-                .any(|s| &s.id == id)
-            {
-                return Err(Status::error(
-                    "INVALID_CONSTRAINT_ORDER",
-                    format!("{} must follow {id}", c.id),
-                ));
-            }
-        }
         let owner = rig.bone_part(&c.bones[0]).ok_or_else(invalid)?;
         for bone in c
             .bones
@@ -95,9 +69,8 @@ impl Step {
             .into_iter()
             .collect::<HashMap<_, _>>();
         let mut dependencies = Vec::new();
-        for (bone, out) in c.bones.iter().zip(outputs) {
+        for bone in &c.bones {
             if types.get(bone.as_str()) != Some(&Unit::Degrees)
-                || !(0.0..=1.).contains(&out.weight)
                 || program.requires_session(&root, bone)
             {
                 return Err(invalid());
@@ -164,7 +137,7 @@ impl Step {
             let value = match source {
                 SolverSource::LocalRotation { .. } => {
                     let i = self.reads[port];
-                    active[i].then_some(s.locals[i].rotation)
+                    active[i].then_some(s.kinematics.locals[i].rotation)
                 }
                 SolverSource::Parameter { parameter } => Some(
                     s.driven
@@ -207,7 +180,7 @@ impl Step {
         };
         let mut writes = Vec::new();
         for (((&i, id), out), value) in bones.iter().zip(&c.bones).zip(outputs).zip(values) {
-            let before = s.locals[i].rotation;
+            let before = s.kinematics.locals[i].rotation;
             let mut after = before;
             if let Some(v) = value {
                 after += v * out.weight;
@@ -229,12 +202,9 @@ impl Step {
             }
         }
         for &(i, v) in &writes {
-            s.locals[i].rotation = v;
+            s.kinematics.locals[i].rotation = v;
         }
-        for &(i, _) in &writes {
-            s.update(i);
-            s.descendants(i);
-        }
+        s.kinematics.propagate(writes.iter().map(|&(i, _)| i));
         if let (Some(t), Some(record)) = (trace, record) {
             t.bone_count += outputs.len() + inputs.len();
             t.function_steps.push(record);

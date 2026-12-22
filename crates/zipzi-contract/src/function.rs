@@ -8,6 +8,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod edit;
+pub mod playback;
 mod property;
 pub use property::*;
 mod grid;
@@ -293,6 +294,7 @@ pub struct Input {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(zipzi_api_derive::BinaryWire)]
 pub enum Domain {
     /// Pass a scalar unchanged. Only outputs that read the port depend on it.
     /// All other variants describe axes shared by the entire call.
@@ -312,7 +314,7 @@ pub enum Domain {
 /// Numerical inputs to selection and evaluation, independent of host metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[derive(zipzi_api_derive::ApiShape)]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub struct ControlDomain {
     pub minimum: f32,
     pub maximum: f32,
@@ -795,21 +797,30 @@ impl StepTarget {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[derive(
+    zipzi_api_derive::BinaryWire,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StepValue {
     Attachment { placeholder_id: Option<String> },
     Sequence { frame: usize },
     Order { value: i32 },
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(zipzi_api_derive::BinaryWire, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepKey {
     pub id: String,
     pub coordinate: f32,
     pub value: StepValue,
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(zipzi_api_derive::BinaryWire, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepTrack {
     pub keys: Vec<StepKey>,
@@ -818,10 +829,12 @@ impl StepTrack {
     pub const INPUT: &'static str = "x";
     pub const OUTPUT: &'static str = "selection";
     pub fn sample(&self, x: f32) -> Option<&StepKey> {
-        let index = self
-            .keys
+        self.keys.get(self.sample_index(x)?)
+    }
+
+    pub fn sample_index(&self, x: f32) -> Option<usize> {
+        self.keys
             .partition_point(|k| k.coordinate <= x)
-            .checked_sub(1)?;
-        self.keys.get(index)
+            .checked_sub(1)
     }
 }

@@ -9,6 +9,19 @@ use zipzi_editor_core::{SceneSnapshot, SceneTexture, ViewportTransform};
 use zipzi_render::texture::{premultiply_rgba8, premultiply_rgba8_in_place, straight_rgba_mipmaps};
 use zipzi_render::{Affine2, ViewportConfig};
 
+pub enum SceneInput<'a> {
+    Full(&'a SceneSnapshot),
+    Playback(zipzi_editor_core::PlaybackFrame<'a>),
+}
+impl<'a> SceneInput<'a> {
+    pub fn textures(&self) -> &'a [SceneTexture] {
+        match self {
+            Self::Full(scene) => &scene.textures,
+            Self::Playback(frame) => frame.textures,
+        }
+    }
+}
+
 type Mipmaps = Vec<(u32, u32, Vec<u8>)>;
 pub(crate) struct PreparedTexture {
     rgba: Option<Vec<u8>>,
@@ -167,7 +180,7 @@ impl<T> SceneCache<T> {
 
     pub(crate) fn prepare(
         &mut self,
-        scene: &SceneSnapshot,
+        textures: &[SceneTexture],
         limit: u32,
         premultiplied: bool,
         mut upload: impl FnMut(&SceneTexture, &PreparedTexture) -> Result<T>,
@@ -175,12 +188,8 @@ impl<T> SceneCache<T> {
         self.epoch += 1;
         let mut missing = Vec::new();
         let mut scheduled = HashSet::new();
-        let keys: Vec<_> = scene
-            .textures
-            .iter()
-            .map(crate::scene_texture_key)
-            .collect();
-        for (source, key) in scene.textures.iter().zip(&keys) {
+        let keys: Vec<_> = textures.iter().map(crate::scene_texture_key).collect();
+        for (source, key) in textures.iter().zip(&keys) {
             if let Some(cached) = self.textures.get_mut(key) {
                 cached.used = self.epoch;
                 continue;

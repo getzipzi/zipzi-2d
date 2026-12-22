@@ -463,7 +463,15 @@ impl From<Vec<WeightedVertex>> for MeshSkinning {
 }
 
 /// Setup transform and hierarchy of one bone in a Part.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Bone {
     /// Stable bone ID used by children, slots, constraints and skinning influences.
     pub id: String,
@@ -518,7 +526,16 @@ pub struct SkeletalRecords {
 
 /// How a child bone composes its local axes with its parent transform.
 #[derive(
-    Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq, zipzi_api_derive::ApiShape,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
 )]
 pub enum Inherit {
     /// Inherit the full parent transform.

@@ -30,7 +30,7 @@ impl Effect {
         }
     }
     pub fn members(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.resolved_members(64)
+        self.resolved_members(zipzi_contract::document::MOTION_EFFECT_MEMBER_LIMIT)
     }
     pub fn all_members(&self) -> impl Iterator<Item = (&str, &str)> {
         self.resolved_members(usize::MAX)

@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
-use zipzi_core::evaluation::{Drawable, DrawableFrame, RenderCommand};
-use zipzi_core::geometry::validate_render_mesh;
-use zipzi_core::types::{Status, Vec2};
+use zipzi_contract::evaluation::{Drawable, DrawableFrame, RenderCommand};
+use zipzi_contract::model::{Status, Vec2};
+use zipzi_eval::geometry::validate_render_mesh;
 
 /// Shared preflight for editable Document frames and external runtime frames.
 pub fn validate_frame(frame: &DrawableFrame) -> Status {
@@ -232,8 +232,8 @@ fn validate_frame_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zipzi_core::evaluation::Drawable;
-    use zipzi_core::types::Vec2;
+    use zipzi_contract::evaluation::Drawable;
+    use zipzi_contract::model::Vec2;
 
     fn frame() -> DrawableFrame {
         DrawableFrame {
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn indexed_references_preserve_availability_and_parent_validation() {
-        use zipzi_core::evaluation::OffscreenFrame;
+        use zipzi_contract::evaluation::OffscreenFrame;
         let mut value = frame();
         let mut source = value.drawables[0].clone();
         source.id = "mask".into();

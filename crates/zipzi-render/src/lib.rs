@@ -13,8 +13,10 @@ pub mod draw;
 pub mod geometry;
 pub mod gpu;
 pub mod mask_jobs;
-mod polygon_clip;
-pub use polygon_clip::clip_render_geometry;
+mod material;
+pub use material::{Material, Materials, PlaybackMaterials};
+pub use zipzi_eval::model::RenderFrameView;
+pub use zipzi_eval::polygon_clip::clip_render_geometry;
 mod retained;
 pub use retained::RetainedScene;
 mod scene;
@@ -26,7 +28,7 @@ mod validation;
 
 use std::collections::HashMap;
 
-use zipzi_core::types::Vec2;
+use zipzi_contract::model::Vec2;
 
 pub use scene::{
     surface_layout, surface_layout_bounds, texture_runs, Bounds2, MaskId, MaskPlan, MeshId,
@@ -35,7 +37,7 @@ pub use scene::{
 pub use validation::validate_frame;
 
 /// Default attachment budget for render planning.
-pub const OFFSCREEN_BUDGET_BYTES: i64 = zipzi_core::OFFSCREEN_BUDGET_BYTES;
+pub const OFFSCREEN_BUDGET_BYTES: i64 = zipzi_contract::model::OFFSCREEN_BUDGET_BYTES;
 
 /// A 2D affine transform in target-space coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]

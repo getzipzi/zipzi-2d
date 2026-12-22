@@ -75,36 +75,7 @@ pub struct MeshSample {
 
 pub(crate) const MAX_SCALAR_CELLS: usize = 65_536;
 
-pub(super) fn exact_segment<T>(
-    keys: &[T],
-    value: f32,
-    key: impl Fn(&T) -> f32,
-) -> (usize, crate::keyforms::KeySearchResult) {
-    let length = keys.len();
-    let hi = keys.partition_point(|k| key(k) < value);
-    let exact = hi < length && key(&keys[hi]) == value;
-    let outside = !exact && (hi == 0 || hi == length);
-    let (index, weight) = if exact {
-        (hi, 0.)
-    } else if outside {
-        (0, 0.)
-    } else {
-        (
-            hi - 1,
-            ((f64::from(value) - f64::from(key(&keys[hi - 1])))
-                / (f64::from(key(&keys[hi])) - f64::from(key(&keys[hi - 1])))) as f32,
-        )
-    };
-    (
-        length,
-        crate::keyforms::KeySearchResult {
-            index: index as i32,
-            weight,
-            is_outside: outside,
-            needs_check: false,
-        },
-    )
-}
+pub(super) use zipzi_eval::grid::exact_segment;
 
 /// Scalar calls have no host parameter or base shape. Only an interior
 /// insertion can synthesize a value. All other rows retain their payload.
@@ -249,7 +220,7 @@ impl<'a> PreparedMeshGrid<'a> {
         )?;
         Ok(MeshSample {
             positions,
-            appearance: super::appearance::blend_appearance(&selected, |i| {
+            appearance: selection::blend_appearance(&selected, |i| {
                 cols.appearance(i, self.mesh.appearance)
             }),
             draw_order: selected

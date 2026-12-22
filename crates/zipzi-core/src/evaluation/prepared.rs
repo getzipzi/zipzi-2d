@@ -4,17 +4,9 @@ use std::sync::{Arc, OnceLock};
 use super::drawing::DrawGroup;
 use crate::evaluation::{EvaluationModel, GridAxes};
 
-use crate::types::{BlendShapeConstraint, Status, Vec2};
+use crate::types::{Status, Vec2};
 
-#[derive(Debug, Clone)]
-pub(super) struct BlendSelectionInput {
-    pub mix: crate::BlendConstraintMix,
-    pub parameter: usize,
-    pub keys: Vec<f32>,
-    pub base_key: usize,
-    pub constraints: Vec<(usize, BlendShapeConstraint)>,
-}
-
+pub(super) use zipzi_eval::grid::BlendSelectionInput;
 #[derive(Debug, Clone)]
 pub(super) struct SelectionAxis {
     pub parameter: usize,
@@ -79,6 +71,7 @@ pub struct PreparedEvaluation {
 /// Mesh topology, selection grids and draw ordering are independent of bone setup values.
 #[derive(Debug)]
 pub(super) struct EvaluationLayout {
+    geometry_targets: std::sync::OnceLock<zipzi_eval::model::GeometryTargets>,
     pub(super) scene: Arc<crate::document::SceneProjection>,
     pub(super) parts: Vec<String>,
     pub(super) part_slots: HashMap<String, usize>,
@@ -95,7 +88,7 @@ pub(super) struct EvaluationLayout {
     pub(super) selections: Vec<Vec<SelectionAxis>>,
     pub(super) mesh_selections: Vec<Option<usize>>,
     pub(super) scene_selections: HashMap<String, usize>,
-    pub(super) bone_slots: HashMap<String, usize>,
+    pub(super) bone_slots: Arc<HashMap<String, usize>>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     /// Active delta applications in authoring order. Only IDs and weight
@@ -120,6 +113,17 @@ impl EvaluationLayout {
     }
 }
 impl PreparedEvaluation {
+    pub fn geometry_targets(
+        &self,
+        doc: &impl EvaluationModel,
+    ) -> &zipzi_eval::model::GeometryTargets {
+        self.layout.geometry_targets.get_or_init(|| {
+            zipzi_eval::model::GeometryTargets::new(
+                doc.rig(),
+                doc.mesh_order().iter().map(|id| doc.get_mesh(id).unwrap()),
+            )
+        })
+    }
     pub(crate) fn with_rig(&self, rig: crate::skeleton::PreparedRig) -> Self {
         Self {
             rig: Some(Arc::new(rig)),
@@ -187,11 +191,14 @@ impl PreparedEvaluation {
                     .copied()
             })
             .collect();
-        let bone_slots: HashMap<_, _> = doc
+        let rig = doc
             .rig()
-            .into_iter()
-            .flat_map(|rig| rig.bones.iter().enumerate().map(|(i, b)| (b.id.clone(), i)))
-            .collect();
+            .map(|rig| crate::skeleton::PreparedRig::new(doc, rig).map(Arc::new))
+            .transpose()?;
+        let bone_slots = rig
+            .as_ref()
+            .map(|r| r.bone_tree().indices().clone())
+            .unwrap_or_default();
         let parents = |part: &str, parent: Option<&crate::SpaceParentId>| {
             let space = match parent {
                 None => SpaceParent::Model,
@@ -391,11 +398,8 @@ impl PreparedEvaluation {
                 .or_default()
                 .push((id.clone(), slot));
         }
-        let rig = doc
-            .rig()
-            .map(|rig| crate::skeleton::PreparedRig::new(doc, rig, &meshes).map(Arc::new))
-            .transpose()?;
         let layout = EvaluationLayout {
+            geometry_targets: Default::default(),
             scene: doc.scene_projection(),
             glue_vertices: doc
                 .glue_order()

@@ -625,36 +625,29 @@ fn evaluate_into(
         return status;
     }
     record_stage!(transforms);
-    state.frame.mesh_draw_orders.clear();
     if prepared.rig.is_none() && pose.channels.is_some_and(|c| !c.draw_order.is_empty()) {
         return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
     }
-    for orders in [
-        pose.character_inputs.map(|d| &d.mesh_order),
-        pose.channels.map(|c| &c.mesh_draw_order),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !orders.is_empty() {
-            state
-                .frame
-                .mesh_draw_orders
-                .resize(layout.meshes.len(), None);
-        }
-        for (id, order) in orders {
-            let Some(&index) = layout.meshes.get(id) else {
-                return Status::error("INVALID_DRAW_ORDER", id);
-            };
-            if prepared
+    if let Err(error) = zipzi_eval::model::mesh_orders(
+        layout.meshes.len(),
+        |id| {
+            let &index = layout.meshes.get(id)?;
+            prepared
                 .rig
                 .as_ref()
-                .is_some_and(|rig| rig.mesh_slot(index).is_some())
-            {
-                return Status::error("INVALID_DRAW_ORDER", id);
-            }
-            state.frame.mesh_draw_orders[index] = Some(*order);
-        }
+                .and_then(|rig| rig.mesh_slot(index))
+                .is_none()
+                .then_some(index)
+        },
+        [
+            pose.character_inputs.map(|d| &d.mesh_order),
+            pose.channels.map(|c| &c.mesh_draw_order),
+        ]
+        .into_iter()
+        .flatten(),
+        &mut state.frame.mesh_draw_orders,
+    ) {
+        return error;
     }
     state.frame.slot_members.clear();
     state.frame.slot_draw_orders.clear();

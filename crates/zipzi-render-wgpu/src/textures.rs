@@ -1,4 +1,3 @@
-use zipzi_core::evaluation::DrawableFrame;
 use zipzi_core::types::Status;
 
 use crate::api::WgpuTextureCatalog;
@@ -7,11 +6,18 @@ use crate::modern::WgpuRenderer;
 impl WgpuRenderer {
     pub(crate) fn validate_frame_textures(
         &self,
-        frame: &DrawableFrame,
+        frame: &dyn zipzi_render::Materials,
+        textures: &WgpuTextureCatalog<'_>,
+    ) -> Result<(), Status> {
+        self.validate_textures(zipzi_render::texture_runs(frame), textures)
+    }
+    pub(crate) fn validate_textures<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a str>,
         textures: &WgpuTextureCatalog<'_>,
     ) -> Result<(), Status> {
         let limit = self.device.limits().max_texture_dimension_2d;
-        for id in zipzi_render::texture_runs(frame) {
+        for id in ids {
             let texture = textures
                 .get(id)
                 .ok_or_else(|| Status::error("MISSING_TEXTURE", id))?;

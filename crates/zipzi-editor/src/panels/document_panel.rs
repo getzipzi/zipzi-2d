@@ -512,11 +512,11 @@ impl Render for DocumentPanel {
                     .evaluated_frame()
                     .map(|frame| (doc.skeletal_document(), frame))
             } else {
-                state.animation_frame().map(|frame| {
-                    (
+                state.animation_frame().and_then(|frame| {
+                    Some((
                         frame.state.drawing_model.clone(),
-                        frame.state.drawable_frame.clone(),
-                    )
+                        frame.state.drawable_frame.clone()?,
+                    ))
                 })
             };
             if let Some((model, frame)) = pose {
