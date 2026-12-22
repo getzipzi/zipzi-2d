@@ -32,6 +32,7 @@ impl Destination {
             {
                 return;
             }
+            let previous_axis = o.editor.active_parameter_axis().map(str::to_owned);
             let result = match self {
                 Self::ReturnToSource => o.editor.return_to_function_source(doc),
                 Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
@@ -45,6 +46,16 @@ impl Destination {
                 Self::Sample(value) => o.editor.seek_timeline(doc, *value),
             };
             if result.is_ok() {
+                if let Some(axis) = o.editor.active_parameter_axis()
+                    && (matches!(self, Self::Tab(_))
+                        || matches!(self, Self::Close(_)) && previous_axis.as_deref() != Some(axis))
+                {
+                    let parameter = zipzi_editor_core::ObjectRef::new(
+                        zipzi_editor_core::ObjectKind::Parameter,
+                        axis,
+                    );
+                    o.reveal_visible_object(doc, &parameter, w, cx);
+                }
                 match self {
                     Self::Follow(AssetHost::Constraint(_), _) => {
                         o.show_panel(PanelKind::Constraints, w, cx)

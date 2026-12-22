@@ -14,6 +14,19 @@ use gpui_kit::{prelude::*, *};
 
 const COMPACT_WIDTH: Pixels = px(260.);
 
+pub(super) fn focus_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    disabled: bool,
+) -> Button {
+    let label = label.into();
+    compact::header_button(Button::new(id))
+        .icon(IconName::Focus)
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .disabled(disabled)
+}
+
 pub(super) fn new_object_button(id: impl Into<ElementId>, disabled: bool) -> Button {
     compact::header_button(Button::new(id))
         .icon(IconName::Plus)

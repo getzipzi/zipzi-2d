@@ -170,12 +170,18 @@ impl DocumentPanel {
                                         let Some(doc) = view.read(cx).editor.document() else {
                                             return menu;
                                         };
-                                        let index = doc.asset_index();
-                                        let content = index.content;
-                                        for link in index.constraint_assets(&key) {
-                                            for (host, name) in link.destinations() {
+                                        let refs = doc.references();
+                                        let content = refs.assets.content;
+                                        let source = zipzi_editor_core::ReferenceNode::Object(
+                                            ObjectRef::new(ObjectKind::RigConstraint, &key),
+                                        );
+                                        for row in refs.outgoing(&source) {
+                                            if let Some(asset) = refs.asset(&row.node) {
                                                 let owner = owner.clone();
-                                                let host = host.clone();
+                                                let name = refs.name(&row.node);
+                                                let host = zipzi_editor_core::AssetHost::Asset(
+                                                    asset.clone(),
+                                                );
                                                 menu = menu.item(
                                                     PopupMenuItem::new(name.to_owned()).on_click(
                                                         move |_, w, cx| {

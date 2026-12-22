@@ -111,6 +111,9 @@ fn filtered_range_uses_visible_rows_and_collapsing_keeps_hidden_selection(cx: &m
         window.click(format!("tree-expand-Part:{}", part.id), cx);
         assert!(window.try_find(row(&m[0])).is_none());
         assert!(window.try_find(row(&m[2])).is_none());
+        window.click("parts-tree-current", cx);
+        window.render_frame(cx);
+        assert!(window.find(row(&m[2])).visible());
     });
     assert_eq!(selected(&h, cx), [m[0].clone(), m[2].clone()]);
 }
@@ -324,4 +327,25 @@ fn keyboard_move_uses_cursor_without_activating_it_and_fold_preserves_selection(
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (6, 0))
     });
+}
+
+#[gpui_kit::test]
+fn focus_selected_object_clears_tree_filter_without_changing_selection(cx: &mut TestAppContext) {
+    let (h, _, meshes) = fixture(cx);
+    h.in_window(cx, |w, cx| {
+        w.click(row(&meshes[0]), cx);
+        w.click_with_modifiers(row(&meshes[1]), cmd(), cx);
+        w.click("parts-tree-search", cx);
+        w.input("no-such-object", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(row(&meshes[1])).is_none());
+        w.click("parts-tree-current", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("parts-tree-search").value(), Some(""));
+        assert!(w.find(row(&meshes[1])).visible());
+    });
+    assert_eq!(selected(&h, cx), meshes[..2]);
 }

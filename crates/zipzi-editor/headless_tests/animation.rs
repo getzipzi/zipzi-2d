@@ -918,9 +918,9 @@ pub(super) fn click_expression(
         cx,
     );
     let row = window.find(("animation-expression", index)).bounds();
-    let viewport = window.find("animation-expression-list").bounds();
+    let viewport = window.find("assets-list").bounds();
     window.scroll(
-        "animation-expression-list",
+        "assets-list",
         gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
             gpui_kit::px(0.),
             viewport.center().y - row.center().y,

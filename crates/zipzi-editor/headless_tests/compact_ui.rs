@@ -121,6 +121,7 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
                 selector,
                 window.find("parts-tree-search").bounds(),
                 window.find("parts-tree-filter").bounds(),
+                window.find("parts-tree-current").bounds(),
                 window.find("parts-tree-create").bounds(),
                 window.find("parts-tree-toggle-expansion").bounds(),
             ] {
@@ -133,11 +134,11 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
                     "header control alignment: {control:?} in {header:?}"
                 );
             }
-            let search = window.find("parts-tree-search").bounds();
+            let current = window.find("parts-tree-current").bounds();
             assert!(
-                (header.right() - search.right() - (search.top() - header.top())).abs()
+                (header.right() - current.right() - (current.top() - header.top())).abs()
                     <= gpui_kit::px(0.5),
-                "tree header right inset differs from top inset: {search:?} in {header:?}"
+                "tree header right inset differs from top inset: {current:?} in {header:?}"
             );
             let canvas_node = tree.find_panel_node(dock.viewport_panel_id()).unwrap();
             let canvas_header = window

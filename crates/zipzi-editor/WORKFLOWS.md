@@ -2,19 +2,25 @@
 
 [Editor setup and tests](README.md)
 
+## Locate the selection
+
+Use **Show selected object** at the right of the Parts, Deformers or Bones header to clear that tree’s filters, expand the selected object’s ancestors and scroll to its row. With several objects selected, the button follows the last one supported by that tree. In Draw Order the same button expands the enclosing groups and reveals the row that owns the drawing priority. For a mesh assigned to a slot, this is the slot row.
+
+In **Parameters**, use **Show selected object** beside the legend to reveal the current parameter or group. Switching to a parameter tab in **Function Editor** also reveals its row when the Parameters panel is visible. The panel expands the parent groups and keeps the related-parameter filter unless it hides the target.
+
 ## Function Editor
 
-Use **Window → Search assets** or **Browse assets** on the empty Function Editor to find a motion, expression or reusable function. You can assign a shortcut to **Search assets**. Search by name, group, ID or caller. Click a name to open a tab. Middle-click the tab to close it. To edit a character input, double-click its name in **Parameters**.
+Use **Window → Search assets** or **Browse assets** on the empty Function Editor to find a motion, expression or reusable function. You can assign a shortcut to **Search assets**. Search by name, group, ID or type. Click a name to open a tab. Middle-click the tab to close it. To edit a character input, double-click its name in **Parameters**.
 
-**Assets** has an overview and five categories. The animation layout opens on **Motions** beside the Function Editor. The modeling layout keeps **Assets** with the hierarchy. Switch to the matching category and clear the filter to reorder entries.
+Use the filter beside the **Assets** search field to show any combination of types. Choose **All** or **None** to start over. Both layouts start with all types visible. Use **+** in the **Assets** title bar to create an asset. **Show current asset** clears the filters and scrolls to the active asset. Expand a type or a motion group to see its contents. Selection, context menus and drag handles work in the same tree even while filtering. Shift selects a range of visible objects of the same type.
 
-- **Motions** keeps the project’s groups and registrations in order. The filter cycles through entry motions, referenced motions and all registrations. Click the current registration to keep the playhead. Double-click a playable motion to restart it. Copy a registration to reuse its source or copy the motion content to make a separate source.
-- **Expressions** opens the selected expression for editing. The eye previews it or removes just that expression from the preview. Clear all previews from the expression toolbar.
-- **Functions** lists named definitions, including ones with no calls. Create a function with **+**. Use the link button to rename, duplicate or delete it. Remove incoming calls before deleting a definition.
+- **Motions** shows entry motions (zero direct calls) first. This ordering applies within each group and among ungrouped motions, preserving the order of peers. A small number shows direct calls to the source. Repeated registrations share this count. Changing the view leaves the saved registration order intact. Click the current registration to keep the playhead. Double-click a playable motion to restart it. Copy a registration to reuse its source or copy the motion content to make a separate source.
+- **Expressions** opens the selected expression for editing. The eye previews it or removes just that expression from the preview. Clear all previews from the **Expressions** heading.
+- **Functions** lists named definitions, including ones with no calls. Create a function with **+**. Right-click a definition to rename, duplicate or delete it. Remove incoming calls before deleting a definition.
 - **Physics** manages parameter physics groups in execution order. Inspect inputs, outputs, particles and shared rigs in **Properties**. Bone physics and solver order stay in **Constraints**. The link button on a Slider or Function constraint opens its source.
 - **Pose** opens the group’s members and links in the pose inspector.
 
-Use the link button to compare direct calls with usage paths. A call inside a shared function can appear on multiple paths. A path opens the host without adding a call or activating an expression. **Back** restores the prior function. Use **Add** in the Function Editor to insert a call.
+Select an object and open **Relations** beside **Properties**. **Uses** shows dependencies and **Used by** shows dependents. Expand the arrow next to a name to follow the same direction one level deeper. Each group counts distinct neighbors. Hover for the relationship and call IDs. Search filters the open branches and keeps matching rows with their ancestors. Pin the inspected object to keep the tree while navigating. Click a caller to locate its first matching call. Opening an expression this way leaves its preview unchanged. **Back** restores the prior function. Use **Add** in the Function Editor to insert a call.
 
 Use the visibility and lock buttons in the hierarchy while editing a function. These flags are saved with the project and support Undo. They leave animation keys unchanged. Parent previews are read-only. In the viewport header, use **Preview effects** to enable expressions, motion fades or physics. With a motion open, enabling any effect makes the preview read-only. Turn off the last effect to return to editing.
 

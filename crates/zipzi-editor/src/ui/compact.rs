@@ -83,11 +83,6 @@ pub fn header_button(button: Button) -> Button {
         .min_w(rem(HEADER_CONTROL))
 }
 
-/// Group/Part creation uses the same compact folder-plus affordance in headers.
-pub fn new_group_button(button: Button) -> Button {
-    header_button(button).icon(gpui_kit::assets::IconName::FolderPlus)
-}
-
 /// Overlay a scrollbar on the viewport, keeping the caller's scroll handle
 /// and virtualized or ordinary content as the actual scroll area.
 #[track_caller]

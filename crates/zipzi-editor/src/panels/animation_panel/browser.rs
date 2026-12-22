@@ -1,5 +1,13 @@
-//! The catalog and the editable lists share one dock, selection and search.
-mod details;
+//! One virtualized asset tree for all type and search filters.
+mod tree;
+use crate::authoring::{animation as authoring, business};
+use crate::panels::{
+    group_header,
+    sorting::{self, SortItem},
+};
+use gpui_kit::component::menu::ContextMenuExt;
+use tree::{Node, TreeRow};
+mod definitions;
 use super::*;
 use crate::ui::compact;
 use AssetKind::*;
@@ -7,19 +15,12 @@ use gpui_kit::{assets::IconName, base::StyledExt as _, component::Icon};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::state::ContentId;
 use zipzi_editor_core::{
-    AssetHost, AssetIndex, AssetKey, AssetRow, CommandId, DefinitionEdit, DocumentId,
-    ObjectKind as K, ObjectRef,
+    AssetHost, AssetKey, AssetRow, CommandId, DefinitionEdit, DocumentId, ObjectKind as K,
+    ObjectRef,
 };
 
 type Revision = (DocumentId, ContentId);
-const SECTIONS: [(Option<AssetKind>, &str); 6] = [
-    (None, "assets-all"),
-    (Some(Motions), "assets-motions"),
-    (Some(Expressions), "assets-expressions"),
-    (Some(Functions), "assets-functions"),
-    (Some(Physics), "assets-physics"),
-    (Some(Pose), "assets-pose"),
-];
+const KINDS: [AssetKind; 5] = [Motions, Expressions, Functions, Physics, Pose];
 fn section_label(kind: Option<AssetKind>) -> String {
     match kind {
         None => t!("editor.asset_all"),
@@ -43,42 +44,42 @@ fn icon(kind: Option<AssetKind>) -> IconName {
 }
 #[derive(Default)]
 pub(super) struct Browse {
-    pub(super) section: Option<AssetKind>,
     collapsed: HashSet<AssetKind>,
-    focused: HashMap<DocumentId, AssetKey>,
-    detail: Option<AssetKey>,
-    page: usize,
-    referenced: Option<bool>,
+    before_search: Option<(HashSet<AssetKind>, HashSet<String>)>,
+    groups: HashSet<String>,
+    saved_groups: HashMap<DocumentId, HashSet<String>>,
+    focused: HashMap<DocumentId, Node>,
+    anchor: Option<ObjectRef>,
+    visible: Vec<(usize, Node)>,
+    reveal: Option<Node>,
+    excluded: HashSet<AssetKind>,
+    filter_open: bool,
     scroll: UniformListScrollHandle,
     revision: Option<Revision>,
     previous: Option<FocusHandle>,
-    other_layout: Option<(Option<AssetKind>, String)>,
+    other_layout: Option<(HashSet<AssetKind>, String)>,
 }
 impl Browse {
     pub(super) fn reset_page(&mut self) {
-        self.page = 0;
-        self.detail = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 }
 impl AnimationPanel {
     pub(crate) fn switch_layout(
         &mut self,
-        layout: zipzi_editor_core::LayoutTemplate,
+        _layout: zipzi_editor_core::LayoutTemplate,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let view = &mut self.content.browse;
         let (section, filter) = view
             .other_layout
-            .replace((view.section, self.search.read(cx).value().to_string()))
-            .unwrap_or_else(|| {
-                (
-                    (layout == zipzi_editor_core::LayoutTemplate::Animation).then_some(Motions),
-                    String::new(),
-                )
-            });
-        self.choose_section(section, w, cx);
+            .replace((
+                view.excluded.clone(),
+                self.search.read(cx).value().to_string(),
+            ))
+            .unwrap_or_default();
+        self.set_filter(section, cx);
         self.search.update(cx, |s, cx| s.set_value(filter, w, cx));
     }
     pub(crate) fn choose_section(
@@ -87,13 +88,13 @@ impl AnimationPanel {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let view = &mut self.content.browse;
-        view.section = section;
-        view.referenced = None;
-        view.reset_page();
-        if let Some(kind) = section {
-            view.collapsed.remove(&kind);
-        }
+        self.set_filter(
+            KINDS
+                .into_iter()
+                .filter(|k| section.is_some_and(|s| s != *k))
+                .collect(),
+            cx,
+        );
         if !self.search.read(cx).value().is_empty() {
             self.search.update(cx, |s, cx| s.set_value("", w, cx));
         }
@@ -114,20 +115,19 @@ impl AnimationPanel {
         self.choose_section(None, w, cx);
         w.focus(&self.search.focus_handle(cx), cx);
     }
-    pub(crate) fn management_section(&self, cx: &App) -> Option<AssetKind> {
-        if self.search.read(cx).value().trim().is_empty()
-            && self.content.browse.referenced.is_none()
-        {
-            self.content
-                .browse
-                .section
-                .filter(|k| matches!(k, Motions | Expressions | Physics))
-        } else {
-            None
-        }
+    pub(crate) fn management_section(&self, _cx: &App) -> Option<AssetKind> {
+        self.movement_object().and_then(|o| o.kind.asset_kind())
     }
-
-    fn open(
+    pub(crate) fn movement_object(&self) -> Option<ObjectRef> {
+        let view = &self.content.browse;
+        let focus = view.focused.get(&view.revision?.0)?;
+        view.visible
+            .iter()
+            .any(|(_, n)| n == focus)
+            .then(|| focus.object())
+            .flatten()
+    }
+    pub(crate) fn open(
         &mut self,
         revision: Revision,
         host: AssetHost,
@@ -176,7 +176,19 @@ impl AnimationPanel {
                 o.editor
                     .follow_asset_at(id, &host, (!call.is_empty()).then_some(call))
             } else if let AssetHost::Asset(key) = &host {
-                self.content.browse.focused.insert(id, key.clone());
+                self.content
+                    .browse
+                    .focused
+                    .insert(id, Node::Asset(key.clone()));
+                if o.editor
+                    .workspace_selection()
+                    .iter()
+                    .any(|o| o.kind.is_library_object())
+                {
+                    if let Err(err) = o.editor.select_workspace_objects(id, vec![]) {
+                        return o.complete_edit(Err(err), cx);
+                    }
+                }
                 if let AssetKey::Motion(m) = key {
                     if o.editor
                         .document()
@@ -233,29 +245,116 @@ impl AnimationPanel {
         cx.notify();
     }
 
-    pub(super) fn links_button(
+    fn set_filter(&mut self, excluded: HashSet<AssetKind>, cx: &mut Context<Self>) {
+        let view = &mut self.content.browse;
+        view.excluded = excluded;
+        view.reset_page();
+        cx.notify();
+    }
+    pub(super) fn type_filter(
         &self,
-        id: DocumentId,
-        content: ContentId,
-        key: AssetKey,
-        index: usize,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        compact::header_button(Button::new(("asset-relations", index)))
-            .ghost()
-            .icon(IconName::Link)
-            .tooltip(t!("editor.asset_uses"))
-            .accessibility_label(t!("editor.asset_uses").into_owned())
-            .on_click(cx.listener(move |this, _, w, cx| {
-                cx.stop_propagation();
-                if this.content.browse.revision != Some((id, content)) {
-                    return;
-                }
-                this.choose_section(None, w, cx);
-                this.content.browse.collapsed.remove(&key.kind());
-                this.content.browse.detail = Some(key.clone());
-            }))
-            .into_any_element()
+    ) -> crate::panels::toolbar::PanelToolbarPopover {
+        use gpui_kit::component::{Selectable, checkbox::Checkbox};
+        let view = &self.content.browse;
+        let panel = cx.weak_entity();
+        let count = KINDS.len() - view.excluded.len();
+        let active = count != KINDS.len();
+        let label = if active {
+            t!("editor.tree_visible_types", count = count).into_owned()
+        } else {
+            t!("editor.tree_filter_types").into_owned()
+        };
+        crate::panels::toolbar::PanelToolbarPopover::new(
+            "assets-filter-popover",
+            Button::new("assets-filter")
+                .icon(IconName::ListFilter)
+                .selected(active)
+                .when(active, |b| b.label(count.to_string()))
+                .accessibility_label(label.clone())
+                .tooltip(label),
+        )
+        .open(view.filter_open)
+        .on_open_change(cx.listener(|this, open, _, cx| {
+            this.content.browse.filter_open = *open;
+            cx.notify()
+        }))
+        .content(move |_, _, cx| {
+            let Some(panel) = panel.upgrade() else {
+                return div();
+            };
+            let excluded = panel.read(cx).content.browse.excluded.clone();
+            let pop = cx.weak_entity();
+            let actions = [
+                ("assets-all", t!("editor.tree_all_types"), false),
+                ("assets-none", t!("editor.tree_no_types"), true),
+            ]
+            .into_iter()
+            .map(|(id, label, none)| {
+                let panel = panel.downgrade();
+                let pop = pop.clone();
+                Button::new(id)
+                    .ghost()
+                    .xsmall()
+                    .label(label)
+                    .disabled(if none {
+                        excluded.len() == KINDS.len()
+                    } else {
+                        excluded.is_empty()
+                    })
+                    .on_click(move |_, _, cx| {
+                        _ = panel.update(cx, |p, cx| {
+                            p.set_filter(
+                                if none {
+                                    KINDS.into_iter().collect()
+                                } else {
+                                    HashSet::new()
+                                },
+                                cx,
+                            )
+                        });
+                        _ = pop.update(cx, |_, cx| cx.notify());
+                    })
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(compact::rem(compact::GAP))
+                .w(compact::rem(200.))
+                .text_xs()
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(t!("editor.tree_filter_types"))
+                        .child(div().flex().gap_1().children(actions)),
+                )
+                .children(KINDS.into_iter().map(|kind| {
+                    let panel = panel.downgrade();
+                    let pop = pop.clone();
+                    Checkbox::new(SharedString::from(format!("assets-kind-{kind:?}")))
+                        .label(section_label(Some(kind)))
+                        .xsmall()
+                        .h(compact::rem(20.))
+                        .w_full()
+                        .checked(!excluded.contains(&kind))
+                        .on_change(move |checked, _, cx| {
+                            _ = panel.update(cx, |p, cx| {
+                                let mut next = p.content.browse.excluded.clone();
+                                if *checked {
+                                    next.remove(&kind);
+                                } else {
+                                    next.insert(kind);
+                                }
+                                p.set_filter(next, cx);
+                            });
+                            _ = pop.update(cx, |_, cx| cx.notify());
+                        })
+                }))
+        })
+    }
+    pub(super) fn filtered(&self) -> bool {
+        !self.content.browse.excluded.is_empty()
     }
     pub(super) fn preview_button(
         &self,
@@ -306,11 +405,96 @@ impl AnimationPanel {
         .into_any_element()
     }
 
+    pub(super) fn current_button(&self, cx: &mut Context<Self>) -> Button {
+        let current = self
+            .owner
+            .upgrade()
+            .and_then(|o| o.read(cx).editor.active_asset());
+        crate::panels::toolbar::focus_button(
+            "assets-current",
+            t!("editor.asset_current"),
+            current.is_none(),
+        )
+        .on_click(cx.listener(move |this, _, w, cx| {
+            if let Some(key) = &current {
+                this.choose_section(None, w, cx);
+                this.content.browse.reveal = Some(Node::Asset(key.clone()));
+            }
+        }))
+    }
+
+    pub(super) fn create_button(&self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(entity) = self.owner.upgrade() else {
+            return Empty.into_any_element();
+        };
+        let dialog = w.has_active_dialog(cx);
+        let state = entity.read(cx);
+        let Some((id, doc)) = state.editor.active_id().zip(state.editor.document()) else {
+            return Empty.into_any_element();
+        };
+        let revision = (id, doc.asset_index().content);
+        use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+        let owner = self.owner.clone();
+        let panel = cx.weak_entity();
+        let token = state.editor.editing_context_token();
+        let disabled =
+            state.modal || state.editor.is_busy() || dialog || state.editor.read_only_preview();
+
+        crate::panels::toolbar::new_object_button("assets-create", disabled)
+            .dropdown_menu(move |menu, _, cx| {
+                let mut menu = compact::menu(menu);
+                let Some(view) = owner.upgrade() else {
+                    return menu;
+                };
+                let editor = &view.read(cx).editor;
+                for command in [
+                    CommandId::CreateMotion,
+                    CommandId::CreateMotionGroup,
+                    CommandId::CreateExpression,
+                    CommandId::CreatePhysicsGroup,
+                    CommandId::CreatePoseGroup,
+                ] {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t!(command.spec().label).into_owned())
+                            .disabled(!editor.command_available(editor.command(command)))
+                            .on_click(move |_, w, cx| {
+                                _ = owner.update(cx, |o, cx| {
+                                    if o.editor.editing_context_token() == token
+                                        && o.editor.active_id() == Some(id)
+                                        && o.editor
+                                            .document()
+                                            .is_some_and(|d| d.asset_index().content == revision.1)
+                                    {
+                                        o.run_command(command, w, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
+                let panel = panel.clone();
+                menu.item(
+                    PopupMenuItem::new(t!("editor.asset_create_function").into_owned()).on_click(
+                        move |_, w, cx| {
+                            _ = panel.update(cx, |p, cx| {
+                                p.edit_definition(
+                                    revision,
+                                    DefinitionEdit::Create,
+                                    String::new(),
+                                    w,
+                                    cx,
+                                )
+                            });
+                        },
+                    ),
+                )
+            })
+            .into_any_element()
+    }
     pub(super) fn browser(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(owner) = self.owner.upgrade() else {
             return Empty.into_any_element();
         };
-        let management = self.management_section(cx);
         let dialog = w.has_active_dialog(cx);
         let state = owner.read(cx);
         let Some((id, doc)) = state.editor.active_id().zip(state.editor.document()) else {
@@ -319,142 +503,46 @@ impl AnimationPanel {
         let index = doc.asset_index();
         let revision = (id, index.content);
         let view = &mut self.content.browse;
-        if view.revision != Some(revision) {
-            view.revision = Some(revision);
-            view.reset_page();
+
+        if view.revision.map(|r| r.0) != Some(id) {
+            view.restore_folds();
+            if let Some((previous, _)) = view.revision {
+                view.saved_groups
+                    .insert(previous, std::mem::take(&mut view.groups));
+                view.saved_groups
+                    .retain(|k, _| state.editor.documents().iter().any(|d| d.id == *k));
+                view.groups = view.saved_groups.remove(&id).unwrap_or_default();
+            }
+            view.anchor = None;
             view.focused
                 .retain(|k, _| state.editor.documents().iter().any(|d| d.id == *k));
+            view.reset_page();
         }
-        let section = view.section;
-        let mut controls = div().flex().items_center().flex_shrink_0().flex_wrap();
-        for (kind, key) in SECTIONS {
-            let label = section_label(kind);
-            controls = controls.child(
-                compact::header_button(Button::new(key))
-                    .ghost()
-                    .icon(icon(kind))
-                    .when(kind == section, |b| b.bg(cx.theme().primary.opacity(0.18)))
-                    .accessibility_label(label.clone())
-                    .tooltip(label)
-                    .on_click(cx.listener(move |this, _, w, cx| this.choose_section(kind, w, cx))),
-            );
-        }
-        if section.is_none() {
-            use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-            let owner = self.owner.clone();
-            let panel = cx.weak_entity();
-            let token = state.editor.editing_context_token();
-            let disabled =
-                state.modal || state.editor.is_busy() || dialog || state.editor.read_only_preview();
-            controls = controls.child(
-                crate::panels::toolbar::new_object_button("assets-create", disabled)
-                    .ghost()
-                    .dropdown_menu(move |menu, _, cx| {
-                        let mut menu = compact::menu(menu);
-                        let Some(view) = owner.upgrade() else {
-                            return menu;
-                        };
-                        let editor = &view.read(cx).editor;
-                        for command in [
-                            CommandId::CreateMotion,
-                            CommandId::CreateMotionGroup,
-                            CommandId::CreateExpression,
-                            CommandId::CreatePhysicsGroup,
-                            CommandId::CreatePoseGroup,
-                        ] {
-                            let owner = owner.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(t!(command.spec().label).into_owned())
-                                    .disabled(!editor.command_available(editor.command(command)))
-                                    .on_click(move |_, w, cx| {
-                                        _ = owner.update(cx, |o, cx| {
-                                            if o.editor.editing_context_token() == token
-                                                && o.editor.active_id() == Some(id)
-                                                && o.editor.document().is_some_and(|d| {
-                                                    d.asset_index().content == revision.1
-                                                })
-                                            {
-                                                o.run_command(command, w, cx);
-                                            }
-                                        });
-                                    }),
-                            );
-                        }
-                        let panel = panel.clone();
-                        menu.item(
-                            PopupMenuItem::new(t!("editor.asset_create_function").into_owned())
-                                .on_click(move |_, w, cx| {
-                                    _ = panel.update(cx, |p, cx| {
-                                        p.edit_definition(
-                                            revision,
-                                            DefinitionEdit::Create,
-                                            String::new(),
-                                            w,
-                                            cx,
-                                        )
-                                    });
-                                }),
-                        )
-                    }),
-            );
-        }
-        if section == Some(Motions) {
-            let filter = view.referenced;
-            controls = controls.child(
-                compact::header_button(Button::new("asset-reference-filter"))
-                    .ghost()
-                    .icon(match filter {
-                        None => IconName::ListTodo,
-                        Some(true) => IconName::Link,
-                        Some(false) => IconName::Film,
-                    })
-                    .tooltip(match filter {
-                        None => t!("timeline.motion_entries"),
-                        Some(false) => t!("timeline.motion_references"),
-                        Some(true) => t!("editor.asset_all"),
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.content.browse.referenced = match filter {
-                            None => Some(false),
-                            Some(false) => Some(true),
-                            Some(true) => None,
-                        };
-                        this.content.browse.reset_page();
-                        cx.notify();
-                    })),
-            );
-        }
-        if section == Some(Functions) {
-            controls = controls.child(
-                compact::header_button(Button::new("asset-function-create"))
-                    .ghost()
-                    .icon(IconName::Plus)
-                    .tooltip(t!("editor.asset_create_function"))
-                    .disabled(state.editor.read_only_preview())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.edit_definition(revision, DefinitionEdit::Create, String::new(), w, cx)
-                    })),
-            );
-        }
-        if section == Some(Pose) {
-            controls = controls.child(
-                compact::header_button(Button::new("asset-pose-manage"))
-                    .ghost()
-                    .icon(IconName::FolderOpen)
-                    .tooltip(t!("editor.pose"))
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        _ = this.owner.update(cx, |o, cx| {
-                            o.show_panel(
-                                o.editor
-                                    .panel_for_command(CommandId::Pose)
-                                    .unwrap_or(PanelKind::Pose),
-                                w,
-                                cx,
-                            )
-                        });
-                    })),
-            );
-        }
+        view.revision = Some(revision);
+        let needle = self.search.read(cx).value().trim().to_lowercase();
+        let active = state.editor.active_asset();
+        let selected = state.editor.workspace_selection().to_vec();
+        let inspected = state
+            .editor
+            .active_inspection()
+            .and_then(|i| i.object())
+            .map(|o| match o.kind {
+                K::PhysicsInput | K::PhysicsOutput | K::PhysicsNode | K::PoseEntry => {
+                    doc.business_owner(&o).unwrap_or(o)
+                }
+                _ => o,
+            });
+        let disabled = state.modal || state.editor.is_busy() || dialog;
+        let preview = state
+            .displayed_animation()
+            .map(|f| f.active_expressions.clone())
+            .unwrap_or_default();
+        let catalog = doc.animation_catalog();
+        let tree::Projection {
+            rows,
+            names,
+            root_drop,
+        } = view.project(id, doc, active.as_ref(), self.location.take(), &needle);
         let mut body = div()
             .id("workspace-assets")
             .test_support()
@@ -464,136 +552,22 @@ impl AnimationPanel {
             .flex()
             .flex_col()
             .text_size(compact::rem(compact::BODY))
-            .child(controls);
-        if let Some(kind) = management {
-            let toolbar = self.render_header_toolbar(w, cx);
-            let list = if kind == Physics {
-                self.render_physics_list(w, cx)
-            } else {
-                self.render_resources(w, cx)
-            };
-            return body
-                .child(toolbar)
-                .child(div().min_h_0().flex_1().child(list))
-                .into_any_element();
-        }
-        let needle = self.search.read(cx).value().trim().to_lowercase();
-        if matches!(section, Some(Motions | Expressions | Physics)) {
-            body = body.child(
-                compact::button(Button::new("asset-filter-reset"))
-                    .ghost()
-                    .label(t!("editor.asset_filter"))
-                    .on_click(
-                        cx.listener(move |this, _, w, cx| this.choose_section(section, w, cx)),
-                    ),
-            );
-        }
-        let related = if needle.is_empty() {
-            HashSet::new()
-        } else {
-            index.used_by(&needle)
-        };
-        let active = state.editor.active_asset();
-        let disabled = state.modal || state.editor.is_busy() || dialog;
-        let preview = state
-            .displayed_animation()
-            .map(|f| f.active_expressions.clone())
-            .unwrap_or_default();
-        let mut rows = vec![];
-        let mut last = None;
-        let mut selected = None;
-        let mut detail = None;
-        let mut shown = false;
-        for (i, row) in index.rows.iter().enumerate() {
-            let kind = row.key.kind();
-            if section.is_some_and(|s| s != kind) {
-                continue;
-            }
-            if let Some(referenced) = view.referenced
-                && row
-                    .definition
-                    .as_ref()
-                    .and_then(|d| index.direct_count(d))
-                    .map(|n| n > 0)
-                    != Some(referenced)
-            {
-                continue;
-            }
-            if !needle.is_empty()
-                && !matches_search(row, &needle, &related)
-                && !index.relations(&row.key).iter().any(|(o, name, _)| {
-                    name.to_lowercase().contains(&needle) || o.id.to_lowercase().contains(&needle)
-                })
-            {
-                continue;
-            }
-            if last != Some(kind) {
-                if section.is_none() {
-                    rows.push((true, i));
-                }
-                last = Some(kind);
-            }
-            if section.is_none() && view.collapsed.contains(&kind) && needle.is_empty() {
-                continue;
-            }
-            if view.focused.get(&id) == Some(&row.key) {
-                selected = Some(row.key.clone());
-            }
-            if view.detail.as_ref() == Some(&row.key) {
-                detail = Some(i);
-            }
-            shown |= active.as_ref() == Some(&row.key);
-            rows.push((false, i));
-        }
-        if detail.is_none() {
-            view.detail = None;
-        }
-        // Keep result positions fixed while the first click of a double click opens a tab.
-        let current = if !shown {
-            active.clone().filter(|key| index.find(key).is_some())
-        } else {
-            None
-        };
-        let reveal = current.map(|key| {
-            compact::button(Button::new("assets-current"))
-                .ghost()
-                .label(t!("editor.asset_current"))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    this.choose_section(None, w, cx);
-                    this.content.browse.collapsed.clear();
-                    this.content.browse.focused.insert(id, key.clone());
-                    if let Some(host) = this.owner.upgrade()
-                        && let Some(doc) = host.read(cx).editor.document()
-                    {
-                        let index = doc.asset_index();
-                        let mut count = 0;
-                        let mut last = None;
-                        for row in &index.rows {
-                            if last != Some(row.key.kind()) {
-                                count += 1;
-                                last = Some(row.key.kind());
-                            }
-                            if row.key == key {
-                                this.content
-                                    .browse
-                                    .scroll
-                                    .scroll_to_item(count, ScrollStrategy::Center);
-                                break;
-                            }
-                            count += 1;
-                        }
-                    }
-                }))
-        });
+            .key_context("ZipziDocument ZipziPalette")
+            .map(|e| sorting::panel_actions(e, &self.sorting));
         if rows.is_empty() {
             let empty = index.rows.is_empty() && needle.is_empty();
             return body
-                .children(reveal)
-                .child(div().p_2().child(if empty {
-                    t!("editor.asset_none")
-                } else {
-                    t!("editor.asset_empty")
-                }))
+                .child(
+                    div()
+                        .id("assets-empty")
+                        .test_support()
+                        .p_2()
+                        .child(if empty {
+                            t!("editor.asset_none")
+                        } else {
+                            t!("editor.asset_empty")
+                        }),
+                )
                 .when(empty, |b| {
                     b.child(
                         compact::button(Button::new("assets-parameters"))
@@ -609,173 +583,299 @@ impl AnimationPanel {
                 .into_any_element();
         }
         let scroll = view.scroll.clone();
-        let keys: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(pos, (header, i))| (!header).then_some((pos, *i)))
-            .collect();
-        let keyboard = index.clone();
+
         let entries = index.clone();
-        body = body.on_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
-            if !this.focus.is_focused(w) {
-                return;
-            }
-            let key = event.keystroke.key.as_str();
-            if matches!(key, "down" | "up") && !keys.is_empty() {
-                let current = keys
-                    .iter()
-                    .position(|(_, i)| Some(&keyboard.rows[*i].key) == selected.as_ref());
-                let next = if key == "down" {
-                    current.map_or(0, |n| (n + 1).min(keys.len() - 1))
-                } else {
-                    current.map_or(keys.len() - 1, |n| n.saturating_sub(1))
-                };
-                let (pos, i) = keys[next];
-                let view = &mut this.content.browse;
-                view.focused.insert(id, keyboard.rows[i].key.clone());
-                view.scroll.scroll_to_item(pos, ScrollStrategy::Top);
-                cx.stop_propagation();
-                cx.notify();
-            }
-            if key == "enter"
-                && let Some(key) = &selected
-            {
-                this.open(revision, AssetHost::Asset(key.clone()), None, false, w, cx);
-                cx.stop_propagation();
-            }
-        }));
+        body = body.on_key_down(
+            cx.listener(move |this, e: &KeyDownEvent, w, cx| this.navigate(revision, e, w, cx)),
+        );
+        let count = rows.len();
         let list = uniform_list(
-            "asset-catalog",
-            rows.len(),
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            "assets-list",
+            count,
+            cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
                 range
                     .map(|ix| {
-                        let (header, i) = rows[ix];
+                        let (i, local, indent) = match &rows[ix] {
+                            TreeRow::Type(k, closed) => {
+                                return this.heading(*k, *closed, id, disabled, cx);
+                            }
+                            TreeRow::Group(j, g, name, expanded) => {
+                                return this.group_row(
+                                    revision,
+                                    *j,
+                                    g,
+                                    name,
+                                    *expanded,
+                                    selected
+                                        .iter()
+                                        .any(|o| o.kind == K::MotionGroup && o.id == *g)
+                                        || inspected.as_ref().is_some_and(|o| {
+                                            o.kind == K::MotionGroup && o.id == *g
+                                        }),
+                                    disabled,
+                                    cx,
+                                );
+                            }
+                            TreeRow::Asset(i, l, d) => (*i, *l, *d),
+                        };
                         let item = &entries.rows[i];
                         let kind = item.key.kind();
-                        let row = div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_1()
-                            .w_full()
-                            .h(compact::rem(25.));
-                        if header {
-                            let closed =
-                                this.content.browse.collapsed.contains(&kind) && needle.is_empty();
-                            return row
-                                .id(("asset-header", i))
-                                .font_semibold()
-                                .cursor_pointer()
-                                .child(
-                                    Icon::new(if closed {
-                                        IconName::ChevronRight
-                                    } else {
-                                        IconName::ChevronDown
-                                    })
-                                    .small(),
-                                )
-                                .child(section_label(Some(kind)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if !this.content.browse.collapsed.remove(&kind) {
-                                        this.content.browse.collapsed.insert(kind);
-                                    }
-                                    cx.notify();
-                                }))
-                                .into_any_element();
-                        }
-                        let key = item.key.clone();
-                        let name = label(item);
-                        let hint = if item.warnings.is_empty() {
+                        let node = Node::Asset(item.key.clone());
+                        let object = node.object();
+                        let highlighted = object.as_ref().is_some_and(|o| {
+                            selected.contains(o)
+                                || selected.is_empty() && inspected.as_ref() == Some(o)
+                        }) || (selected.is_empty()
+                            && active.as_ref() == Some(&item.key));
+                        let focused = this.focus.is_focused(w)
+                            && this.content.browse.focused.get(&id) == Some(&node);
+                        let row_id = match kind {
+                            Motions => ("animation-motion", local),
+                            Expressions => ("animation-expression", local),
+                            Physics => ("physics-group-row", local),
+                            _ => ("asset-row", i),
+                        };
+                        let row = group_header::item_style(
+                            div().id(row_id),
+                            highlighted,
+                            false,
+                            disabled,
+                            cx,
+                        )
+                        .test_support()
+                        .map(|row| mark_row(row, highlighted, focused, cx))
+                        .when(indent, |r| r.pl_4())
+                        .pr(px(16.));
+
+                        let name = label(item, names.get(&item.name).copied().unwrap_or(0) > 1);
+                        let mut hint = if item.warnings.is_empty() {
                             name.clone()
                         } else {
                             format!("{} · {}", name, item.warnings.join(", "))
                         };
+                        match kind {
+                            Motions => {
+                                if let Some(m) = catalog.motions.get(local) {
+                                    hint.push_str(&format!(" · {}", motion_info(m).join(" · ")));
+                                }
+                            }
+                            Expressions => {
+                                if let Some(e) = catalog.expressions.get(local) {
+                                    hint.push_str(&format!(" · {}", expression_info(e)));
+                                }
+                            }
+                            _ => {}
+                        }
                         let play = item.playable;
+
                         let mut row = row
-                            .id(("workbench-asset", i))
-                            .test_support()
-                            .when(this.content.browse.focused.get(&id) == Some(&key), |row| {
-                                row.border_l_2().border_color(cx.theme().primary)
-                            })
+                            .aria_selected(highlighted)
                             .role(Role::Button)
                             .aria_label(name.clone())
-                            .when(active.as_ref() == Some(&key), |r| {
-                                r.bg(cx.theme().primary.opacity(0.16))
-                            })
-                            .hover(|r| r.bg(cx.theme().primary.opacity(0.1)))
                             .cursor_pointer()
                             .when(!item.warnings.is_empty(), |r| {
                                 r.child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .text_color(cx.theme().yellow),
+                                    div()
+                                        .id((
+                                            if kind == Expressions {
+                                                "animation-expression-warning"
+                                            } else {
+                                                "asset-warning"
+                                            },
+                                            if kind == Expressions { local } else { i },
+                                        ))
+                                        .test_support()
+                                        .child(
+                                            Icon::new(IconName::TriangleAlert)
+                                                .xsmall()
+                                                .text_color(cx.theme().yellow),
+                                        ),
                                 )
                             })
-                            .child(Icon::new(icon(Some(kind))).small())
-                            .child(div().min_w_0().flex_1().truncate().child(name))
+                            .child(
+                                div()
+                                    .id(("asset-icon", i))
+                                    .test_support()
+                                    .flex()
+                                    .flex_shrink_0()
+                                    .child(Icon::new(icon(Some(kind))).small()),
+                            )
+                            .child(
+                                div()
+                                    .id(("workbench-asset", i))
+                                    .test_support()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(name.clone()),
+                            )
+                            .when_some(
+                                item.definition
+                                    .as_deref()
+                                    .and_then(|id| entries.direct_count(id))
+                                    .filter(|n| *n > 0),
+                                |r, n| {
+                                    r.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(n.to_string()),
+                                    )
+                                },
+                            )
                             .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
-                            .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
-                                if event.click_count() <= 1 || play && event.click_count() == 2 {
-                                    this.open(
+                            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                                if !disabled
+                                    && (e.click_count() <= 1 || play && e.click_count() == 2)
+                                {
+                                    this.choose(
                                         revision,
-                                        AssetHost::Asset(key.clone()),
-                                        None,
-                                        event.click_count() == 2,
+                                        node.clone(),
+                                        e.modifiers(),
+                                        e.click_count() == 2,
                                         w,
                                         cx,
-                                    )
+                                    );
                                 }
                             }));
-                        if let AssetKey::Expression(expr) = &item.key {
-                            row = row.child(this.preview_button(
-                                id,
-                                expr.clone(),
-                                preview.contains(expr),
-                                disabled,
-                                cx,
-                            ));
+                        if let AssetKey::Definition(def) = &item.key {
+                            use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+                            let panel = cx.weak_entity();
+                            let def = def.clone();
+                            let name = item.name.clone();
+                            let index = entries.clone();
+                            return row
+                                .context_menu(move |menu, _, _| {
+                                    let mut menu = compact::menu(menu);
+                                    for action in [
+                                        DefinitionEdit::Rename(def.clone()),
+                                        DefinitionEdit::Duplicate(def.clone()),
+                                        DefinitionEdit::Delete(def.clone()),
+                                    ] {
+                                        let locked = matches!(action, DefinitionEdit::Delete(_))
+                                            && index.direct_count(&def) != Some(0);
+                                        let panel = panel.clone();
+                                        let name = name.clone();
+                                        menu = menu.item(
+                                            PopupMenuItem::new(definitions::edit_label(&action))
+                                                .disabled(disabled || locked)
+                                                .on_click(move |_, w, cx| {
+                                                    _ = panel.update(cx, |p, cx| {
+                                                        p.edit_definition(
+                                                            revision,
+                                                            action.clone(),
+                                                            name.clone(),
+                                                            w,
+                                                            cx,
+                                                        )
+                                                    });
+                                                }),
+                                        );
+                                    }
+                                    menu
+                                })
+                                .into_any_element();
                         }
-                        if item.definition.is_some() || kind == Physics {
-                            let key = item.key.clone();
-                            let count = item
-                                .definition
-                                .as_deref()
-                                .and_then(|d| entries.direct_count(d));
+
+                        if let AssetKey::Expression(expr) = &item.key {
+                            let on = preview.contains(expr);
                             row = row.child(
-                                compact::header_button(Button::new(("asset-uses", i)))
-                                    .ghost()
-                                    .icon(IconName::Link)
-                                    .when_some(count, |b, n| b.label(n.to_string()))
-                                    .tooltip(t!("editor.asset_uses"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        let view = &mut this.content.browse;
-                                        view.page = 0;
-                                        view.detail = (view.detail.as_ref() != Some(&key))
-                                            .then(|| key.clone());
-                                        cx.notify();
-                                    })),
+                                div()
+                                    .id((
+                                        if on {
+                                            "animation-expression-active"
+                                        } else {
+                                            "animation-expression-preview"
+                                        },
+                                        local,
+                                    ))
+                                    .test_support()
+                                    .child(this.preview_button(id, expr.clone(), on, disabled, cx)),
                             );
                         }
-                        row.into_any_element()
+                        let Some(object) = object else {
+                            return row.into_any_element();
+                        };
+                        let sort = match kind {
+                            Physics => {
+                                row = row.child(this.physics_toggle(id, &object, disabled, cx));
+                                SortItem::PhysicsGroup(object.clone())
+                            }
+                            Pose => {
+                                return row
+                                    .context_menu(business::menu(this.owner.clone(), object))
+                                    .into_any_element();
+                            }
+                            _ => SortItem::Resource(object.clone()),
+                        };
+                        let row = sorting::drop_target(row, &this.sorting, sort.clone(), None, cx);
+                        let row =
+                            sorting::drag_source(row, &this.sorting, id, sort, name, !disabled);
+                        if kind == Physics {
+                            row.context_menu(business::menu(this.owner.clone(), object))
+                                .into_any_element()
+                        } else {
+                            authoring::row_menu(row, this.owner.clone(), id, object)
+                                .into_any_element()
+                        }
                     })
                     .collect::<Vec<_>>()
             }),
         )
         .track_scroll(&scroll)
         .size_full();
-        body = body.child(div().min_h_0().flex_1().child(list));
-        body = body.children(reveal);
-        if let Some(i) = detail {
-            body = body.child(self.asset_details(revision, &index, &index.rows[i], cx));
-        }
-        body.into_any_element()
+        let list = sorting::scroll_area(list, &self.sorting, &scroll, count).test_support();
+        body.child(
+            div()
+                .min_h_0()
+                .flex_1()
+                .child(compact::scroll_frame(list, &scroll)),
+        )
+        .when(root_drop, |b| {
+            b.child(sorting::root_drop_target(
+                "animation-motion-root-drop",
+                &self.sorting,
+                SortItem::ResourceRoot { motion: true },
+                cx,
+            ))
+        })
+        .into_any_element()
     }
 }
-fn label(row: &AssetRow) -> String {
-    if let AssetKey::Motion(_) = &row.key {
-        match &row.group {
+// Paint selection and keyboard focus outside the flex flow. Neither the
+// marker nor the focus ring can change the space available to the label.
+fn mark_row<E: Styled + ParentElement + FluentBuilder>(
+    row: E,
+    selected: bool,
+    focused: bool,
+    cx: &App,
+) -> E {
+    row.relative()
+        .when(selected, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(cx.theme().primary),
+            )
+        })
+        .when(focused, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .border_1()
+                    .border_color(cx.theme().primary.opacity(0.6)),
+            )
+        })
+}
+
+fn label(row: &AssetRow, duplicate: bool) -> String {
+    if duplicate && matches!(row.key, AssetKey::Motion(_)) {
+        match row.group.as_ref().filter(|g| !g.is_empty()) {
             Some(group) => format!("{} · {group} #{}", row.name, row.ordinal),
             None => format!("{} · #{}", row.name, row.ordinal),
         }
@@ -785,15 +885,12 @@ fn label(row: &AssetRow) -> String {
         row.name.clone()
     }
 }
-fn matches_search(row: &AssetRow, needle: &str, related: &HashSet<String>) -> bool {
+fn matches_search(row: &AssetRow, needle: &str) -> bool {
     let matches = |s: &str| s.to_lowercase().contains(needle);
     matches(&row.name)
         || matches(&section_label(Some(row.key.kind())))
         || row.group.as_deref().is_some_and(matches)
-        || row
-            .definition
-            .as_ref()
-            .is_some_and(|d| matches(d) || related.contains(d))
+        || row.definition.as_ref().is_some_and(|d| matches(d))
         || match &row.key {
             AssetKey::Motion(m) => matches(&m.clip_id) || m.entry.as_deref().is_some_and(matches),
             AssetKey::Expression(s)

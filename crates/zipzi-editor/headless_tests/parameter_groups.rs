@@ -444,3 +444,69 @@ fn group_inspection_keeps_the_group_expanded_and_modal_blocks_group_controls(
         assert!(window.try_find("parameter-groups-toggle").is_none());
     });
 }
+
+#[gpui_kit::test]
+fn focus_button_and_function_tabs_reveal_the_selected_parameter(cx: &mut TestAppContext) {
+    let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    cx.simulate_window_resize(h.window, size(px(1440.), px(1400.)));
+    let name = |n| format!("parameter-name-{}", id(n));
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click(name(3), cx);
+        w.render_frame(cx);
+        w.click("parameters-toggle-expansion", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(name(3)).is_none());
+        w.click("parameters-current", cx);
+        w.render_frame(cx);
+        assert!(w.find(name(3)).visible());
+        w.double_click(name(3), cx);
+        w.render_frame(cx);
+        w.click(name(5), cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).active_parameter_axis(), Some(id(5).as_str()));
+        w.click("parameters-filter-related", cx);
+        w.render_frame(cx);
+        w.click(format!("parameter-group-toggle-{}", id(101)), cx);
+        w.render_frame(cx);
+        assert!(w.try_find(name(3)).is_none());
+        w.click(format!("function-tab-parameter/{}", id(3)), cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).active_parameter_axis(), Some(id(3).as_str()));
+        assert!(w.find(name(3)).visible());
+        assert_eq!(
+            w.find(format!("parameter-row-{}", id(3))).selected(),
+            Some(true)
+        );
+        assert_eq!(w.find("parameters-filter-related").checked(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn focus_parameter_reveals_an_unrelated_row(cx: &mut TestAppContext) {
+    let (mut document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
+    let unrelated = document
+        .create_parameter(ParameterDraft {
+            runtime_id: "Other".into(),
+            name: "Other".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let row = format!("parameter-name-{unrelated}");
+    h.in_window(cx, |w, cx| {
+        w.click(row.clone(), cx);
+        w.render_frame(cx);
+        w.click("parameters-filter-related", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(row.clone()).is_none());
+        w.click("parameters-current", cx);
+        w.render_frame(cx);
+        assert!(w.find(row).visible());
+        assert_eq!(w.find("parameters-filter-related").checked(), Some(false));
+    });
+}

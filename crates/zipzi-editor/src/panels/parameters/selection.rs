@@ -25,6 +25,16 @@ pub(super) struct ParameterNavigation {
     highlighted: std::collections::BTreeSet<ObjectRef>,
 }
 
+impl ParameterNavigation {
+    pub(super) fn target(&self) -> Option<&ObjectRef> {
+        self.inspected.as_ref().or_else(|| {
+            self.highlighted
+                .iter()
+                .find(|o| o.kind == ObjectKind::Parameter)
+        })
+    }
+}
+
 impl ParametersPanel {
     fn row_cursor(&self, row: &ListRow) -> ParameterCursor {
         match row {

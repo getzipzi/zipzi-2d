@@ -3299,6 +3299,14 @@ fn function_assets_distinguish_calls_paths_and_unpublished_sources() -> anyhow::
     assert!(!assets.references_loaded());
     assert!(Arc::ptr_eq(&assets, &doc.asset_index()));
     assert_eq!(assets.direct_count("SmileResponse"), Some(2));
+    let refs = doc.references();
+    let narrow = ReferenceNode::Definition("NarrowEyes".into());
+    let smile = ReferenceNode::Definition("SmileResponse".into());
+    let users = refs.incoming(&narrow);
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0].node, smile);
+    assert!(refs.outgoing(&smile).iter().any(|r| r.node == narrow));
+    assert_eq!(refs.incoming(&smile).len(), 2);
     assert_eq!(assets.direct_count("NarrowEyes"), Some(1));
     let paths = assets.paths("NarrowEyes", 0, 8);
     assert_eq!(paths.len(), 2);
@@ -3307,7 +3315,6 @@ fn function_assets_distinguish_calls_paths_and_unpublished_sources() -> anyhow::
         assert_eq!(p.path, ["face", "narrow"]);
         assert_eq!(assets.paths("NarrowEyes", i, 1)[0].host, p.host);
     }
-    assert!(assets.used_by("happy reprise").contains("NarrowEyes"));
     assert_eq!(doc.history_lengths(), (0, 0));
     for (name, n) in [("shared", 2), ("face", 0)] {
         let (doc, _dir) = open(name)?;
@@ -3321,16 +3328,8 @@ fn function_assets_distinguish_calls_paths_and_unpublished_sources() -> anyhow::
         Some(2)
     );
     let (doc, _dir) = open("../playback/slider")?;
-    let assets = doc.asset_index();
-    assert!(
-        assets
-            .rows
-            .iter()
-            .any(|r| r.definition.as_ref().is_some_and(|d| assets
-                .calls(d, true)
-                .iter()
-                .any(|l| matches!(l.host, AssetHost::Constraint(_)))))
-    );
+    let refs = doc.references();
+    assert!(refs.assets.rows.iter().any(|r|refs.incoming(&ReferenceNode::from(&r.key)).iter().any(|edge|matches!(&edge.node,ReferenceNode::Object(o) if o.kind==ObjectKind::RigConstraint))));
     Ok(())
 }
 
@@ -3382,6 +3381,13 @@ fn function_assets_registration_identity_does_not_multiply_occurrences() -> anyh
         .definition
         .as_ref()
         .unwrap();
+    let blink = before.rows.iter().find(|r| r.name == "Blink").unwrap();
+    assert_eq!(
+        doc.references()
+            .incoming(&ReferenceNode::from(&blink.key))
+            .len(),
+        2
+    );
     let edit = doc.plan_motion_reference(HAPPY, None)?;
     doc.execute_motion_copy(&edit)?;
     let after = doc.asset_index();
@@ -3389,6 +3395,14 @@ fn function_assets_registration_identity_does_not_multiply_occurrences() -> anyh
     let registrations: Vec<_> = after.rows.iter().filter(|r| r.name == "Happy").collect();
     assert_eq!(registrations.len(), 2);
     assert_ne!(registrations[0].key, registrations[1].key);
+    let ordered: Vec<_> = after
+        .display_rows()
+        .map(|(i, r)| {
+            assert_eq!(r.key, after.rows[i].key);
+            r.name.as_str()
+        })
+        .collect();
+    assert_eq!(ordered, ["Idle", "Happy", "Happy", "Blink"]);
     assert_eq!(after.direct_count(source), Some(2));
     let paths = after.paths(source, 0, 3);
     assert_eq!(paths.len(), 2);
@@ -3406,27 +3420,38 @@ fn function_assets_registration_identity_does_not_multiply_occurrences() -> anyh
 fn function_assets_preserve_parameter_physics_and_constraint_owners() -> anyhow::Result<()> {
     let (doc, _dir) = open("../playback/strands")?;
     let assets = doc.asset_index();
+    let refs = doc.references();
     assert!(!assets.rigs.is_empty());
     assert!(assets.rows.iter().any(|r| r.key.kind() == AssetKind::Pose));
-    assert!(
-        assets
-            .rows
-            .iter()
-            .any(|r| r.key.kind() == AssetKind::Physics && !assets.relations(&r.key).is_empty())
-    );
+    assert!(assets.rows.iter().any(|r| {
+        r.key.kind() == AssetKind::Physics
+            && refs
+                .outgoing(&ReferenceNode::from(&r.key))
+                .iter()
+                .any(|edge| {
+                    matches!(edge.node, ReferenceNode::Rig(_))
+                        && refs.incoming(&edge.node).len() >= 2
+                })
+    }));
     for (name, expected) in [
         ("../properties/look-at", AssetKind::Functions),
         ("../playback/slider", AssetKind::Motions),
     ] {
         let (doc, _dir) = open(name)?;
-        let assets = doc.asset_index();
+        let refs = doc.references();
         assert!(
             doc.skeletal_document()
                 .skeletal_constraint_order()
                 .iter()
-                .any(|k| assets.constraint_assets(k).iter().any(
-                    |item| matches!(&item.host,AssetHost::Asset(key) if key.kind()==expected)
-                )),
+                .any(|k| {
+                    let source =
+                        ReferenceNode::Object(ObjectRef::new(ObjectKind::RigConstraint, k));
+                    refs.outgoing(&source).iter().any(|edge| {
+                        refs.asset(&edge.node)
+                            .is_some_and(|key| key.kind() == expected)
+                            && refs.incoming(&edge.node).iter().any(|r| r.node == source)
+                    })
+                }),
             "{name}"
         );
     }

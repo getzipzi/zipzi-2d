@@ -3111,7 +3111,9 @@ fn function_editor_asset_search_and_shared_source_open_the_entry_motion(cx: &mut
         h.view
             .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
         w.render_frame(cx);
-        w.click("assets-all", cx);
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        w.click("assets-filter", cx);
         let entries = h.document(cx).asset_index();
         let index = |name: &str| entries.rows.iter().position(|r| r.name == name).unwrap();
         let uses = |name: &str| {
@@ -3134,8 +3136,12 @@ fn function_editor_asset_search_and_shared_source_open_the_entry_motion(cx: &mut
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.try_find(("workbench-asset", happy)).is_none());
+        let viewport = w.find("assets-list").bounds();
+        let label = w.find(("workbench-asset", blink)).bounds();
         w.click(("workbench-asset", blink), cx);
         w.render_frame(cx);
+        assert_eq!(w.find(("workbench-asset", blink)).bounds(), label);
+        assert_eq!(w.find("assets-list").bounds(), viewport);
         assert!(w.find("function-editor").visible());
         let e = &h.view.read(cx).editor;
         assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
@@ -3565,16 +3571,20 @@ fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContex
         w.render_frame(cx);
         w.click("relations-pin", cx);
         w.render_frame(cx);
-        assert!(w.try_find("relation-row-1").is_some());
+        assert!(w.try_find("relation-out-0").is_some());
         w.click("relations-search", cx);
         w.input("no-such-object-699", cx);
         w.render_frame(cx);
-        assert!(w.try_find("relation-row-1").is_none());
+        assert!(w.try_find("relation-out-0").is_none());
         w.press("cmd-a", cx);
         w.press("backspace", cx);
         w.render_frame(cx);
-        assert!(w.try_find("relation-row-1").is_some());
-        w.click("relations-indirect-toggle", cx);
+        assert!(w.try_find("relation-out-0").is_some());
+        w.click("relations-out", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("relation-out-0").is_none());
+        w.click("relations-out", cx);
+        w.render_frame(cx);
         w.click("relations-pin", cx);
         w.render_frame(cx);
         let e = &h.view.read(cx).editor;
@@ -6146,7 +6156,27 @@ fn function_assets_usage_link_opens_a_mapping_without_previewing_it(cx: &mut Tes
         w.resize(gpui_kit::size(px(1500.), px(1450.)));
         crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-        w.click("assets-functions", cx);
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        w.click("assets-none", cx);
+        w.render_frame(cx);
+        w.click("assets-kind-Functions", cx);
+        w.render_frame(cx);
+        let expression = h
+            .document(cx)
+            .asset_index()
+            .rows
+            .iter()
+            .position(|r| matches!(r.key, zipzi_editor_core::AssetKey::Expression(_)))
+            .unwrap();
+        assert!(w.try_find(("workbench-asset", expression)).is_none());
+        assert!(w.find("assets-list").visible());
+        assert!(w.find("assets-create").visible());
+        w.click("assets-kind-Expressions", cx);
+        w.render_frame(cx);
+        w.find(("workbench-asset", expression));
+        w.find(("animation-expression", 0usize));
+        w.click("assets-filter", cx);
         w.render_frame(cx);
         let index = h.document(cx).asset_index();
         let i = index
@@ -6156,21 +6186,29 @@ fn function_assets_usage_link_opens_a_mapping_without_previewing_it(cx: &mut Tes
             .unwrap();
         w.click(("workbench-asset", i), cx);
         w.render_frame(cx);
-        w.click(("asset-uses", i), cx);
+        assert!(w.try_find(("asset-uses", i)).is_none());
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::Relations, w, cx));
         w.render_frame(cx);
         assert_eq!(
             h.editor(cx).current_function_name().as_deref(),
             Some("NarrowEyes")
         );
-        w.find("asset-link-1-0-0");
-        w.find("asset-link-2-1-0");
-        w.scroll(
-            "asset-details",
-            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-500.))),
-            cx,
-        );
+        w.find("relation-in-0");
+        assert!(w.try_find("relation-in-0-1").is_none());
+        w.click("expand-in-0", cx);
         w.render_frame(cx);
-        w.click("asset-link-2-1-0", cx);
+        w.find("relation-in-0-0");
+        w.find("relation-in-0-1");
+        w.click("relations-search", cx);
+        w.input("Happy reprise", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("relation-in-0-0").is_none());
+        w.find("relation-in-0-1");
+        w.press("cmd-a", cx);
+        w.press("backspace", cx);
+        w.render_frame(cx);
+        w.click("relation-in-0-1", cx);
         w.render_frame(cx);
         let e = h.editor(cx);
         assert!(e.expression_target().is_some());

@@ -485,7 +485,7 @@ fn new_motion_opens_its_function_tab(cx: &mut TestAppContext) {
     h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        super::create_panel_object(window, "animation-motion-create", 0, cx);
+        super::create_panel_object(window, "assets-create", 0, cx);
     });
     cx.run_until_parked();
     h.in_window(cx, |window, cx| {

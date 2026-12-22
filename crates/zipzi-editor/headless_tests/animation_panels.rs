@@ -595,10 +595,25 @@ fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find("animation-motion-search").is_none());
-        assert!(window.find("animation-motion-toolbar").visible());
-        assert!(window.find("animation-motion-create").visible());
+        assert!(window.find("workbench-assets-tools").visible());
+        let create = window.find("assets-create").bounds();
+        let tools = window.find("workbench-assets-tools").bounds();
+        assert!(window.find("assets-create").visible());
+        assert!(create.right() < tools.left());
+        assert!(create.bottom() <= window.find("workspace-assets").bounds().top());
         assert!(window.try_find("animation-expression-search").is_none());
-        window.click(("animation-motion", 0usize), cx);
+        let row = ("animation-motion", 0usize);
+        let parts = [row, ("asset-icon", 0usize), ("workbench-asset", 0usize)];
+        let before = parts.map(|id| window.find(id).bounds());
+        window.click(row, cx);
+        window.render_frame(cx);
+        assert_eq!(parts.map(|id| window.find(id).bounds()), before);
+        window.click(("animation-motion", 1usize), cx);
+        window.render_frame(cx);
+        assert_eq!(parts.map(|id| window.find(id).bounds()), before);
+        window.click(row, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("assets-create").bounds(), create);
         window.click(("animation-motion-group", 0usize), cx);
         window.render_frame(cx);
         assert_eq!(
@@ -932,7 +947,7 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(window.try_find("animation-physics-empty").is_some());
+        assert!(window.try_find("assets-empty").is_some());
         assert!(window.try_find("animation-physics-input-0-0").is_none());
         assert!(
             harness
@@ -949,7 +964,7 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(window.try_find("animation-physics-empty").is_none());
+        assert!(window.try_find("assets-empty").is_none());
         assert!(window.try_find("animation-physics-input-0-0").is_some());
         let view = harness.view.read(cx);
         let asset = view
@@ -1188,14 +1203,14 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
             crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.scroll(
-                "animation-motion-list",
+                "assets-list",
                 ScrollDelta::Pixels(point(px(0.), px(10000.))),
                 cx,
             );
             let root_drop = window.find("animation-motion-root-drop");
             assert!(root_drop.visible());
             let root_bounds = root_drop.bounds();
-            assert!(window.find("animation-motion-list").bounds().bottom() <= root_bounds.top());
+            assert!(window.find("assets-list").bounds().bottom() <= root_bounds.top());
             assert_eq!(
                 window.find(("animation-motion-group-name", 0usize)).label(),
                 Some("Unnamed group")
@@ -1215,7 +1230,7 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
                 assert!(button.top() >= header.top() && button.bottom() <= header.bottom());
             }
             window.scroll(
-                "animation-motion-list",
+                "assets-list",
                 ScrollDelta::Pixels(point(px(0.), px(-10000.))),
                 cx,
             );

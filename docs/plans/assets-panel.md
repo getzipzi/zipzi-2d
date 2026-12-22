@@ -1,10 +1,12 @@
 # Assets Panel 管理工程资产与引用
 
-实现分支为 `codex/assets-panel`，基于 `codex/function` 的 `56555e9ba`。见[操作说明](../../crates/zipzi-editor/WORKFLOWS.md#function-editor)、[目录与引用索引](../../crates/zipzi-editor-core/src/function_assets.rs)和[面板实现](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs)。
+首版已合入 `codex/function`。资产与普通对象共用双向引用查询。见[操作说明](../../crates/zipzi-editor/WORKFLOWS.md#function-editor)、[目录与引用索引](../../crates/zipzi-editor-core/src/function_assets.rs)和[面板实现](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs)。
 
-动画布局默认打开「动作」，建模布局默认打开「全部」。总览与搜索结果用于打开、预览和定位。多选、批量操作和拖动排序沿用动作、表情、参数物理各自的列表，需先进入单个分类并清除筛选。命名函数的重命名、复制和删除在引用详情中。旧版停靠布局会回到各自的默认布局，工程文件格式保持不变。
+Assets 采用层级树的多选类型过滤器。动画和建模布局默认全选。两种布局共用一棵资产树，标题栏固定显示新建按钮，旁边的工具栏提供类型过滤、搜索和定位当前资产。选中标记和焦点框叠加绘制，保持行内图标、文字和列表高度不变。筛选只改变可见行，单一类型也沿用相同的选区、拖放、右键菜单和快捷键。右键命名函数可重命名、复制或删除。旧版停靠布局会回到各自的默认布局，工程文件格式保持不变。
 
-**Assets 管理用户能独立命名、保存、选择和使用的工程内容。** 首批收录动作、表情、可复用函数、参数物理和姿势。用户在这里组织资产、预览效果、查找使用位置，再到 Function Editor 或 Properties 修改内容。
+直接调用数为零的动作作为入口排在前面。分组内和未分组动作分别排序，保留同类登记的原有顺序。查询失败的动作不视为入口。选择资产后，在 [Relations](../../crates/zipzi-editor/src/panels/document_panel/relations/tree.rs) 逐层查看调用、重复登记、读写对象与共享 Rig，可搜索或固定当前对象。
+
+**Assets 管理用户能独立命名、保存、选择和使用的工程内容。** 首批收录动作、表情、可复用函数、参数物理和姿势。用户在这里组织资产、预览效果，在 Relations 查找使用位置，再到 Function Editor 或 Properties 修改内容。
 
 判断一个新类型是否该进入 Assets，先看它离开某一次调用、某一行轨道或某个编辑标签后，是否仍有独立的用途。例如，删除 Happy 里的眨眼调用后，Blink 仍可播放和复用。打开 AngleX 虽然也会产生标签，它的身份始终是角色输入。
 
@@ -12,10 +14,10 @@
 
 | 分类 | 资产与列表行 | 单击名称 | 行内或分组操作 |
 | --- | --- | --- | --- |
-| 动作 Motion | 动作源按用户分组显示，每条登记保留自己的位置 | 在 Function Editor 打开该登记对应的动作 | 双击从头播放。新建分组、添加已有动作的登记、复制内容、查看引用 |
+| 动作 Motion | 动作源按用户分组显示，每条登记保留自己的位置 | 在 Function Editor 打开该登记对应的动作 | 双击从头播放。新建分组、添加已有动作的登记、复制内容 |
 | 表情 Expression | 按工程顺序列出表情 | 打开表情条目与激活时间曲线 | 行尾眼睛控制预览，组标题提供「清除全部预览」 |
-| 函数 Function | 列出 `function_catalog()` 中的命名定义，含尚未调用的定义 | 独立打开定义，可编辑无横轴的数值函数 | 查看输入、输出、预设、直接调用与使用路径 |
-| 参数物理 Physics | 按执行顺序列物理组，标出共享的 Rig | 在 Properties 检查该组，保留当前动作和播放位置 | 新建组、启停、调整执行顺序、查看输入输出数量、打开全局设置 |
+| 函数 Function | 列出 `function_catalog()` 中的命名定义，含尚未调用的定义 | 独立打开定义，可编辑无横轴的数值函数 | 右键管理定义，Relations 展示上下游对象 |
+| 参数物理 Physics | 按执行顺序列物理组，共享 Rig 在 Relations 中查看 | 在 Properties 检查该组，保留当前动作和播放位置 | 新建组、启停、调整执行顺序、查看输入输出数量、打开全局设置 |
 | 姿势 Pose | 列出当前工程的姿势配置及其组 | 定位到对应组的成员和链接 | 管理组，进入[姿势明细](../../crates/zipzi-editor/src/panels/animation_panel/pose.rs)编辑成员、链接和淡入设置 |
 
 这里的分类沿用现有工程结构。一个动作可以有多条登记，两个物理组可以共享一份配置，姿势组仍归工程中的 Pose 所有。列表行数不代表独立源的数量。首版不新增文件格式或独立的 Rig、Pose 文件。
@@ -24,7 +26,7 @@
 
 | 内容 | 管理入口 | Assets 如何关联 |
 | --- | --- | --- |
-| 参数、参数组 | Parameters | 参数名双击仍可打开参数轴。资产详情显示读取和写入的参数，点击可定位。参数轴不占资产行 |
+| 参数、参数组 | Parameters | 参数名双击仍可打开参数轴。Relations 显示读取和写入的参数，点击可定位。参数轴不占资产行 |
 | IK、变换、路径、骨骼物理、Slider、Function 约束 | Constraints | 保留[按求解顺序排列的列表](../../crates/zipzi-editor/src/panels/document_panel/skeletal.rs)和[拖动预览、删除审核](../../crates/zipzi-editor/src/authoring/constraints/management.rs)。Slider 关联动作，Function 约束关联函数，可双向定位 |
 | Bone、Mesh、Deformer 等场景对象 | 层级树、画布和 Properties | 从写入目标定位对象。骨骼物理跟随约束，参数物理组归 Assets |
 | 图片、外部附件 | Resources | 从资产的声音、图片等引用跳到资源详情 |
@@ -35,27 +37,25 @@
 ## 从找资产到使用资产
 
 ```text
-资产                                      ＋  ⋯
-搜索名称、组、ID 或使用位置
-全部   动作   表情   函数   物理   姿势
+资产    ＋    类型筛选 ▾    搜索名称、组、类型或 ID
 
-▾ 动作                           筛选 ▾
+▾ 动作                           添加引用
   ▾ 日常
-      Idle                         2.0 s
-      Happy                        3.0 s
+      Idle
+      Happy
   ▾ 公共动作
-      Blink                        2 处调用
+      Blink
 ▾ 表情                           清除预览
     Happy smile                    预览中
     Happy reprise                  预览
 ▾ 函数
-    笑容                           2 处调用
-    NarrowEyes                     1 处调用
+    笑容
+    NarrowEyes
 ▸ 物理
 ▸ 姿势
 ```
 
-以上为交互示意。分类标题可以折叠。搜索覆盖资产名、类型、组、运行时 ID、定义 ID 和使用位置，展示命中行及其分组路径。搜参数或约束名时只返回有实际关联的资产，在详情中给出定位入口。区分空工程和无匹配结果。动作默认保留用户分组，包含空组和未分组。「动作入口」「被引用的动作」改作筛选项，筛选不重排工程。排序或拖动必须能明确落点，过滤后无法确定相邻项时提示先显示全部。
+分类标题可以折叠。Assets 按名称、类型、组和 ID 过滤。引用查找统一在 Relations 中完成。按住 Shift 在可见的同类对象间连续选择。
 
 - **管理。** 「＋」提供当前上下文能创建的类型。右键菜单按类型提供重命名、复制、添加引用、移动和删除等操作。多选、右键、折叠和查看引用不触发打开或预览。混合选择只提供共同适用的动作，快捷键只作用于当前有焦点的可见选区。
 - **打开。** 单击名称或在焦点行按 Enter 打开。已在独立编辑同一动作登记时，再次单击只查看属性，保留播放头。双击可播放动作才从头重播。切换标签时同步标记对应资产，不覆盖搜索词。被筛选隐藏时提供「显示当前资产」。
@@ -70,22 +70,22 @@
 
 ## 使用位置与影响范围
 
-打开 [Happy](../../fixtures/function/properties/happy-v53.zipzi)，查看 NarrowEyes 的使用位置。两个表情各自调用一次「笑容」，「笑容」内部只有一处 `narrow` 调用。
+打开 [Happy](../../fixtures/function/properties/happy-v53.zipzi)，在 Relations 查看 NarrowEyes 的使用位置。两个表情各自调用一次「笑容」，「笑容」内部只有一处 `narrow` 调用。
 
 ```text
 函数   NarrowEyes
-直接调用  1
-  笑容  ›  narrow                               [定位调用]
-使用路径
-  表情  Happy smile    ›  笑容  ›  NarrowEyes    [定位表情]
-  表情  Happy reprise  ›  笑容  ›  NarrowEyes    [定位表情]
+▾ 使用了什么
+▾ 被谁使用   1
+    ▾ 笑容                  函数
+        Happy smile         表情
+        Happy reprise       表情
 ```
 
-点「定位调用」打开「笑容」并选中该行。点第二条路径定位 Happy reprise 的 `face` 映射，不触发表情。反过来，从表情详情也能找到它直接调用的函数和嵌套来源。
+[统一引用查询](../../crates/zipzi-editor-core/src/function_assets/references.rs) 通过 `Document::references()` 提供 `outgoing` 和 `incoming`。按目标对象合并行，悬停可查看具体关系及调用 ID。展开箭头继续查同一方向，点击名称定位，固定后可以边查边跳转。点击 Happy reprise 会定位到 `face` 映射，不触发表情预览。
 
-- **区分关系。** 详情分「使用了什么」「谁在使用」。分别显示函数调用、动作登记、物理共享、读取的输入和写入目标。调用点按调用者定义 ID 与局部 call ID 计数，路径按根实例 ID 与完整 call ID 序列区分。多条登记、多个输出、采样次数和预览次数都不增加调用数。
+- **计数。** Relations 标题统计本层不同对象数。Assets 的数字统计直接调用点。同一父函数调用两次时，父函数在树里只有一行，资产数字为 2。多次采样或重复登记不增加调用数。
 - **定位到具体对象。** 入口动作有多条登记时按组和登记选择。直接打开 Blink 不构造父级，沿调用进入才求本地采样值。复用 [follow_source 与返回记录](../../crates/zipzi-editor-core/src/timeline/tabs/sources.rs)，一次跳转只加一个返回点。返回恢复标签、选行、游标和预览上下文。
-- **定位到参数或约束。** 沿实际输入、实参和权重查[关联参数](parameter-key-markers.md)。多根轴共用 Character 时只列相关轴。约束行可打开它使用的 Motion 或 Function，资产详情可反向定位约束并保留求解顺序。找不到唯一行时展示可选目标或原始 ID。
+- **定位到参数或约束。** 沿实际输入、实参和权重查[关联参数](parameter-key-markers.md)。多根轴共用 Character 时只列相关轴。约束行可打开它使用的 Motion 或 Function，Relations 可反向定位约束并保留求解顺序。找不到唯一行时展示可选目标或原始 ID。
 - **维护。** 明确区分「无直接调用」「有调用但无实例路径」「引用失效」「查询失败」。入口动作本身就能独立播放，不能因零调用标成废弃。只在核实全部适用关系后提示可能未使用，不自动清理。删除前列出被删除、保留、迁移和阻塞的对象，确认时按最新版本重新校验。
 
 ## 代码和样例核对
@@ -112,13 +112,13 @@
 
 ## 替换旧面板前要补齐的能力
 
-[当前 Assets](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs) 以搜索和打开为主。新面板接管下表的列表操作。已有的候选校验、属性编辑和撤销机制继续复用。
+[当前 Assets](../../crates/zipzi-editor/src/panels/animation_panel/browser.rs) 统一处理下表的列表操作。已有的候选校验、属性编辑和撤销机制继续复用。
 
 | 来源 | 迁入 Assets 的行为 | 容易丢失的区别 |
 | --- | --- | --- |
-| [Motions](../../crates/zipzi-editor/src/panels/animation_panel/resources/motions.rs) | 组与登记的创建、折叠、多选、拖动、复制粘贴、移入移出、解散和删除审核。保留时长、帧率、循环、淡入淡出、轨道和事件数量及异常提示 | 复制登记仍指向同一动作，复制内容生成新源。「移除登记」与「删除动作」分别审核。不可播放项保留修复入口 |
-| [Expressions](../../crates/zipzi-editor/src/panels/animation_panel/resources/expressions.rs) | 新建、重命名、排序、批量复制删除、失效目标、激活状态与清空预览 | 点击名称走 `open_expression`，点击预览走 `select_expression`。播放中淡入，暂停时立即切换。激活图标读取已呈现帧，不能从选中行推断 |
-| [Physics](../../crates/zipzi-editor/src/panels/animation_panel/physics_list.rs) | 组管理、多选、排序、开关、全局设置、子项反向定位。输入、输出、粒子、试摆和共享分离保留在 [Properties](../../crates/zipzi-editor/src/panels/properties/physics.rs) | 拖动会改变组执行顺序。开关可撤销且不改变选区。查看属性不离开当前动作。必须在 Setup 执行的编辑明确给出切换入口 |
+| [Motions](../../crates/zipzi-editor/src/panels/animation_panel/browser/tree.rs) | 组与登记的创建、折叠、多选、拖动、复制粘贴、移入移出、解散和删除审核。保留时长、帧率、循环、淡入淡出、轨道和事件数量及异常提示 | 复制登记仍指向同一动作，复制内容生成新源。「移除登记」与「删除动作」分别审核。不可播放项保留修复入口 |
+| [Expressions](../../crates/zipzi-editor/src/panels/animation_panel/browser/tree.rs) | 新建、重命名、排序、批量复制删除、失效目标、激活状态与清空预览 | 点击名称走 `open_expression`，点击预览走 `select_expression`。播放中淡入，暂停时立即切换。激活图标读取已呈现帧，不能从选中行推断 |
+| [Physics](../../crates/zipzi-editor/src/panels/animation_panel/browser/tree.rs) | 组管理、多选、排序、开关、全局设置、子项反向定位。输入、输出、粒子、试摆和共享分离保留在 [Properties](../../crates/zipzi-editor/src/panels/properties/physics.rs) | 拖动会改变组执行顺序。开关可撤销且不改变选区。查看属性不离开当前动作。必须在 Setup 执行的编辑明确给出切换入口 |
 
 **两处需要补命令。**
 
@@ -128,7 +128,7 @@
 ### 接入现有编辑器
 
 1. **目录与焦点。** Editor Core 从已提交文档读取五类资产，复用 [AnimationCatalog](../../crates/zipzi-editor-core/src/animation_resources.rs) 和诊断。按文档、类型、稳定 ID 保存焦点和选区。动作行用完整 `MotionSelection`，标签复用和查引用用源定义 ID。区分列表焦点、批量选区、编辑标签和预览状态。版本变化后按键恢复，过滤后 Enter 只处理可见焦点行。提交属性输入后再次校验文档、编辑上下文、版本和目标。
-2. **关系与性能。** 对同一已提交版本按需读取完整快照，一次遍历组合函数建立正反向调用索引。用 [call_sites、caller_count、locations](../../crates/zipzi-core/src/function/program.rs) 对照。只把 `CHARACTER_INSTANCE` 标成角色，其余按动作源或 [StageBinding](../../crates/zipzi-contract/src/function.rs) 的实例、阶段和所有者定位。登记与 [Rig 共享](../../crates/zipzi-core/src/state/physics_source/sharing.rs)单独记录。使用位置按选中源分页，排除自身空路径。查询失败保留基础行并提示「使用位置暂不可用」，未知宿主保留原 ID。搜索从命中的宿主或调用向下查找，避免逐行展开所有路径。
+2. **关系与性能。** 对同一已提交版本按需读取完整快照，一次遍历组合函数建立正反向调用索引。用 [call_sites、caller_count、locations](../../crates/zipzi-core/src/function/program.rs) 对照。只把 `CHARACTER_INSTANCE` 标成角色，其余按动作源或 [StageBinding](../../crates/zipzi-contract/src/function.rs) 的实例、阶段和所有者定位。登记与 [Rig 共享](../../crates/zipzi-core/src/state/physics_source/sharing.rs)单独记录。只展开用户选中的分支，同一路径遇到环时停止。查询失败保留基础行并提示「使用位置暂不可用」，未知宿主保留原 ID。Relations 搜索只过滤已展开分支，保留命中行的祖先。
 3. **共享查询。** 没有直接调用者的动作是入口动作。目录筛选、[共享源徽标](../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[函数调用数](../../crates/zipzi-editor/src/panels/timeline/flow_edit.rs)使用同一判断，替换仅查缓存图的 `MotionResource.referenced`。[定义键的影响提示](../../crates/zipzi-editor/src/panels/timeline/definition.rs)也要区分调用数和路径，避免逐行执行 `locations().count()`。按文档和已提交版本缓存，区分名称、调用结构与活动状态变化。普通播放只需基本元数据。搜索、切标签、连续预览和播放均不重建全图。
 4. **命令与刷新。** [剪贴板](../../crates/zipzi-editor-core/src/authoring/object_clipboard.rs)目前依赖 `PanelKind`。改由资产类型、焦点对象和编辑上下文决定可用命令，保留当前模式限制。同步调整[排序](../../crates/zipzi-editor/src/panels/sorting/commands.rs)、[对象定位](../../crates/zipzi-editor/src/authoring/presentation.rs)、属性预览通知和[面板刷新](../../crates/zipzi-editor/src/invalidation.rs)。创建、移动、删除、撤销和重做后定位正确的行。过期菜单和跨文档回调不得触发编辑。
 5. **布局与退出条件。** 上述能力在 Assets 验收通过后，移除 Motions、Expressions、Physics 三个独立面板及其专用窗口命令、注册和刷新分支。保留 Parameters、Constraints 和姿势明细。更新 [Dock 预设与版本校验](../../crates/zipzi-editor/src/docking/layout.rs)。建议动画布局将 Assets 放在 Function Editor 左侧，建模布局沿用层级区标签。每套布局只放一个 Assets，能与 Properties 同时查看。检查 Live2D、Spine、已保存布局和恢复默认布局。旧布局失效时应能恢复默认布局，避免重复面板或空白区域。
@@ -138,7 +138,7 @@
 | 阶段 | 交付 | 通过条件 |
 | --- | --- | --- |
 | 1　资产边界 | 五类目录、分组、搜索、稳定键、状态分离 | Face 空态能转到参数面板，约束和内部曲线不占资产行。[同一动作两条登记](../../crates/zipzi-editor-core/tests/cases/animation_library.rs)分别保留 0.25 秒和 0 秒淡入，只复用一个源标签 |
-| 2　引用与定位 | 完整关系、分页、双向跳转、返回和失效诊断 | 九份样例符合上表。无实例的库函数调用同一子函数两次时显示 2 处直接调用、0 条实例路径。从 Happy 第 48 帧沿调用进入 Blink 再返回，仍在第 48 帧。查找 LookAt 不移动约束 |
+| 2　引用与定位 | 逐层展开、双向跳转、返回和失效诊断 | 九份样例符合上表。无实例的库函数调用同一子函数两次时显示 2 处直接调用、0 条实例路径。从 Happy 第 48 帧沿调用进入 Blink 再返回，仍在第 48 帧。查找 LookAt 不移动约束 |
 | 3　管理与预览 | 迁入三套列表操作，补齐定义管理、单项表情预览和姿势定位 | 不打开旧面板即可完成上表操作。撤销一次恢复一次排序或启停。取消删除、仅查看引用或预览不改历史。保存重开保留组序、登记、调用和共享关系 |
 | 4　精简界面 | 移除三个旧面板、常驻「打开」和重复分类菜单，接入快速搜索和空态 | 在两种布局、两套预设中可找回五类内容和参数轴。搜索隐藏焦点行后 Enter 不误开，换文档后旧操作失效。补齐中英日文案、读屏名称、键盘操作及[工作流说明](../../crates/zipzi-editor/WORKFLOWS.md#function-editor) |
 

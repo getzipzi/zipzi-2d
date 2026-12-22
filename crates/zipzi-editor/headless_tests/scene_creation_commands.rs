@@ -1123,7 +1123,9 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         let fold = format!("draw-order-{}-fold", model.mesh(&mesh.id).unwrap().part_id);
         w.click(fold.clone(), cx);
         assert!(w.try_find(format!("draw-order-{slot}")).is_none());
-        w.click(fold, cx);
+        w.click("draw-order-current", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(format!("draw-order-{slot}")).selected(), Some(true));
         assert!(w.find(format!("draw-order-{other}")).visible());
         w.click(format!("draw-order-{slot}-value"), cx);
     });

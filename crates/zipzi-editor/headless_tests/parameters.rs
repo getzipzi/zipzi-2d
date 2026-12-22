@@ -31,6 +31,9 @@ fn parameter_legend_opens_and_dismisses_without_editing(cx: &mut TestAppContext)
         let trigger_bounds = trigger.bounds();
         let toolbar_bounds = window.find(toolbar).bounds();
         assert!((trigger_bounds.right() - toolbar_bounds.right()).abs() <= px(1.));
+        let focus = window.find("parameters-current").bounds();
+        assert!(focus.right() < trigger_bounds.left());
+        assert_eq!(focus.center().y, trigger_bounds.center().y);
         assert!(window.try_find(content).is_none());
 
         window.click(button, cx);

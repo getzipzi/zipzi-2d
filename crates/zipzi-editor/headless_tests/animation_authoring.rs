@@ -20,7 +20,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
         h.view.update(cx, |v, _| {
             v.editor.advance_animation_clock(0.4);
         });
-        super::create_panel_object(window, "animation-motion-create", 1, cx);
+        super::create_panel_object(window, "assets-create", 1, cx);
         window.render_frame(cx);
     });
     cx.run_until_parked();
@@ -79,7 +79,7 @@ fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut 
         window.render_frame(cx);
         window.click(("animation-motion-group-name", 0usize), cx);
         window.click(("animation-motion-group", 0usize), cx);
-        super::create_panel_object(window, "animation-motion-create", 0, cx);
+        super::create_panel_object(window, "assets-create", 0, cx);
         window.render_frame(cx);
     });
     cx.run_until_parked();
@@ -116,7 +116,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
             window,
             cx,
         );
-        window.click("animation-new-expression", cx);
+        super::create_panel_object(window, "assets-create", 2, cx);
         window.render_frame(cx);
     });
     cx.run_until_parked();

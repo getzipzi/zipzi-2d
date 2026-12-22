@@ -48,11 +48,12 @@ impl EditorView {
         let pose = &dock.animation_inspectors[&PanelKind::AnimationPose];
         let pose_focus = dock.displayed(PanelKind::AnimationPose, cx)
             && pose.read(cx).focus_handle(cx).is_focused(window);
-        if pose_focus || (focused && section == Some(AssetKind::Physics)) {
+        if pose_focus || (focused && matches!(section, Some(AssetKind::Physics | AssetKind::Pose)))
+        {
             let object = if pose_focus {
                 pose.read(cx).business_movement_object()
             } else {
-                None
+                assets.movement_object()
             }
             .or_else(|| {
                 self.editor

@@ -712,3 +712,38 @@ fn object_deletion_deformer_shortcut_and_edit_menu_use_deformation_scope(cx: &mu
         });
     }
 }
+
+#[gpui_kit::test]
+fn focus_selected_in_bone_and_deformer_trees(cx: &mut TestAppContext) {
+    use zipzi_editor_core::PanelKind;
+    let mut doc = Document::new_blank().unwrap();
+    let bone = create(&mut doc, T::Bone, &[]);
+    let slot = create(&mut doc, T::Slot, &[bone]);
+    let mesh = create(&mut doc, T::Mesh, &[slot]);
+    doc.select_object(mesh.clone()).unwrap();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    for (panel, prefix) in [
+        (PanelKind::BoneTree, "bone"),
+        (PanelKind::Deformers, "deformer"),
+    ] {
+        h.in_window(cx, |w, cx| {
+            h.view.update(cx, |v, cx| v.show_panel(panel, w, cx));
+            w.render_frame(cx);
+            w.click(format!("{prefix}-tree-search"), cx);
+            w.input("missing-object", cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let row = format!("{prefix}-item-Mesh:{}", mesh.id);
+            assert!(w.try_find(row.clone()).is_none());
+            w.click(format!("{prefix}-tree-current"), cx);
+            w.render_frame(cx);
+            assert!(w.find(row).visible());
+            assert_eq!(
+                h.editor(cx).workspace_selection(),
+                std::slice::from_ref(&mesh)
+            );
+        });
+    }
+}

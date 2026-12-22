@@ -1,7 +1,6 @@
 //! Animation resources, physics authoring and presented-frame inspectors.
 pub(crate) use crate::properties::expression_info;
-mod browser;
-mod physics_list;
+pub(crate) mod browser;
 mod pose;
 mod resources;
 use crate::{EditorView, t};
@@ -16,16 +15,6 @@ use gpui_kit::{prelude::*, *};
 use zipzi_editor_core::{AssetKind, PanelKind};
 
 #[derive(Default)]
-struct AnimationMotionsPanel {
-    list: resources::ResourceList,
-}
-
-#[derive(Default)]
-struct AnimationExpressionsPanel {
-    list: resources::ResourceList,
-}
-
-#[derive(Default)]
 struct PosePanel {
     collapsed: std::collections::HashSet<String>,
     focus: Option<zipzi_editor_core::ObjectRef>,
@@ -35,29 +24,9 @@ struct PosePanel {
 #[derive(Default)]
 struct AnimationPanelContent {
     browse: browser::Browse,
-    motions: AnimationMotionsPanel,
-    expressions: AnimationExpressionsPanel,
-    physics: ScrollHandle,
     pose: PosePanel,
 }
 impl AnimationPanelContent {
-    fn resources(&self) -> &resources::ResourceList {
-        if self.browse.section == Some(AssetKind::Motions) {
-            &self.motions.list
-        } else {
-            &self.expressions.list
-        }
-    }
-    fn resources_mut(&mut self) -> &mut resources::ResourceList {
-        if self.browse.section == Some(AssetKind::Motions) {
-            &mut self.motions.list
-        } else {
-            &mut self.expressions.list
-        }
-    }
-    fn physics_scroll(&self) -> &ScrollHandle {
-        &self.physics
-    }
     fn pose(&self) -> &PosePanel {
         &self.pose
     }
@@ -87,16 +56,9 @@ impl AnimationPanel {
         cx: &mut Context<Self>,
     ) {
         if self.kind == PanelKind::Assets {
-            use zipzi_editor_core::ObjectKind as K;
-            self.choose_section(
-                match object.kind {
-                    K::MotionKey | K::MotionEvent => Some(AssetKind::Motions),
-                    K::Physics | K::PhysicsNode => Some(AssetKind::Physics),
-                    _ => object.kind.asset_kind(),
-                },
-                window,
-                cx,
-            );
+            if !self.search.read(cx).value().is_empty() {
+                self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            }
         }
         self.location = Some((document, object.clone()));
         cx.notify();
@@ -167,6 +129,10 @@ impl Panel for AnimationPanel {
     }
 }
 impl crate::docking::header::PanelHeader for AnimationPanel {
+    fn title_action(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        (self.kind == PanelKind::Assets).then(|| self.create_button(window, cx))
+    }
+
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.kind == PanelKind::AnimationPose {
             return self.pose_toolbar(window, cx);
@@ -205,11 +171,20 @@ impl crate::docking::header::PanelHeader for AnimationPanel {
                 }),
             )
             .child(
-                PanelToolbar::new("workbench-assets-tools").search(
-                    PanelToolbarSearch::new(&self.search)
-                        .id("assets-search")
-                        .label(placeholder),
-                ),
+                PanelToolbar::new("workbench-assets-tools")
+                    .trailing_control(self.current_button(cx))
+                    .control(self.type_filter(cx))
+                    .search(
+                        PanelToolbarSearch::new(&self.search)
+                            .id("assets-search")
+                            .label(placeholder)
+                            .reset_action(
+                                "assets-clear",
+                                t!("editor.tree_clear"),
+                                self.filtered() || !self.search.read(cx).value().is_empty(),
+                                cx.listener(|this, _, w, cx| this.choose_section(None, w, cx)),
+                            ),
+                    ),
             )
             .into_any_element()
     }

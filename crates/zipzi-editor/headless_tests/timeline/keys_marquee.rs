@@ -12,7 +12,7 @@ fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) 
     let (before, origin, dest) = harness.in_window(cx, |w, cx| {
         crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-        super::super::create_panel_object(w, "animation-motion-create", 0, cx);
+        super::super::create_panel_object(w, "assets-create", 0, cx);
         let (channel, id) = harness.view.update(cx, |v, cx| {
             let id = v.editor.active_id().unwrap();
             let p = v.editor.document().unwrap().parameters()[0].clone();

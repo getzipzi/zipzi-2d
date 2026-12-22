@@ -49,11 +49,6 @@ impl DockWorkspace {
         let parameters = crate::panels::ParametersPanel::new(owner.clone(), window, cx);
         use crate::panels::animation_panel::AnimationPanel;
         let assets = AnimationPanel::new(owner.clone(), PanelKind::Assets, window, cx);
-        if layout_id.template() == zipzi_editor_core::LayoutTemplate::Animation {
-            assets.update(cx, |p, cx| {
-                p.choose_section(Some(zipzi_editor_core::AssetKind::Motions), window, cx)
-            });
-        }
         let animation_inspectors: HashMap<_, _> = [PanelKind::AnimationPose]
             .into_iter()
             .map(|kind| (kind, AnimationPanel::new(owner.clone(), kind, window, cx)))
@@ -133,6 +128,7 @@ impl DockWorkspace {
             cx,
         );
         for kind in [
+            PanelKind::DrawOrder,
             PanelKind::Resources,
             PanelKind::Skins,
             PanelKind::Constraints,

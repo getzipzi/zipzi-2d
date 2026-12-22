@@ -311,3 +311,38 @@ fn motion_clipboard_timeline_context_copies_the_entire_track(cx: &mut TestAppCon
         assert_eq!(v.editor.object_clipboard_kind(), Some(K::MotionTrack));
     });
 }
+
+#[gpui_kit::test]
+fn asset_tree_keeps_group_folds_and_clipboard_across_type_filters(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    h.in_window(cx, |w, cx| {
+        let group = ("animation-motion-group", 0usize);
+        let row = ("animation-motion", 0usize);
+        w.click(group, cx);
+        w.render_frame(cx);
+        assert!(w.try_find(row).is_none());
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        w.click("assets-none", cx);
+        w.render_frame(cx);
+        w.click("assets-kind-Motions", cx);
+        w.render_frame(cx);
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        assert!(w.find("assets-list").visible());
+        assert!(w.try_find(row).is_none());
+        w.click(group, cx);
+        w.render_frame(cx);
+        w.click(row, cx);
+        w.press("secondary-c", cx);
+        assert_eq!(
+            h.editor(cx).object_clipboard_kind(),
+            Some(K::MotionRegistration)
+        );
+        w.click("assets-clear", cx);
+        w.render_frame(cx);
+        assert!(w.find(row).visible());
+        assert!(w.find("assets-create").visible());
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+}

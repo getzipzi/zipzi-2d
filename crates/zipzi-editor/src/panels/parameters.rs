@@ -394,7 +394,14 @@ impl ParametersPanel {
                         }
                     })),
             )
-            .trailing_control(legend::LegendButton { motion })
+            .trailing_control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(crate::ui::compact::rem(crate::ui::compact::GAP))
+                    .child(self.current_button(window, cx))
+                    .child(legend::LegendButton { motion }),
+            )
     }
 
     fn link_toolbar_button(
@@ -615,8 +622,8 @@ impl Panel for ParametersPanel {
 
 impl crate::docking::header::PanelHeader for ParametersPanel {
     fn header_min_width(&self) -> Pixels {
-        // Six controls including the legend, plus the gaps between them.
-        px(132.)
+        // Seven controls including the legend, plus the gaps between them.
+        px(154.)
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

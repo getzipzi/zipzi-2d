@@ -166,7 +166,7 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert!(window.try_find("properties-panel").is_some());
         assert!(window.try_find("animation-open-parameters").is_none());
         let motions = window.find("workspace-assets").bounds();
-        assert!(window.try_find("animation-expression-list").is_none());
+        assert!(window.find("workbench-assets-tools").visible());
         let info = window.find("properties-panel").bounds();
         let canvas_bounds = window.find("canvas-body").bounds();
         let playback = window.find("function-editor").bounds();

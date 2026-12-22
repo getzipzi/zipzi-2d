@@ -1,7 +1,9 @@
 //! Published asset identities and their authored dependencies. A registration
 //! selects playback settings. Calls and paths always address source definitions.
+mod references;
 use crate::{Document, DocumentId, Editor, MotionSelection, ObjectKind as K, ObjectRef};
 use anyhow::{Result, ensure};
+pub use references::*;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
@@ -71,8 +73,7 @@ pub struct AssetLink {
 #[derive(Default)]
 struct Dependencies {
     roots: BTreeMap<String, String>,
-    constraints: HashMap<String, String>,
-    relations: HashMap<AssetKey, Vec<(ObjectRef, String, bool)>>,
+    edges: references::Edges,
     // Local call order is significant. Reverse entries point into this map.
     calls: HashMap<String, Vec<(String, String)>>,
     incoming: HashMap<String, Vec<(String, usize)>>,
@@ -83,6 +84,7 @@ pub struct AssetIndex {
     pub content: ContentId,
     pub rows: Vec<AssetRow>,
     model: DocumentState,
+    order: std::sync::OnceLock<Vec<usize>>,
     graph: std::sync::OnceLock<Option<Dependencies>>,
     pub rigs: BTreeMap<String, String>,
 }
@@ -210,6 +212,7 @@ impl AssetIndex {
             content: model.content_id(),
             rows,
             model: model.clone(),
+            order: Default::default(),
             graph: Default::default(),
             rigs: model.physics_links(),
         }
@@ -217,6 +220,9 @@ impl AssetIndex {
 
     fn graph(&self) -> Option<&Dependencies> {
         self.graph.get_or_init(|| self.build_graph()).as_ref()
+    }
+    pub fn query_failed(&self) -> bool {
+        self.graph().is_none()
     }
     pub fn references_loaded(&self) -> bool {
         self.graph.get().is_some()
@@ -253,7 +259,6 @@ impl AssetIndex {
             if let (Some(b), Some(c)) =
                 (model.constraint_binding(id), model.skeletal_constraint(id))
             {
-                graph.constraints.insert(id.clone(), b.instance_id.clone());
                 graph.names.insert(
                     b.instance_id,
                     vec![(AssetHost::Constraint(id.clone()), c.name.clone())],
@@ -265,33 +270,17 @@ impl AssetIndex {
             vec![(AssetHost::Character, String::new())],
         );
         let program = model.function_snapshot().ok()?;
+        let mut edges = references::Edges::new(self);
         let mut relate = |key: &AssetKey, object: ObjectRef, write: bool| {
-            let list = graph.relations.entry(key.clone()).or_default();
-            if list.iter().any(|(r, _, w)| r == &object && write == *w) {
-                return;
-            }
-            let label = if object.kind == K::Parameter {
-                model
-                    .parameter(&object.id)
-                    .map(|p| format!("{} · {}", p.name, p.runtime_id))
-                    .unwrap_or_else(|| object.id.clone())
-            } else {
-                match object.kind {
-                    K::Mesh => model.mesh(&object.id).map(|m| m.name.clone()),
-                    K::Bone => model.bone(&object.id).map(|b| b.name.clone()),
-                    K::RigConstraint => model
-                        .skeletal_constraint(&object.id)
-                        .map(|c| c.name.clone()),
-                    K::Attachment => model
-                        .attachment_path(&zipzi_core::document::AttachmentRef::Resolved {
-                            attachment_id: object.id.clone(),
-                        })
-                        .map(str::to_string),
-                    _ => None,
-                }
-                .unwrap_or_else(|| object.id.clone())
-            };
-            list.push((object, label, write));
+            edges.add(
+                ReferenceNode::from(key),
+                ReferenceNode::Object(object),
+                if write {
+                    ReferenceRole::Write
+                } else {
+                    ReferenceRole::Read
+                },
+            );
         };
         if let Some(physics) = model.physics() {
             for group in &physics.data.settings {
@@ -437,42 +426,40 @@ impl AssetIndex {
                 }
             }
         }
+        edges.add_calls(self, &graph);
+        graph.edges = edges;
         Some(graph)
     }
 
-    pub fn relations(&self, key: &AssetKey) -> &[(ObjectRef, String, bool)] {
-        self.graph()
-            .and_then(|g| g.relations.get(key))
-            .map_or(&[], Vec::as_slice)
+    /// Partition the motion prefix without changing registration IDs or project order.
+    pub fn display_rows(&self) -> impl Iterator<Item = (usize, &AssetRow)> {
+        self.order
+            .get_or_init(|| {
+                let mut order: Vec<_> = (0..self.rows.len()).collect();
+                let n = self
+                    .rows
+                    .iter()
+                    .take_while(|r| r.key.kind() == AssetKind::Motions)
+                    .count();
+                order[..n].sort_by_cached_key(|i| !self.is_entry(&self.rows[*i]));
+                order
+            })
+            .iter()
+            .map(|&i| (i, &self.rows[i]))
     }
-    pub fn constraint_assets(&self, id: &str) -> Vec<AssetLink> {
-        let Some(def) = self.graph().and_then(|g| g.constraints.get(id)) else {
-            return vec![];
-        };
-        self.calls(def, false)
+    pub fn is_entry(&self, row: &AssetRow) -> bool {
+        matches!(row.key, AssetKey::Motion(_))
+            && row
+                .definition
+                .as_deref()
+                .and_then(|id| self.direct_count(id))
+                == Some(0)
     }
     pub fn direct_count(&self, id: &str) -> Option<usize> {
         Some(self.graph()?.incoming.get(id).map_or(0, Vec::len))
     }
     pub fn find(&self, key: &AssetKey) -> Option<&AssetRow> {
         self.rows.iter().find(|r| &r.key == key)
-    }
-    pub fn calls(&self, id: &str, incoming: bool) -> Vec<AssetLink> {
-        let Some(g) = self.graph() else { return vec![] };
-        let mut result = vec![];
-        if incoming {
-            for (owner, i) in g.incoming.get(id).into_iter().flatten() {
-                let call = &g.calls[owner][*i].0;
-                result.extend(g.links(owner, vec![call.clone()], vec![call.clone()]));
-            }
-        } else {
-            for (call, child) in g.calls.get(id).into_iter().flatten() {
-                if g.names.contains_key(child) {
-                    result.extend(g.links(child, vec![call.clone()], vec![call.clone()]));
-                }
-            }
-        }
-        result
     }
     /// Keep only ancestors of this source. A shared subgraph can have far
     /// more occurrences than edges, so stop as soon as the requested page fills.
@@ -538,51 +525,6 @@ impl AssetIndex {
             }
         }
         rows
-    }
-    pub fn used_by(&self, needle: &str) -> HashSet<String> {
-        let mut hit = HashSet::new();
-        let Some(g) = self.graph() else { return hit };
-        let matches = |s: &str| s.to_lowercase().contains(needle);
-        let mut todo = vec![];
-        for row in &self.rows {
-            if let Some(id) = &row.definition
-                && self
-                    .relations(&row.key)
-                    .iter()
-                    .any(|(o, label, _)| matches(&o.id) || matches(label))
-            {
-                todo.push(id);
-            }
-        }
-        for (id, hosts) in &g.names {
-            if matches(id) || hosts.iter().any(|(_, n)| matches(n)) {
-                todo.push(id);
-            }
-        }
-        for (owner, calls) in &g.calls {
-            for (call, child) in calls {
-                if matches(call)
-                    || (owner == CHARACTER_INSTANCE
-                        && g.axes
-                            .get(call)
-                            .is_some_and(|axes| axes.iter().any(|(_, n)| matches(n))))
-                {
-                    todo.push(child)
-                }
-            }
-        }
-        while let Some(id) = todo.pop() {
-            if hit.insert(id.clone()) {
-                todo.extend(
-                    g.calls
-                        .get(id)
-                        .into_iter()
-                        .flatten()
-                        .map(|(_, child)| child),
-                );
-            }
-        }
-        hit
     }
 }
 impl AssetLink {

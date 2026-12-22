@@ -82,6 +82,49 @@ impl DrawingDetail {
 }
 
 impl DocumentPanel {
+    pub(super) fn drawing_selection(editor: &zipzi_editor_core::Editor) -> Option<&ObjectRef> {
+        if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling) {
+            editor.document()?.context().selection.as_ref()
+        } else {
+            editor.workspace_selection().first()
+        }
+    }
+
+    fn drawing_target(&self, cx: &App) -> Option<(DocumentId, ObjectRef)> {
+        let owner = self.owner.upgrade()?;
+        let editor = &owner.read(cx).editor;
+        let doc = editor.document()?;
+        let selected = Self::drawing_selection(editor)?;
+        let object = doc.draw_order_owner(selected);
+        match object.kind {
+            ObjectKind::Mesh | ObjectKind::Slot => {}
+            ObjectKind::Part
+                if doc
+                    .object_index()
+                    .get(&ObjectRef::new(ObjectKind::DrawOrderGroup, &object.id))
+                    .is_some() => {}
+            _ => return None,
+        }
+        Some((editor.active_id()?, object))
+    }
+
+    pub(super) fn drawing_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        crate::panels::toolbar::PanelToolbar::new("draw-order-tools")
+            .trailing_control(
+                crate::panels::toolbar::focus_button(
+                    "draw-order-current",
+                    t!("editor.show_selected_object"),
+                    self.drawing_target(cx).is_none(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some((document, object)) = this.drawing_target(cx) {
+                        this.locate_object(document, object, cx);
+                    }
+                })),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn drawing_rows(
         &mut self,
         doc: &Document,

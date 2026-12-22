@@ -395,7 +395,7 @@ fn transport_buttons_and_shortcuts_share_endpoints_and_key_navigation(cx: &mut T
         assert_eq!(harness.document(cx).history_lengths(), (0, 0));
         assert!(window.try_find("timeline-motion").is_none());
         assert!(window.try_find("timeline-new-motion").is_none());
-        assert!(window.find("animation-motion-create").visible());
+        assert!(window.find("assets-create").visible());
     });
 }
 

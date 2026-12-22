@@ -29,7 +29,12 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Function-start.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("assets-all", cx);
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+    })?;
+    save(&h.capture()?, directory, "Assets-filter.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("assets-filter", cx);
         w.render_frame(cx);
         let index = h.view.read(cx).editor.document().unwrap().asset_index();
         let blink = index
@@ -37,13 +42,28 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             .iter()
             .position(|row| row.name == "Blink")
             .unwrap();
-        w.click(("asset-uses", blink), cx);
+        w.click(("workbench-asset", blink), cx);
         w.render_frame(cx);
-        assert!(w.find("asset-details").visible());
+        h.view.update(cx, |v, cx| {
+            v.show_panel(zipzi_editor_core::PanelKind::Relations, w, cx)
+        });
+        w.render_frame(cx);
+        assert!(w.find("relations-in").visible());
     })?;
     save(&h.capture()?, directory, "Assets-Blink.png")?;
+    // The source-navigation scenario needs a fresh first visit to Blink.
+    // Directly opening it above already initialized its tab's snap setting.
+    let fresh = Document::open(&file)?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("assets-motions", cx);
+        h.view.update(cx, |v, cx| {
+            v.replace_editor(Editor::from_document(fresh), cx);
+            v.refresh_document(w, cx);
+            v.show_panel(zipzi_editor_core::PanelKind::Properties, w, cx);
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show_assets(zipzi_editor_core::AssetKind::Motions, w, cx)
+        });
         w.render_frame(cx);
     })?;
     h.cx.update_window(h.window, |_, w, cx| {
@@ -130,7 +150,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Blink-10.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        let tab = h.view.read(cx).editor.function_tabs().remove(0);
+        let tab = h
+            .view
+            .read(cx)
+            .editor
+            .function_tabs()
+            .into_iter()
+            .find(|tab| tab.name == "Happy")
+            .unwrap();
         w.click(format!("function-tab-{}", tab.definition), cx);
         w.render_frame(cx);
         w.click("function-label-blink", cx);
@@ -235,7 +262,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         assert!((shown.parameters[&eye_id] - 0.675).abs() < 0.00001);
     })?;
     h.cx.update_window(h.window, |_, w, cx| {
-        let tab = h.view.read(cx).editor.function_tabs().remove(0);
+        let tab = h
+            .view
+            .read(cx)
+            .editor
+            .function_tabs()
+            .into_iter()
+            .find(|tab| tab.name == "Happy")
+            .unwrap();
         w.click(format!("function-tab-{}", tab.definition), cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
@@ -402,5 +436,25 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
     })?;
     save(&h.capture()?, directory, "Parameter-overview.png")?;
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/properties/happy-v53.zipzi");
+    let document = Document::open(&file)?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.replace_editor(Editor::from_document(document), cx);
+            v.set_status_message("happy-v53.zipzi", cx);
+            v.show_panel(zipzi_editor_core::PanelKind::Assets, w, cx);
+            v.dock
+                .as_ref()
+                .unwrap()
+                .assets
+                .update(cx, |p, cx| p.choose_section(None, w, cx));
+            v.run_command(CommandId::FitView, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find("assets-list");
+    })?;
+    save(&h.capture()?, directory, "Assets-tree.png")?;
     Ok(())
 }
