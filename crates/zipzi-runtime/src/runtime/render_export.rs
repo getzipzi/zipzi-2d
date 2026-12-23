@@ -216,8 +216,22 @@ impl Runtime {
         }
         let sources = zipzi_observe::planning::texture_sources(document)
             .map_err(|e| error(&e.code, &e.message))?;
-        // Admission accounts for base levels, mips and conversion workspace.
-        let texture_budget = (self.limits.task_bytes as u64) / 4;
+        let result_limit = match delivery {
+            Delivery::Preview { .. } => self.limits.result_bytes,
+            _ => RESULT_LIMIT.min(self.limits.result_bytes),
+        };
+        let leases = self.admit_job(TaskBudget {
+            workspace_bytes: BASE_WORKSPACE,
+            result_bytes: if matches!(delivery, Delivery::Preview { .. }) {
+                0
+            } else {
+                result_limit
+            },
+        })?;
+        // Base and result leases are already charged. Bound texture planning
+        // by remaining capacity, then admit the actual mip, upload and frame
+        // workspace together before allocating it in reserve_frame_workspace.
+        let texture_budget = self.budget.available_bytes() as u64;
         let textures = zipzi_observe::planning::plan_textures(
             sources,
             render.textures.clone(),
@@ -235,18 +249,6 @@ impl Runtime {
                     format!("Textures require {minimum_required_rgba_bytes} RGBA bytes; budget is {effective_max_rgba_bytes}"), true);
             }
         }
-        let result_limit = match delivery {
-            Delivery::Preview { .. } => self.limits.result_bytes,
-            _ => RESULT_LIMIT.min(self.limits.result_bytes),
-        };
-        let leases = self.admit_job(TaskBudget {
-            workspace_bytes: BASE_WORKSPACE,
-            result_bytes: if matches!(delivery, Delivery::Preview { .. }) {
-                0
-            } else {
-                result_limit
-            },
-        })?;
         let target = match &delivery {
             Delivery::Export(destination) => Some(destination.path.clone()),
             _ => None,
@@ -309,12 +311,18 @@ impl RenderJob {
             return self.preview(snapshot, workspace, result_lease, frame, view, cancel);
         }
         #[cfg(feature = "gpu-observation")]
-        let prepared = match self.prepare(snapshot, workspace, cancel) {
-            Ok(prepared) => Some(prepared),
-            Err(e) => {
-                cancel.check()?;
-                issue(&mut self.plan, &e.code, e.message, true);
-                None
+        let prepared = if self.plan.textures.is_none() {
+            // Planning already recorded the blocking texture diagnostic.
+            cancel.check()?;
+            None
+        } else {
+            match self.prepare(snapshot, workspace, cancel) {
+                Ok(prepared) => Some(prepared),
+                Err(e) => {
+                    cancel.check()?;
+                    issue(&mut self.plan, &e.code, e.message, true);
+                    None
+                }
             }
         };
         #[cfg(not(feature = "gpu-observation"))]

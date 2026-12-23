@@ -22,11 +22,11 @@ fn setup() -> (Runtime, ClientId, SessionKey) {
 }
 
 #[test]
-fn system_memory_runtime_admits_work_above_the_fixed_default() {
+fn system_memory_runtime_tracks_pressure_above_two_gib() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let headroom = Arc::new(AtomicUsize::new(3 << 30));
-    let runtime = Runtime::with_system_headroom({
+    let runtime = Runtime::with_system_headroom(RuntimeLimits::default(), {
         let headroom = headroom.clone();
         move || headroom.load(Ordering::Relaxed)
     });

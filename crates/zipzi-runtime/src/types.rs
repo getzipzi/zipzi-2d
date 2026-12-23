@@ -91,6 +91,8 @@ pub struct RuntimeLimits {
     pub jobs: usize,
     pub running_jobs: usize,
     pub events_per_session: usize,
+    /// Shared image and task ceiling. The live system budget can lower it.
+    /// By default only system headroom constrains new allocations.
     pub task_bytes: usize,
     pub result_bytes: usize,
     /// Maximum decoded base-level texture bytes per observation; independent of PNG result bytes.
@@ -105,10 +107,7 @@ impl Default for RuntimeLimits {
             jobs: 256,
             running_jobs: 4,
             events_per_session: 256,
-            // Includes resident resources and native JSON decode workspace at the
-            // same time. Large imported models (e.g. DeepSeek) need more than
-            // 1 GiB of admitted workspace just to reopen their saved document.
-            task_bytes: 2 * 1024 * 1024 * 1024,
+            task_bytes: usize::MAX,
             result_bytes: 64 * 1024 * 1024,
             observation_texture_rgba_bytes:
                 zipzi_contract::observation::DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES,
