@@ -246,46 +246,55 @@ impl FunctionEditor {
     pub(crate) fn drive_inspector(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let host = self.owner.upgrade()?;
         let editor = &host.read(cx).editor;
+        let target = editor.edit_target();
+        let title;
         let mut cards = Channels::new(self, cx);
         cards.inspector = true;
         match editor.edit_target() {
             EditTarget::Definition => {
                 let view = editor.definition_view()?.clone();
+                let model = editor.document()?.skeletal_document();
+                title = model
+                    .function_catalog()
+                    .get(&view.definition)
+                    .map(|entry| entry.name.clone())
+                    .unwrap_or_else(|| view.definition.clone());
                 self.definition_channels(&mut cards, &view, cx);
             }
             EditTarget::Motion => {
-                let model = editor.document()?.skeletal_document();
-                if model.function_catalog().is_empty() {
-                    return None;
-                }
-                let projection = editor.timeline_projection()?;
-                let address = calls::Address {
-                    parameter_source: None,
-                    target: editor.inspection_context_token()?,
-                    document: editor.active_id()?,
-                    revision: model.content_id(),
-                    view: projection.context.clone().into(),
-                    at: editor.animation()?.edit_time,
-                };
-                for edge in model.function_calls(&projection.clip_id) {
-                    if model.function_program().and_then(|p|p.definition(&edge.function_id)).is_some_and(|d|matches!(d, zipzi_core::function::FunctionDef::Composite(c) if c.inputs.iter().any(|p|p.domain.unit() == zipzi_core::function::Unit::Seconds))) {continue;}
-                    let Some(template) = model.function_catalog().get(&edge.function_id) else {
-                        continue;
-                    };
-                    let (label, actions) = source_controls(
-                        &template.name,
-                        format!("function-label-{}", edge.id),
-                        format!("function-open-{}", edge.id),
-                        self.port_controls(&model, &address, edge, self.can_edit(cx)),
-                        address.open_definition(self.owner.clone(), edge.id.clone()),
-                        cx,
-                    );
-                    cards.properties(&edge.id, &template.name, label, actions);
-                }
+                let id = editor.inspected_motion_call()?;
+                let address = calls::Address::motion(editor)?;
+                let model = editor.call_curve_model()?;
+                let clip = &editor.animation()?.motion.as_ref()?.clip_id;
+                let edge = model.function_calls(clip).find(|edge| edge.id == id)?;
+                title = calls::motion_name(&model, &edge.function_id);
+                let (label, actions) = source_controls(
+                    &title,
+                    format!("inspected-call-{id}"),
+                    format!("function-open-{id}"),
+                    self.port_controls(&model, &address, edge, self.can_edit(cx)),
+                    address.open_definition(self.owner.clone(), edge.id.clone()),
+                    cx,
+                );
+                cards.properties(id, &title, label, actions);
             }
             _ => return None,
         }
-        Self::driver_list(cards)
+        Some(
+            div()
+                .id("function-inspector")
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .when(target == EditTarget::Definition, |panel| {
+                    panel.child(div().px_2().py_1().font_semibold().child(title))
+                })
+                .children(cards.rows)
+                .into_any_element(),
+        )
     }
 
     pub(super) fn parameter_drivers(

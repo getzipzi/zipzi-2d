@@ -581,6 +581,15 @@ impl TimelineSession {
             let Some(clip) = committed.motion(id) else {
                 return false;
             };
+            if state
+                .view
+                .focused_call
+                .as_ref()
+                .is_some_and(|call| !committed.function_calls(id).any(|edge| &edge.id == call))
+            {
+                state.view.focused_call = None;
+                state.view.selection_revision += 1;
+            }
             state.view.loop_range = state
                 .view
                 .loop_range

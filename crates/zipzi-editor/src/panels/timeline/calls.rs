@@ -118,7 +118,11 @@ impl Address {
                 if !at.valid(o) || !o.prepare_property_inputs(at.document, w, cx) {
                     return;
                 }
-                let result = o.editor.open_definition_call(at.document, &call);
+                let result = if o.editor.edit_target() == zipzi_editor_core::EditTarget::Motion {
+                    o.editor.enter_function(at.document, &call)
+                } else {
+                    o.editor.open_definition_call(at.document, &call)
+                };
                 o.complete_edit(result, cx);
             });
         }
@@ -917,6 +921,61 @@ impl FunctionEditor {
         true
     }
 
+    // Calls without a time input have no lane to select.
+    fn call_properties_menu(
+        &self,
+        model: &DocumentState,
+        address: &Address,
+        lanes: &[Lane],
+        cx: &App,
+    ) -> Option<AnyElement> {
+        let FunctionDef::Composite(body) = model
+            .function_program()?
+            .definition(&address.view.definition)?
+        else {
+            return None;
+        };
+        let mut choices = Vec::new();
+        for edge in &body.calls {
+            let Some(entry) = model.function_catalog().get(&edge.function_id) else {
+                continue;
+            };
+            if !lanes.iter().any(|lane| lane.call == edge.id) {
+                choices.push((edge.id.clone(), format!("{} · {}", entry.name, edge.id)));
+            }
+        }
+        if choices.is_empty() {
+            return None;
+        }
+        let owner = self.owner.clone();
+        let binding = self.target(cx)?.binding;
+        let document = address.document;
+        let button = action_button(Button::new("motion-call-properties"), IconName::GitBranch)
+            .tooltip(t!("editor.properties"));
+        Some(
+            button
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (id, label) in &choices {
+                        let owner = owner.clone();
+                        let call = id.clone();
+                        let item = PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
+                            _ = owner.update(cx, |o, cx| {
+                                if o.editor.timeline_binding_valid(binding)
+                                    && o.prepare_property_inputs(document, w, cx)
+                                {
+                                    o.editor.focus_motion_call(binding, Some(call.clone()));
+                                    o.redraw(cx);
+                                }
+                            });
+                        });
+                        menu = menu.item(item);
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn motion_channels(
         &mut self,
         channels: &mut Channels,
@@ -949,6 +1008,9 @@ impl FunctionEditor {
             .flex_shrink_0();
 
         let rows = lanes(&model, &address);
+        if let Some(menu) = self.call_properties_menu(&model, &address, &rows, cx) {
+            channels.tool(menu);
+        }
         self.samples
             .retain(|id, _| rows.iter().any(|row| &row.call == id));
         if !projection.context.path.is_empty() {
@@ -1162,9 +1224,10 @@ impl FunctionEditor {
                 let enter = event.click_count == 2;
                 let Ok(owner) = timeline.update(cx, |this, cx| {
                     if let Some(target) = this.target(cx) {
-                        let _ = this.owner.update(cx, |o, _| {
+                        let _ = this.owner.update(cx, |o, cx| {
                             o.editor
                                 .focus_motion_call(target.binding, Some(selected.clone()));
+                            o.redraw(cx);
                         });
                     }
                     w.focus(&this.focus, cx);

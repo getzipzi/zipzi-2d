@@ -335,6 +335,46 @@ pub(crate) fn bone_sources(
     menu
 }
 
+pub(crate) fn constraint_sources(
+    mut menu: PopupMenu,
+    owner: WeakEntity<EditorView>,
+    constraint: &str,
+    w: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let Some(doc) = host.read(cx).editor.document() else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let Some(record) = model.skeletal_constraint(constraint) else {
+        return menu;
+    };
+    for (channel, _) in record.setup_channels() {
+        let address = PropertyAddress::State {
+            key: zipzi_core::function::PropertyKey::Constraint {
+                constraint: constraint.into(),
+                channel,
+            },
+            application: None,
+            blend: None,
+        };
+        let owner = owner.clone();
+        menu = menu.submenu(
+            super::constraint_channel_name(channel),
+            w,
+            cx,
+            move |m, _, cx| {
+                let (address, owner) = (address.clone(), owner.clone());
+                deferred(m, cx, move |m, w, cx| self::menu(m, owner, address, w, cx))
+            },
+        );
+    }
+    menu
+}
+
 pub(crate) fn parameter(
     menu: PopupMenu,
     host: &Entity<EditorView>,

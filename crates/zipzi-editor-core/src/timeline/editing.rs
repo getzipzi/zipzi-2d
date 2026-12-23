@@ -44,16 +44,27 @@ impl Editor {
         let Some(view) = self.function_view_mut() else {
             return;
         };
-        if view.focused_call == call && view.function_keys.is_none() {
-            return;
-        }
+        let changed = view.focused_call != call || view.function_keys.is_some();
         if call.is_some() {
             view.keys.clear();
             view.events.clear();
         }
+        let inspect = call.is_some();
         view.focused_call = call;
         view.function_keys = None;
-        view.selection_revision += 1;
+        if changed {
+            view.selection_revision += 1;
+        }
+        if inspect {
+            let selection = &mut self
+                .active_session_mut()
+                .unwrap()
+                .animation
+                .playback
+                .selection;
+            selection.inspected = None;
+            selection.inspected_field = None;
+        }
     }
 
     pub fn set_call_key_selection(

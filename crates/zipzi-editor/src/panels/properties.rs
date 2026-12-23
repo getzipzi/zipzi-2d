@@ -310,6 +310,9 @@ impl PropertiesPanel {
                 return Some(target);
             }
         }
+        if editor.inspected_motion_call().is_some() {
+            return None;
+        }
         let mut target = properties::target(editor)?;
         if target.object.kind == zipzi_editor_core::ObjectKind::Document
             && self.mapping_context.is_some()
@@ -904,16 +907,12 @@ impl Render for PropertiesPanel {
         let Some(owner) = self.owner.upgrade() else {
             return root.into_any_element();
         };
-        let timeline = owner.read(cx).dock.as_ref().map(|d| d.timeline.clone());
-        let cards = timeline
-            .filter(|_| {
-                !self
-                    .target
-                    .as_ref()
-                    .is_some_and(|t| t.object.kind == zipzi_editor_core::ObjectKind::Parameter)
-            })
-            .and_then(|timeline| timeline.update(cx, |panel, cx| panel.drive_inspector(cx)));
-        let root = root.children(cards);
+        if self.target.is_none()
+            && let Some(timeline) = owner.read(cx).dock.as_ref().map(|d| d.timeline.clone())
+            && let Some(properties) = timeline.update(cx, |panel, cx| panel.drive_inspector(cx))
+        {
+            return root.child(properties).into_any_element();
+        }
         let state = owner.read(cx);
         let Some(doc) = state.editor.document() else {
             self.scroll_key = None;
@@ -977,11 +976,9 @@ impl Render for PropertiesPanel {
             return root.into_any_element();
         };
         if matches!(target.subject, properties::InspectorSubject::PhysicsGroup) {
-            let sources = self.function_sources(state, &target.object);
             let summary = self.summary(cx);
             return root
                 .child(summary)
-                .children(sources)
                 .children(self.physics.clone())
                 .into_any_element();
         }
@@ -992,13 +989,11 @@ impl Render for PropertiesPanel {
                 .children(self.cursor_mapping.clone())
                 .into_any_element();
         }
-        let sources = self.function_sources(state, &target.object);
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();
         let panel = cx.entity();
         let summary = self.summary(cx);
         root.child(summary)
-            .children(sources)
             .child(
                 div()
                     .id("object-properties")

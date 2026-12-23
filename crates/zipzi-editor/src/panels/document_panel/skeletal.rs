@@ -149,6 +149,31 @@ impl DocumentPanel {
                             .child(kind_label),
                     )
                     .when(
+                        context.is_some()
+                            && !matches!(constraint.kind, ConstraintKind::Function { .. }),
+                        |row| {
+                            let host = self.owner.clone();
+                            let key = id.clone();
+                            row.child(
+                                Button::new(SharedString::from(format!("constraint-sources-{id}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::GitBranch)
+                                    .disabled(disabled)
+                                    .tooltip(t!("timeline.property_source"))
+                                    .dropdown_menu(move |menu, w, cx| {
+                                        crate::panels::timeline::source_picker::constraint_sources(
+                                            compact::menu(menu),
+                                            host.clone(),
+                                            &key,
+                                            w,
+                                            cx,
+                                        )
+                                    }),
+                            )
+                        },
+                    )
+                    .when(
                         matches!(
                             constraint.kind,
                             ConstraintKind::Slider { .. } | ConstraintKind::Function { .. }

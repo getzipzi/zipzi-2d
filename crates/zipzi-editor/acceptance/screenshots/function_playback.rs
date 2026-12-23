@@ -119,24 +119,16 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                     .position(|row| row.route.as_ref().is_some_and(|r| r.source.record == entry))
                     .unwrap();
                 assert_eq!(rows[index].before, Some(0.5));
-                w.click("trace-frame", cx);
-                w.render_frame(cx);
-                assert!(w.try_find("trace-stages").is_some());
-                (index, h.view.read(cx).editor.animation().unwrap().time)
-            })?;
-            save(&h.capture()?, directory, "hair-stages.png")?;
-            h.cx.update_window(h.window, |_, w, cx| {
                 w.click("timeline-flow", cx);
                 w.render_frame(cx);
+                w.click("flow-trace-frame", cx);
+                w.render_frame(cx);
                 assert!(w.try_find("flow-stages").is_some());
+                (index, h.view.read(cx).editor.animation().unwrap().time)
             })?;
             save(&h.capture()?, directory, "hair-connections.png")?;
             h.cx.update_window(h.window, |_, w, cx| {
-                w.click("flow-back", cx);
-                w.render_frame(cx);
-            })?;
-            h.cx.update_window(h.window, |_, w, cx| {
-                w.click(format!("trace-stage-{index}"), cx);
+                w.click(format!("flow-stage-{index}"), cx);
                 w.render_frame(cx);
                 let e = &h.view.read(cx).editor;
                 assert_eq!(e.animation().unwrap().time, clock);

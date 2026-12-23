@@ -2044,6 +2044,84 @@ fn constraint_workflow_slider_menu_binds_motion_and_optional_driver(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn bone_tree_channel_sources_offer_binding_and_weight(cx: &mut TestAppContext) {
+    let (h, bones, _) = arm(cx, false);
+    show(&h, PanelKind::BoneTree, cx);
+    for channel in [0usize, 1] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.right_click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let source = (0..40usize)
+                .find(|i| {
+                    w.within("popup-menu")
+                        .try_find(*i)
+                        .is_some_and(|item| item.label() == Some("Function source"))
+                })
+                .unwrap();
+            w.within("popup-menu").hover(source, cx);
+            w.render_frame(cx);
+            w.within("submenu").within("popup-menu").hover(channel, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("property-fixed", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("property-source-number", cx);
+            w.press("cmd-a", cx);
+            w.input("0.5", cx);
+            w.render_frame(cx);
+            w.click("property-source-apply", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+    }
+    let model = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().skeletal_document());
+    let app = model
+        .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
+        .find(|app| app.bone_channel().is_some_and(|(id, _)| id == bones[0]))
+        .unwrap();
+    assert!(app.weight().is_some());
+}
+
+#[gpui_kit::test]
+fn constraint_properties_omit_function_sources(cx: &mut TestAppContext) {
+    let (h, _, _) = arm_with(cx, |s| {
+        s["constraints"] =
+            serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":15}]}}}});
+    });
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[0]
+            .clone()
+    });
+    let button = format!("property-source-{id}-Time");
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
+    super::super::properties::show(&h, "constraint-skins", cx);
+    h.in_window(cx, |w, _| {
+        w.find("constraint-skins");
+        assert!(w.try_find(button).is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn constraint_property_connects_constant_without_parameter_and_disconnects(
     cx: &mut TestAppContext,
 ) {
@@ -2062,14 +2140,20 @@ fn constraint_property_connects_constant_without_parameter_and_disconnects(
             .skeletal_constraint_order()[0]
             .clone()
     });
-    let button = format!("property-source-{id}-Time");
+    let button = format!("constraint-sources-{id}");
     show(&h, PanelKind::Constraints, cx);
     h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
-    super::super::properties::show(&h, &button, cx);
+
     for (choice, expected) in [("property-fixed", Some(0.4)), ("property-disconnect", None)] {
         h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             w.click(button.clone(), cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(0usize, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             w.click(choice, cx);
             w.render_frame(cx);

@@ -549,7 +549,6 @@ impl FunctionEditor {
                 state,
                 self.owner.clone(),
                 o,
-                true,
             ));
         }
         let model = document.skeletal_document();

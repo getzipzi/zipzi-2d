@@ -1,9 +1,8 @@
-//! Frame tracing in Result mode and the bone channel source picker.
+//! Frame tracing in the Result flow view.
 use super::*;
-use gpui_kit::component::menu::DropdownMenu;
 use zipzi_animation::Participation;
 use zipzi_core::function::{SourceKind as S, SourceStatus};
-use zipzi_editor_core::{EditTarget, ObjectKind, PanelKind};
+use zipzi_editor_core::{EditTarget, PanelKind};
 
 fn number(value: f32) -> String {
     format!("{value:.6}")
@@ -221,12 +220,10 @@ fn jump(
     o.complete_edit(result, cx);
 }
 
-/// Both the inspector and local connection view read this same immutable snapshot.
 pub(crate) fn trace_panel(
     state: &EditorView,
     owner: WeakEntity<EditorView>,
     object: &ObjectRef,
-    wide: bool,
 ) -> Option<AnyElement> {
     let e = &state.editor;
     if e.edit_target() != EditTarget::Result {
@@ -238,42 +235,38 @@ pub(crate) fn trace_panel(
     let target = object.clone();
     let host = owner.clone();
     let mut header = div().flex().items_center().gap_1().flex_shrink_0().child(
-        compact::header_button(Button::new(if wide {
-            "flow-trace-frame"
-        } else {
-            "trace-frame"
-        }))
-        .label(if snapshot.is_some() {
-            t!("timeline.trace_refresh")
-        } else {
-            t!("timeline.trace_frame")
-        })
-        .disabled(e.function_trace_position().is_none())
-        .on_click(move |_, _, cx| {
-            let _ = host.update(cx, |o, cx| {
-                let e = &o.editor;
-                if e.inspection_context_token() != Some(token) || e.active_id() != Some(doc) {
-                    return;
-                }
-                let Some(position) = e.function_trace_position() else {
-                    return;
-                };
-                let result = e.function_contributions(&target).map(|rows| FrozenTrace {
-                    doc,
-                    revision: e.document().unwrap().model_generation(),
-                    object: target.clone(),
-                    position,
-                    rows: rows.into(),
-                });
-                match result {
-                    Ok(trace) => {
-                        o.source_trace = Some(trace);
-                        o.redraw(cx);
+        compact::header_button(Button::new("flow-trace-frame"))
+            .label(if snapshot.is_some() {
+                t!("timeline.trace_refresh")
+            } else {
+                t!("timeline.trace_frame")
+            })
+            .disabled(e.function_trace_position().is_none())
+            .on_click(move |_, _, cx| {
+                let _ = host.update(cx, |o, cx| {
+                    let e = &o.editor;
+                    if e.inspection_context_token() != Some(token) || e.active_id() != Some(doc) {
+                        return;
                     }
-                    Err(error) => o.complete_edit(Err(error), cx),
-                }
-            });
-        }),
+                    let Some(position) = e.function_trace_position() else {
+                        return;
+                    };
+                    let result = e.function_contributions(&target).map(|rows| FrozenTrace {
+                        doc,
+                        revision: e.document().unwrap().model_generation(),
+                        object: target.clone(),
+                        position,
+                        rows: rows.into(),
+                    });
+                    match result {
+                        Ok(trace) => {
+                            o.source_trace = Some(trace);
+                            o.redraw(cx);
+                        }
+                        Err(error) => o.complete_edit(Err(error), cx),
+                    }
+                });
+            }),
     );
     let mut panel = div()
         .flex()
@@ -297,26 +290,22 @@ pub(crate) fn trace_panel(
                 ),
             )
             .child(
-                Button::new(if wide {
-                    "flow-trace-close"
-                } else {
-                    "trace-close"
-                })
-                .ghost()
-                .xsmall()
-                .icon(gpui_kit::assets::IconName::X)
-                .on_click(move |_, _, cx| {
-                    let _ = host.update(cx, |o, cx| {
-                        o.source_trace = None;
-                        o.redraw(cx);
-                    });
-                }),
+                Button::new("flow-trace-close")
+                    .ghost()
+                    .xsmall()
+                    .icon(gpui_kit::assets::IconName::X)
+                    .on_click(move |_, _, cx| {
+                        let _ = host.update(cx, |o, cx| {
+                            o.source_trace = None;
+                            o.redraw(cx);
+                        });
+                    }),
             );
         let mut cards = div()
-            .id(if wide { "flow-stages" } else { "trace-stages" })
+            .id("flow-stages")
             .test_support()
             .overflow_y_scroll()
-            .max_h(compact::rem(if wide { 280. } else { 164. }))
+            .max_h(compact::rem(280.))
             .px_1();
         if trace.rows.is_empty() {
             cards = cards.child(t!("timeline.trace_empty").into_owned());
@@ -338,7 +327,7 @@ pub(crate) fn trace_panel(
             let label = source_label(row);
             let rows = trace.rows.clone();
             let position = trace.position;
-            let key = if wide { "flow-stage" } else { "trace-stage" };
+            let key = "flow-stage";
             let enabled = !stale && can_open(row);
             cards = cards.child(
                 div()
@@ -381,67 +370,4 @@ pub(crate) fn trace_panel(
         panel = panel.child(header);
     }
     Some(panel.into_any_element())
-}
-
-impl PropertiesPanel {
-    pub(super) fn function_sources(
-        &self,
-        state: &EditorView,
-        object: &ObjectRef,
-    ) -> Option<AnyElement> {
-        let editor = &state.editor;
-
-        use ObjectKind as K;
-        match editor.edit_target() {
-            EditTarget::Setup | EditTarget::Character if object.kind == K::Bone => {
-                let bone = object.id.clone();
-                let owner = self.owner.clone();
-                return Some(
-                    compact::header_button(Button::new("bone-channel-sources"))
-                        .label(t!("timeline.property_source"))
-                        .dropdown_menu(move |m, w, cx| {
-                            crate::panels::timeline::source_picker::bone_sources(
-                                m,
-                                owner.clone(),
-                                &bone,
-                                w,
-                                cx,
-                            )
-                        })
-                        .into_any_element(),
-                );
-            }
-            EditTarget::Result
-                if matches!(
-                    object.kind,
-                    K::Bone
-                        | K::RigConstraint
-                        | K::Mesh
-                        | K::Slot
-                        | K::Part
-                        | K::Parameter
-                        | K::MeshBinding
-                        | K::Expression
-                        | K::ExpressionEntry
-                        | K::ModelParameterGroup
-                        | K::ModelParameterMember
-                        | K::PhysicsGroup
-                        | K::PhysicsInput
-                        | K::PhysicsOutput
-                        | K::PhysicsNode
-                        | K::PoseEntry
-                        | K::PoseLink
-                ) => {}
-            EditTarget::Result => {
-                let p = editor.timeline_projection()?;
-                if !p.channels.iter().any(|c| {
-                    c.id.object().as_ref() == Some(object) && p.call_field_source(&c.id).is_some()
-                }) {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-        trace_panel(state, self.owner.clone(), object, false)
-    }
 }

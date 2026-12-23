@@ -646,9 +646,60 @@ fn selecting_a_submotion_keeps_row_controls_in_place(cx: &mut TestAppContext) {
                 .as_deref(),
             Some("blink")
         );
+        w.find("function-inspector");
+        assert!(w.try_find("object-properties").is_none());
         for (id, bounds) in controls.into_iter().zip(before) {
             assert_eq!(w.find(id).bounds(), bounds, "{id}");
         }
+    });
+}
+
+#[gpui_kit::test]
+fn call_inspector_opens_registered_motion(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        w.click("function-label-blink", cx);
+        w.render_frame(cx);
+        w.click("function-open-blink", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).current_function_name().as_deref(),
+            Some("Blink")
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn call_inspector_releases_deleted_call(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        w.click("function-label-blink", cx);
+        w.render_frame(cx);
+        w.find("function-inspector");
+        h.view.update(cx, |v, cx| {
+            let editor = &mut v.editor;
+            let plan = editor
+                .document()
+                .unwrap()
+                .plan_function(zipzi_core::function::FunctionEdit::RemoveCall {
+                    owner: editor
+                        .timeline_projection()
+                        .unwrap()
+                        .context
+                        .definition
+                        .clone(),
+                    call: "blink".into(),
+                })
+                .unwrap();
+            editor
+                .execute_function(editor.active_id().unwrap(), &plan)
+                .unwrap();
+            assert!(editor.timeline_view().unwrap().focused_call.is_none());
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find("object-properties");
+        assert!(w.try_find("function-inspector").is_none());
     });
 }
 
@@ -3947,6 +3998,29 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
             .unwrap();
         w.click(("workbench-asset", index), cx);
         w.render_frame(cx);
+        w.find("function-inspector");
+        assert!(w.try_find("object-properties").is_none());
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            let model = v.editor.document().unwrap().skeletal_document();
+            v.editor
+                .select_animation_parameter(doc, model.parameter_order()[0].clone())
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find("object-properties");
+        assert!(w.try_find("function-inspector").is_none());
+        let tab = h
+            .editor(cx)
+            .function_tabs()
+            .into_iter()
+            .find(|tab| tab.active)
+            .unwrap();
+        w.click(format!("function-tab-{}", tab.definition), cx);
+        w.render_frame(cx);
+        w.find("function-inspector");
+        assert!(w.try_find("object-properties").is_none());
         w.click("definition-axis-strength", cx);
         w.render_frame(cx);
         w.click("function-add", cx);
@@ -5352,6 +5426,17 @@ fn expression_mapping_disconnects_one_entry_and_reconnects_both(cx: &mut TestApp
     h.in_window(cx, |w, cx| {
         w.activate_window();
         crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.select_expression(doc, id.into()).unwrap();
+            v.editor
+                .open_function_definition(doc, "SmileResponse")
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find("function-inspector");
+        assert!(w.try_find("object-properties").is_none());
         h.view.update(cx, |v, cx| {
             v.editor
                 .open_expression(v.editor.active_id().unwrap(), id)

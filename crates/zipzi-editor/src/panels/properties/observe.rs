@@ -4,6 +4,7 @@ use super::*;
 #[derive(PartialEq, Eq)]
 pub(super) struct ObservedState {
     target: Option<InspectorTarget>,
+    motion_call: Option<String>,
     context: Option<zipzi_editor_core::EditingContextToken>,
     revision: Option<u64>,
     details: Option<properties::DetailKey>,
@@ -20,6 +21,7 @@ impl PropertiesPanel {
     fn observed_state(&self, state: &EditorView) -> ObservedState {
         let target = self.resolved_target(&state.editor);
         ObservedState {
+            motion_call: state.editor.inspected_motion_call().map(str::to_owned),
             context: state.editor.editing_context_token(),
             revision: state.editor.document().map(|doc| doc.properties_revision()),
             details: properties::Details::key(&state.editor, target.as_ref()),
