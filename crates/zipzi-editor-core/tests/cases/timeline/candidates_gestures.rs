@@ -945,3 +945,18 @@ fn newer_scrub_in_the_same_panel_rejects_old_updates_finish_and_cancellation() -
     assert_eq!(editor.animation().unwrap().time, 0.7);
     Ok(())
 }
+
+#[test]
+fn window_deactivation_keeps_timeline_playing() -> anyhow::Result<()> {
+    let (mut editor, _assets) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    editor.seek_timeline(document, 0.0)?;
+    editor.toggle_animation()?;
+    editor.end_editing(document, EditingLifecycle::WindowDeactivated)?;
+    assert!(editor.animation().unwrap().playing);
+    editor.advance_animation_clock(0.1);
+    assert!(editor.animation().unwrap().time > 0.0);
+    editor.end_editing(document, EditingLifecycle::BlockingUi)?;
+    assert!(!editor.animation().unwrap().playing);
+    Ok(())
+}

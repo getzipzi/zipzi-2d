@@ -196,7 +196,13 @@ impl Editor {
             ) {
                 session.document.tabs.generation += 1;
             }
-            if session.animation.playback.mode.cursor().is_some() {
+            if session.animation.playback.mode.cursor().is_some()
+                || (reason == EditingLifecycle::WindowDeactivated
+                    && matches!(
+                        session.animation.playback.mode,
+                        crate::animation::PlaybackMode::Timeline
+                    ))
+            {
                 session.animation.playback.barrier();
             } else {
                 session.animation.playback.pause();
