@@ -119,11 +119,6 @@ pub(super) fn parent_choices(
             .map(|edge| edge.target.id.as_str())
     };
     let source_part = part_owner(object);
-    let requires_same_part = object.kind == ObjectKind::Deformer
-        || index.outgoing(object).any(|edge| {
-            edge.kind == zipzi_editor_core::RelationKind::RigParent
-                && edge.target.kind == ObjectKind::Slot
-        });
     let model = document.skeletal_document();
     let mesh = model.mesh(&object.id);
     if mesh.is_some() && model.check_mesh_detachment(&object.id).is_err() {
@@ -153,7 +148,7 @@ pub(super) fn parent_choices(
                 .as_ref()
                 .filter(|o| o.kind == ObjectKind::Bone)
                 && ((!allow_bones && !weighted)
-                    || ((requires_same_part || weighted) && part_owner(bone) != source_part))
+                    || (object.kind == ObjectKind::Deformer && part_owner(bone) != source_part))
             {
                 return None;
             }

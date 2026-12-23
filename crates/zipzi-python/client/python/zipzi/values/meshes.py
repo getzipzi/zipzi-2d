@@ -180,7 +180,7 @@ class Mesh(Value):
     array offsets.
     meshing: Optional single-region modeling topology in UV space; independent of posed positions.
     skinning: Bone-local bindings for this geometry, independent of slot and skin selection.
-    A bound mesh has no geometry parent. Each influence references a bone in its Part.
+    A bound mesh has no geometry parent. Influences can reference bones in any Part.
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
@@ -231,7 +231,7 @@ class MeshAppearanceChannel(StrEnum):
     SCREEN_BLUE = 'screen_blue'
 
 class MeshBindTarget(Value):
-    """Geometry binding for existing meshes and bones in the same Part.
+    """Bind existing meshes to bones across Parts without changing their Part ownership.
     """
     _type = 'MeshBindTarget'
 

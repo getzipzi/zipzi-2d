@@ -493,12 +493,12 @@ impl Model<'_> {
         }
         if let Some(rig) = self.content.rig {
             for a in rig.members() {
-                let Some(mesh_id) = a
+                if !a
                     .mesh_id()
-                    .filter(|mesh| changing.iter().any(|id| id == mesh))
-                else {
+                    .is_some_and(|mesh| changing.iter().any(|id| id == mesh))
+                {
                     continue;
-                };
+                }
                 if crate::evaluation::EvaluationModel::member_has_animated_positions(self, a) {
                     return Err(Status::error(
                         "ATTACHMENT_OWNS_GEOMETRY",
@@ -507,14 +507,6 @@ impl Model<'_> {
                             a.target_id()
                         ),
                     ));
-                }
-                if let Some(owner) = self.bone_part(&edit.parent_id) {
-                    if self
-                        .get_mesh(mesh_id)
-                        .is_some_and(|mesh| mesh.part_id != owner)
-                    {
-                        return Err(Status::error("BONE_PARENT_PART_MISMATCH", mesh_id));
-                    }
                 }
             }
         }

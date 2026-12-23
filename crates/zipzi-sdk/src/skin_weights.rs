@@ -145,7 +145,7 @@ pub fn sample<'a>(
     })
 }
 
-/// Mesh weight palette, indexed by bone order within its Part.
+/// Mesh weight palette, indexed by model bone order.
 pub fn weight_bone_color(index: usize) -> u32 {
     const COLORS: [u32; 9] = [
         0x00d4ab, 0xff8324, 0x536bff, 0xff3490, 0xb7ed18, 0xb44bff, 0x05bfff, 0xffce16, 0xfd4942,

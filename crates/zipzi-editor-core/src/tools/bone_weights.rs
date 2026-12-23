@@ -219,15 +219,9 @@ fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
 
 fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
     let model = document.model();
-    model.mesh(&object.id).is_some_and(|mesh| {
-        !mesh.vertex_ids.is_empty()
-            && (mesh.skinning.is_some()
-                || model.bone_order().iter().any(|id| {
-                    model
-                        .bone_record(id)
-                        .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-                }))
-    })
+    model
+        .mesh(&object.id)
+        .is_some_and(|mesh| !mesh.vertex_ids.is_empty() && !model.bone_order().is_empty())
 }
 
 impl crate::Editor {
@@ -281,17 +275,8 @@ impl ToolController {
         let mesh = model
             .mesh(&object.id)
             .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
-        let available: HashSet<_> = model
-            .bone_order()
-            .iter()
-            .filter(|id| {
-                model
-                    .bone_record(id)
-                    .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-            })
-            .cloned()
-            .collect();
-        ensure!(!available.is_empty(), "The mesh’s Part has no bones");
+        let available: HashSet<_> = model.bone_order().iter().cloned().collect();
+        ensure!(!available.is_empty(), "The model has no bones");
         let island_seeds = if islands {
             let ids: Vec<_> = self
                 .components
@@ -352,12 +337,11 @@ impl ToolController {
             .bone_order()
             .iter()
             .filter_map(|id| model.bone_record(id))
-            .filter(|record| record.part_id.as_str() == mesh.part_id)
             .enumerate()
         {
             let bone = &record.bone;
             if bound.contains_key(bone.id.as_str()) || pending == Some(bone.id.as_str()) {
-                // Use the Part index so a shared bone keeps its color across meshes.
+                // Use model order so a shared bone keeps its color across Parts.
                 colors.insert(bone.id.clone(), weight_bone_color(index));
                 bones.push((bone.id.clone(), bone.name.clone()));
             }
@@ -439,10 +423,7 @@ impl ToolController {
         let Some(skin) = &mesh.skinning else {
             return false;
         };
-        if !model
-            .bone_record(id)
-            .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-        {
+        if model.bone(id).is_none() {
             return false;
         }
         let bound = skin.references_bone(id);

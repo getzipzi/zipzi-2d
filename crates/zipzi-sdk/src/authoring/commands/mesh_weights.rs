@@ -53,16 +53,11 @@ impl Commands<'_> {
             }
             let edit = match target {
                 MeshBindTarget::Rigid { bone } => {
-                    let record = doc
-                        .bone_record(&bone)
+                    doc.bone(&bone)
                         .ok_or_else(|| Status::error("INVALID_BIND_BONE", &bone))?;
                     for id in &meshes {
-                        let mesh = doc
-                            .mesh(id)
+                        doc.mesh(id)
                             .ok_or_else(|| Status::error("MISSING_MESH", id))?;
-                        if mesh.part_id != record.part_id.as_str() {
-                            return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-                        }
                     }
                     return this.reparent_binding_geometry(
                         meshes,
@@ -135,15 +130,8 @@ impl Commands<'_> {
             let record = doc
                 .mesh(mesh)
                 .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
-            if !doc
-                .bone_record(bone)
-                .is_some_and(|b| b.part_id.as_str() == record.part_id)
-            {
-                return Err(Status::error(
-                    "INVALID_BIND_BONE",
-                    "Choose a bone in the mesh's Part",
-                ));
-            }
+            doc.bone(bone)
+                .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone))?;
             let original = record
                 .skinning
                 .as_deref()
@@ -252,9 +240,6 @@ impl Commands<'_> {
                 let other = source
                     .mesh(source_mesh)
                     .ok_or_else(|| Status::error("MISSING_MESH", source_mesh))?;
-                if other.part_id != mesh.part_id {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", source_mesh));
-                }
                 let skin = other
                     .skinning
                     .as_deref()
@@ -303,7 +288,7 @@ impl Commands<'_> {
             if ids.is_empty() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
                 return Err(Status::error(
                     "INVALID_BIND_BONE",
-                    "Expected distinct bones in the mesh's Part",
+                    "Expected at least one bone, without duplicates",
                 ));
             }
             let auto = first
@@ -389,7 +374,6 @@ impl Commands<'_> {
             for bone_id in ids {
                 let record = source
                     .bone_record(bone_id)
-                    .filter(|b| b.part_id.as_str() == mesh.part_id)
                     .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone_id))?;
                 let (world, bind) = poses[bone_id];
                 bones.push(Bone {

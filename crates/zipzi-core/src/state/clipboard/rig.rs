@@ -50,17 +50,8 @@ impl ObjectClipboard {
         parent: &'a str,
     ) -> Result<BoneParent<'a>, Status> {
         let missing = || Status::error("MISSING_BONE", parent);
-        let target = builder.content.bones.get(parent).ok_or_else(missing)?;
+        builder.bone(parent).ok_or_else(missing)?;
         builder.authoring_unlocked(parent)?;
-        for id in &self.objects {
-            if self
-                .source
-                .bone_record(id)
-                .is_none_or(|r| r.part_id != target.part_id)
-            {
-                return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-            }
-        }
         let current = builder.preview()?;
         let slot = current
             .bone_order()

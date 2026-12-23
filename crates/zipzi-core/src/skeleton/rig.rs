@@ -196,11 +196,6 @@ impl PreparedRig {
             if doc.get_part(part).is_none() {
                 return Err(invalid("Missing bone Part", part));
             }
-            if let Some(parent) = &bone.parent_id {
-                if rig.bone_part(parent).is_some_and(|owner| owner != part) {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", &bone.id));
-                }
-            }
         }
         let binding = PreparedSkeleton::new(
             rig,
@@ -214,21 +209,8 @@ impl PreparedRig {
         let bone_indices = bones.indices();
         for id in doc.mesh_order() {
             let mesh = doc.get_mesh(id).expect("ordered Mesh");
-            if let Some(binding) = &mesh.skinning {
-                if mesh.parent_id.is_some()
-                    || binding
-                        .vertices
-                        .iter()
-                        .flat_map(|vertex| &vertex.influences)
-                        .any(|influence| {
-                            rig.bone_part(&influence.bind.bone_id) != Some(mesh.part_id.as_str())
-                        })
-                {
-                    return Err(invalid(
-                        "Skinned Mesh needs model space in its bones' Part",
-                        id,
-                    ));
-                }
+            if mesh.skinning.is_some() && mesh.parent_id.is_some() {
+                return Err(invalid("Skinned Mesh needs model space", id));
             }
         }
         let grouped_meshes = doc.draw_order_groups().map(|groups| {
@@ -289,11 +271,6 @@ impl PreparedRig {
                         "Attachment needs its own mesh in the slot bone's Part",
                         id,
                     ));
-                }
-                if let Some(crate::SpaceParentId::Bone(parent)) = &mesh.parent_id {
-                    if rig.bone_part(parent) != Some(part) {
-                        return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-                    }
                 }
                 if grouped_meshes
                     .as_ref()

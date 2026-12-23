@@ -580,11 +580,9 @@ impl ObjectClipboard {
             if let Some(skinning) = &mut m.skinning {
                 for influence in skinning.vertices.iter().flat_map(|v| &v.influences) {
                     let bone = &influence.bind.bone_id;
-                    if !map.contains_key(bone)
-                        && current.bone_part(bone) != Some(m.part_id.as_str())
-                    {
+                    if !map.contains_key(bone) && builder.bone(bone).is_none() {
                         return Err(Status::error(
-                            "BONE_PARENT_PART_MISMATCH",
+                            "MISSING_BONE",
                             format!(
                                 "{}: {}",
                                 m.name,

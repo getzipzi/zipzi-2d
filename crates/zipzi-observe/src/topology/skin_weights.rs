@@ -53,7 +53,6 @@ fn mesh_palette(input: &ObservationInput, mesh: &Mesh) -> Vec<WeightBone> {
         .bone_order()
         .iter()
         .filter_map(|id| input.document.bone_record(id))
-        .filter(|r| r.part_id.as_str() == mesh.part_id)
         .enumerate()
         .filter(|(_, r)| bound.get(r.bone.id.as_str()) == Some(&true))
         .map(|(index, r)| {

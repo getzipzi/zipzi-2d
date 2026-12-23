@@ -34,6 +34,15 @@ fn vertex(frame: &DrawableFrame, index: usize) -> Vec2 {
 
 #[test]
 fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
+    chain_transfer(false);
+}
+
+#[test]
+fn cross_part_chain_weights_transfer_paint_and_prune() {
+    chain_transfer(true);
+}
+
+fn chain_transfer(cross_part: bool) {
     use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
     use zipzi_core::skeleton::{weights::bone_weight, Bone, BoneLocal};
 
@@ -43,9 +52,24 @@ fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
     overlay.runtime_id = "overlay".into();
     overlay.base_positions = vec![Vec2::new(0., 0.), Vec2::new(0.5, 0.), Vec2::new(0., 0.5)];
     edit(&mut session, |c| {
+        if cross_part {
+            for n in [41, 42] {
+                c.create_part(zipzi_core::Part {
+                    id: id(n),
+                    runtime_id: id(n),
+                    ..Default::default()
+                })?;
+            }
+            overlay.part_id = id(41);
+        }
         for (bone, parent, x) in [(id(5), None, 0.), (id(6), Some(id(5)), 0.5)] {
             c.create_bone(
-                id(2).into(),
+                id(if cross_part && parent.is_some() {
+                    42
+                } else {
+                    2
+                })
+                .into(),
                 Bone {
                     id: bone,
                     name: "Chain".into(),
@@ -157,6 +181,35 @@ fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
     let (after, _) =
         zipzi_core::evaluation::mesh_binding_pose(doc, &id(40), &Default::default()).unwrap();
     assert_eq!(after, before);
+    if cross_part {
+        edit(&mut session, |c| {
+            c.edit_mesh_binding(
+                &id(40),
+                MeshBindingEdit::Prune {
+                    vertices: Some(vec![1]),
+                    max_influences: Some(1),
+                    threshold: 0.,
+                    restrict_to_bones: Some(vec![id(6)]),
+                },
+                &Default::default(),
+                Default::default(),
+                &Default::default(),
+            )
+        });
+        let doc = session.snapshot().document();
+        let remote = doc.mesh(&id(40)).unwrap();
+        assert_eq!(remote.part_id, id(41));
+        assert_eq!(doc.bone_record(&id(6)).unwrap().part_id.as_str(), id(42));
+        assert_eq!(
+            bone_weight(&remote.skinning.as_ref().unwrap().vertices[0], &id(6)),
+            1.
+        );
+        let err = crate::support::prepared(&session, |c| {
+            c.adjust_mesh_weights(&id(40), &id(999), &[(1, 0.5)])
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "INVALID_BIND_BONE");
+    }
 }
 
 #[test]

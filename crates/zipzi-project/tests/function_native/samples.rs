@@ -1141,6 +1141,30 @@ fn shared_face(edit: impl FnOnce(&mut serde_json::Value, &str)) -> zipzi_project
 }
 
 #[test]
+fn shared_binding_table_survives_until_the_last_mesh_detaches() {
+    let project = shared_face(|_, _| {});
+    let doc = &project.document;
+    let [first, second] = doc.binding_order() else {
+        panic!("Expected two mesh bindings");
+    };
+    let table = &doc.mesh_shape(first).unwrap().call.function_id;
+    assert_eq!(&doc.mesh_shape(second).unwrap().call.function_id, table);
+    let remaining = prepare(doc, |b| b.remove_binding(first));
+    let reopened = load_native(&upgrade(&remaining, &project.resources)).unwrap();
+    assert_eq!(
+        &reopened.mesh_shape(second).unwrap().call.function_id,
+        table
+    );
+    let detached = prepare(&reopened, |b| b.remove_binding(second));
+    assert!(!detached
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(table));
+}
+
+#[test]
 fn ordinary_write_checks_readers_added_in_the_same_draft() {
     use zipzi_contract::authoring::MeshCellEdit;
     use zipzi_core::{document::MeshAppearanceChannel as Ch, function::*, MeshCellValue};

@@ -1372,6 +1372,72 @@ fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
 }
 
 #[test]
+fn deleted_bindings_release_private_functions_without_changing_previous_snapshots() {
+    let state = complete();
+    let mut draft = state.builder();
+    draft.remove_scene_binding(&id(9)).unwrap();
+    draft.remove_blend_binding(&id(12)).unwrap();
+    draft.remove_blend_key_table(&id(10)).unwrap();
+    draft.remove_blend_constraint(&id(11)).unwrap();
+    draft.remove_binding(&id(8)).unwrap();
+    let next = draft.freeze().unwrap().state;
+    let before = state.function_data().unwrap().function_graph;
+    let after = next.function_data().unwrap().function_graph;
+    for (prefix, n) in [
+        ("mesh", 8),
+        ("scene", 9),
+        ("weights", 10),
+        ("constraint", 11),
+        ("delta", 12),
+    ] {
+        let name = format!("{prefix}/{}", id(n));
+        assert!(before.functions.contains_key(&name));
+        assert!(!after.functions.contains_key(&name), "{name}");
+    }
+}
+
+#[test]
+fn loading_collects_only_unreferenced_native_binding_bodies() {
+    use crate::function::{Composite, FunctionDef};
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let functions = &mut data.function_graph.functions;
+    let grid = functions[&format!("scene/{}", id(9))].clone();
+    let unused = format!("scene/{}", id(80));
+    let shared = format!("scene/{}", id(81));
+    let other = format!("mesh/{}", id(82));
+    for name in [&unused, &shared, &other] {
+        functions.insert(name.clone(), grid.clone());
+    }
+    let custom = format!("mesh/{}", id(83));
+    let FunctionDef::Table(mut table) = functions[&format!("mesh/{}", id(8))].clone() else {
+        panic!("Expected a native mesh table");
+    };
+    let positions = table.outputs.remove("positions").unwrap();
+    table.outputs.insert("opacity".into(), positions);
+    functions.insert(custom.clone(), FunctionDef::Table(table.clone()));
+    functions.insert("scene/artist".into(), grid.clone());
+    functions.insert(
+        "saved-composite".into(),
+        FunctionDef::Composite(Composite {
+            calls: vec![crate::function::Call {
+                id: "read".into(),
+                function_id: shared.clone(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    );
+    let restored = DocumentState::from_function_data(static_scene(), data).unwrap();
+    let after = restored.function_data().unwrap().function_graph.functions;
+    assert!(!after.contains_key(&unused));
+    assert_eq!(after[&shared], grid);
+    assert_eq!(after[&other], grid);
+    assert_eq!(after[&custom], FunctionDef::Table(table));
+    assert_eq!(after["scene/artist"], grid);
+}
+
+#[test]
 fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
     let state = complete();
     let mut data = state.function_data().unwrap();

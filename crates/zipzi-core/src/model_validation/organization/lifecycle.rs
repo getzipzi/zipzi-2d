@@ -280,11 +280,9 @@ impl Model<'_> {
                 }
                 m.remap_mask_targets(map);
                 if let Some(owner) = self.hierarchy_order().mesh_bone_owners.get(id) {
-                    if self.bone_part(owner) == Some(m.part_id.as_str()) {
-                        hierarchy
-                            .mesh_bone_owners
-                            .insert(m.id.clone(), owner.clone());
-                    }
+                    hierarchy
+                        .mesh_bone_owners
+                        .insert(m.id.clone(), mapped(map, owner));
                 }
                 plan.delta.meshes.push(m);
             } else if let Some(t) = self.get_transform(id) {

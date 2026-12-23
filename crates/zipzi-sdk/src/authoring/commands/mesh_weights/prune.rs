@@ -24,16 +24,8 @@ pub(super) fn clean(
     let allowed =
         restrict_to_bones.map(|bones| bones.iter().map(String::as_str).collect::<HashSet<_>>());
     if let Some(bones) = &allowed {
-        if bones.is_empty()
-            || bones.iter().any(|id| {
-                !doc.bone_record(id)
-                    .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-            })
-        {
-            return Err(Status::error(
-                "INVALID_BIND_BONE",
-                "Choose bones in the mesh's Part",
-            ));
+        if bones.is_empty() || bones.iter().any(|id| doc.bone(id).is_none()) {
+            return Err(Status::error("INVALID_BIND_BONE", "Choose existing bones"));
         }
     }
     let selected = selection.map(|ids| ids.iter().copied().collect::<HashSet<_>>());

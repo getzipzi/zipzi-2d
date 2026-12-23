@@ -622,6 +622,7 @@ class Lifecycle(AnimationCases, ObservationCases):
         from zipzi.docs.recipes import observation_packets, read_all
 
         part, upper, arm, wrist, root, tip, slot, placeholder, bend, first, last = (str(uuid4()) for _ in range(11))
+        controls = str(uuid4())
         rest = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
         wrist_setup = replace(rest, x=5)
         def bone(identity, setup, parent=None):
@@ -639,7 +640,10 @@ class Lifecycle(AnimationCases, ObservationCases):
                     v.CommandCreateAsset(id=asset, name='White artwork'),
                     v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name='Actor', parent_id='',
                                                      enabled=True, draw_order=0)),
-                    *(v.CommandCreateBone(part_id=v.PartId(value=part), bone=b) for b in (
+                    v.CommandCreatePart(value=v.Part(id=controls, runtime_id=controls, name='Controls',
+                                                     parent_id='', enabled=True, draw_order=0)),
+                    *(v.CommandCreateBone(part_id=v.PartId(value=controls if b.id in (wrist, tip) else part),
+                                          bone=b) for b in (
                         bone(upper, replace(rest, x=8, y=4, rotation=35, scale_x=-2, scale_y=0.7)), forearm,
                         bone(wrist, wrist_setup, arm), bone(root, replace(rest, x=2, y=3)), tip_bone)),
                     v.CommandCreateParameter(spec=v.ParameterCreateSpec(id=bend, name='Bend', minimum=0,
@@ -706,6 +710,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(meshes(), original)
             exec(installed_example('skinning.md', 'bind-sword-and-hair'), scope)
             bound = meshes()
+            self.assertEqual([m.part_id for m in bound], [part] * 3)
             self.assertEqual([m.parent_id for m in bound], [v.SpaceParentIdBone(value=wrist)] * 2 + [None])
             self.assertEqual(drawing(), relations)
             after = positions(frame(reference))

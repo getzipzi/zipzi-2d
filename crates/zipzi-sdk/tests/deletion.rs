@@ -433,6 +433,17 @@ fn glue_and_offscreen_roots_preserve_endpoint_meshes_and_part_binding() {
     );
     assert!(s.snapshot().document().glue(&id(30)).is_none());
     assert!(s.snapshot().document().offscreen(&id(40)).is_none());
+    let original = before.function_data().unwrap().function_graph;
+    let remaining = s
+        .snapshot()
+        .document()
+        .function_data()
+        .unwrap()
+        .function_graph;
+    for key in [format!("glue/{}", id(30)), format!("offscreen/{}", id(40))] {
+        assert!(original.functions.contains_key(&key));
+        assert!(!remaining.functions.contains_key(&key));
+    }
 }
 
 #[test]

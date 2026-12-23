@@ -639,6 +639,56 @@ fn numeric_conversion_failure_is_a_typed_choice_and_never_a_silent_local_fallbac
 }
 
 #[test]
+fn removing_an_isolated_deformer_releases_its_grid_and_undo_restores_it() {
+    let mut s = fixture();
+    s.edit("Animated rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(91),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: RotationPose::default(),
+                }),
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(92),
+            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: id(91).into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|key| RotationKeyform {
+                        keys: vec![key],
+                        rotation: RotationPose {
+                            angle: key * 30.,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+    })
+    .unwrap();
+    let before = s.snapshot().document().function_data().unwrap();
+    let grid = format!("scene/{}", id(92));
+    assert!(before.function_graph.functions.contains_key(&grid));
+    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveDeformer(id(91))])).unwrap();
+    s.publish(plan.1).unwrap();
+    let doc = s.snapshot().document();
+    assert!(doc.scene_binding(&id(92)).is_none());
+    let after = doc.function_data().unwrap();
+    assert!(!after.function_graph.functions.contains_key(&grid));
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().function_data().unwrap(), before);
+    s.redo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().function_data().unwrap(), after);
+}
+
+#[test]
 fn removing_only_deformer_preserves_its_children_and_part_scope() {
     let mut s = tree();
     let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveDeformer(id(91))])).unwrap();

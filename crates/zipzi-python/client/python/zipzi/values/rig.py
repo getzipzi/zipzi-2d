@@ -26,7 +26,7 @@ class Bone(Value):
     Fields:
     id: Stable bone ID used by children, slots, constraints and skinning influences.
     name: Display name of the bone.
-    parent_id: Parent bone ID in the same Part. Omit for a root bone.
+    parent_id: Parent bone ID in any Part. Omit for a root bone.
     length: Setup length from the origin to the tip along local positive X, in model units.
     inherit: Selects which components of the parent transform affect the bone axes.
     setup: Local transform before parameter bindings, motion and constraints are evaluated.

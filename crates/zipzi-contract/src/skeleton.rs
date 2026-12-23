@@ -477,7 +477,7 @@ pub struct Bone {
     pub id: String,
     /// Display name of the bone.
     pub name: String,
-    /// Parent bone ID in the same Part. Omit for a root bone.
+    /// Parent bone ID in any Part. Omit for a root bone.
     pub parent_id: Option<String>,
     /// Setup length from the origin to the tip along local positive X, in model units.
     pub length: f32,

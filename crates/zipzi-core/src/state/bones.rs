@@ -282,14 +282,8 @@ impl DocumentBuilder {
             }
             this.check_new_id(&bone.id)?;
             if let Some(parent) = &bone.parent_id {
-                let owner = this
-                    .content
-                    .bones
-                    .get(parent)
+                this.bone(parent)
                     .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                if owner.part_id != part {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", &bone.id));
-                }
                 this.authoring_unlocked(parent)?;
             }
             this.put_bone_record(BoneRecord {
@@ -363,14 +357,8 @@ impl DocumentBuilder {
                 return Ok(());
             }
             if let Some(parent) = &parent {
-                let target = this
-                    .content
-                    .bones
-                    .get(parent)
+                this.bone(parent)
                     .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                if target.part_id != record.part_id {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-                }
                 this.authoring_unlocked(parent)?;
             }
             let baseline = this.preview()?;

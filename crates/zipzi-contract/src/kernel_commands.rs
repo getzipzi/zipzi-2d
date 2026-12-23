@@ -104,7 +104,7 @@ pub enum MeshBindingEdit {
     Update,
 }
 
-/// Geometry binding for existing meshes and bones in the same Part.
+/// Bind existing meshes to bones across Parts without changing their Part ownership.
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MeshBindTarget {
@@ -542,9 +542,9 @@ pub enum Command {
     CreatePart {
         value: Part,
     },
-    /// Add a bone to the Part's skeleton, creating it for the first root.
+    /// Add a bone to the model skeleton.
     CreateBone {
-        /// Part that owns the new bone and its parent, if any.
+        /// Part that owns the new bone. Its parent may belong to another Part.
         part_id: PartId,
         /// New bone ID, hierarchy and setup pose.
         bone: crate::skeleton::Bone,
@@ -591,7 +591,7 @@ pub enum Command {
         edit: MeshSequenceEdit,
     },
     /// Set per-vertex weights on a model-space mesh or remove an existing binding.
-    /// A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+    /// A bound mesh has no geometry parent and can use bones in any Part.
     /// A mesh in a slot keeps its membership and skin mappings.
     SetMeshSkinning {
         /// Stable mesh ID.
@@ -839,11 +839,11 @@ pub enum Command {
         anchor: String,
         after: bool,
     },
-    /// Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    /// Change a bone's parent while preserving its Part and its bind and setup world transforms.
     ReparentBone {
         /// Bone whose parent changes.
         id: String,
-        /// New parent bone ID in the same Part. Omit to make the bone a root.
+        /// New parent bone ID in any Part. Omit to make the bone a root.
         parent: Option<String>,
     },
     /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
@@ -851,13 +851,13 @@ pub enum Command {
         /// Root of the bone chain to copy.
         id: String,
     },
-    /// Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    /// Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
     MoveBoneSubtree {
         /// Root of the chain to move.
         id: String,
         /// Destination Part.
         part_id: PartId,
-        /// New parent in the destination Part. Omit to make the chain a root.
+        /// New parent in any Part. Omit to make the chain a root.
         parent: Option<String>,
     },
     /// Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.

@@ -68,10 +68,10 @@ class CommandCreatePart(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateBone(Command):
-    """Add a bone to the Part's skeleton, creating it for the first root.
+    """Add a bone to the model skeleton.
 
     Fields:
-    part_id: Part that owns the new bone and its parent, if any.
+    part_id: Part that owns the new bone. Its parent may belong to another Part.
     bone: New bone ID, hierarchy and setup pose.
     """
     _variant = 'create_bone'
@@ -147,7 +147,7 @@ class CommandEditMeshSequence(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandSetMeshSkinning(Command):
     """Set per-vertex weights on a model-space mesh or remove an existing binding.
-    A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+    A bound mesh has no geometry parent and can use bones in any Part.
     A mesh in a slot keeps its membership and skin mappings.
 
     Fields:
@@ -621,11 +621,11 @@ class CommandReorderSiblings(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandReparentBone(Command):
-    """Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    """Change a bone's parent while preserving its Part and its bind and setup world transforms.
 
     Fields:
     id: Bone whose parent changes.
-    parent: New parent bone ID in the same Part. Omit to make the bone a root.
+    parent: New parent bone ID in any Part. Omit to make the bone a root.
     """
     _variant = 'reparent_bone'
     id: str
@@ -643,12 +643,12 @@ class CommandDuplicateBoneSubtree(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMoveBoneSubtree(Command):
-    """Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    """Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
 
     Fields:
     id: Root of the chain to move.
     part_id: Destination Part.
-    parent: New parent in the destination Part. Omit to make the chain a root.
+    parent: New parent in any Part. Omit to make the chain a root.
     """
     _variant = 'move_bone_subtree'
     id: str

@@ -282,6 +282,56 @@ fn parameter_folders_and_parameter_collections_step_together_without_changing_me
 }
 
 #[test]
+fn cross_part_bone_parent_is_independent_of_organization() -> anyhow::Result<()> {
+    use zipzi_editor_core::{PaletteMove, PalettePosition};
+    let mut doc = Document::new_blank()?;
+    let head = create(&mut doc, T::Part, &[])?;
+    let hair = create(&mut doc, T::Part, &[])?;
+    let master = create(&mut doc, T::Bone, std::slice::from_ref(&head))?;
+    let strand = create(&mut doc, T::Bone, std::slice::from_ref(&hair))?;
+    let offers = |doc: &Document, child: &ObjectRef, parent: &ObjectRef| {
+        doc.bone_parent_destinations(child)
+            .unwrap()
+            .iter()
+            .any(|d| d.object.as_ref() == Some(parent))
+    };
+    assert!(offers(&doc, &strand, &master));
+    let plan = doc.plan_palette_move(PaletteMove {
+        projection: V::Skeleton,
+        sources: vec![strand.clone()],
+        target: Some(master.clone()),
+        position: PalettePosition::Inside,
+    })?;
+    doc.execute_palette_move(&plan)?;
+    let check = |doc: &Document| {
+        let model = doc.skeletal_document();
+        let record = model.bone_record(&strand.id).unwrap();
+        assert_eq!(record.bone.parent_id.as_ref(), Some(&master.id));
+        assert_eq!(record.part_id.as_str(), hair.id);
+        assert!(!offers(doc, &master, &strand));
+    };
+    check(&doc);
+    assert!(
+        doc.plan_bone_reparent(master.clone(), Some(strand.clone()))
+            .is_err()
+    );
+    doc.undo()?;
+    assert!(
+        doc.skeletal_document()
+            .bone(&strand.id)
+            .unwrap()
+            .parent_id
+            .is_none()
+    );
+    doc.redo()?;
+    check(&doc);
+    let dir = tempfile::tempdir()?;
+    let saved = doc.save(&dir.path().join("cross-part.zipzi"))?;
+    check(&Document::open(&saved.path)?);
+    Ok(())
+}
+
+#[test]
 fn bone_tree_edges_reorder_actual_siblings_and_inside_changes_parent() -> anyhow::Result<()> {
     use zipzi_editor_core::{PaletteMove, PalettePosition as P};
     let mut doc = Document::new_blank()?;

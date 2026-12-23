@@ -358,15 +358,11 @@ impl Document {
                         .bone
                         .parent_id
                         .as_ref()
-                        .filter(|_| part.id == current.part_id.as_str())
                         .map(|id| ObjectRef::new(ObjectKind::Bone, id));
                     (part.id.as_str(), parent)
                 }
                 (Some(bone), _) if bone.kind == ObjectKind::Bone => {
-                    let target = model
-                        .bone_record(&bone.id)
-                        .ok_or_else(|| anyhow!("Missing bone"))?;
-                    (target.part_id.as_str(), Some(bone.clone()))
+                    (current.part_id.as_str(), Some(bone.clone()))
                 }
                 (None, PaletteProjection::Skeleton | PaletteProjection::Deformation) => {
                     (current.part_id.as_str(), None)

@@ -586,7 +586,7 @@ class ObservationCases:
         with self.factory() as runtime:
             session = runtime.sessions.create()
             parameter, mesh, _ = create_scene(session)
-            part, bone, other = (str(uuid4()) for _ in range(3))
+            part, other_part, bone, other = (str(uuid4()) for _ in range(4))
             local = v.BoneLocal(
                 x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0
             )
@@ -629,6 +629,10 @@ class ObservationCases:
                 )
             with session.draft("Bind triangle") as draft:
                 draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=other_part, runtime_id=other_part, name="Other",
+                        parent_id="", enabled=True, draw_order=0,
+                    )),
                     v.CommandCreatePart(
                         value=v.Part(
                             id=part,
@@ -641,7 +645,7 @@ class ObservationCases:
                     ),
                     *(
                         v.CommandCreateBone(
-                            part_id=v.PartId(value=part),
+                            part_id=v.PartId(value=part if b == bone else other_part),
                             bone=v.Bone(
                                 id=b,
                                 name=b,

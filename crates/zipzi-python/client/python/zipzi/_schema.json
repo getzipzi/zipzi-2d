@@ -1887,7 +1887,7 @@
         },
         {
           "default": null,
-          "doc": "Parent bone ID in the same Part. Omit for a root bone.",
+          "doc": "Parent bone ID in any Part. Omit for a root bone.",
           "name": "parent_id",
           "rust_name": "parent_id",
           "shape": {
@@ -3548,10 +3548,10 @@
           "rust_name": "CreatePart"
         },
         {
-          "doc": "Add a bone to the Part's skeleton, creating it for the first root.",
+          "doc": "Add a bone to the model skeleton.",
           "fields": [
             {
-              "doc": "Part that owns the new bone and its parent, if any.",
+              "doc": "Part that owns the new bone. Its parent may belong to another Part.",
               "name": "part_id",
               "rust_name": "part_id",
               "shape": {
@@ -3766,7 +3766,7 @@
           "rust_name": "EditMeshSequence"
         },
         {
-          "doc": "Set per-vertex weights on a model-space mesh or remove an existing binding.\nA bound mesh has no geometry parent and belongs to the same Part as its influence bones.\nA mesh in a slot keeps its membership and skin mappings.",
+          "doc": "Set per-vertex weights on a model-space mesh or remove an existing binding.\nA bound mesh has no geometry parent and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
           "fields": [
             {
               "doc": "Stable mesh ID.",
@@ -5270,7 +5270,7 @@
           "rust_name": "ReorderSiblings"
         },
         {
-          "doc": "Change a bone's parent in the same Part, preserving its bind and setup world transforms.",
+          "doc": "Change a bone's parent while preserving its Part and its bind and setup world transforms.",
           "fields": [
             {
               "doc": "Bone whose parent changes.",
@@ -5283,7 +5283,7 @@
             },
             {
               "default": null,
-              "doc": "New parent bone ID in the same Part. Omit to make the bone a root.",
+              "doc": "New parent bone ID in any Part. Omit to make the bone a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
@@ -5317,7 +5317,7 @@
           "rust_name": "DuplicateBoneSubtree"
         },
         {
-          "doc": "Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.",
+          "doc": "Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.",
           "fields": [
             {
               "doc": "Root of the chain to move.",
@@ -5340,7 +5340,7 @@
             },
             {
               "default": null,
-              "doc": "New parent in the destination Part. Omit to make the chain a root.",
+              "doc": "New parent in any Part. Omit to make the chain a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
@@ -13491,7 +13491,7 @@
         },
         {
           "default": null,
-          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.\nA bound mesh has no geometry parent. Each influence references a bone in its Part.",
+          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.\nA bound mesh has no geometry parent. Influences can reference bones in any Part.",
           "name": "skinning",
           "rust_name": "skinning",
           "shape": {
@@ -13682,7 +13682,7 @@
     },
     "MeshBindTarget": {
       "content": null,
-      "doc": "Geometry binding for existing meshes and bones in the same Part.",
+      "doc": "Bind existing meshes to bones across Parts without changing their Part ownership.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_commands::MeshBindTarget",
       "tag": "kind",

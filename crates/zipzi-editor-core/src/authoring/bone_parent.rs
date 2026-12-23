@@ -45,7 +45,6 @@ impl Document {
                     return false;
                 }
                 object != bone
-                    && candidate.part_id == record.part_id
                     && (record.bone.parent_id.as_ref() == Some(&object.id)
                         || !states.is_locked(object))
             })

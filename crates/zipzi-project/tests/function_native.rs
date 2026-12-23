@@ -360,7 +360,7 @@ fn linking_rejects_a_curve_longer_than_the_destination_clip() {
 }
 
 #[test]
-fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
+fn removing_a_private_binding_releases_the_grid_and_allows_reattachment() {
     let base = load_native_with_resources(BLINK).unwrap();
     let doc = &base.document;
     let id = &doc.binding_order()[0];
@@ -371,10 +371,13 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
     let data = detached.document.function_data().unwrap();
     let name = &grid.call.function_id;
     assert!(data.function_references(name).is_empty());
-    assert_eq!(
-        data.function_graph.functions[name],
-        zipzi_core::function::FunctionDef::Table(grid.definition.clone())
-    );
+    assert!(!data.function_graph.functions.contains_key(name));
+    assert!(doc
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(name));
     let mut binding = doc.binding(id).unwrap().clone();
     std::sync::Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[0] = 0.25;
     let reattached = prepare(&detached.document, |b| b.create_binding(binding.clone()));
@@ -432,6 +435,14 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
     let grid = saved.mesh_shape(id).unwrap();
     assert_eq!(grid.call.function_id, "Lid");
     assert_eq!(grid.ports.0["opacity"], "alpha");
+    let detached = prepare(&edited, |b| b.remove_binding(id));
+    let saved = load_native(&upgrade(&detached, &opened.resources)).unwrap();
+    assert!(saved
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key("Lid"));
 }
 
 #[test]

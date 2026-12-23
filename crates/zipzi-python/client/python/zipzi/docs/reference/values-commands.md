@@ -188,11 +188,11 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandCreateBone(Command)
 ```
 
-Add a bone to the Part's skeleton, creating it for the first root.
+Add a bone to the model skeleton.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `part_id` | `scene.PartId` | Required | Part that owns the new bone and its parent, if any. |
+| `part_id` | `scene.PartId` | Required | Part that owns the new bone. Its parent may belong to another Part. |
 | `bone` | `rig.Bone` | Required | New bone ID, hierarchy and setup pose. |
 
 Related: [zipzi.values.Bone](values-rig.md#zipzi-values-bone), [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
@@ -330,7 +330,7 @@ class CommandSetMeshSkinning(Command)
 ```
 
 Set per-vertex weights on a model-space mesh or remove an existing binding.
-A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+A bound mesh has no geometry parent and can use bones in any Part.
 A mesh in a slot keeps its membership and skin mappings.
 
 | Field | Type | Constructor default (wire JSON) | Description |
@@ -1310,12 +1310,12 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandReparentBone(Command)
 ```
 
-Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+Change a bone's parent while preserving its Part and its bind and setup world transforms.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Bone whose parent changes. |
-| `parent` | `str \| None` | `null` (`None`) | New parent bone ID in the same Part. Omit to make the bone a root. |
+| `parent` | `str \| None` | `null` (`None`) | New parent bone ID in any Part. Omit to make the bone a root. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command)
 
@@ -1343,13 +1343,13 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command)
 class CommandMoveBoneSubtree(Command)
 ```
 
-Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Root of the chain to move. |
 | `part_id` | `scene.PartId` | Required | Destination Part. |
-| `parent` | `str \| None` | `null` (`None`) | New parent in the destination Part. Omit to make the chain a root. |
+| `parent` | `str \| None` | `null` (`None`) | New parent in any Part. Omit to make the chain a root. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
 

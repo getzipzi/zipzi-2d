@@ -46,8 +46,11 @@ The `function_graph` stores definitions and instances. The character exposes
 controls as inputs. Motion instances connect clocks to curves and timelines.
 Call arguments reference parent inputs, typed constants or local outputs.
 The catalog stores reusable composite names, output labels and suggested
-targets. Unused definitions, shared references and sample tables survive
-a round trip.
+targets. A binding owns its generated leaf under `mesh/`, `scene/`, `weights/`,
+`constraint/`, `delta/`, `glue/` or `offscreen/` followed by a canonical UUID.
+After validation, opening a project or removing the last use releases these
+leaves when their kind and output ports match the generated layout. Custom
+definitions, catalog entries and calls from dormant composites are preserved.
 
 A Mesh shape uses a `table` definition with one list of `axes`, a `sampling`
 rule and an `outputs` map keyed by stable port ID. A scalar column owns its
@@ -111,7 +114,9 @@ preserves named skeletal bindings even for empty motions. Expression source
 scenes use the same layout. Older documents retain their authored track and key
 IDs, interpolation, event order and opaque-source fingerprints when resaved.
 
-A Mesh can use a Bone as its geometry parent.
+Bone parents, rigid Mesh parents, Bone Tree owners and skinning influences
+can reference bones in any Part. Each bone retains its organizational Part.
+A Slot and its Mesh members share the Slot bone’s Part for drawing.
 A Slot stores switchable Mesh references and control shapes in its `members` array.
 Skin entries resolve a Slot and placeholder to the geometry's `target_id`.
 Imported packed deforms and native Mesh edits retain

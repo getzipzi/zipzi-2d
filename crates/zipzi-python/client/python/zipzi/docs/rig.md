@@ -1,6 +1,8 @@
 # Bones, slots and skins
 
-A bone supplies a coordinate system. A slot on that bone lists candidate meshes
+A bone supplies a coordinate system. A child can inherit from a bone in another
+Part. `CommandReparentBone` preserves Part ownership and the bind and setup
+world transforms. A slot on that bone lists candidate meshes
 and controls. To select a member, Zipzi looks up the slot's current placeholder
 in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see

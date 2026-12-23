@@ -107,7 +107,7 @@ Setup transform and hierarchy of one bone in a Part.
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable bone ID used by children, slots, constraints and skinning influences. |
 | `name` | `str` | Required | Display name of the bone. |
-| `parent_id` | `str \| None` | `null` (`None`) | Parent bone ID in the same Part. Omit for a root bone. |
+| `parent_id` | `str \| None` | `null` (`None`) | Parent bone ID in any Part. Omit for a root bone. |
 | `length` | `float` | Required | Setup length from the origin to the tip along local positive X, in model units. |
 | `inherit` | `Inherit` | Required | Selects which components of the parent transform affect the bone axes. |
 | `setup` | `BoneLocal` | Required | Local transform before parameter bindings, motion and constraints are evaluated. |

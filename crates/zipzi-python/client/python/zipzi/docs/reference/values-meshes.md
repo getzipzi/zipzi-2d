@@ -292,7 +292,7 @@ or rewriting vertex geometry and skinning weights.
 | `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle triples of stable vertex IDs; preserve winding and do not substitute position-<br>array offsets. |
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
-| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh has no geometry parent. Each influence references a bone in its Part. |
+| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh has no geometry parent. Influences can reference bones in any Part. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
 | `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | Typed Transform or Bone space parent. None denotes model space. |
@@ -335,7 +335,7 @@ An independently keyed local appearance component, in offset array order.
 class MeshBindTarget(Value)
 ```
 
-Geometry binding for existing meshes and bones in the same Part.
+Bind existing meshes to bones across Parts without changing their Part ownership.
 
 Variants: [MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid), [MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted), [MeshBindTargetWeightedChain](values-meshes.md#zipzi-values-meshbindtargetweightedchain)
 

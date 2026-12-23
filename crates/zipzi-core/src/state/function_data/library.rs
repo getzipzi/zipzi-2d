@@ -1,8 +1,77 @@
-//! Losing the last call does not delete its definition. Capture only removed
-//! sources, never rebuild the whole transport graph during a drag.
+//! Preserve library definitions when detaching calls. Private binding grids
+//! live only as long as their last owner or caller.
 use super::*;
 
+// Native binding writers allocate these names and ports. A custom name,
+// different body kind or renamed port is not evidence of a private binding.
+fn generated_binding(id: &str, body: &FunctionDef) -> bool {
+    let Some((kind, owner)) = id.split_once('/') else {
+        return false;
+    };
+    if !valid_uuid(owner) {
+        return false;
+    }
+    match (kind, body) {
+        ("mesh", FunctionDef::Table(t)) => {
+            t.sampling == Sampling::Ordinary
+                && t.outputs.iter().all(|(port, column)| match column {
+                    Column::Positions { .. } => port == POSITIONS,
+                    Column::OptionalOrder { .. } => port == ORDER,
+                    Column::Scalar {
+                        unit: Unit::Ratio, ..
+                    } => COMPONENTS.contains(&port.as_str()),
+                    _ => false,
+                })
+        }
+        ("scene", FunctionDef::PartGrid(g)) => g.output_id == "draw_order",
+        ("scene", FunctionDef::WarpGrid(g)) => g.output_id == "warp",
+        ("scene", FunctionDef::RotationGrid(g)) => g.output_id == "rotation",
+        ("scene", FunctionDef::BoneGrid(g)) => g.output_id == "local",
+        ("weights", FunctionDef::SampleWeights(g)) => g.output_id == "weights",
+        ("constraint", FunctionDef::WeightConstraint(g)) => g.output_id == "factor",
+        ("delta", FunctionDef::Delta(g)) => g.output_id == "delta",
+        ("glue", FunctionDef::GlueGrid(g)) => g.output_id == "intensity",
+        ("offscreen", FunctionDef::MappedAppearance(g)) => g.output_id == "appearance",
+        _ => false,
+    }
+}
+
 impl Content {
+    // Direct bindings have already been split out of the library, including
+    // shared mesh tables. Check the remaining callers even in dormant graphs.
+    fn collect_unused_bindings(&mut self) {
+        let mut unused: BTreeSet<_> = self
+            .function_library
+            .iter()
+            .filter(|(id, body)| generated_binding(id, body))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if unused.is_empty() {
+            return;
+        }
+        for id in self.function_wiring.catalog.keys() {
+            unused.remove(id);
+        }
+        for root in self.function_wiring.roots.values() {
+            for call in root.calls.values() {
+                unused.remove(&call.function_id);
+            }
+        }
+        for body in self.function_library.values() {
+            if let FunctionDef::Composite(root) = body.as_ref() {
+                for call in &root.calls {
+                    unused.remove(&call.function_id);
+                }
+            }
+        }
+        if !unused.is_empty() {
+            let library = Arc::make_mut(&mut self.function_library);
+            for id in unused {
+                library.remove(&id);
+            }
+        }
+    }
+
     pub(in crate::state) fn retain_unbound(&mut self, base: &DocumentState, writes: &WriteSet) {
         let mut removed = BTreeMap::new();
         let mut attached = BTreeSet::new();
@@ -157,6 +226,11 @@ impl Content {
         if !removed.is_empty() {
             Arc::make_mut(&mut self.function_library)
                 .extend(removed.into_iter().map(|(id, def)| (id, Arc::new(def))));
+        }
+        if !Arc::ptr_eq(&self.function_library, &base.content.function_library)
+            || !Arc::ptr_eq(&self.function_wiring, &base.content.function_wiring)
+        {
+            self.collect_unused_bindings();
         }
     }
 }

@@ -55,9 +55,6 @@ impl Commands<'_> {
                 let mut order = this.builder.hierarchy_order().clone();
                 order.mesh_bone_owners.remove(mesh);
                 if weighted_owner {
-                    if model.bone_record(target).unwrap().part_id.as_str() != geometry.part_id {
-                        return Err(error("ATTACHMENT_PART_MISMATCH", target));
-                    }
                     order.mesh_bone_owners.insert(mesh.into(), target.into());
                 }
                 this.builder.set_hierarchy_order(order)?;

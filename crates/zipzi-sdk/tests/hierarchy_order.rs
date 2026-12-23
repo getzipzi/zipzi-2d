@@ -406,8 +406,8 @@ fn dissolving_an_animated_bone_reports_the_remaining_motion(
 }
 
 #[test]
-fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dyn std::error::Error>>
-{
+fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
+) -> Result<(), Box<dyn std::error::Error>> {
     use zipzi_core::skeleton::{
         Bone, BoneInfluence, Inherit, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
     };
@@ -499,14 +499,23 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
             Some(root.as_str())
         );
     }
-    let mut invalid = session.begin_draft();
-    let err = invalid
-        .batch(invalid.source(), |c| {
-            c.move_bone_subtree(&tip, target.clone().into(), None)
-        })
-        .unwrap_err();
-    assert_eq!(err.code, "BONE_SUBTREE_SHARED_MESH");
-    assert_eq!(err.message, mesh);
+    session.edit("Move one influence", |c| {
+        c.move_bone_subtree(&tip, target.clone().into(), Some(root.clone()))?;
+        c.set_mesh_attachment(&mesh, &tip, Default::default())
+    })?;
+    let moved = session.snapshot().document();
+    let reopened = archive::load_native(&archive::native_bytes(moved))?;
+    for doc in [moved, &reopened] {
+        assert_eq!(doc.mesh(&mesh).unwrap().part_id, source);
+        assert_eq!(doc.mesh(&mesh).unwrap().skinning, binding);
+        assert_eq!(doc.mesh_attachment(&mesh), Some(tip.as_str()));
+        assert_eq!(doc.bone_record(&tip).unwrap().part_id.as_str(), target);
+        assert_eq!(
+            doc.bone(&tip).unwrap().parent_id.as_deref(),
+            Some(root.as_str())
+        );
+    }
+    session.undo(session.version())?;
     let mut complete = session.begin_draft();
     complete.batch(complete.source(), |c| {
         c.move_bone_subtree(&root, target.clone().into(), None)

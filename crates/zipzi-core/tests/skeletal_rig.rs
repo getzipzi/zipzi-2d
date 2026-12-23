@@ -1692,7 +1692,7 @@ fn measure_bone_display_and_setup_edits() {
 }
 
 #[test]
-fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
+fn slot_drawing_ownership_is_independent_of_cross_part_geometry_drivers() {
     use zipzi_core::skeleton::{BoneInfluence, MeshSkinning, WeightedVertex};
     let mut input = setup();
     input.parts.push(Part {
@@ -1707,7 +1707,7 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     let doc = DocumentState::from_owned(input).unwrap();
     let mut draft = doc.builder();
     draft
-        .create_bone(id(40).into(), bone(41, None, 2.))
+        .create_bone(id(40).into(), bone(41, Some(5), 2.))
         .unwrap();
     for n in 42..=44 {
         let mut empty = slot(n, None);
@@ -1723,9 +1723,12 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
     let cross_part = draft.freeze().unwrap().state;
     let mut draft = cross_part.builder();
     draft.add_mesh_member(&id(42), &id(30)).unwrap();
+    let attached = draft.freeze().unwrap().state;
+    assert_eq!(attached.mesh(&id(30)).unwrap().parent(), id(5));
+    assert_eq!(attached.slot_for_mesh(&id(30)).unwrap().bone_id, id(41));
     assert_eq!(
-        draft.freeze().unwrap_err().code,
-        "BONE_PARENT_PART_MISMATCH"
+        attached.bone_record(&id(41)).unwrap().part_id.as_str(),
+        id(40)
     );
 
     let mut weighted = doc.mesh(&id(30)).unwrap().clone();
@@ -1743,10 +1746,21 @@ fn attachment_and_weighted_mesh_ownership_follow_each_slots_bone() {
             })
             .collect::<Vec<_>>(),
     )));
-    let mut wrong = doc.builder();
-    wrong.replace_mesh(weighted.clone()).unwrap();
-    assert_eq!(wrong.freeze().unwrap_err().code, "INVALID_RIG");
+    let mut bound = doc.builder();
+    bound.replace_mesh(weighted.clone()).unwrap();
+    bound.add_mesh_member(&id(42), &id(30)).unwrap();
+    let bound = bound.freeze().unwrap().state;
+    assert_eq!(bound.mesh(&id(30)), Some(&weighted));
+    assert_eq!(bound.slot_for_mesh(&id(30)).unwrap().id, id(42));
     assert!(doc.mesh(&id(30)).unwrap().skinning.is_none());
+
+    let mut broken = weighted.clone();
+    std::sync::Arc::make_mut(broken.skinning.as_mut().unwrap()).vertices[0].influences[0]
+        .bind
+        .bone_id = id(999);
+    let mut wrong = doc.builder();
+    wrong.replace_mesh(broken).unwrap();
+    assert!(wrong.freeze().is_err());
 
     let mut wrong = doc.builder();
     wrong.add_mesh_member(&id(10), &id(30)).unwrap();

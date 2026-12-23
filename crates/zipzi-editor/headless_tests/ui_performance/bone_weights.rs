@@ -1345,7 +1345,7 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
         w.click("weight-bind", cx);
         w.render_frame(cx);
         let overlay = h.editor(cx).overlay();
-        assert_eq!(overlay.bones.len(), 4);
+        assert_eq!(overlay.bones.len(), bones.len());
         let parent_origin = overlay.bones.iter().find(|b| b.selected).unwrap().origin;
         assert_eq!(
             h.editor(cx)
@@ -1436,8 +1436,13 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
     assert_eq!(read_mesh(cx), converted);
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
+        let state = h.document(cx).skeletal_document();
+        assert_ne!(
+            state.bone_record(&bones[4]).unwrap().part_id.as_str(),
+            mesh.part_id
+        );
         w.click("weight-bind", cx);
-        w.click(format!("bone-item-Skeletal(Bone):{}", bones[1]), cx);
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[4]), cx);
         w.click("weight-bind", cx);
     });
     let appended = read_mesh(cx);
@@ -1448,6 +1453,7 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
     {
         assert_eq!(new.influences.len(), 3);
         assert_eq!(new.influences[..2], old.influences);
+        assert_eq!(new.influences[2].bind.bone_id, bones[4]);
         assert_eq!(new.influences[2].bind.weight, 0.);
     }
     present_canvas(&h, cx);
