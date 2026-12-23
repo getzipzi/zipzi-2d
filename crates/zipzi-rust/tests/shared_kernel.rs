@@ -2231,3 +2231,88 @@ fn skinned_root_warp_is_active_with_only_bone_motion_in_game_package() {
         &[Vec2::new(5., 0.), Vec2::new(15., 0.), Vec2::new(5., 20.)]
     );
 }
+
+#[path = "shared_kernel/fish.rs"]
+mod fish;
+
+#[test]
+fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
+    use zipzi_core::{
+        Glue, GlueVertexPair, SpaceParentId, Transform, TransformData, WarpTransform,
+    };
+    for glue in [false, true] {
+        let mut session = session_with_artwork(|art| {
+            for n in [6, 7] {
+                let x = if n == 6 { 10. } else { 0. };
+                art.transforms.push(Transform {
+                    id: id(n),
+                    name: format!("Warp {n}"),
+                    runtime_id: format!("warp{n}"),
+                    part_id: Some(id(2).into()),
+                    enabled: n == 7,
+                    parent_id: if n == 7 {
+                        SpaceParentId::transform(id(6))
+                    } else {
+                        None
+                    },
+                    data: TransformData::Warp(WarpTransform {
+                        rows: 1,
+                        columns: 1,
+                        quad: true,
+                        bezier: None,
+                        points: vec![
+                            Vec2::new(x, 0.),
+                            Vec2::new(x + 1., 0.),
+                            Vec2::new(x, 1.),
+                            Vec2::new(x + 1., 1.),
+                        ],
+                    }),
+                    ..Default::default()
+                });
+            }
+            let mut hidden = art.meshes[0].clone();
+            hidden.id = id(5);
+            hidden.runtime_id = "hidden".into();
+            hidden.parent_id = SpaceParentId::transform(id(7));
+            art.meshes.push(hidden);
+            if glue {
+                art.glues.push(Glue {
+                    id: id(8),
+                    name: "seam".into(),
+                    runtime_id: "seam".into(),
+                    mesh_a_id: id(3).into(),
+                    mesh_b_id: id(5).into(),
+                    pairs: vec![GlueVertexPair {
+                        id: id(9),
+                        vertex_a: Some(1),
+                        vertex_b: Some(1),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            } else {
+                art.meshes[0].masks.push(id(5));
+            }
+        });
+        image(&mut session, &ResourceStore::default(), [255; 4]);
+        let package = Model::from_snapshot(session.snapshot())
+            .bake(&Default::default())
+            .unwrap();
+        let game = GameModel::from_bytes(&package.bytes).unwrap();
+        for mut actor in [
+            session.snapshot().compile_playback().unwrap().instance(),
+            game.model.instance(),
+        ] {
+            let frame = actor.advance_to(0.).unwrap();
+            assert_eq!(frame.draws().len(), 1);
+            assert_eq!(frame.dependencies().len(), 1);
+            let hidden = frame.dependencies().next().unwrap();
+            assert_eq!(hidden.id, id(5));
+            assert_eq!(hidden.positions[0].x, if glue { 5. } else { 10. });
+            assert_eq!(
+                frame.draws().next().unwrap().positions[0].x,
+                if glue { 5. } else { 0. }
+            );
+        }
+    }
+}

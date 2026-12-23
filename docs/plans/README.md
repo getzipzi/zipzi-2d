@@ -1,6 +1,6 @@
 # 计划索引
 
-- **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**（第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)）。让蒙皮 Mesh 保留父变形器，也能直接给 Warp 晶格配权。用同一组头发对照转头、惯性、图层同步与发梢控制。[逐项审阅样例与交付要求](warp-skinning-examples.md)
+- **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**（第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)，第三阶段使用[大肥鱼双链基准](fish-rig-regression.md)）。让蒙皮 Mesh 保留父变形器，也能直接给 Warp 晶格配权。用同一组头发对照转头、惯性、图层同步与发梢控制。[逐项审阅样例与交付要求](warp-skinning-examples.md)
 - **[Controller 重构方案 · 参数面板与交互预览](parameter-input-refactor.md)**（通用接口已实现）。[Controller 和 Binding 接口](parameter-input-refactor.md#1-controller-和-binding-接口)统一参数映射和批量目标，收拢滑块与数字拖动的 Motion 编辑流程，保留交互预览的时钟和释放行为。[合入顺序](parameter-input-refactor.md#4-重构顺序与验收) · [验证结果](parameter-input-refactor.md#6-重构后验证)
 - [Viewport Controller 原型记录](viewport-controllers.md)（已搁置，代码已移除）。
 - **[统一播放执行器](unified-playback-executor.md)**（已完成）。[最终调用链](unified-playback-executor.md#最终调用链) · [复验记录](unified-playback-executor.md#复验记录)。将完整预览、SDK 与游戏的播放步进、动作调度、历史和事件交付统一到 Eval，按需提供编辑观察数据。[迁移顺序](unified-playback-executor.md#迁移顺序) · [验收与回退](unified-playback-executor.md#验收与回退)

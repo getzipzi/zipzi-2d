@@ -1,0 +1,46 @@
+# 第三阶段 · 大肥鱼双链回归
+
+[返回实施方案](warp-skinning.md) · [真实工程测试](../../crates/zipzi-rust/tests/shared_kernel/fish.rs)
+
+以美术已验收的双链工程作为后续单链转换的基准。保留原始工程，测试只读打开，工作目录和独立播放包均为临时数据。真实模型及逐顶点数据只留在本地。
+
+## 如何复验
+
+本次使用 `大肥鱼-physics-constraint.zipzi`，文件 SHA-256 为 `11a6fc8b6bffc2c724dec5984efa32c0c78ab3d253666f150acc41f8af1efd04`。可通过环境变量指定任意绝对路径。
+
+```sh
+export ZIPZI_FISH_PROJECT="$HOME/大肥鱼-physics-constraint.zipzi"
+cargo test --locked -p zipzi-rust --features sdk --test shared_kernel fish_dual_chain -- --ignored --nocapture
+```
+
+要保留逐帧几何，在命令前设置 `ZIPZI_FISH_CAPTURE` 为新的绝对 CSV 路径。先创建父目录，测试拒绝覆盖已存在的文件。只使用通过全部断言的输出。按动作、帧号、Mesh ID、顶点 ID 联合定位，最后两列为最终模型坐标 X、Y。比较时按 ID 对应，允许绘制顺序改变。当前验收数据位于本地 `target/fish-regression/dual.zip`，包含 `dual.csv` 和位移统计 `peaks.csv`。清理 target 前请单独保留基准。
+
+没有模型时以下用例也能独立运行，覆盖隐藏父 Warp、嵌套 Warp、Glue 和遮罩。
+
+```sh
+cargo test --locked -p zipzi-rust --features sdk --test shared_kernel hidden_warp_ancestors_supply_glue_and_mask_geometry
+```
+
+## 回归范围
+
+原工程有 135 根骨骼、44 个骨骼物理约束、44 个局部传递约束。目标覆盖 63 个逐顶点蒙皮 Mesh 和 10 个蒙皮 Warp 下的 65 个子 Mesh。每帧比较 128 个 Mesh、14,318 个顶点，三组共 3,908,814 个顶点样本。包含只供依赖读取的几何。
+
+工程未附本测试所需的动作。每组新建播放器，按 60 Hz 输入 0 至 90 帧。第 0–9 帧静止，10–19 帧升至正峰，20–34 帧保持，35–46 帧反向，47–59 帧保持，60–69 帧回中，70–90 帧观察余摆。综合动作包含角度、身体、位移、倾斜、呼吸和双眉。下表给出所有目标点相对同动作首帧的最大移动距离，单位为模型单位。
+
+| 动作 | 观察重点 | 峰值帧 | 最大位移 |
+| --- | --- | ---: | ---: |
+| turn | AngleX 急停、反向、发梢惯性 | 58 | 982.223736 |
+| mix | 多项叠加、尾部与发束 | 74 | 1054.551411 |
+| ear | 左右眉反向驱动耳朵 | 60 | 274.068374 |
+
+测试额外固定以上三个停帧的最大位移，容差 0.01。用 turn 第 15 帧的 ParamAngleX（13.912818）和 ear 第 30 帧的 LControl（0.99328744）检查参数物理。跨执行路径的同帧坐标逐点精确比较。独立包检查 44 个弹簧偏移。连续播放后回跳到第 28 帧，再在两条 Timeline 中从头回放到同一帧。
+
+### 播放历史
+
+- 以 MotionPreview 的绝对时钟与 SDK、独立包的 Timeline 为三方基准。按同一时间表提交参数，比较参数、预览骨架、可见几何和包含隐藏对象的观察结果。
+- 直接向 Instance 写参数的路径也运行相同动作，在 SDK 与解码后的包之间对照。Instance 初始化时积分零时刻，Timeline 会隔离显示用的零时刻采样。两者历史不同，不混用两套输出。前期方案评审的单链原型用过 Instance，正式单链转换仍须重新对照本基准。
+- 本轮验证 CPU 几何与物理。未比较 GPU 像素、手工编辑过程或性能。大肥鱼同时采用两种蒙皮方式，尚未覆盖同一顶点经两层蒙皮的 X1、X2 专项场景。
+
+## 修复说明
+
+原工程包含 38 条 Glue。SDK 首帧会在隐藏 Warp 的空晶格上取点。播放计划在需要 Glue 时保留隐藏网格，遮罩也要读取隐藏源。准备场景时沿相关网格的父链标记必须求值的变形器，按原可见性规则输出画面。没有 Glue 时只额外保留遮罩源所需的父级。该修复不改变工程格式或骨骼求解。

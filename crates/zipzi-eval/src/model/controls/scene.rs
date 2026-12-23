@@ -13,6 +13,7 @@ use zipzi_contract::{
 
 type Axes = Vec<(usize, Vec<f32>, f32)>;
 struct Parent {
+    needed_when_hidden: bool,
     skin: Option<crate::skinning::PreparedSkinning>,
     bone: Option<usize>,
     transform: Option<usize>,
@@ -98,6 +99,7 @@ impl Scene {
         let mut parents = vec![];
         for (i, t) in input.transforms.iter().enumerate() {
             let mut p = Parent {
+                needed_when_hidden: false,
                 skin: crate::skinning::PreparedSkinning::warp(t, rig)?,
                 part: t
                     .part_id
@@ -148,7 +150,35 @@ impl Scene {
                 Some(SpaceParentId::Transform(id)) => find(&transforms, id).map(Some),
                 _ => Ok(None),
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        // draw_layout retains mask sources and, for Glue, every hidden mesh
+        // until seams have been applied. Their entire parent path needs geometry
+        // even when visibility would normally skip the lattice evaluation.
+        let mut require_parent = |mesh: usize| {
+            if let Some(i) = mesh_parents[mesh] {
+                parents[i].needed_when_hidden = true;
+            }
+        };
+        if input.glue.is_empty() {
+            for id in geometry
+                .iter()
+                .flat_map(|m| &m.mesh.masks)
+                .chain(input.offscreens.iter().flat_map(|g| &g.masks))
+            {
+                require_parent(find(meshes, id)?);
+            }
+        } else {
+            for i in 0..geometry.len() {
+                require_parent(i);
+            }
+        }
+        for i in (0..parents.len()).rev() {
+            if parents[i].needed_when_hidden {
+                if let Some(j) = parents[i].transform {
+                    parents[j].needed_when_hidden = true;
+                }
+            }
+        }
         let mut grids = vec![];
         let mut bindings = HashMap::new();
         let mut bases = vec![];
@@ -538,7 +568,7 @@ impl Frame {
                 self.changes.get(&t.id).into_iter(),
                 s.rows(c, &t.id),
                 &self.blend,
-                false,
+                parent.needed_when_hidden,
                 &mut self.points,
                 &mut out[0],
             )
