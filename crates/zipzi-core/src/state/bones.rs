@@ -491,6 +491,7 @@ impl DocumentBuilder {
                         && old.display == new.display
                         && old.bone.id == new.bone.id
                         && old.bone.name == new.bone.name
+                        && old.bone.surface_anchor == new.bone.surface_anchor
                         && old.bone.motion_space == new.bone.motion_space
                         && old.bone.inherit == new.bone.inherit
                         && old.bone.parent_id == new.bone.parent_id
@@ -524,6 +525,7 @@ impl DocumentBuilder {
                     && old.skin_required == new.skin_required
                     && old.bone.setup == new.bone.setup
                     && old.bone.length == new.bone.length
+                    && old.bone.surface_anchor == new.bone.surface_anchor
                     && old.bone.motion_space == new.bone.motion_space
                     && old.bone.inherit == new.bone.inherit
                     && old.bone.parent_id == new.bone.parent_id

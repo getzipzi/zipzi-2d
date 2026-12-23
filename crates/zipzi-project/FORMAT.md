@@ -277,3 +277,14 @@ Absent means normal inheritance. Only a non-root chain with normal inheritance
 and no nested boundaries can opt in. Simulation, slots and rigid attachments
 keep their live matrices. Each weighted influence uses its own recomposed
 matrix, including when a vertex spans two chains. Reflections keep their sign.
+
+### Bone surface anchors (v53)
+
+A root bone can carry an optional `surface_anchor` with a transform ID
+(`transform_id`), a finite f32 pair (`point`) and a boolean (`orient`).
+Warp points are UVs. Rotation points are local XY coordinates. The source
+and all its ancestors must be independent of bone parents and Warp skinning.
+Only parameter keyforms drive the anchor. The point's displacement relative
+to setup is added to the root. Optional rotation follows the change in local
+horizontal tangent direction. A collapsed tangent contributes no angle.
+No sampled positions, velocities or physics history are stored.

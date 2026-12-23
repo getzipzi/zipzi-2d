@@ -220,3 +220,7 @@ uv run --locked python tools/fixtures/post_skin_warp.py target/combined --combin
 
 - X1 在 60 Hz 下播放 150 帧。主链长度 60、70、70，末骨受旋转物理约束。第 36 帧的主链脉冲令 Indigo 中间发梢与 Tip 相距 3.977 模型单位。第 90 帧 Both 比 Main 多出参考平面位移 1、2.4、4，经过上层变形后实测距离 0.7359、1.7661、2.9435。其余 60 点、三个装饰层逐帧相同。第 150 帧中间发梢残差 0.00057。此简化工程用一个角度参数和第二束反向弯曲演示组合，整头及身体联动另见大肥鱼。
 - X2 在第 30 帧检查 Indigo 的第 62 点。Once、Twice、Corrected 实测 X 位移分别为 10、20、10。Corrected 第 60 帧为 12。Twice 的 Mesh 和 Hair Warp 0 重复使用 Lock 0 / 0。切换到独立 Tip 骨后恢复。样例不包含参数重复烘焙的自动检测或实际编辑录屏。
+
+### 本地审阅包
+
+按各阶段文档在 target 下生成 post-review、warp-review、combined、surface-review 和 fish-regression，随后运行 `uv run --locked python tools/fixtures/warp_review.py`。输出 zipzi-warp-review.zip，已有同名文件时拒绝覆盖。解压后打开 index.html，按 16 个入口检查工程与轨迹。包内有大肥鱼工程，只供本地审阅。

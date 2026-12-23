@@ -152,6 +152,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.StepValueAttachment](values-common.md#zipzi-values-stepvalueattachment)
 - [zipzi.values.StepValueSequence](values-common.md#zipzi-values-stepvaluesequence)
 - [zipzi.values.StepValueOrder](values-common.md#zipzi-values-stepvalueorder)
+- [zipzi.values.SurfaceAnchor](values-common.md#zipzi-values-surfaceanchor)
 - [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
@@ -2639,6 +2640,22 @@ Order variant of StepValue.
 | `value` | `int` | Required |  |
 
 Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-surfaceanchor"></a>
+
+## zipzi.values.SurfaceAnchor
+
+```python
+class SurfaceAnchor(Value)
+```
+
+Sample the displacement of a point from the source's unanimated setup.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `transform_id` | `str` | Required | Independent Warp or Rotation. All ancestors must also be independent of bones. |
+| `point` | `tuple[float, ...]` | Required | Warp UV or Rotation-local XY. |
+| `orient` | `bool` | Required | Follow the change in direction of the surface's positive horizontal tangent. |
 
 <a id="zipzi-values-unit"></a>
 

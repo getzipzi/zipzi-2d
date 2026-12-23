@@ -148,6 +148,7 @@ fn rig_fixture() -> AuthoringSession {
                         parent_id: (i > 0).then(|| id(10)),
                         name: format!("joint{i}"),
                         length: 1.,
+                        surface_anchor: None,
                         motion_space: None,
                         inherit: Inherit::Normal,
                         setup: Default::default(),

@@ -161,6 +161,7 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), S
             name: b.name,
             parent_id,
             length: b.length,
+            surface_anchor: None,
             motion_space: None,
             inherit: b.inherit.into(),
             setup: BoneLocal {

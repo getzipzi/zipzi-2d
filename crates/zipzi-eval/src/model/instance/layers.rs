@@ -343,6 +343,9 @@ impl Instance {
             &owned
         };
         w.override_bones(&self.state);
+        if let (Some(c), Some(v)) = (&p.controls, &w.output.controls) {
+            v.scene.anchor(c, &mut w.locals)?;
+        }
         w.solve(
             p,
             plan,

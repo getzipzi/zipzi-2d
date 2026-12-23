@@ -216,6 +216,7 @@ fn weighted_mesh_editor() -> anyhow::Result<(Editor, tempfile::TempDir)> {
                     name: format!("Bind {n}"),
                     parent_id: (n != 110).then(|| id(110)),
                     length: 1.,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),

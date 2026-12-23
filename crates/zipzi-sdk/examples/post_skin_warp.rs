@@ -93,7 +93,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
     };
     let dir = root.join(case);
     fs::create_dir_all(&dir).unwrap();
-    let rot = case == "M4";
+    let rot = case == "M4" || case == "A2";
     let mut transforms = vec![Transform {
         id: id(3),
         name: "Head Warp".into(),
@@ -201,7 +201,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                                 origin: PreciseVec2::new(0., 175.),
                                 angle: v,
                                 scale: 1. + v.abs() / 120.,
-                                reflect_x: v < 0.,
+                                reflect_x: case == "M4" && v < 0.,
                                 ..Default::default()
                             },
                             ..Default::default()
@@ -281,20 +281,56 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             let local = lock.base_positions.clone();
             c.create_mesh(lock)?;
             let n = 30 + i * 3;
+            let anchored = case.starts_with('A');
+            let x: f32 = if i == 0 { -28.7 } else { 28.7 };
+            if anchored {
+                c.create_bone(
+                    id(2).into(),
+                    Bone {
+                        id: id(85 + i),
+                        name: format!("Surface driver {i}"),
+                        parent_id: None,
+                        length: 10.,
+                        inherit: Default::default(),
+                        setup: BoneLocal {
+                            x,
+                            y: 200.,
+                            ..Default::default()
+                        },
+                        motion_space: None,
+                        surface_anchor: (mode != "Static").then_some(
+                            zipzi_core::skeleton::SurfaceAnchor {
+                                transform_id: id(if rot { 4 } else { 3 }),
+                                point: if rot { [x, 25.] } else { [0.5 + x / 100., 1.] },
+                                orient: mode == "Tangent",
+                            },
+                        ),
+                    },
+                )?;
+            }
             for j in 0..3 {
                 c.create_bone(
                     id(2).into(),
                     Bone {
                         id: id(n + j),
                         name: format!("Lock {i} / {j}"),
-                        parent_id: (j > 0).then(|| id(n + j - 1)),
+                        parent_id: if j == 0 && anchored {
+                            Some(id(85 + i))
+                        } else {
+                            (j > 0).then(|| id(n + j - 1))
+                        },
                         length: if j == 0 { 60. } else { 70. },
-                        motion_space: None,
+                        surface_anchor: None,
+                        motion_space: (j == 0 && anchored).then_some(
+                            zipzi_core::skeleton::MotionSpace {
+                                neutral: [x.into(), 200., 1., 0., 0., 1.],
+                            },
+                        ),
                         inherit: Default::default(),
                         setup: if j == 0 {
                             BoneLocal {
-                                x: if i == 0 { -28.7 } else { 28.7 },
-                                y: 200.,
+                                x: if anchored { 0. } else { x },
+                                y: if anchored { 0. } else { 200. },
                                 rotation: -90.,
                                 ..Default::default()
                             }
@@ -335,6 +371,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                             name: ["Fixed", "Tip"][j as usize].into(),
                             parent_id: None,
                             length: 8.,
+                            surface_anchor: None,
                             motion_space: None,
                             inherit: Default::default(),
                             setup: Default::default(),
@@ -398,7 +435,8 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 };
                 c.adjust_mesh_weights(&id(10 + i), &id(n + 2), &tips)?;
             }
-            if case == "X1" && i == 0
+            if anchored
+                || case == "X1" && i == 0
                 || case.starts_with('P')
                     && mode != "rigid"
                     && (case == "P1" || mode.ends_with("_wind"))
@@ -773,6 +811,14 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
 }
 fn main() {
     let root = std::path::absolute(std::env::args().nth(1).expect("output folder")).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--anchors") {
+        for case in ["A1", "A2"] {
+            for mode in ["Static", "Point", "Tangent"] {
+                build(&root, case, mode, false);
+            }
+        }
+        return;
+    }
     if std::env::args().nth(2).as_deref() == Some("--combined") {
         for (case, modes) in [
             ("X1", ["Main", "Tip", "Both"]),

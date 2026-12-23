@@ -1289,6 +1289,20 @@ class StepValueOrder(StepValue):
     _variant = 'order'
     value: int
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SurfaceAnchor(Value):
+    """Sample the displacement of a point from the source's unanimated setup.
+
+    Fields:
+    transform_id: Independent Warp or Rotation. All ancestors must also be independent of bones.
+    point: Warp UV or Rotation-local XY.
+    orient: Follow the change in direction of the surface's positive horizontal tangent.
+    """
+    _type = 'SurfaceAnchor'
+    transform_id: str
+    point: tuple[float, ...]
+    orient: bool
+
 class Unit(StrEnum):
     """The unit travels with a value, including constants. A sampled weight is
     a single normalized scalar, distinct from a sparse vector of sample weights.
@@ -1373,8 +1387,8 @@ __all__ = [
     'SolverSourceParameter', 'SolverSourceConstant', 'Status', 'StepTarget',
     'StepTargetAttachment', 'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder',
     'StepValue', 'StepValueAttachment', 'StepValueSequence', 'StepValueOrder',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'SurfaceAnchor', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

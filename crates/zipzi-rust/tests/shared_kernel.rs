@@ -1040,6 +1040,7 @@ fn check_weighted_shape(warp: bool) {
                     name: format!("Bone {n}"),
                     parent_id: (n != 5).then(|| id(5)),
                     length: 1.,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
@@ -2201,6 +2202,7 @@ fn check_warp_driver(cut: bool) {
                     name: "Driver".into(),
                     length: 10.,
                     parent_id: None,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
@@ -2214,6 +2216,7 @@ fn check_warp_driver(cut: bool) {
                 name: "Tip".into(),
                 length: 10.,
                 parent_id: cut.then(|| id(6)),
+                surface_anchor: None,
                 motion_space: cut.then_some(zipzi_core::skeleton::MotionSpace {
                     neutral: [0., 0., 1., 0., 0., 1.],
                 }),
@@ -2353,6 +2356,177 @@ fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
                 frame.draws().next().unwrap().positions[0].x,
                 if glue { 5. } else { 0. }
             );
+        }
+    }
+}
+
+#[test]
+fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
+    use zipzi_contract::kernel_commands::MeshBindingEdit;
+    use zipzi_core::{
+        skeleton::{Bone, MotionSpace, SurfaceAnchor},
+        BindingAxis, BindingAxisEditing, SceneBinding, SceneTrack, SpaceParentId, Transform,
+        TransformData, WarpKeyform, WarpTransform,
+    };
+    let points = |v: f32| {
+        vec![
+            Vec2::new(0., 0.),
+            Vec2::new(10., 0.),
+            Vec2::new(0., 20.),
+            Vec2::new(10. + 8. * v, 20.),
+        ]
+    };
+    let mut s = session_with_artwork(|art| {
+        art.meshes[0].parent_id = SpaceParentId::transform(id(7));
+        art.transforms.push(Transform {
+            id: id(7),
+            name: "Head".into(),
+            runtime_id: "Head".into(),
+            part_id: Some(id(2).into()),
+            data: TransformData::Warp(WarpTransform {
+                rows: 1,
+                columns: 1,
+                quad: true,
+                bezier: None,
+                points: points(0.),
+            }),
+            ..Default::default()
+        });
+    });
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    s.edit("Anchor", |c| {
+        c.create_parameter(Parameter {
+            id: id(31),
+            name: "Turn".into(),
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        c.create_scene_binding(SceneBinding {
+            id: id(32),
+            axes: vec![BindingAxis::new(id(31), vec![0., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(7).into(),
+                keyforms: [0., 1.]
+                    .map(|v| WarpKeyform {
+                        keys: vec![v],
+                        positions: points(v),
+                        ..Default::default()
+                    })
+                    .into(),
+            },
+        })?;
+        for driver in [true, false] {
+            c.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(if driver { 5 } else { 6 }),
+                    name: format!("Driver {driver}"),
+                    length: 1.,
+                    parent_id: (!driver).then(|| id(5)),
+                    setup: Default::default(),
+                    inherit: Default::default(),
+                    motion_space: (!driver).then_some(MotionSpace {
+                        neutral: [0., 0., 1., 0., 0., 1.],
+                    }),
+                    surface_anchor: driver.then_some(SurfaceAnchor {
+                        transform_id: id(7),
+                        point: [0.5, 0.5],
+                        orient: true,
+                    }),
+                },
+            )?;
+        }
+        c.bind_meshes(
+            vec![id(3)],
+            zipzi_contract::kernel_commands::MeshBindTarget::Weighted { bones: vec![id(6)] },
+            Default::default(),
+            Default::default(),
+            &Default::default(),
+        )
+    })
+    .unwrap();
+    let doc = s.snapshot().document();
+    let world = zipzi_core::evaluation::bone_world_at(doc, &id(5), &[(id(31), 1.)].into())
+        .unwrap()
+        .unwrap();
+    assert!((world.origin[0] - 2.).abs() < 1e-4, "{world:?}");
+    let pkg = Model::from_snapshot(s.snapshot())
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&pkg.bytes).unwrap();
+    for model in [s.snapshot().compile_playback().unwrap(), game.model] {
+        let mut actor = model.instance();
+        for v in [0., 1., 0.5, 0., 1.] {
+            actor.set_parameter(&id(31), Some(v)).unwrap();
+            let p = actor.seek(0.).unwrap().positions()[0];
+            assert_eq!(p, Vec2::new(0., 0.));
+            assert!((actor.worlds()[0].origin[0] - 2. * v as f64).abs() < 1e-4);
+        }
+    }
+    assert!(s
+        .edit("Feedback", |c| c.edit_warp_binding(
+            &id(7),
+            MeshBindingEdit::Bind { bones: vec![id(6)] },
+            &Default::default(),
+            Default::default(),
+            &Default::default()
+        ))
+        .is_err());
+}
+
+#[test]
+#[ignore = "generate the editable A1 and A2 examples with --anchors first"]
+fn surface_example_physics_replay() {
+    let root = std::path::PathBuf::from(std::env::var_os("ZIPZI_ANCHOR_EXAMPLES").unwrap());
+    for case in ["A1", "A2"] {
+        for mode in ["Point", "Tangent"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let source =
+                Model::open(&root.join(case).join(format!("{mode}.zipzi")), tmp.path()).unwrap();
+            let doc = source.document();
+            let model = source.compile(&Default::default()).unwrap();
+            let package = source.bake(&Default::default()).unwrap();
+            let game = GameModel::from_bytes(&package.bytes).unwrap();
+            let mut player = game.model.timeline();
+            let mut sdk = model.timeline();
+            let mut preview = MotionPreview::new(doc);
+            let param = &doc.parameter_by_runtime_id("AngleX").unwrap().id;
+            let mut replay = vec![];
+            for f in 0..=60 {
+                let t = f as f64 / 60.;
+                let v = (30 - (30 - f as i32).abs()) as f32;
+                preview
+                    .schedule_parameter_input(param, t as f32, v)
+                    .unwrap();
+                sdk.schedule_parameter_input(t, param, v).unwrap();
+                player.schedule_parameter_input(t, param, v).unwrap();
+                preview
+                    .advance_to_with_progress(t as f32, |_, _| true)
+                    .unwrap();
+                let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+                let full = preview.evaluate_observation(Some(&mut pose), None).unwrap();
+                let a = sdk.advance_to(t).unwrap();
+                let b = player.advance_to(t).unwrap();
+                assert_eq!(a.positions(), b.positions());
+                for d in a.draws() {
+                    assert_eq!(
+                        d.positions,
+                        full.drawables
+                            .iter()
+                            .find(|m| m.id == d.id)
+                            .unwrap()
+                            .positions
+                    );
+                }
+                if f == 24 {
+                    replay = a.positions().to_vec();
+                }
+                assert_eq!(pose.worlds, sdk.worlds(), "{case}/{mode}/{f}");
+            }
+            for engine in [&mut sdk, &mut player] {
+                engine.seek(0.).unwrap();
+                assert_eq!(engine.advance_to(0.4).unwrap().positions(), replay);
+            }
         }
     }
 }

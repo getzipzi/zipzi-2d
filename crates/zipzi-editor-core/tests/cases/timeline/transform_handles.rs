@@ -26,6 +26,7 @@ fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)>
                 id: id(n),
                 name: format!("Bone {n}"),
                 parent_id: None,
+                surface_anchor: None,
                 motion_space: None,
                 inherit: Default::default(),
                 length,

@@ -30,6 +30,7 @@ class Bone(Value):
     length: Setup length from the origin to the tip along local positive X, in model units.
     inherit: Selects which components of the parent transform affect the bone axes.
     motion_space: Frozen model-space parent for skinning only. Constraints keep the live parent.
+    surface_anchor: Optional independent surface driver on a root bone.
     setup: Local transform before parameter bindings, motion and constraints are evaluated.
     """
     _type = 'Bone'
@@ -39,6 +40,7 @@ class Bone(Value):
     length: float
     inherit: Inherit
     motion_space: motion.MotionSpace | None = None
+    surface_anchor: common.SurfaceAnchor | None = None
     setup: BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)

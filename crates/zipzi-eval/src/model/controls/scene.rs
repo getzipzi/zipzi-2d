@@ -530,6 +530,19 @@ impl Frame {
         Ok(())
     }
 
+    pub fn anchor(&self, c: &ControlPlan, locals: &mut [BoneLocal]) -> Result<(), Status> {
+        c.surfaces.apply(
+            locals,
+            |id| c.input.transforms.iter().find(|t| t.id == id),
+            |id| {
+                let j = *c.scene.bindings.get(id)?;
+                Some((
+                    (&c.input.scene_bindings[j].track).into(),
+                    self.selections[j].clone(),
+                ))
+            },
+        )
+    }
     pub fn spaces(
         &mut self,
         c: &ControlPlan,

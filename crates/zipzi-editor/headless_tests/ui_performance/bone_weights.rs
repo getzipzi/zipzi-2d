@@ -74,6 +74,7 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
                     name: id.clone(),
                     parent_id: None,
                     length: 10.,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: if i == 2 {
@@ -2593,6 +2594,7 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
                     name: b.clone(),
                     parent_id: None,
                     length: 10.,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),

@@ -40,6 +40,7 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
                     name: mesh.name.clone(),
                     parent_id: None,
                     length: 10.,
+                    surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
                     setup: BoneLocal {

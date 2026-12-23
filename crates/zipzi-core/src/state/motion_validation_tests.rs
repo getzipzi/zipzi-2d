@@ -321,6 +321,7 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
             name: "Root".into(),
             parent_id: None,
             length: 40.,
+            surface_anchor: None,
             motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal::default(),

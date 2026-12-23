@@ -1365,6 +1365,7 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
                 name: "First root".into(),
                 parent_id: None,
                 length: 20.,
+                surface_anchor: None,
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
@@ -1713,6 +1714,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     let expected_revision = editor.document().unwrap().model_generation();
     editor.execute(EditorCommand::SetBoneSetup {
         bone: zipzi_core::skeleton::Bone {
+            surface_anchor: None,
             motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {
@@ -2148,5 +2150,42 @@ fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -
         assert!(!after[&p].matches_filter());
         assert!(after[&p].keys.is_empty());
     }
+    Ok(())
+}
+
+#[test]
+fn surface_and_motion_space_properties_round_trip_and_undo() -> anyhow::Result<()> {
+    use serde_json::json;
+    use zipzi_editor_core::property::bone::{ANCHOR_X, MOTION_SPACE, ORIENT, SURFACE};
+    let (mut doc, _assets) = support::rectangle_document(true)?;
+    let root = create(&mut doc, T::Bone, &[])?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    doc.set_object_property(&root, SURFACE.path, json!(warp.id))?;
+    doc.set_object_property(&root, ANCHOR_X.path, json!(0.25))?;
+    doc.set_object_property(&root, ORIENT.path, json!(true))?;
+    doc.set_object_property(&child, MOTION_SPACE.path, json!(true))?;
+    doc.undo()?;
+    assert!(
+        doc.skeletal_document()
+            .bone(&child.id)
+            .unwrap()
+            .motion_space
+            .is_none()
+    );
+    doc.redo()?;
+    let directory = tempfile::tempdir()?;
+    let saved = doc.save(&directory.path().join("anchored.zipzi"))?;
+    let reopened = Document::open(&saved.path)?.skeletal_document();
+    let anchor = reopened
+        .bone(&root.id)
+        .unwrap()
+        .surface_anchor
+        .as_ref()
+        .unwrap();
+    assert_eq!(anchor.transform_id, warp.id);
+    assert_eq!(anchor.point, [0.25, 0.5]);
+    assert!(anchor.orient);
+    assert!(reopened.bone(&child.id).unwrap().motion_space.is_some());
     Ok(())
 }

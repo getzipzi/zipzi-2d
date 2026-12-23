@@ -232,7 +232,8 @@ fields! {
     crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
-    crate::skeleton::Bone => [id, name, parent_id];
+    crate::skeleton::Bone => [id, name, parent_id, surface_anchor];
+    crate::skeleton::SurfaceAnchor => [transform_id];
     crate::skeleton::Slot => [members, id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];
     crate::skeleton::Skin => [id, name, entries];

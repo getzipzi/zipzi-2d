@@ -45,6 +45,12 @@ if "--combined" in sys.argv[2:]:
         ("X2", "Double motion", "Once Twice Corrected", 30),
     ]
 
+if "--anchors" in sys.argv[2:]:
+    CASES = [
+        ("A1", "Warp anchor", "Static Point Tangent", 30),
+        ("A2", "Rotation anchor", "Static Point Tangent", 30),
+    ]
+
 W, H = 1200, 720
 INK = "#1c2a41"
 FONTS = {s: ImageFont.truetype(FONT, 2 * s) for s in (16, 20, 32)}
@@ -68,7 +74,7 @@ def draw_frame(case, title, data, frame, clean):
             (2 * x + 10, 156, 2 * (x + width) - 10, 1284), 27, fill="#fffefd"
         )
         label(mid, 111, mode.removesuffix("_wind").upper(), anchor="mm")
-        scale = 1.66 if case == "M4" else 1.96
+        scale = 1.66 if case in ("M4", "A2") else 1.96
 
         def xy(point, mid=mid, scale=scale):
             return (2 * (mid + point[0] * scale), 2 * (558 - point[1] * scale))
@@ -200,6 +206,14 @@ def review():
         }
         stem = "physics" if "_wind" in modes else "compare"
         count = len(next(iter(data.values())))
+        if case.startswith("A"):
+            for mode in ("Point", "Tangent"):
+                distances = []
+                for a, b in zip(data["Static"], data[mode]):
+                    for original, driven in zip(a["locks"], b["locks"]):
+                        assert math.dist(original[1], driven[1]) < 0.0001
+                        distances.append(math.dist(original[61], driven[61]))
+                assert max(distances) > 0.1
         if case == "X2":
             for name, frame, expected in [
                 ("Once", 30, 10), ("Twice", 30, 20), ("Corrected", 30, 10), ("Corrected", 60, 12)
@@ -286,7 +300,7 @@ def review():
             for mode, rows in data.items():
                 for r in rows:
                     for j, lock in enumerate(r["locks"]):
-                        bone = r["bones"][-1 if j else 2]
+                        bone = r["bones"][-1 if j else (3 if case.startswith("A") else 2)]
                         tip = [
                             a + 70 * b for a, b in zip(bone["origin"], bone["x_axis"])
                         ]

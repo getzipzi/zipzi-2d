@@ -125,6 +125,7 @@ impl RigPoseChannels {
 /// Stable references resolved to indices in the immutable document's tables.
 #[derive(Debug, Clone)]
 pub struct PreparedRig {
+    pub(crate) surfaces: zipzi_eval::surface::Surfaces,
     layout: Arc<RigLayout>,
     binding: PreparedSkeleton,
     setup_worlds: Vec<BoneWorld>,
@@ -173,7 +174,11 @@ impl PreparedRig {
         &self,
         edits: impl IntoIterator<Item = (usize, &'a super::Bone)>,
     ) -> Result<Self, Status> {
-        Self::from_setup(self.layout.clone(), self.binding.with_setup_edits(edits)?)
+        Self::from_setup(
+            self.surfaces.clone(),
+            self.layout.clone(),
+            self.binding.with_setup_edits(edits)?,
+        )
     }
 
     pub(crate) fn with_slot_setup<'a>(
@@ -355,6 +360,7 @@ impl PreparedRig {
             })
             .collect::<Result<_, _>>()?;
         Self::from_setup(
+            zipzi_eval::surface::Surfaces::prepare(&rig.bones, |id| doc.get_transform(id))?,
             Arc::new(RigLayout {
                 solvers,
                 has_clipping,
@@ -363,13 +369,18 @@ impl PreparedRig {
         )
     }
 
-    fn from_setup(layout: Arc<RigLayout>, binding: PreparedSkeleton) -> Result<Self, Status> {
+    fn from_setup(
+        surfaces: zipzi_eval::surface::Surfaces,
+        layout: Arc<RigLayout>,
+        binding: PreparedSkeleton,
+    ) -> Result<Self, Status> {
         let setup_worlds = if layout.solvers.is_empty() {
             binding.topology().bind_worlds.clone()
         } else {
             Vec::new()
         };
         let mut prepared = Self {
+            surfaces,
             layout,
             binding,
             setup_worlds,

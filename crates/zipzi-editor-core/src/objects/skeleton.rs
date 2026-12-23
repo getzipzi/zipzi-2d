@@ -62,6 +62,7 @@ mod tests {
             name: format!("bone{n}"),
             parent_id: parent,
             length: 5.,
+            surface_anchor: None,
             motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {

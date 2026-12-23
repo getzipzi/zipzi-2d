@@ -498,8 +498,30 @@ pub struct Bone {
     /// Frozen model-space parent for skinning only. Constraints keep the live parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_space: Option<MotionSpace>,
+    /// Optional independent surface driver on a root bone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_anchor: Option<SurfaceAnchor>,
     /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
+}
+
+/// Sample the displacement of a point from the source's unanimated setup.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct SurfaceAnchor {
+    /// Independent Warp or Rotation. All ancestors must also be independent of bones.
+    pub transform_id: String,
+    /// Warp UV or Rotation-local XY.
+    pub point: [f32; 2],
+    /// Follow the change in direction of the surface's positive horizontal tangent.
+    pub orient: bool,
 }
 
 /// Chain boundary between the simulation pose and the skinning pose.

@@ -25,6 +25,7 @@ pub mod range_events;
 pub mod scalar;
 pub mod skin;
 pub mod skinning;
+pub mod surface;
 pub mod time;
 pub mod transform;
 pub use skinning::skin_vertex;
@@ -458,6 +459,7 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
         },
         length: 2.,
         inherit: Inherit::Normal,
+        surface_anchor: None,
         motion_space: None,
     };
     let mut bones = [

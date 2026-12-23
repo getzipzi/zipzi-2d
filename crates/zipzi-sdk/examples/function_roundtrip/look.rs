@@ -32,6 +32,7 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
                 name: name.into(),
                 parent_id: (n != 0).then(|| id(1)),
                 length: 10.,
+                surface_anchor: None,
                 motion_space: None,
                 inherit: Inherit::Normal,
                 setup,

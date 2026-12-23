@@ -54,6 +54,7 @@ struct Grid {
     axes: Vec<(usize, Vec<f32>, f32)>,
 }
 pub(super) struct ControlPlan {
+    surfaces: crate::surface::Surfaces,
     scene: scene::Scene,
     grids: Vec<Grid>,
     pub dynamic_order: bool,
@@ -253,6 +254,9 @@ impl ControlPlan {
         {
             return Err(invalid("Invalid control timing"));
         }
+        let surfaces = crate::surface::Surfaces::prepare(&rig.bones, |id| {
+            input.transforms.iter().find(|t| t.id == id)
+        })?;
         if input.transforms.is_empty()
             && input.scene_bindings.is_empty()
             && input.glue.is_empty()
@@ -502,6 +506,7 @@ impl ControlPlan {
             })
         });
         Ok(Some(Box::new(Self {
+            surfaces,
             character_colors,
             character_locals,
             input,

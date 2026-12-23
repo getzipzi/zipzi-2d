@@ -950,6 +950,7 @@ mod tests {
                         parent_id: None,
                         length: 10.,
                         setup: Default::default(),
+                        surface_anchor: None,
                         motion_space: None,
                         inherit: Default::default(),
                     },

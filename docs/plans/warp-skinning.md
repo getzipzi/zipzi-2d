@@ -2,6 +2,8 @@
 
 **第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)，第三阶段使用[大肥鱼双链基准](fish-rig-regression.md)。** [逐项审阅样例](warp-skinning-examples.md)是两个功能的交付清单。每个效果都要有能在 Editor 打开、改动、重播的工程和同输入对照。文中的预期值用于验收，实测值另行记录。
 
+第四至六阶段已实现[双空间骨链和单链转换](fish-rig-regression.md#第五阶段--单链复验)、[组合对照](warp-skinning-examples.md#组合样例实测)及[独立表面锚定](surface-anchor-review.md)。样例待美术审阅。
+
 建模师已经用 Body Warp 和 Head Warp 做好了转身、转头和透视压缩。现在给头发加骨骼物理，希望保留原来的角度关键形，既能带着底色、阴影和高光一起摆动，又能单独调整两根交叉的发梢。建议按**需要独立运动的最小单元**选择配权对象。
 
 | 建模意图 | 选中并配权 | 预期结果 | 主要限制 |

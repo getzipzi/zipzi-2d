@@ -551,9 +551,31 @@ fn evaluate_into(
     super::parts::evaluate(doc, layout, &mut state);
     record_stage!(parts);
     let pose = if pose.locals.is_none()
-        && (!layout.bone_selections.is_empty() || doc.has_character_bone_calls())
+        && (!layout.bone_selections.is_empty()
+            || doc.has_character_bone_calls()
+            || prepared
+                .rig
+                .as_ref()
+                .is_some_and(|r| !r.surfaces.is_empty()))
     {
         super::bones::apply_prepared(doc, layout, state.selections, bone_locals, exclusions);
+        if let Some(rig) = &prepared.rig {
+            if let Err(status) = rig.surfaces.apply(
+                bone_locals,
+                |id| doc.get_transform(id),
+                |id| {
+                    if !exclusions.includes_shape(id) {
+                        return None;
+                    }
+                    Some((
+                        doc.scene_samples(id)?,
+                        state.selections[*layout.scene_selections.get(id)?].clone(),
+                    ))
+                },
+            ) {
+                return status;
+            }
+        }
         if let Err(status) = super::bones::apply_calls(
             doc,
             state.frame.parameters.iter().map(|p| p.value),

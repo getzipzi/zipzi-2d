@@ -137,6 +137,10 @@ pub const FIELDS: &[PropertySpec] = &[
     SHEAR_Y,
     INHERIT,
     MOTION_SPACE,
+    SURFACE,
+    ANCHOR_X,
+    ANCHOR_Y,
+    ORIENT,
     VISIBLE,
     COLOR,
     OPACITY,
@@ -145,6 +149,31 @@ pub const FIELDS: &[PropertySpec] = &[
     ICON_ROTATION,
 ];
 
+pub const SURFACE: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "surface",
+    "surface_anchor.transform_id",
+    PropertyType::Text,
+)
+.allow_empty();
+pub const ANCHOR_X: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "anchor_x",
+    "surface_anchor.point.0",
+    PropertyType::Float,
+);
+pub const ANCHOR_Y: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "anchor_y",
+    "surface_anchor.point.1",
+    PropertyType::Float,
+);
+pub const ORIENT: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "orient",
+    "surface_anchor.orient",
+    PropertyType::Bool,
+);
 pub const MOTION_SPACE: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "motion_space",
@@ -285,6 +314,27 @@ pub(crate) fn values(
         (SHEAR_Y.key, V::Float(pose.shear_y)),
         (INHERIT.key, V::Text(inherit.into())),
         (MOTION_SPACE.key, V::Bool(bone.motion_space.is_some())),
+        (
+            SURFACE.key,
+            V::Text(
+                bone.surface_anchor
+                    .as_ref()
+                    .map(|a| a.transform_id.clone())
+                    .unwrap_or_default(),
+            ),
+        ),
+        (
+            ANCHOR_X.key,
+            V::Float(bone.surface_anchor.as_ref().map_or(0., |a| a.point[0])),
+        ),
+        (
+            ANCHOR_Y.key,
+            V::Float(bone.surface_anchor.as_ref().map_or(0., |a| a.point[1])),
+        ),
+        (
+            ORIENT.key,
+            V::Bool(bone.surface_anchor.as_ref().is_some_and(|a| a.orient)),
+        ),
         (VISIBLE.key, V::Bool(!display.hidden)),
         (COLOR.key, V::Color([r, g, b])),
         (OPACITY.key, V::Float(a)),
@@ -346,6 +396,40 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                         neutral: [x, y, a, b, c, d],
                     });
                 }
+            }
+            (key, V::Text(id)) if key == SURFACE.key => {
+                bone.surface_anchor = if id.is_empty() {
+                    None
+                } else {
+                    ensure!(
+                        bone.parent_id.is_none(),
+                        "Surface anchors require a root bone"
+                    );
+                    let t = model
+                        .transform(id)
+                        .ok_or_else(|| anyhow!("Unknown anchor surface"))?;
+                    Some(zipzi_core::skeleton::SurfaceAnchor {
+                        transform_id: id.clone(),
+                        point: if t.warp().is_some() {
+                            [0.5; 2]
+                        } else {
+                            [0.; 2]
+                        },
+                        orient: false,
+                    })
+                }
+            }
+            (key, V::Float(v)) if key == ANCHOR_X.key || key == ANCHOR_Y.key => {
+                bone.surface_anchor
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("Select an anchor surface first"))?
+                    .point[usize::from(key == ANCHOR_Y.key)] = *v;
+            }
+            (key, V::Bool(v)) if key == ORIENT.key => {
+                bone.surface_anchor
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("Select an anchor surface first"))?
+                    .orient = *v;
             }
             (key, V::Bool(value)) if key == VISIBLE.key => display.hidden = !value,
             (key, V::Color(value)) if key == COLOR.key => {

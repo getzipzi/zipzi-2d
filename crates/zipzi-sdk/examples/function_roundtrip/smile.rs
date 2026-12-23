@@ -256,6 +256,7 @@ pub fn turn(c: &mut Commands) -> Result<(), Status> {
             name: "Head".into(),
             length: 12.,
             parent_id: None,
+            surface_anchor: None,
             motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {

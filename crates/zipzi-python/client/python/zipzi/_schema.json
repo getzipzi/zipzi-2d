@@ -1932,6 +1932,20 @@
           "skip": false
         },
         {
+          "default": null,
+          "doc": "Optional independent surface driver on a root bone.",
+          "name": "surface_anchor",
+          "rust_name": "surface_anchor",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "SurfaceAnchor"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
           "doc": "Local transform before parameter bindings, motion and constraints are evaluated.",
           "name": "setup",
           "rust_name": "setup",
@@ -35632,6 +35646,46 @@
           "rust_name": "Order"
         }
       ]
+    },
+    "SurfaceAnchor": {
+      "doc": "Sample the displacement of a point from the source's unanimated setup.",
+      "fields": [
+        {
+          "doc": "Independent Warp or Rotation. All ancestors must also be independent of bones.",
+          "name": "transform_id",
+          "rust_name": "transform_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Warp UV or Rotation-local XY.",
+          "name": "point",
+          "rust_name": "point",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "array",
+            "length": 2
+          },
+          "skip": false
+        },
+        {
+          "doc": "Follow the change in direction of the surface's positive horizontal tangent.",
+          "name": "orient",
+          "rust_name": "orient",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::SurfaceAnchor",
+      "transparent": false,
+      "tuple": false
     },
     "TopologyOverlay": {
       "doc": "Explicit diagnostic drawing options; overlays ignore masks and occlusion.",

@@ -313,7 +313,8 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.layout.bone_selections.is_empty()
+    if rig.surfaces.is_empty()
+        && prepared.layout.bone_selections.is_empty()
         && !doc.has_character_bone_calls()
         && !has_character_inputs(doc)
     {
@@ -335,7 +336,12 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if has_character_inputs(doc) {
+    if has_character_inputs(doc)
+        || prepared
+            .rig
+            .as_ref()
+            .is_some_and(|r| !r.surfaces.is_empty())
+    {
         return Ok(doc.parameter_order().to_vec());
     }
     if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
@@ -419,7 +425,15 @@ pub fn sample_preview_bone_base(
         return Ok(locals);
     }
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
+    let surfaces = prepared
+        .rig
+        .as_ref()
+        .map(|r| &r.surfaces)
+        .filter(|s| !s.is_empty());
+    if surfaces.is_none()
+        && prepared.layout.bone_selections.is_empty()
+        && !doc.has_character_bone_calls()
+    {
         return Ok(locals);
     }
     let mut parameters = doc
@@ -467,6 +481,25 @@ pub fn sample_preview_bone_base(
             selected
         });
         apply(doc, target, selection, &mut locals[*bone]);
+    }
+    if let Some(surfaces) = surfaces {
+        surfaces.apply(
+            &mut locals,
+            |id| doc.get_transform(id),
+            |id| {
+                if !exclusions.includes_shape(id) {
+                    return None;
+                }
+                let slot = *prepared.layout.scene_selections.get(id)?;
+                let mut selection = Selection::default();
+                super::selection::select_prepared_with(
+                    &prepared.layout.selections[slot],
+                    &mut selection,
+                    |i| parameters[i],
+                );
+                Some((doc.scene_samples(id)?, selection))
+            },
+        )?;
     }
     apply_calls(
         doc,

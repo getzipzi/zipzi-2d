@@ -90,6 +90,9 @@ impl ObjectClipboard {
             };
             let mut record = record.clone();
             record.bone.id = copy.clone();
+            if let Some(anchor) = &mut record.bone.surface_anchor {
+                anchor.transform_id = mapped(map, &anchor.transform_id);
+            }
             record.part_id = mapped(map, record.part_id.as_str()).into();
             let root = record
                 .bone

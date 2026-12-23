@@ -17,6 +17,7 @@ fn bone(n: u32, parent: Option<u32>, x: f32) -> Bone {
         name: format!("bone{n}"),
         parent_id: parent.map(id),
         length: 5.,
+        surface_anchor: None,
         motion_space: None,
         inherit: Inherit::Normal,
         setup: BoneLocal {
