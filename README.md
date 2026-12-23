@@ -6,7 +6,7 @@ Zipzi 2D is an open-source desktop editor for 2D modeling and animation on macOS
 
 [Download Alpha](https://github.com/getzipzi/zipzi-2d/releases) · [Python SDK](crates/zipzi-python/README.md) · [Rust SDK](crates/zipzi-sdk/README.md) · [Report an issue](https://github.com/getzipzi/zipzi-2d/issues)
 
-![Zipzi 2D modeling workspace](docs/editor-screenshot.png)
+![Zipzi 2D skeletal animation workspace](docs/editor-screenshot.webp)
 
 https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 

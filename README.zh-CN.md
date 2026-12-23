@@ -6,7 +6,7 @@ Zipzi 2D 是面向 macOS 和 Windows 的开源 2D 建模与动画编辑器。你
 
 [下载 Alpha 版](https://github.com/getzipzi/zipzi-2d/releases) · [Python SDK](crates/zipzi-python/README.md) · [Rust SDK](crates/zipzi-sdk/README.md) · [反馈问题](https://github.com/getzipzi/zipzi-2d/issues)
 
-![Zipzi 2D 建模工作区](docs/editor-screenshot.png)
+![Zipzi 2D 骨骼动画工作区](docs/editor-screenshot.webp)
 
 https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 

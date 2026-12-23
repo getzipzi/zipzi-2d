@@ -6,7 +6,7 @@ Zipzi 2D は macOS と Windows 向けのオープンソースの 2D モデリン
 
 [Alpha 版をダウンロード](https://github.com/getzipzi/zipzi-2d/releases) · [Python SDK](crates/zipzi-python/README.md) · [Rust SDK](crates/zipzi-sdk/README.md) · [問題を報告](https://github.com/getzipzi/zipzi-2d/issues)
 
-![Zipzi 2D のモデリングワークスペース](docs/editor-screenshot.png)
+![Zipzi 2D のボーンアニメーションワークスペース](docs/editor-screenshot.webp)
 
 https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 
