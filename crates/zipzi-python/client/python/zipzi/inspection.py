@@ -1,7 +1,8 @@
 """Diagnostics over frozen Session jobs and observation packets.
 
 Bone picking, framing, geometry comparison and interval scanning use the base client.
-Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
+Image annotation and comparison (`vertex_weight_pies`, `compare_packets` and
+`frame_ghost_packets`)
 require the optional `zipzi[inspection]` Pillow dependency.
 """
 
@@ -301,6 +302,156 @@ def _png(image: PillowImage) -> bytes:
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
+
+
+def frame_ghost_packets(
+    packets: Sequence[Packet],
+    current: int,
+    *,
+    before: int = 1,
+    after: int = 1,
+    opacity: float = 0.32,
+    background: tuple[int, int, int] = (255, 255, 255),
+) -> Packet:
+    """Show adjacent registered poses around the current pose for visual review.
+
+    Earlier poses use blue and later poses use orange. The current image stays
+    intact and ghosts show through its transparent pixels. Every selected packet
+    must have the same dimensions and exact observation ROI, offset and scale.
+    Returns a derived packet with the current image metadata and an
+    `frame_ghosts` legend in its header. Requires `zipzi[inspection]` (Pillow).
+    This performs no host calls.
+    """
+    from PIL import Image, ImageChops, ImageDraw, ImageOps
+
+    if not packets or type(current) is not int or not 0 <= current < len(packets):
+        raise ValueError("current must identify a packet")
+    if (
+        type(before) is not int
+        or type(after) is not int
+        or not 0 <= before <= 8
+        or not 0 <= after <= 8
+    ):
+        raise ValueError("before and after must be integers in 0..8")
+    if not math.isfinite(opacity) or not 0 <= opacity <= 1:
+        raise ValueError("opacity must be finite and in 0..1")
+    if (
+        len(background) != 3
+        or any(type(channel) is not int or not 0 <= channel <= 255 for channel in background)
+    ):
+        raise ValueError("background must contain three bytes")
+
+    def registration(header: Mapping[str, Any]) -> tuple[Any, ...]:
+        view = header.get("view")
+        if not isinstance(view, Mapping):
+            raise ValueError("Every packet must include observation view metadata")
+        roi, offset, scale = (view.get(key) for key in ("roi", "offset", "scale"))
+        if (
+            not isinstance(roi, (list, tuple))
+            or len(roi) != 4
+            or not isinstance(offset, (list, tuple))
+            or len(offset) != 2
+            or not isinstance(scale, (int, float))
+        ):
+            raise ValueError("Every packet must include a valid observation view")
+        coordinates = (*roi, *offset, scale)
+        if not all(
+            isinstance(value, (int, float)) and math.isfinite(value)
+            for value in coordinates
+        ) or scale <= 0 or roi[0] >= roi[2] or roi[1] >= roi[3]:
+            raise ValueError("Every packet must include a valid observation view")
+        return (
+            header.get("width"),
+            header.get("height"),
+            tuple(roi),
+            tuple(offset),
+            scale,
+        )
+
+    target = registration(packets[current][0])
+    indices = {current}
+    indices.update(
+        current - distance
+        for distance in range(1, before + 1)
+        if current - distance >= 0
+    )
+    indices.update(
+        current + distance
+        for distance in range(1, after + 1)
+        if current + distance < len(packets)
+    )
+    if any(registration(packets[index][0]) != target for index in indices):
+        raise ValueError("Frame ghost packets must use the same registered view and extent")
+
+    current_rgb, current_alpha, _ = _display(packets[current], background)
+    width, height = current_rgb.size
+    if width * height * len(indices) > 16 * 1024 * 1024:
+        raise ValueError("Selected onion range exceeds the 16-megapixel budget")
+    canvas = current_rgb.convert("RGBA")
+    canvas.putalpha(255)
+    legend: list[dict[str, Any]] = []
+
+    def frame_label(index: int) -> str:
+        header = packets[index][0]
+        time = header.get("time_seconds", header.get("time"))
+        label = f"frame {index}"
+        if isinstance(time, (int, float)) and math.isfinite(time):
+            label += f" · {time:.3f}s"
+        return label
+
+    neighbors = [
+        (current - distance, "earlier", distance)
+        for distance in range(1, before + 1)
+        if current - distance >= 0
+    ]
+    neighbors.extend(
+        (current + distance, "later", distance)
+        for distance in range(1, after + 1)
+        if current + distance < len(packets)
+    )
+    for index, direction, distance in sorted(neighbors, key=lambda row: row[0]):
+        color = (24, 166, 255) if direction == "earlier" else (255, 102, 82)
+        attenuation = opacity / (1.0 + 0.32 * (distance - 1))
+        _, neighbor_alpha, _ = _display(packets[index], background)
+        alpha = ImageChops.multiply(
+            neighbor_alpha.point(lambda value: round(value * attenuation)),
+            ImageOps.invert(current_alpha),
+        )
+        tint = Image.new("RGBA", (width, height), (*color, 0))
+        tint.putalpha(alpha)
+        canvas.alpha_composite(tint)
+        legend.append({"direction": direction, "frame": index, "label": frame_label(index)})
+
+    legend_height = 30
+    output = Image.new("RGB", (width, height + legend_height), background)
+    output.paste(canvas.convert("RGB"), (0, 0))
+    draw = ImageDraw.Draw(output)
+    draw.rectangle((0, height, width, height + legend_height), fill=(248, 248, 248))
+    draw.text(
+        (8, height + 8),
+        "EARLIER  blue    CURRENT  artwork    LATER  orange",
+        fill=(30, 30, 30),
+    )
+
+    result_header = dict(packets[current][0])
+    result_header.pop("png_bytes", None)
+    result_header.pop("input_sha256", None)
+    result_header.pop("render_digest", None)
+    result_header.pop("view", None)
+    result_header["width"] = width
+    result_header["height"] = height + legend_height
+    result_header["alpha_mode"] = "straight"
+    result_header["source_view"] = packets[current][0].get("view")
+    result_header["frame_ghosts"] = {
+        "current": {"frame": current, "label": frame_label(current)},
+        "opacity": opacity,
+        "background": background,
+        "before": before,
+        "after": after,
+        "legend": legend,
+        "derived_from_observations": True,
+    }
+    return result_header, _png(output)
 
 
 def vertex_weight_pies(
@@ -808,6 +959,7 @@ __all__ = [
     "observe_framed",
     "vertex_weight_pies",
     "compare_packets",
+    "frame_ghost_packets",
     "scan_interval",
     "geometry_samples",
     "compare_geometry",

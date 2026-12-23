@@ -3,8 +3,8 @@
 use anyhow::{Result, ensure};
 use std::sync::Arc;
 use zipzi_editor_core::{
-    CanvasGestureKind, GluePointState, OverlayBone, OverlayGeometry, OverlaySnapshot,
-    OverlayVertex, OverlayVertexKind as K, ViewportPoint, canvas_style as style,
+    CanvasGestureKind, GluePointState, OverlayBone, OverlayGeometry, OverlayOnionEdge,
+    OverlaySnapshot, OverlayVertex, OverlayVertexKind as K, ViewportPoint, canvas_style as style,
 };
 
 pub type Color = [f32; 4];
@@ -278,6 +278,7 @@ pub struct CanvasDrawList {
 pub struct CanvasOverlayCache {
     cached: Option<(
         Arc<OverlayGeometry>,
+        Arc<[OverlayOnionEdge]>,
         BonePaintState,
         Point,
         CanvasPalette,
@@ -316,11 +317,12 @@ impl CanvasOverlayCache {
         options: CanvasOptions,
     ) -> Result<std::sync::Arc<CanvasDrawList>> {
         let bone = BonePaintState::from_overlay(overlay);
-        if let Some((old, b, e, p, o, list)) = &mut self.cached {
+        if let Some((old, old_onion_skin, b, e, p, o, list)) = &mut self.cached {
             if *b == bone
                 && *e == extent
                 && *p == palette
                 && *o == options
+                && Arc::ptr_eq(old_onion_skin, &overlay.onion_skin)
                 && (Arc::ptr_eq(old, &overlay.geometry) || **old == *overlay.geometry)
             {
                 *old = overlay.geometry.clone();
@@ -330,12 +332,13 @@ impl CanvasOverlayCache {
         let capacity = self
             .cached
             .as_ref()
-            .map_or(0, |(_, _, _, _, _, list)| list.primitives.len());
+            .map_or(0, |(_, _, _, _, _, _, list)| list.primitives.len());
         let list = std::sync::Arc::new(CanvasDrawList::build(
             overlay, extent, palette, options, capacity,
         )?);
         self.cached = Some((
             overlay.geometry.clone(),
+            overlay.onion_skin.clone(),
             bone,
             extent,
             palette,
@@ -380,6 +383,7 @@ impl CanvasDrawList {
             editing_bone_weights: overlay.editing_bone_weights,
             overflow: false,
         };
+        b.onion_skins(&overlay.onion_skin);
         b.weight_fills(overlay);
         let bones = if options.lines {
             BoneGeometry::prepare(&overlay.bones)
@@ -443,6 +447,16 @@ struct Builder {
     overflow: bool,
 }
 impl Builder {
+    fn onion_skins(&mut self, edges: &[OverlayOnionEdge]) {
+        for edge in edges {
+            let rgb = (u32::from(edge.color[0]) << 16)
+                | (u32::from(edge.color[1]) << 8)
+                | u32::from(edge.color[2]);
+            let color = rgb_color(rgb, edge.opacity.clamp(0., 1.));
+            self.line(pt(edge.points[0]), pt(edge.points[1]), 1.25, color);
+        }
+    }
+
     fn mesh_lines(
         &mut self,
         lines: &[(ViewportPoint, ViewportPoint)],

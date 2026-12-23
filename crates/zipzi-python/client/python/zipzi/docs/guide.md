@@ -663,9 +663,40 @@ options to inspect a composited pixel. Coordinates start at the top left. The
 report includes attribution status. `without_mesh=mesh_id` measures the RGBA
 change from suppressing that color draw while preserving its mask role.
 
+### Create a frame ghost image for AI review
+
+Render the poses with one fixed `ObservationView` and the same frozen source.
+`frame_ghost_packets` keeps the current image clear and adds blue earlier poses
+and orange later poses through its transparent pixels. It rejects mismatched views
+and limits a composition to 16 megapixels. The returned PNG includes a small
+legend, while its header records the original view and contributing frame labels.
+
+```python
+from zipzi.docs.recipes import observation_packets, read_all
+from zipzi.inspection import frame_ghost_packets
+
+pose = v.SampleInputClip(
+    clip=clip, times=(0.20, 0.23, 0.27), unit=v.MotionTimeUnit.SECONDS
+)
+view = v.ObservationView(width=512, height=512, roi=(-1.0, -1.0, 2.0, 2.0))
+with session.observe(pose, view, source=source) as job:
+    job.wait()
+    with job.blob() as blob:
+        frames = observation_packets(read_all(blob))
+
+header, png = frame_ghost_packets(frames, current=1)
+(directory / "frame-ghosts.png").write_bytes(png)
+print(header["frame_ghosts"])
+```
+
+The native renderer still processes one packet per requested pose. The local
+Pillow helper combines those packets without another host call. Install
+`zipzi[inspection]` to use it.
+
 The `zipzi.inspection` module provides higher-level helpers over these jobs:
 `observe_framed` selects a common or per-frame ROI; `compare_packets` reports
 registered change counts and bounds, including optional visible regions;
+`frame_ghost_packets` overlays nearby poses in one view;
 `geometry_samples` and `compare_geometry` match authored vertex IDs and triangle
 connectivity across poses and sources; and `scan_interval` takes a function
 mapping a scalar to a single pose. Use `known` for authored keys, `budget` to

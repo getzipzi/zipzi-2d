@@ -5,6 +5,7 @@ use crate::{MAX_ZOOM, MIN_ZOOM, ViewState, ViewportMetrics, ViewportPoint};
 pub struct ViewportDisplayOptions {
     pub transparency_grid: bool,
     pub origin_crosshair: bool,
+    pub onion_skin: bool,
 }
 
 impl Default for ViewportDisplayOptions {
@@ -12,6 +13,7 @@ impl Default for ViewportDisplayOptions {
         Self {
             transparency_grid: false,
             origin_crosshair: true,
+            onion_skin: false,
         }
     }
 }

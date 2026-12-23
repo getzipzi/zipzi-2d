@@ -2,6 +2,10 @@
 use super::*;
 
 impl AnimationSession {
+    pub(crate) fn refresh_target(&mut self) {
+        self.frames.mark_target_dirty();
+    }
+
     pub fn inspected_parameter(&self) -> Option<&str> {
         self.selection
             .inspected

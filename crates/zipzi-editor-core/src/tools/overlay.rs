@@ -108,6 +108,14 @@ pub struct BoneHandleRestrictions {
 pub struct OverlaySnapshot {
     pub geometry: std::sync::Arc<OverlayGeometry>,
     pub feedback: OverlayInteractionFeedback,
+    pub onion_skin: std::sync::Arc<[OverlayOnionEdge]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayOnionEdge {
+    pub points: [ViewportPoint; 2],
+    pub color: [u8; 3],
+    pub opacity: f32,
 }
 
 impl std::ops::Deref for OverlaySnapshot {

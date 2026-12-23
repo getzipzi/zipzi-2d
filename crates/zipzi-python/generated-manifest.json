@@ -19,7 +19,7 @@
     {
       "path": "client/python/zipzi/docs/reference/inspection.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8c5b9e446676ac462c06a9f6bec857e71cd57c419191dd2715ef95ae084a2ffc"
+      "sha256": "8d76ad075ce07f998a8a81b1bf8c231be1ac1351bade02318bb0adeb123526f2"
     },
     {
       "path": "client/python/zipzi/docs/reference/results.md",
