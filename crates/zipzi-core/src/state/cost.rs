@@ -407,11 +407,37 @@ impl Retained for crate::skeleton::ConstraintKind {
         }
     }
 }
+fields! {
+    crate::function::FunctionGraph => [functions, instances];
+    crate::function::Instance => [mix_modes, function_id, drivers, applications];
+    function_data::FunctionData => [
+        function_graph, catalog, character_instance, motion_instances, motion_properties,
+        expressions, glues, offscreens
+    ];
+    function_data::Expression => [fields, source_instance];
+    function_data::MotionProperties => [
+        name, track_order, curve_properties, skeletal_binding, extensions, meta_extensions,
+        opaque_source_ids, opaque_source_content_hash
+    ];
+    function_data::CurveProperties => [key_aliases, extensions];
+    function_data::StaticGlue => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs];
+    function_data::StaticOffscreen => [id, runtime_id, name, masks];
+}
+
 impl OwnedDocument {
     /// Approximate storage of the decoded records, including shared payloads once.
-    pub fn estimated_bytes(&self) -> usize {
+    /// Native function data and stages live outside the scene until freeze.
+    pub fn estimated_bytes(
+        &self,
+        functions: Option<&(FunctionData, crate::function::FunctionGraph)>,
+    ) -> usize {
         let mut cost = Footprint::default();
         self.retained(&mut cost);
+        if let Some((data, stages)) = functions {
+            cost.add(size_of::<FunctionData>() + size_of::<crate::function::FunctionGraph>());
+            data.retained(&mut cost);
+            stages.retained(&mut cost);
+        }
         cost.shared.values().fold(
             cost.owned.saturating_add(size_of::<Self>()),
             |total, bytes| total.saturating_add(*bytes),

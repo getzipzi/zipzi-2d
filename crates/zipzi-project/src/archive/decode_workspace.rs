@@ -38,6 +38,19 @@ const MOTION_OBJECT_ALLOWANCE: usize = 128;
 const MOTION_SLOT_ALLOWANCE: usize = 64;
 const SKELETAL_SCALAR_OBJECT_ALLOWANCE: usize = 256;
 const SKELETAL_SCALAR_SLOT_ALLOWANCE: usize = 96;
+// Direct-typed scene geometry (Vec2 and MeshSkinning) deserializes without
+// serde Content buffering; charge retained Vec/struct storage plus growth.
+const SCENE_VEC2_OBJECT_ALLOWANCE: usize = 32;
+const SCENE_VEC2_SLOT_ALLOWANCE: usize = 16;
+const SCENE_SKIN_OBJECT_ALLOWANCE: usize = 128;
+const SCENE_SKIN_SLOT_ALLOWANCE: usize = 48;
+// Function-graph leaves sit behind internally tagged FunctionDef (and DeltaKeyforms),
+// so serde buffers one definition at a time in Content before dropping it.
+// Charge retained Vec2 storage globally plus the peak single-definition transient.
+const FUNCTION_VEC2_RETAINED_OBJECT_ALLOWANCE: usize = 48;
+const FUNCTION_VEC2_RETAINED_SLOT_ALLOWANCE: usize = 16;
+const FUNCTION_VEC2_TRANSIENT_OBJECT_ALLOWANCE: usize = 256;
+const FUNCTION_VEC2_TRANSIENT_SLOT_ALLOWANCE: usize = 96;
 
 // Frozen roots, record directories, identity indexes and validation scratch have
 // a fixed cost even for a nearly empty document. Scaling only the decoded model
@@ -47,7 +60,7 @@ const FREEZE_FIXED_ALLOWANCE: usize = 16 << 10;
 pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -> usize {
     document
         .model
-        .estimated_bytes()
+        .estimated_bytes(document.functions.as_ref())
         .saturating_mul(3)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
 }
@@ -61,10 +74,36 @@ enum Shape {
     Project,
     Version,
     Document,
+    Scene,
+    Transforms,
+    Transform,
+    TransformData,
+    WarpData,
+    Meshes,
+    Mesh,
+    Skinning,
+    SkinVertices,
+    SkinVertex,
+    SkinInfluences,
+    SkinInfluence,
+    BoneInfluence,
+    Vec2Array,
+    Vec2,
+    TableMatrix,
+    TableRow,
+    TableItem,
     AnimationAssets,
     FunctionGraph,
     Definitions,
     Definition,
+    GridTable,
+    GridRows,
+    GridRow,
+    DeltaRows,
+    DeltaItems,
+    DeltaItem,
+    TableOutputs,
+    TableColumn,
     TimelineScalar,
     Motions,
     Motion,
@@ -90,9 +129,36 @@ impl Shape {
         match (self, key) {
             (Project, b"format_version") => Version,
             (Project, b"document") => Document,
+            (Document, b"scene") => Scene,
+            (Scene, b"transforms") => Transforms,
+            (Transform, b"data") => TransformData,
+            (TransformData, b"Warp") => WarpData,
+            (WarpData, b"points") => Vec2Array,
+            (Scene, b"meshes") => Meshes,
+            (Mesh, b"base_positions" | b"uvs") => Vec2Array,
+            (Mesh, b"skinning") => Skinning,
+            (Skinning, b"vertices") => SkinVertices,
+            (SkinVertex, b"vertex_id") => Scalar,
+            (SkinVertex, b"influences") => SkinInfluences,
+            (SkinInfluence, b"id") => Scalar,
+            (SkinInfluence, b"bind") => BoneInfluence,
+            (BoneInfluence, b"bone_id" | b"weight") => Scalar,
+            (BoneInfluence, b"local") => Vec2,
+            (Vec2, b"x" | b"y") => Scalar,
             (Document, b"function_graph") => FunctionGraph,
             (FunctionGraph, b"functions") => Definitions,
             (Definitions, _) => Definition,
+            (Definition, b"table") => GridTable,
+            (GridTable, b"rows") => GridRows,
+            (GridRow, b"positions" | b"points") => Vec2Array,
+            (Definition, b"rows") => DeltaRows,
+            (DeltaRows, b"items") => DeltaItems,
+            (DeltaItem, b"points" | b"positions") => Vec2Array,
+            (Definition, b"outputs") => TableOutputs,
+            (TableOutputs, _) => TableColumn,
+            (TableColumn, b"values") => TableMatrix,
+            (TableItem, b"x" | b"y" | b"vertex_id") => Scalar,
+            (TableItem, b"offset") => Vec2,
             (Definition, b"scalar") => TimelineScalar,
             (TimelineScalar, b"curve") => ScalarCurve,
             (Document, b"animation_assets") => AnimationAssets,
@@ -134,6 +200,15 @@ impl Shape {
 
     fn array_element(self) -> Self {
         match self {
+            Self::Transforms => Self::Transform,
+            Self::Meshes => Self::Mesh,
+            Self::SkinVertices => Self::SkinVertex,
+            Self::SkinInfluences => Self::SkinInfluence,
+            Self::GridRows => Self::GridRow,
+            Self::DeltaItems => Self::DeltaItem,
+            Self::Vec2Array => Self::Vec2,
+            Self::TableMatrix => Self::TableRow,
+            Self::TableRow => Self::TableItem,
             Self::Motions => Self::Motion,
             Self::Tracks => Self::Track,
             Self::Segments => Self::Segment,
@@ -158,6 +233,13 @@ impl Shape {
                 | Self::FrameStep
         )
     }
+
+    fn skin_object(self) -> bool {
+        matches!(
+            self,
+            Self::SkinVertex | Self::SkinInfluence | Self::BoneInfluence
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -166,6 +248,7 @@ struct Scope {
     next: Shape,
     reading_key: bool,
     skeletal_scalar: bool,
+    in_function_def: bool,
 }
 
 impl Scope {
@@ -174,6 +257,7 @@ impl Scope {
         next: Shape::Generic,
         reading_key: false,
         skeletal_scalar: false,
+        in_function_def: false,
     };
     const ROOT: Self = Self {
         next: Shape::Project,
@@ -183,22 +267,39 @@ impl Scope {
     fn open(self, opener: u8) -> Self {
         let shape = self.next;
         let skeletal_scalar = self.skeletal_scalar || shape == Shape::ScalarCurve;
+        let in_function_def = self.in_function_def || shape == Shape::Definition;
         if opener == b'[' {
             return Self {
                 next: shape.array_element(),
                 skeletal_scalar,
+                in_function_def,
                 ..Self::GENERIC
             };
         }
         if shape.motion_object()
+            || shape.skin_object()
             || matches!(
                 shape,
                 Shape::Project
                     | Shape::Document
+                    | Shape::Scene
+                    | Shape::Transform
+                    | Shape::TransformData
+                    | Shape::WarpData
+                    | Shape::Mesh
+                    | Shape::Skinning
+                    | Shape::Vec2
+                    | Shape::TableItem
                     | Shape::AnimationAssets
                     | Shape::FunctionGraph
                     | Shape::Definitions
                     | Shape::Definition
+                    | Shape::GridTable
+                    | Shape::GridRow
+                    | Shape::DeltaRows
+                    | Shape::DeltaItem
+                    | Shape::TableOutputs
+                    | Shape::TableColumn
                     | Shape::TimelineScalar
             )
         {
@@ -206,6 +307,7 @@ impl Scope {
                 object: shape,
                 reading_key: true,
                 skeletal_scalar,
+                in_function_def,
                 ..Self::GENERIC
             };
         }
@@ -232,6 +334,19 @@ impl Scope {
             } else {
                 MOTION_SLOT_ALLOWANCE
             }
+    }
+
+    fn vec2_slot(self) -> bool {
+        (self.object == Shape::Vec2 && self.next == Shape::Scalar)
+            || (self.object == Shape::TableItem && self.next != Shape::Generic)
+            || (self.object == Shape::Generic
+                && matches!(self.next, Shape::Vec2 | Shape::TableItem))
+    }
+
+    fn skin_slot(self) -> bool {
+        (self.object.skin_object() && self.next != Shape::Generic)
+            || (self.object == Shape::Generic
+                && matches!(self.next, Shape::SkinVertex | Shape::SkinInfluence))
     }
 }
 
@@ -261,9 +376,13 @@ pub(super) fn document_decode_workspace(
     let mut workspace = bytes.len();
     let mut motion_savings: usize = 0;
     let mut skeletal_savings: usize = 0;
-    // Only the path through the motion control point needs tracking. Deeper
-    // containers are generic and still contribute all of their structural costs.
-    let mut parents = [Scope::GENERIC; 12];
+    let mut scene_geometry_savings: usize = 0;
+    let mut function_geometry_savings: usize = 0;
+    let mut current_def_transient: usize = 0;
+    let mut max_def_transient: usize = 0;
+    // Track typed paths down to nested skinning influences and Vec2 arrays.
+    // Deeper containers are generic and still contribute all structural costs.
+    let mut parents = [Scope::GENERIC; 16];
     let mut scope = Scope::ROOT;
     let mut depth: usize = 0;
     let mut version = None;
@@ -305,6 +424,8 @@ pub(super) fn document_decode_workspace(
                 reading_version = false;
             }
             let mut saving = 0;
+            let mut scene_geom_saving = 0;
+            let mut func_geom_saving = 0;
             let overhead = match byte {
                 b'"' => {
                     string_start = Some(chunk_index * CHUNK_BYTES + offset + 1);
@@ -326,11 +447,26 @@ pub(super) fn document_decode_workspace(
                                 } else {
                                     MOTION_OBJECT_ALLOWANCE
                                 };
+                        } else if matches!(scope.object, Shape::Vec2 | Shape::TableItem) {
+                            if scope.in_function_def {
+                                func_geom_saving =
+                                    OBJECT_ALLOWANCE - FUNCTION_VEC2_RETAINED_OBJECT_ALLOWANCE;
+                                current_def_transient = current_def_transient
+                                    .saturating_add(FUNCTION_VEC2_TRANSIENT_OBJECT_ALLOWANCE);
+                            } else {
+                                scene_geom_saving = OBJECT_ALLOWANCE - SCENE_VEC2_OBJECT_ALLOWANCE;
+                            }
+                        } else if scope.object.skin_object() {
+                            scene_geom_saving = OBJECT_ALLOWANCE - SCENE_SKIN_OBJECT_ALLOWANCE;
                         }
                         OBJECT_ALLOWANCE
                     }
                 }
                 b']' | b'}' => {
+                    if byte == b'}' && scope.object == Shape::Definition {
+                        max_def_transient = max_def_transient.max(current_def_transient);
+                        current_def_transient = 0;
+                    }
                     depth = depth.saturating_sub(1);
                     scope = parents.get(depth).copied().unwrap_or(Scope::GENERIC);
                     continue;
@@ -338,6 +474,17 @@ pub(super) fn document_decode_workspace(
                 b',' => {
                     if scope.motion_slot() {
                         saving = scope.slot_savings(ELEMENT_ALLOWANCE);
+                    } else if scope.vec2_slot() {
+                        if scope.in_function_def {
+                            func_geom_saving =
+                                ELEMENT_ALLOWANCE - FUNCTION_VEC2_RETAINED_SLOT_ALLOWANCE;
+                            current_def_transient = current_def_transient
+                                .saturating_add(FUNCTION_VEC2_TRANSIENT_SLOT_ALLOWANCE);
+                        } else {
+                            scene_geom_saving = ELEMENT_ALLOWANCE - SCENE_VEC2_SLOT_ALLOWANCE;
+                        }
+                    } else if scope.skin_slot() {
+                        scene_geom_saving = ELEMENT_ALLOWANCE - SCENE_SKIN_SLOT_ALLOWANCE;
                     }
                     if scope.object != Shape::Generic {
                         scope.next = Shape::Generic;
@@ -349,6 +496,19 @@ pub(super) fn document_decode_workspace(
                     reading_version = scope.next == Shape::Version;
                     if scope.object.motion_object() && scope.next != Shape::Generic {
                         saving = scope.slot_savings(MEMBER_ALLOWANCE);
+                    } else if (scope.object == Shape::Vec2 && scope.next == Shape::Scalar)
+                        || (scope.object == Shape::TableItem && scope.next != Shape::Generic)
+                    {
+                        if scope.in_function_def {
+                            func_geom_saving =
+                                MEMBER_ALLOWANCE - FUNCTION_VEC2_RETAINED_SLOT_ALLOWANCE;
+                            current_def_transient = current_def_transient
+                                .saturating_add(FUNCTION_VEC2_TRANSIENT_SLOT_ALLOWANCE);
+                        } else {
+                            scene_geom_saving = MEMBER_ALLOWANCE - SCENE_VEC2_SLOT_ALLOWANCE;
+                        }
+                    } else if scope.object.skin_object() && scope.next != Shape::Generic {
+                        scene_geom_saving = MEMBER_ALLOWANCE - SCENE_SKIN_SLOT_ALLOWANCE;
                     }
                     MEMBER_ALLOWANCE
                 }
@@ -362,14 +522,22 @@ pub(super) fn document_decode_workspace(
                 };
                 *total = total.saturating_add(saving);
             }
+            if scene_geom_saving != 0 {
+                scene_geometry_savings = scene_geometry_savings.saturating_add(scene_geom_saving);
+            }
+            if func_geom_saving != 0 {
+                function_geometry_savings =
+                    function_geometry_savings.saturating_add(func_geom_saving);
+            }
             workspace = workspace.saturating_add(overhead);
         }
     }
+    max_def_transient = max_def_transient.max(current_def_transient);
     if let Some(start) = string_start {
         workspace =
             workspace.saturating_add((bytes.len() - start).saturating_mul(STRING_BYTE_ALLOWANCE));
     }
-    // Only discount motion data reached through the typed path for its version.
+    // Only discount typed data reached through the typed path for its version.
     let typed_motions = match version {
         Some(23 | 24) => !flat_motions && !function_graph,
         Some(47 | 48) => !grouped_assets && !function_graph,
@@ -387,7 +555,13 @@ pub(super) fn document_decode_workspace(
         } else {
             0
         };
-        workspace - motion_savings - skeletal_savings
+        let geometry_savings = if version == Some(crate::codec::CURRENT_DOCUMENT_VERSION) {
+            scene_geometry_savings
+                .saturating_add(function_geometry_savings.saturating_sub(max_def_transient))
+        } else {
+            0
+        };
+        workspace - motion_savings - skeletal_savings - geometry_savings
     } else {
         workspace
     })

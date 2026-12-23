@@ -160,8 +160,10 @@ finalization and publication independently of cancellation results.
 
 Document JSON admission uses structural allowances in
 `src/archive/decode_workspace.rs`. They cover input, parser/serde temporary
-storage and decoded records; freezing reserves three times retained model storage
-plus 16 KiB for fixed roots/indexes and validation scratch. The coefficients are
+storage and decoded records. Before loading images, the reader releases decoder
+scratch and reserves three times retained model storage plus 16 KiB for fixed
+roots, indexes and validation scratch. Native model storage includes the function
+data and stage graph held separately until freeze. The coefficients are
 calibrated estimates, not an allocator-enforced hard memory limit.
 `cargo test --locked -p zipzi-project --lib archive::decode_workspace -- --nocapture`
 reports estimates and measured requested-byte peaks for numeric arrays, escaped
