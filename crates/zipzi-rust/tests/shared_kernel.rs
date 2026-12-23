@@ -1040,6 +1040,7 @@ fn check_weighted_shape(warp: bool) {
                     name: format!("Bone {n}"),
                     parent_id: (n != 5).then(|| id(5)),
                     length: 1.,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
                 },
@@ -2153,6 +2154,15 @@ fn local_editing_reuses_whole_ticks_after_a_tail_and_discards_cancelled_work() {
 
 #[test]
 fn skinned_root_warp_is_active_with_only_bone_motion_in_game_package() {
+    check_warp_driver(false)
+}
+
+#[test]
+fn motion_space_removes_driver_but_preserves_chain_animation() {
+    check_warp_driver(true)
+}
+
+fn check_warp_driver(cut: bool) {
     use zipzi_contract::kernel_commands::MeshBindingEdit;
     use zipzi_core::{
         document::{MotionContainer, MotionEdit},
@@ -2183,13 +2193,30 @@ fn skinned_root_warp_is_active_with_only_bone_motion_in_game_package() {
     });
     image(&mut s, &ResourceStore::default(), [255; 4]);
     s.edit("Bone only", |c| {
+        if cut {
+            c.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(6),
+                    name: "Driver".into(),
+                    length: 10.,
+                    parent_id: None,
+                    motion_space: None,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+        }
         c.create_bone(
             id(2).into(),
             Bone {
                 id: id(5),
                 name: "Tip".into(),
                 length: 10.,
-                parent_id: None,
+                parent_id: cut.then(|| id(6)),
+                motion_space: cut.then_some(zipzi_core::skeleton::MotionSpace {
+                    neutral: [0., 0., 1., 0., 0., 1.],
+                }),
                 inherit: Default::default(),
                 setup: Default::default(),
             },
@@ -2207,6 +2234,19 @@ fn skinned_root_warp_is_active_with_only_bone_motion_in_game_package() {
             registration_id: id(11),
             destination: MotionContainer::Root,
         })?;
+        if cut {
+            c.edit_motion_curve(
+                &id(10),
+                zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+                    bone: id(6),
+                    channel: BoneChannel::X,
+                    track_id: id(14),
+                    key_id: id(15),
+                    time: 0.,
+                    value: Some(10.),
+                },
+            )?;
+        }
         c.edit_motion_curve(
             &id(10),
             zipzi_sdk::MotionCurveEdit::WriteBoneKey {

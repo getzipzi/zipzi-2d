@@ -59,6 +59,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         name: "Forearm".into(),
         length: 20.,
         parent_id: None,
+        motion_space: None,
         inherit: Default::default(),
         setup: BoneLocal {
             rotation: 20.,
@@ -501,6 +502,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 name: "Forearm".into(),
                 parent_id: None,
                 length: 2.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup,
             },
@@ -792,6 +794,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                     name: "Mesh driver".into(),
                     parent_id: None,
                     length: 10.,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
                 },
@@ -1051,6 +1054,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
                     ..Default::default()
                 },
                 parent_id: None,
+                motion_space: None,
                 inherit: Default::default(),
             },
         )?;
@@ -1386,6 +1390,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
                     name: format!("Bone {id_num}"),
                     length: 10.,
                     parent_id: parent,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: pose,
                 },

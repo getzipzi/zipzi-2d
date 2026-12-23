@@ -424,10 +424,7 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             .slots
             .iter()
             .map(|s| s.name.as_str())
-            .filter(|name| !matches!(
-                *name,
-                "back" | "fixed" | "rigid-bind" | "weighted"
-            ))
+            .filter(|name| !matches!(*name, "back" | "fixed" | "rigid-bind" | "weighted"))
             .collect::<Vec<_>>()
     );
     fn named_mesh<'a>(doc: &'a DocumentState, name: &str) -> &'a zipzi_core::Mesh {
@@ -675,6 +672,7 @@ fn native_elbow() -> NativeElbow {
                 name: name.into(),
                 parent_id: parent,
                 length: 8.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal {
                     x,
@@ -1177,6 +1175,7 @@ fn export_preserves_five_distinct_bone_influences_including_zero_weight() {
                 name: format!("b{i}"),
                 parent_id: (i > 0).then(|| bones[0].clone()),
                 length: 4.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal {
                     x: i as f32 * 2.,
@@ -1342,6 +1341,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 name: name.into(),
                 parent_id: parent,
                 length: 5.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup,
             },
@@ -1950,6 +1950,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
             name: "root".into(),
             parent_id: None,
             length: 0.,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         },
@@ -2098,6 +2099,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
             name: "root".into(),
             parent_id: None,
             length: 0.,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         },

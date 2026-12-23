@@ -211,6 +211,7 @@ impl Commands<'_> {
                     parent_id: spec.parent,
                     length,
                     setup,
+                    motion_space: None,
                     inherit: Default::default(),
                 },
             )?;

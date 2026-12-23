@@ -1311,6 +1311,7 @@ fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_paramete
                 name: format!("B{n}"),
                 parent_id: matches!(n, 2..=4).then(|| id(1)),
                 length: 1.,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: BoneLocal {
                     scale_x: if n == 1 { -1. } else { 1. },
@@ -1780,6 +1781,7 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
                 name: "Pose".into(),
                 length: 10.,
                 parent_id: None,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: base,
             },

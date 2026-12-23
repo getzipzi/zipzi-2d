@@ -184,6 +184,7 @@ pub struct BoneTree {
     indices: std::sync::Arc<HashMap<String, usize>>,
     parents: Vec<Option<usize>>,
     traversal: Vec<usize>,
+    skin_steps: Vec<(usize, Option<BoneWorld>)>,
     subtrees: Vec<std::ops::Range<usize>>,
     inherit: Vec<Inherit>,
     setup: Vec<BoneLocal>,
@@ -250,7 +251,29 @@ impl BoneTree {
         for (start, &i) in traversal.iter().enumerate() {
             subtrees[i] = start + 1..start + sizes[i];
         }
+        let mut skin_steps = Vec::new();
+        let mut end = 0;
+        for (pos, &i) in traversal.iter().enumerate() {
+            let bone = &bones[i];
+            let neutral = if let Some(space) = &bone.motion_space {
+                if pos < end || parents[i].is_none() {
+                    return Err(Status::error("INVALID_MOTION_SPACE", &bone.id));
+                }
+                BoneWorld::validate_skin_reference(space.neutral, &bone.id)?;
+                end = subtrees[i].end;
+                Some(BoneWorld::skin_reference(space.neutral))
+            } else {
+                None
+            };
+            if pos < end {
+                if bone.inherit != Inherit::Normal {
+                    return Err(Status::error("INVALID_MOTION_SPACE_INHERIT", &bone.id));
+                }
+                skin_steps.push((i, neutral));
+            }
+        }
         Ok(Self {
+            skin_steps,
             indices: std::sync::Arc::new(indices),
             subtrees,
             parents,
@@ -265,6 +288,35 @@ impl BoneTree {
         &self.indices
     }
 
+    pub fn has_motion_spaces(&self) -> bool {
+        !self.skin_steps.is_empty()
+    }
+
+    /// Recompose only the selected subtrees. Never feed this palette back into simulation.
+    pub fn skin_worlds<'a>(
+        &self,
+        worlds: &'a [BoneWorld],
+        locals: &[BoneLocal],
+        out: &'a mut Vec<BoneWorld>,
+    ) -> &'a [BoneWorld] {
+        if self.skin_steps.is_empty() {
+            return worlds;
+        }
+        out.clear();
+        out.extend_from_slice(worlds);
+        for &(i, neutral) in &self.skin_steps {
+            if let Some(frame) = neutral {
+                let parent = self.parents[i].unwrap();
+                let saved = out[parent];
+                out[parent] = frame;
+                out[i] = self.world_for_local(i, locals[i], out);
+                out[parent] = saved;
+            } else {
+                out[i] = self.world_for_local(i, locals[i], out);
+            }
+        }
+        out
+    }
     pub fn parent(&self, bone: usize) -> Option<usize> {
         self.parents[bone]
     }
@@ -393,3 +445,44 @@ pub mod motion_controls;
 pub mod parameters;
 pub mod particles;
 pub mod slider;
+
+#[test]
+fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
+    let make = |id: &str, parent: Option<&str>| Bone {
+        id: id.into(),
+        name: id.into(),
+        parent_id: parent.map(str::to_owned),
+        setup: BoneLocal {
+            x: 2.,
+            ..Default::default()
+        },
+        length: 2.,
+        inherit: Inherit::Normal,
+        motion_space: None,
+    };
+    let mut bones = [
+        make("a", None),
+        make("b", Some("a")),
+        make("c", Some("b")),
+        make("d", Some("a")),
+    ];
+    let boundary = Some(MotionSpace {
+        neutral: [10., 0., -1., 0., 0., 1.],
+    });
+    bones[1].motion_space = boundary.clone();
+    let tree = BoneTree::runtime(&bones).unwrap();
+    let mut locals = tree.setup().to_vec();
+    locals[0].x = 100.;
+    locals[1].x = 5.;
+    let live = tree.evaluate(&locals).unwrap();
+    let mut buf = Vec::new();
+    let skin = tree.skin_worlds(&live, &locals, &mut buf);
+    assert_eq!(live[2].origin[0], 107.);
+    assert_eq!(skin[2].origin[0], 3.);
+    assert_eq!(skin[3], live[3]);
+    bones[2].motion_space = boundary;
+    assert!(BoneTree::runtime(&bones).is_err());
+    bones[2].motion_space = None;
+    bones[1].motion_space.as_mut().unwrap().neutral = [0.; 6];
+    assert!(BoneTree::runtime(&bones).is_err());
+}

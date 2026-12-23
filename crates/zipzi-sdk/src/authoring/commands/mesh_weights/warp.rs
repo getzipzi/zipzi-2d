@@ -166,7 +166,7 @@ impl Commands<'_> {
                 bones.push(Bone {
                     id: key,
                     world,
-                    bind: rig.bind_worlds()[slot],
+                    bind: rig.skin_bind()[slot],
                     tip: world.point([b.length.into(), 0.]),
                 });
             }

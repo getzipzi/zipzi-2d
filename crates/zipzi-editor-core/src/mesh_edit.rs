@@ -48,8 +48,9 @@ pub(crate) fn parent_input(
             .map(|id| {
                 scene
                     .skeleton
-                    .worlds
+                    .skin_worlds
                     .get(id.as_str())
+                    .or_else(|| scene.skeleton.worlds.get(id.as_str()))
                     .copied()
                     .ok_or_else(|| anyhow::anyhow!("Missing bone {id}"))
             })
@@ -78,7 +79,7 @@ pub(crate) fn skin_bases(
     let reference: HashMap<_, _> = rig
         .bones
         .iter()
-        .zip(prepared.bind_worlds())
+        .zip(prepared.skin_bind())
         .map(|(bone, world)| (bone.id.as_str(), world))
         .collect();
     let vertices = skinning.vertices_by_id();
@@ -86,7 +87,16 @@ pub(crate) fn skin_bases(
         zipzi_core::evaluation::pose_edit::skin_edit_basis(
             vertices[id],
             skinning.reference,
-            |bone| Some((**reference.get(bone)?, *scene.skeleton.worlds.get(bone)?)),
+            |bone| {
+                Some((
+                    **reference.get(bone)?,
+                    *scene
+                        .skeleton
+                        .skin_worlds
+                        .get(bone)
+                        .or_else(|| scene.skeleton.worlds.get(bone))?,
+                ))
+            },
         )
     };
     Ok(Some(mesh.vertex_ids.iter().map(per_vertex).collect()))

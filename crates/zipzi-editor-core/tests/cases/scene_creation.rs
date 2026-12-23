@@ -1365,6 +1365,7 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
                 name: "First root".into(),
                 parent_id: None,
                 length: 20.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
             },
@@ -1712,6 +1713,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     let expected_revision = editor.document().unwrap().model_generation();
     editor.execute(EditorCommand::SetBoneSetup {
         bone: zipzi_core::skeleton::Bone {
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {
                 x: 8.,

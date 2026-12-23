@@ -569,6 +569,7 @@ impl Document {
             name: display_name,
             parent_id: parent.map(|(id, _)| id),
             length: crate::deformer::ROTATION_BONE_LENGTH,
+            motion_space: None,
             inherit: Default::default(),
             setup,
         };

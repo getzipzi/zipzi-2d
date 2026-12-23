@@ -1918,6 +1918,20 @@
           "skip": false
         },
         {
+          "default": null,
+          "doc": "Frozen model-space parent for skinning only. Constraints keep the live parent.",
+          "name": "motion_space",
+          "rust_name": "motion_space",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "MotionSpace"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
           "doc": "Local transform before parameter bindings, motion and constraints are evaluated.",
           "name": "setup",
           "rust_name": "setup",
@@ -18376,6 +18390,28 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::document::MotionSegment",
+      "transparent": false,
+      "tuple": false
+    },
+    "MotionSpace": {
+      "doc": "Chain boundary between the simulation pose and the skinning pose.",
+      "fields": [
+        {
+          "doc": "Origin, X axis and Y axis of the neutral parent.",
+          "name": "neutral",
+          "rust_name": "neutral",
+          "shape": {
+            "item": {
+              "kind": "f64"
+            },
+            "kind": "array",
+            "length": 6
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::MotionSpace",
       "transparent": false,
       "tuple": false
     },

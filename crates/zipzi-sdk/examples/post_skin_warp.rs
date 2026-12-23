@@ -289,6 +289,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         name: format!("Lock {i} / {j}"),
                         parent_id: (j > 0).then(|| id(n + j - 1)),
                         length: if j == 0 { 60. } else { 70. },
+                        motion_space: None,
                         inherit: Default::default(),
                         setup: if j == 0 {
                             BoneLocal {

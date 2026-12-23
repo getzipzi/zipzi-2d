@@ -495,8 +495,26 @@ pub struct Bone {
     pub length: f32,
     /// Selects which components of the parent transform affect the bone axes.
     pub inherit: Inherit,
+    /// Frozen model-space parent for skinning only. Constraints keep the live parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_space: Option<MotionSpace>,
     /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
+}
+
+/// Chain boundary between the simulation pose and the skinning pose.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MotionSpace {
+    /// Origin, X axis and Y axis of the neutral parent.
+    pub neutral: [f64; 6],
 }
 
 /// A bone and its optional authored viewport appearance.

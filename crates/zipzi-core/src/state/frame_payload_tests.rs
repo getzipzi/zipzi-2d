@@ -614,6 +614,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
                         ..Default::default()
                     },
                     length: 1.,
+                    motion_space: None,
                     inherit: Default::default(),
                 }],
                 ..Default::default()
@@ -757,6 +758,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         name: format!("bone{n}"),
         parent_id: parent,
         length: 5.,
+        motion_space: None,
         inherit: Inherit::Normal,
         setup: BoneLocal {
             x,
@@ -911,6 +913,7 @@ fn bone_setup_preview_rejects_non_finite_worlds_from_finite_locals() {
                     name: format!("bone{n}"),
                     parent_id: (n > 31).then(|| id(n - 1)),
                     length: 1.,
+                    motion_space: None,
                     inherit: Inherit::Normal,
                     setup: BoneLocal {
                         scale_x: if n < 39 { 1e35 } else { 1. },
@@ -1402,6 +1405,7 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
                         name: "RootBone".into(),
                         parent_id: None,
                         length: 10.,
+                        motion_space: None,
                         inherit: crate::skeleton::Inherit::Normal,
                         setup: crate::skeleton::BoneLocal::default(),
                     }],

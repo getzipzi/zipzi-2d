@@ -110,9 +110,10 @@ Setup transform and hierarchy of one bone in a Part.
 | `parent_id` | `str \| None` | `null` (`None`) | Parent bone ID in any Part. Omit for a root bone. |
 | `length` | `float` | Required | Setup length from the origin to the tip along local positive X, in model units. |
 | `inherit` | `Inherit` | Required | Selects which components of the parent transform affect the bone axes. |
+| `motion_space` | `motion.MotionSpace \| None` | `null` (`None`) | Frozen model-space parent for skinning only. Constraints keep the live parent. |
 | `setup` | `BoneLocal` | Required | Local transform before parameter bindings, motion and constraints are evaluated. |
 
-Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit), [zipzi.values.MotionSpace](values-motion.md#zipzi-values-motionspace)
 
 <a id="zipzi-values-bonedependencyreport"></a>
 

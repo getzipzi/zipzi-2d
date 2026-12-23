@@ -534,6 +534,7 @@ impl Frame {
         &mut self,
         c: &ControlPlan,
         worlds: &[BoneWorld],
+        skin_worlds: &[BoneWorld],
         bind_worlds: &[BoneWorld],
         appearance: &mut [Appearance],
     ) -> Result<(), Status> {
@@ -557,7 +558,7 @@ impl Frame {
                         &skin.binding,
                         &skin.setup,
                         bind_worlds,
-                        worlds,
+                        skin_worlds,
                         [None, None],
                         true,
                     )

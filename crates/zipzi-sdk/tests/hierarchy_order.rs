@@ -181,6 +181,7 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
             name: "Root".into(),
             parent_id: None,
             length: 1.,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: Default::default(),
         },
@@ -281,6 +282,7 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
                 name: bone.clone(),
                 parent_id: parent,
                 length: 3.,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: zipzi_core::skeleton::BoneLocal {
                     x: 3.,
@@ -460,6 +462,7 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
                 name: id.clone(),
                 parent_id,
                 length: 1.,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: Default::default(),
             },

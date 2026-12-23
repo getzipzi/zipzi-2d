@@ -130,6 +130,7 @@ pub struct Topology {
     pub slot_indices: Arc<HashMap<String, usize>>,
     pub mesh_members: Arc<[Option<(usize, usize)>]>,
     pub bind_worlds: Vec<BoneWorld>,
+    skin_bind: Vec<BoneWorld>,
     pub tree: BoneTree,
     pub lengths: Vec<f32>,
     pub slots: Vec<SlotBinding>,

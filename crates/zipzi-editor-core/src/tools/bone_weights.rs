@@ -700,7 +700,7 @@ impl ToolController {
                     .bone_order()
                     .iter()
                     .cloned()
-                    .zip(rig.bind_worlds().iter().copied())
+                    .zip(rig.skin_bind().iter().copied())
                     .collect(),
             )
         } else {

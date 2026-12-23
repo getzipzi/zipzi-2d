@@ -41,6 +41,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
                     },
                     parent_id: None,
                     length: 48.,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: BoneLocal {
                         x: 64.,

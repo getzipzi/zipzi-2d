@@ -15,6 +15,7 @@ pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &PreparedEvaluation,
     bone_worlds: &[crate::skeleton::BoneWorld],
+    skin_worlds: &[crate::skeleton::BoneWorld],
     channels: Option<&crate::skeleton::RigPoseChannels>,
     slot_appearance: Option<&crate::skeleton::RigPoseChannels>,
     controls: Option<&crate::function::ControlFrame>,
@@ -292,7 +293,7 @@ pub(super) fn evaluate(
                 }
             } else if let Some(rig) = &prepared.rig {
                 if let Err(status) =
-                    rig.skin_mesh(mesh_index, mesh, bone_worlds, &mut d.positions, offsets)
+                    rig.skin_mesh(mesh_index, mesh, skin_worlds, &mut d.positions, offsets)
                 {
                     return status;
                 }

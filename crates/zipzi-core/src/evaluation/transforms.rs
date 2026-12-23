@@ -9,6 +9,7 @@ pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &EvaluationLayout,
     bone_worlds: &[crate::skeleton::BoneWorld],
+    skin_worlds: &[crate::skeleton::BoneWorld],
     bind_worlds: &[crate::skeleton::BoneWorld],
     mut capture: Option<(&str, &mut zipzi_eval::transform::WarpBindingPose)>,
     state: &mut EvalContext<'_>,
@@ -48,7 +49,7 @@ pub(super) fn evaluate(
                     &skin.binding,
                     &skin.setup,
                     bind_worlds,
-                    bone_worlds,
+                    skin_worlds,
                     [None, None],
                     false,
                 )

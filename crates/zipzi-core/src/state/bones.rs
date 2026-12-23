@@ -80,6 +80,9 @@ impl DocumentBuilder {
                     .collect();
                 let tree = BoneTree::prepare(&bones)?;
                 let worlds = tree.evaluate(tree.setup())?;
+                let mut palette = Vec::new();
+                tree.skin_worlds(&worlds, tree.setup(), &mut palette);
+                let worlds = if palette.is_empty() { worlds } else { palette };
                 Ok(bones.into_iter().map(|bone| bone.id).zip(worlds).collect())
             })
             .as_ref()
@@ -319,7 +322,10 @@ impl DocumentBuilder {
                 None => old.display.clone(),
             };
             let rgb = |display: Option<&BoneDisplay>| {
-                display.and_then(|display| display.color).unwrap_or(BoneDisplay::DEFAULT_RGBA) >> 8
+                display
+                    .and_then(|display| display.color)
+                    .unwrap_or(BoneDisplay::DEFAULT_RGBA)
+                    >> 8
             };
             // Preserve the legacy color write when an existing caller supplies a new RGB.
             // Changes to opacity or icon settings keep the project's explicit hue.
@@ -485,6 +491,7 @@ impl DocumentBuilder {
                         && old.display == new.display
                         && old.bone.id == new.bone.id
                         && old.bone.name == new.bone.name
+                        && old.bone.motion_space == new.bone.motion_space
                         && old.bone.inherit == new.bone.inherit
                         && old.bone.parent_id == new.bone.parent_id
                 })
@@ -517,6 +524,7 @@ impl DocumentBuilder {
                     && old.skin_required == new.skin_required
                     && old.bone.setup == new.bone.setup
                     && old.bone.length == new.bone.length
+                    && old.bone.motion_space == new.bone.motion_space
                     && old.bone.inherit == new.bone.inherit
                     && old.bone.parent_id == new.bone.parent_id
             })

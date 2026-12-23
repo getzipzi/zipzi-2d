@@ -1,6 +1,6 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use zipzi_core::skeleton::{Bone, BoneWorld, Skeleton};
 
 pub(super) fn bone_properties(bone: &Bone, part: &str, world: Option<&BoneWorld>) -> Value {
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use zipzi_core::skeleton::{BoneLocal, ConstraintKind, Inherit, RigConstraint, Skeleton};
-    use zipzi_core::state::{skeletal_records_from_import, DocumentState, OwnedDocument};
+    use zipzi_core::state::{DocumentState, OwnedDocument, skeletal_records_from_import};
 
     #[test]
     fn bone_preview_keeps_relations_and_refreshes_descendants_and_constraint_dependents() {
@@ -62,6 +62,7 @@ mod tests {
             name: format!("bone{n}"),
             parent_id: parent,
             length: 5.,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {
                 x,

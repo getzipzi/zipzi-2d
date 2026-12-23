@@ -114,6 +114,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionRegistration](values-motion.md#zipzi-values-motionregistration)
 - [zipzi.values.MotionRetimeFixedEnd](values-motion.md#zipzi-values-motionretimefixedend)
 - [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
+- [zipzi.values.MotionSpace](values-motion.md#zipzi-values-motionspace)
 - [zipzi.values.MotionSummary](values-motion.md#zipzi-values-motionsummary)
 - [zipzi.values.MotionTimeUnit](values-motion.md#zipzi-values-motiontimeunit)
 - [zipzi.values.MotionTrack](values-motion.md#zipzi-values-motiontrack)
@@ -1977,6 +1978,20 @@ the outgoing interval of the preceding key, not to the endpoint identity.
 | `frame_step` | `MotionFrameStep` | Required | Segment-local sample-and-hold at the owning clip's FPS. |
 
 Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve), [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey)
+
+<a id="zipzi-values-motionspace"></a>
+
+## zipzi.values.MotionSpace
+
+```python
+class MotionSpace(Value)
+```
+
+Chain boundary between the simulation pose and the skinning pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `neutral` | `tuple[float, ...]` | Required | Origin, X axis and Y axis of the neutral parent. |
 
 <a id="zipzi-values-motionsummary"></a>
 

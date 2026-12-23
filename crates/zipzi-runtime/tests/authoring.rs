@@ -124,6 +124,7 @@ fn bone_commands_and_query_share_an_identity_through_history() {
         name: "Forearm".into(),
         parent_id: None,
         length: 10.,
+        motion_space: None,
         inherit: Inherit::Normal,
         setup: Default::default(),
     };

@@ -871,7 +871,7 @@ impl ControlEdit {
                                 skin.binding.reference,
                                 |key| {
                                     let i = *rig.bone_tree().indices().get(key)?;
-                                    Some((rig.bind_worlds()[i], pose.worlds[i]))
+                                    Some((rig.skin_bind()[i], pose.worlds[i]))
                                 },
                             );
                             (p, basis)

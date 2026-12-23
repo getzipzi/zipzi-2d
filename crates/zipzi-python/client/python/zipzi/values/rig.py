@@ -29,6 +29,7 @@ class Bone(Value):
     parent_id: Parent bone ID in any Part. Omit for a root bone.
     length: Setup length from the origin to the tip along local positive X, in model units.
     inherit: Selects which components of the parent transform affect the bone axes.
+    motion_space: Frozen model-space parent for skinning only. Constraints keep the live parent.
     setup: Local transform before parameter bindings, motion and constraints are evaluated.
     """
     _type = 'Bone'
@@ -37,6 +38,7 @@ class Bone(Value):
     parent_id: str | None = None
     length: float
     inherit: Inherit
+    motion_space: motion.MotionSpace | None = None
     setup: BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -885,6 +887,7 @@ class TransformProperty(StrEnum):
 
 from . import common as common
 from . import meshes as meshes
+from . import motion as motion
 from . import organization as organization
 from . import scene as scene
 

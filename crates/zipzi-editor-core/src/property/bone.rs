@@ -136,6 +136,7 @@ pub const FIELDS: &[PropertySpec] = &[
     SHEAR_X,
     SHEAR_Y,
     INHERIT,
+    MOTION_SPACE,
     VISIBLE,
     COLOR,
     OPACITY,
@@ -144,6 +145,12 @@ pub const FIELDS: &[PropertySpec] = &[
     ICON_ROTATION,
 ];
 
+pub const MOTION_SPACE: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "motion_space",
+    "motion_space",
+    PropertyType::Bool,
+);
 pub const INHERIT: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "inherit", "inherit", PropertyType::Text);
 pub const VISIBLE: PropertySpec = PropertySpec::new(
@@ -277,6 +284,7 @@ pub(crate) fn values(
         (SHEAR_X.key, V::Float(pose.shear_x)),
         (SHEAR_Y.key, V::Float(pose.shear_y)),
         (INHERIT.key, V::Text(inherit.into())),
+        (MOTION_SPACE.key, V::Bool(bone.motion_space.is_some())),
         (VISIBLE.key, V::Bool(!display.hidden)),
         (COLOR.key, V::Color([r, g, b])),
         (OPACITY.key, V::Float(a)),
@@ -318,6 +326,27 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
             (key, V::Float(value)) if key == SCALE_Y.key => pose.scale_y = *value,
             (key, V::Float(value)) if key == SHEAR_X.key => pose.shear_x = *value,
             (key, V::Float(value)) if key == SHEAR_Y.key => pose.shear_y = *value,
+            (key, V::Bool(enabled)) if key == MOTION_SPACE.key => {
+                if !*enabled {
+                    bone.motion_space = None;
+                } else if bone.motion_space.is_none() {
+                    let parent = bone
+                        .parent_id
+                        .as_deref()
+                        .ok_or_else(|| anyhow!("Select a chain below a driver bone"))?;
+                    let rig = model
+                        .prepared_rig()
+                        .map_err(Clone::clone)?
+                        .ok_or_else(|| anyhow!("Missing skeleton"))?;
+                    let w = rig.bind_worlds()[rig.bone_tree().indices()[parent]];
+                    let [x, y] = w.origin;
+                    let [a, b] = w.x_axis;
+                    let [c, d] = w.y_axis;
+                    bone.motion_space = Some(zipzi_core::skeleton::MotionSpace {
+                        neutral: [x, y, a, b, c, d],
+                    });
+                }
+            }
             (key, V::Bool(value)) if key == VISIBLE.key => display.hidden = !value,
             (key, V::Color(value)) if key == COLOR.key => {
                 rgba[..3].copy_from_slice(&value.map(|v| (v * 255.).round() as u8));

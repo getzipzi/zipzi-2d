@@ -85,6 +85,7 @@ pub struct Instance {
 pub(super) struct Workspace {
     locals: Vec<BoneLocal>,
     pub scratch: constraints::Workspace,
+    pub skin_worlds: Vec<BoneWorld>,
     pub mixed: Option<Box<layers::Mixed>>,
     pub colors: Vec<[f32; 7]>,
     color_weights: Vec<[f32; 7]>,
@@ -683,6 +684,9 @@ impl Workspace {
         if let Some(h) = history.as_deref_mut().filter(|h| !h.display) {
             h.offsets.clear();
             h.offsets.resize(p.steps.len(), None);
+        }
+        if p.topology.tree.has_motion_spaces() && p.steps.is_empty() {
+            self.scratch.locals.clone_from(&self.locals);
         }
         constraints::solve(
             &p.topology.tree,

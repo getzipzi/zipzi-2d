@@ -59,6 +59,7 @@ pub struct PosedControlPath {
 }
 
 pub struct DisplayedRigPose<'a> {
+    pub skin_worlds: Vec<BoneWorld>,
     pub worlds: std::borrow::Cow<'a, [BoneWorld]>,
     pub paths: Vec<PosedControlPath>,
     pub slot_members: Vec<Option<usize>>,
@@ -152,6 +153,9 @@ impl PreparedRig {
     }
 
     /// Unconstrained reference matrices in the author order of the rig bones.
+    pub fn skin_bind(&self) -> &[BoneWorld] {
+        self.topology().skin_bind()
+    }
     pub fn bind_worlds(&self) -> &[BoneWorld] {
         &self.topology().bind_worlds
     }
@@ -810,6 +814,10 @@ impl PreparedRig {
         let base = input.locals.unwrap_or(self.topology().tree.setup());
         let topology = self.topology();
         if self.layout.solvers.is_empty() {
+            if topology.tree.has_motion_spaces() {
+                scratch.locals.clear();
+                scratch.locals.extend_from_slice(base);
+            }
             return topology.tree.evaluate_into(base, worlds);
         }
         let selected = self.pose_members(input)?;
@@ -875,7 +883,8 @@ impl PreparedRig {
         )
     }
     fn can_use_setup_worlds(&self, input: RigPoseInput<'_>, trace: bool, paths: bool) -> bool {
-        input.locals.is_none()
+        !self.bone_tree().has_motion_spaces()
+            && input.locals.is_none()
             && input.character_inputs.is_none()
             && input.channels.is_none()
             && input.skin_id.is_none()
@@ -887,6 +896,7 @@ impl PreparedRig {
     /// Capture the path geometry for authoring together with the solved bones and slot selection.
     pub fn pose_with_paths(&self, input: RigPoseInput<'_>) -> Result<DisplayedRigPose<'_>, Status> {
         let mut paths = Vec::new();
+        let mut scratch = zipzi_eval::constraints::Workspace::default();
         let worlds = if self.can_use_setup_worlds(input, false, true) {
             std::borrow::Cow::Borrowed(self.setup_worlds.as_slice())
         } else {
@@ -894,7 +904,7 @@ impl PreparedRig {
             self.solve(
                 input,
                 &mut worlds,
-                &mut Default::default(),
+                &mut scratch,
                 None,
                 None,
                 None,
@@ -905,7 +915,11 @@ impl PreparedRig {
         };
         let slot_members = self.pose_members(input)?;
         self.collect_displayed_paths(&slot_members, &worlds, input.channels, &mut paths)?;
+        let mut skin_worlds = Vec::new();
+        self.bone_tree()
+            .skin_worlds(&worlds, &scratch.locals, &mut skin_worlds);
         Ok(DisplayedRigPose {
+            skin_worlds,
             worlds,
             paths,
             slot_members,
@@ -1020,7 +1034,7 @@ impl PreparedRig {
         plan.pose(
             binding,
             &mesh.base_positions,
-            &self.topology().bind_worlds,
+            self.skin_bind(),
             worlds,
             offsets,
             self.binding.same_binding(slot, binding),
@@ -1124,7 +1138,7 @@ impl PreparedRig {
 
 #[derive(Default, Debug)]
 pub(crate) struct RigWorkspace {
-    solver: zipzi_eval::constraints::Workspace,
+    pub(crate) solver: zipzi_eval::constraints::Workspace,
     empty_indices: std::sync::Arc<[u32]>,
     pub(crate) selected: Vec<Option<usize>>,
     pub(crate) placeholders: Vec<Option<usize>>,

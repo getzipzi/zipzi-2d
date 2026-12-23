@@ -425,6 +425,7 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
                 id,
                 parent_id,
                 length: 1.,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
             },

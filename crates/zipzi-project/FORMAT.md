@@ -268,3 +268,12 @@ verified PNG hash. Estimates do not verify external resource contents.
 
 Focused checks: `cargo test --locked -p zipzi-project --lib texture::tests` and
 `cargo test --locked -p zipzi-project --lib resource_budget`.
+
+### Bone motion space (v53)
+
+An optional `bone.motion_space.neutral` stores six finite f64 components
+(origin XY, X axis XY, Y axis XY) of a nonsingular parent frame.
+Absent means normal inheritance. Only a non-root chain with normal inheritance
+and no nested boundaries can opt in. Simulation, slots and rigid attachments
+keep their live matrices. Each weighted influence uses its own recomposed
+matrix, including when a vertex spans two chains. Reflections keep their sign.

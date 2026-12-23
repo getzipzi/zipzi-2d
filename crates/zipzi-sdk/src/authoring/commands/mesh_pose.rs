@@ -145,7 +145,7 @@ impl Commands<'_> {
                         rig.evaluate_mesh_geometry(index, mesh, &posed, &mut local, None)?;
                     }
                     for ((bone, bind), world) in
-                        doc.bone_order().iter().zip(rig.bind_worlds()).zip(posed)
+                        doc.bone_order().iter().zip(rig.skin_bind()).zip(posed)
                     {
                         bones.insert(bone.as_str(), (*bind, world));
                     }

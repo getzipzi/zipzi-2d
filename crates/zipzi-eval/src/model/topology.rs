@@ -29,6 +29,13 @@ thread_local! {
 }
 
 impl Topology {
+    pub fn skin_bind(&self) -> &[BoneWorld] {
+        if self.skin_bind.is_empty() {
+            &self.bind_worlds
+        } else {
+            &self.skin_bind
+        }
+    }
     /// Total builds on this thread, including uncached package loads.
     #[cfg(feature = "bench-instrumentation")]
     pub fn build_count() -> usize {
@@ -133,6 +140,13 @@ impl Topology {
             .collect::<Result<_, _>>()?;
         Ok(Topology {
             constraints,
+            skin_bind: {
+                let mut out = Vec::new();
+                if tree.has_motion_spaces() {
+                    tree.skin_worlds(&tree.evaluate(tree.setup())?, tree.setup(), &mut out);
+                }
+                out
+            },
             bind_worlds: tree.evaluate(tree.setup())?,
             tree,
             lengths,
@@ -283,6 +297,11 @@ impl PreparedSkeleton {
             topology.lengths[i] = bone.length;
         }
         topology.bind_worlds = topology.tree.evaluate(topology.tree.setup())?;
+        topology.tree.skin_worlds(
+            &topology.bind_worlds,
+            topology.tree.setup(),
+            &mut topology.skin_bind,
+        );
         Ok(next)
     }
     pub fn with_slot_setup<'a>(

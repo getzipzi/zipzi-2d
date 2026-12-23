@@ -631,6 +631,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             name: "head".into(),
             parent_id: None,
             length: 4.,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         }],
@@ -779,6 +780,7 @@ fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
                     parent_id: parent.map(id),
                     length: 5.,
                     setup: Default::default(),
+                    motion_space: None,
                     inherit: Default::default(),
                 },
             )?;
@@ -876,6 +878,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
                 parent_id: None,
                 length: 1.,
                 setup: Default::default(),
+                motion_space: None,
                 inherit: Default::default(),
             },
         )?;

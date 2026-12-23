@@ -33,6 +33,7 @@ fn bone(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
             name: "Lid".into(),
             length: 12.,
             parent_id: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: Default::default(),
         },
@@ -318,6 +319,7 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
                 name: "Other".into(),
                 length: 12.,
                 parent_id: None,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: Default::default(),
             },
@@ -1503,6 +1505,7 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
             id: id(996),
             name: "Aim".into(),
             parent_id: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             length: 1.,
             setup: BoneLocal {

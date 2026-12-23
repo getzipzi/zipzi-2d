@@ -1206,6 +1206,16 @@ class MotionSegment(Value):
     frame_step: MotionFrameStep
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MotionSpace(Value):
+    """Chain boundary between the simulation pose and the skinning pose.
+
+    Fields:
+    neutral: Origin, X axis and Y axis of the neutral parent.
+    """
+    _type = 'MotionSpace'
+    neutral: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MotionSummary(Value):
     """Clip metadata for discovery, in document order. Counts include skeletal tracks.
 
@@ -1610,15 +1620,15 @@ __all__ = [
     'MotionIntervalAction', 'MotionIntervalActionInterpolation', 'MotionIntervalActionEasingPreset', 'MotionIntervalActionFrameStep',
     'MotionIntervalReport', 'MotionIntervalRow', 'MotionKey', 'MotionKeyMove',
     'MotionKeyRef', 'MotionPasteKey', 'MotionPoint', 'MotionRegistration',
-    'MotionRetimeFixedEnd', 'MotionSegment', 'MotionSummary', 'MotionTimeUnit',
-    'MotionTrack', 'MotionTrackKind', 'MotionTrackSummary', 'MotionTrackTarget',
-    'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetProperty', 'MotionTrackTargetUnresolved',
-    'PhysicsResetKey', 'ScalarCell', 'ScalarCurve', 'ScalarGrid',
-    'ScalarOp', 'ScalarOpPeriodic', 'ScalarOpIdentity', 'ScalarOpConstant',
-    'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply',
-    'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap',
-    'ScalarSegment', 'ScalarTrack', 'SequenceKey', 'SequenceMode',
-    'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey',
-    'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalKeyTrackWarpKey', 'SkeletalMotion',
-    'ConstraintChannel',
+    'MotionRetimeFixedEnd', 'MotionSegment', 'MotionSpace', 'MotionSummary',
+    'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind', 'MotionTrackSummary',
+    'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetProperty',
+    'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCell', 'ScalarCurve',
+    'ScalarGrid', 'ScalarOp', 'ScalarOpPeriodic', 'ScalarOpIdentity',
+    'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract',
+    'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp',
+    'ScalarOpRemap', 'ScalarSegment', 'ScalarTrack', 'SequenceKey',
+    'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey',
+    'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalKeyTrackWarpKey',
+    'SkeletalMotion', 'ConstraintChannel',
 ]

@@ -36,6 +36,7 @@ pub struct FrameEvaluator {
     pub(crate) shape_slice: PreviewValues,
     pub(crate) exclusions: crate::preview::CharacterExclusions,
     rig_workspace: RigWorkspace,
+    skin_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_locals: Vec<crate::skeleton::BoneLocal>,
     scratch: DrawableFrame,
@@ -54,6 +55,7 @@ pub struct FrameEvaluator {
 /// Author-order rig data captured by the same evaluation as the drawables.
 #[derive(Clone, Debug, Default)]
 pub struct EvaluatedRigPose {
+    pub skin_worlds: Vec<crate::skeleton::BoneWorld>,
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constraint_effects: Vec<crate::skeleton::BoneConstraintEffect>,
@@ -375,6 +377,7 @@ fn evaluate_into(
         exclusions,
         rig_workspace,
         bone_worlds,
+        skin_worlds,
         bone_locals,
         scratch: frame,
         blend_selections,
@@ -644,10 +647,16 @@ fn evaluate_into(
         },
         None => &[],
     };
+    let skin = match &prepared.rig {
+        Some(rig) => rig
+            .bone_tree()
+            .skin_worlds(worlds, &rig_workspace.solver.locals, skin_worlds),
+        None => worlds,
+    };
     let appearance = appearance.as_ref().or(pose.channels);
     let target = match capture.as_mut() {
         Some(Capture::Warp(id, pose)) => {
-            pose.worlds.extend_from_slice(worlds);
+            pose.worlds.extend_from_slice(skin);
             Some((*id, &mut **pose))
         }
         _ => None,
@@ -656,7 +665,8 @@ fn evaluate_into(
         doc,
         layout,
         worlds,
-        prepared.rig.as_ref().map_or(&[][..], |r| r.bind_worlds()),
+        skin,
+        prepared.rig.as_ref().map_or(&[][..], |r| r.skin_bind()),
         target,
         &mut state,
     );
@@ -706,6 +716,7 @@ fn evaluate_into(
         doc,
         prepared,
         worlds,
+        skin,
         pose.channels,
         appearance,
         controls,
@@ -726,7 +737,7 @@ fn evaluate_into(
             return Status::error("MISSING_MESH", mesh);
         };
         std::mem::swap(positions, &mut state.frame.drawables[slot].positions);
-        captured.extend_from_slice(worlds);
+        captured.extend_from_slice(skin);
         return Status::ok();
     }
     if let Some(rig) = &prepared.rig {
@@ -776,6 +787,11 @@ fn evaluate_into(
             }
             EvaluatedRigPose {
                 paths,
+                skin_worlds: if std::ptr::eq(skin, worlds) {
+                    vec![]
+                } else {
+                    skin.to_vec()
+                },
                 worlds: worlds.to_vec(),
                 active: match rig.active_bones(pose) {
                     Ok(active) => active,

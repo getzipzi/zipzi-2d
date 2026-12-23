@@ -395,7 +395,7 @@ impl Commands<'_> {
                 .bone_order()
                 .iter()
                 .map(String::as_str)
-                .zip(worlds.into_iter().zip(rig.bind_worlds()))
+                .zip(worlds.into_iter().zip(rig.skin_bind()))
                 .collect();
             let mut bones = Vec::with_capacity(ids.len());
             for bone_id in ids {

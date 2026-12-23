@@ -256,6 +256,14 @@ impl Workspace {
         time: f32,
     ) -> Result<(), Status> {
         let out = &mut self.output;
+        p.topology
+            .tree
+            .skin_worlds(&out.worlds, &self.scratch.locals, &mut self.skin_worlds);
+        let skin_worlds = if self.skin_worlds.is_empty() {
+            &out.worlds
+        } else {
+            &self.skin_worlds
+        };
         if !p.sliders
             && p.controls.is_none()
             && self.mixed.is_none()
@@ -316,7 +324,7 @@ impl Workspace {
                 for cmd in draws {
                     let g = &p.meshes[cmd.mesh];
                     if let Some(skin) = &g.skin {
-                        skin.append_bind_points(&out.worlds, &mut out.positions);
+                        skin.append_bind_points(skin_worlds, &mut out.positions);
                     } else {
                         let base = if g.sequence {
                             g.data
@@ -336,8 +344,13 @@ impl Workspace {
             }
         }
         if let (Some(c), Some(v)) = (&p.controls, &mut out.controls) {
-            v.scene
-                .spaces(c, &out.worlds, &p.topology.bind_worlds, &mut v.meshes)?;
+            v.scene.spaces(
+                c,
+                &out.worlds,
+                skin_worlds,
+                p.topology.skin_bind(),
+                &mut v.meshes,
+            )?;
         }
         out.fixed = None;
         let mut ranked;
@@ -535,8 +548,12 @@ impl Workspace {
                 skin.pose(
                     m.skinning.as_ref().unwrap(),
                     &g.base,
-                    &p.topology.bind_worlds,
-                    &out.worlds,
+                    p.topology.skin_bind(),
+                    if self.skin_worlds.is_empty() {
+                        &out.worlds
+                    } else {
+                        &self.skin_worlds
+                    },
                     offsets,
                     true,
                 )

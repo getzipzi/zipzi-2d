@@ -53,6 +53,7 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
         },
         FieldSpec::new(LENGTH, "properties.rotation_bone_length", Number),
         FieldSpec::new(INHERIT, "skeletal.inherit", BoneInheritance),
+        FieldSpec::new(MOTION_SPACE, "skeletal.motion_space", Toggle),
         FieldSpec::new(ICON, "skeletal.bone_icon", BoneIcon),
     ]);
     let transform = FormDefinition::new(&[

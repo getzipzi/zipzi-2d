@@ -13,6 +13,7 @@ use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
 pub(crate) struct CanvasSkeleton {
     pub(crate) paths: Vec<crate::constraint_paths::CanvasPath>,
     pub(crate) path_inputs: HashMap<String, HashMap<String, zipzi_core::skeleton::BoneWorld>>,
+    pub(crate) skin_worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
     pub(crate) hidden_locals: HashMap<String, zipzi_core::skeleton::BoneLocal>,
@@ -92,6 +93,7 @@ impl CanvasSkeleton {
             rig,
             prepared,
             &displayed.worlds,
+            &displayed.skin_worlds,
             locals
                 .as_deref()
                 .unwrap_or_else(|| prepared.bone_tree().setup()),
@@ -112,6 +114,7 @@ impl CanvasSkeleton {
             rig,
             prepared,
             &pose.worlds,
+            &pose.skin_worlds,
             &pose.locals,
             &pose.constraint_effects,
             &pose.slot_members,
@@ -123,6 +126,7 @@ impl CanvasSkeleton {
         rig: &zipzi_core::skeleton::Skeleton,
         prepared: &zipzi_core::skeleton::PreparedRig,
         worlds: &[zipzi_core::skeleton::BoneWorld],
+        skin: &[zipzi_core::skeleton::BoneWorld],
         locals: &[zipzi_core::skeleton::BoneLocal],
         effects: &[BoneConstraintEffect],
         selected: &[Option<usize>],
@@ -248,6 +252,12 @@ impl CanvasSkeleton {
         Self {
             paths,
             path_inputs,
+            skin_worlds: rig
+                .bones
+                .iter()
+                .zip(skin)
+                .map(|(b, w)| (b.id.clone(), *w))
+                .collect(),
             bones,
             hidden_locals,
             slots,
@@ -337,7 +347,13 @@ impl CanvasScene {
             let worlds = rig
                 .bones
                 .iter()
-                .map(|b| self.skeleton.worlds.get(&b.id).copied())
+                .map(|b| {
+                    self.skeleton
+                        .skin_worlds
+                        .get(&b.id)
+                        .or_else(|| self.skeleton.worlds.get(&b.id))
+                        .copied()
+                })
                 .collect::<Option<Vec<_>>>()?;
             let slots: HashMap<_, _> = doc
                 .mesh_order()
