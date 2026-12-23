@@ -574,7 +574,7 @@ fn locked_parameter_axis_disables_the_diamond_and_blocks_k(cx: &mut TestAppConte
         w.click("track-search", cx);
         w.input("Opacity", cx);
         w.render_frame(cx);
-        w.click(("locate-locked-property", index), cx);
+        w.double_click(("locate-locked-property", index), cx);
         w.render_frame(cx);
         assert_eq!(h.view.read(cx).editor.workspace_selection(), &[row.target]);
         assert_eq!(h.document(cx).history_lengths(), history);
@@ -1051,7 +1051,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.render_frame(cx);
         w.click("track-add-motion", cx);
         w.render_frame(cx);
-        w.click(format!("function-add-{BLINK}"), cx);
+        w.double_click(format!("function-add-{BLINK}"), cx);
         assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
         let doc = h.document(cx);
@@ -1193,8 +1193,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
         w.render_frame(cx);
         w.click("function-control-create", cx);
         w.render_frame(cx);
-        w.click("function-submit", cx);
-        w.render_frame(cx);
+        assert!(w.try_find("function-add-surface").is_none());
         let doc = h.document(cx);
         assert_eq!(doc.history_lengths(), (1, 0));
         let model = doc.skeletal_document();
@@ -1209,6 +1208,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
         w.render_frame(cx);
         w.click(format!("control-bone-{LID}"), cx);
         w.render_frame(cx);
+        assert!(w.find("function-add-surface").visible());
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("13", cx);
@@ -1257,6 +1257,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
         w.render_frame(cx);
         w.click("function-extract", cx);
         w.render_frame(cx);
+        assert!(w.find("function-add-surface").visible());
         w.click("function-submit", cx);
         w.render_frame(cx);
         let doc = h.document(cx);
@@ -1332,7 +1333,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         w.click("track-search", cx);
         w.input("blink", cx);
         w.render_frame(cx);
-        w.click("map-54000000-0000-4000-8000-000000000003-true", cx);
+        w.double_click("map-54000000-0000-4000-8000-000000000003-true", cx);
         w.render_frame(cx);
 
         w.render_frame(cx);
@@ -1546,7 +1547,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
             w.render_frame(cx);
             w.click("track-add-motion", cx);
             w.render_frame(cx);
-            w.click(format!("function-add-{BLINK}"), cx);
+            w.double_click(format!("function-add-{BLINK}"), cx);
             assert!(w.try_find("function-submit").is_none());
             w.render_frame(cx);
             let model = h.document(cx).skeletal_document();
@@ -1623,8 +1624,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
         w.click("control-link", cx);
         w.render_frame(cx);
-        w.within("popup-menu").hover(0usize, cx);
-        w.render_frame(cx);
+        assert!(w.find("function-choices").visible());
         w.click(format!("control-custom-{eye}"), cx);
         w.render_frame(cx);
         assert!(w.try_find("link-preview").is_some());
@@ -1675,8 +1675,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
         w.click("control-link", cx);
         w.render_frame(cx);
-        w.within("popup-menu").hover(0usize, cx);
-        w.render_frame(cx);
+        assert!(w.find("function-choices").visible());
         w.click(format!("control-link-{eye}-Overwrite-true"), cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
@@ -1767,7 +1766,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         w.click("track-search", cx);
         w.input("blink →", cx);
         w.render_frame(cx);
-        w.click(
+        w.double_click(
             format!("map-54000000-0000-4000-8000-000000000003-{eye}-false"),
             cx,
         );
@@ -2387,6 +2386,59 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         }
         crate::keybindings::reset(cx).unwrap();
         let area = w.find(format!("scalar-plot-{source}")).bounds();
+        w.click(format!("scalar-key-{source}-{}", curve.initial.id), cx);
+        w.render_frame(cx);
+        for expected in [2, 1] {
+            crate::headless_tests::slide_number_input::press_with_modifiers(
+                w,
+                origin,
+                gpui_kit::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            release(w, origin, cx);
+            w.render_frame(cx);
+            assert_eq!(
+                h.editor(cx).call_key_selection().unwrap().keys.len(),
+                expected
+            );
+        }
+        let start = point(origin.x - px(14.), origin.y - px(3.));
+        let end = origin + point(px(14.), px(9.));
+        for cancel in [true, false] {
+            crate::headless_tests::slide_number_input::press_with_modifiers(
+                w,
+                start,
+                gpui_kit::Modifiers {
+                    platform: cfg!(target_os = "macos"),
+                    control: !cfg!(target_os = "macos"),
+                    ..Default::default()
+                },
+                cx,
+            );
+            slide(w, origin, false, cx);
+            w.render_frame(cx);
+            slide(w, end, false, cx);
+            w.render_frame(cx);
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, end, cx);
+            w.render_frame(cx);
+            let expected = if cancel {
+                &curve.initial.id
+            } else {
+                &curve.segments[0].end.id
+            };
+            assert_eq!(
+                h.editor(cx).call_key_selection().unwrap().keys,
+                [expected.clone()],
+                "cancel={cancel} origin={origin:?} area={area:?}"
+            );
+            assert_eq!(h.document(cx).history_lengths(), (2, 1));
+        }
         let at = |x| point(area.left() + area.size.width * x, area.center().y);
         crate::headless_tests::slide_number_input::press_with_modifiers(
             w,
@@ -3122,9 +3174,17 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
             w.press("cmd-a", cx);
             w.input(value, cx);
         };
-        set(w, cx, "activation-time", "0.5");
-        set(w, cx, "activation-value", "0.3");
-        w.click("activation-save", cx);
+        let history = h.document(cx).history_lengths();
+        w.click("activation-new", cx);
+        w.render_frame(cx);
+        w.click("activation-add-cancel", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths(), history);
+        w.click("activation-new", cx);
+        w.render_frame(cx);
+        set(w, cx, "activation-add-time", "0.5");
+        set(w, cx, "activation-add-value", "0.3");
+        w.click("activation-add-save", cx);
         w.render_frame(cx);
         w.click(("activation-key", 1usize), cx);
         w.render_frame(cx);
@@ -3680,6 +3740,74 @@ fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn motion_add_draw_order_uses_current_value_without_a_second_dialog(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    h.in_window(cx, |w, cx| {
+        let doc = h.document(cx);
+        let history = doc.history_lengths();
+        let model = doc.skeletal_document();
+        let member = model
+            .slot_order()
+            .first()
+            .or_else(|| model.mesh_order().first())
+            .unwrap()
+            .clone();
+        let clip = h
+            .view
+            .read(cx)
+            .editor
+            .timeline_projection()
+            .unwrap()
+            .clip_id
+            .clone();
+        let orders = |doc: &Document| {
+            doc.skeletal_document()
+                .motion(&clip)
+                .unwrap()
+                .skeletal
+                .as_ref()
+                .map(|motion| motion.channels.draw_order.keys.clone())
+                .unwrap_or_default()
+        };
+        let before = orders(&doc);
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click("track-add-property", cx);
+        w.render_frame(cx);
+        w.double_click(format!("add-order-{member}"), cx);
+        w.render_frame(cx);
+        assert!(w.try_find("function-add-surface").is_none());
+        assert!(w.try_find("function-name").is_none());
+        let doc = h.document(cx);
+        assert_eq!(
+            doc.history_lengths().0,
+            history.0 + 1,
+            "{:?}",
+            h.view.read(cx).feedback.error
+        );
+        let keys = orders(&doc);
+        let key = keys
+            .iter()
+            .find(|key| (key.time - 1.6).abs() < 0.001)
+            .unwrap();
+        if let Some(slot) = model.slot(&member) {
+            assert_eq!(key.values.get(&member), Some(&slot.draw_order));
+        } else {
+            let value = model
+                .mesh(&member)
+                .unwrap()
+                .draw_order
+                .unwrap_or_default()
+                .round() as i32;
+            assert_eq!(key.mesh_values.get(&member), Some(&value));
+        }
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert_eq!(orders(&h.document(cx)).len(), before.len());
+    });
+}
+
+#[gpui_kit::test]
 fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
     let (channel, history) = h.in_window(cx, |w, cx| {
@@ -3700,12 +3828,12 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
         w.click("function-add", cx);
         w.render_frame(cx);
         assert!(w.try_find("popup-menu").is_none());
-        assert!(w.find("function-add-strip").visible());
+        assert!(w.find("function-add-dialog").visible());
         assert_eq!(w.find("function-add").bounds(), button);
         w.click("track-search", cx);
         w.press("escape", cx);
         w.render_frame(cx);
-        assert!(w.try_find("function-add-strip").is_none());
+        assert!(w.try_find("function-add-dialog").is_none());
         assert_eq!(h.document(cx).history_lengths(), history);
         w.click("function-add", cx);
         w.render_frame(cx);
@@ -3733,9 +3861,31 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
         w.press("cmd-a", cx);
         w.press("backspace", cx);
         w.render_frame(cx);
+        assert_eq!(w.find("function-add-submit").disabled(), Some(true));
+        let search = w.find("track-search").bounds();
+        let first = w.find(("add-track", 0usize)).bounds();
+        let body = w.find("function-add-dialog").bounds();
+        let scale = crate::ui::compact::scale(cx);
+        assert!(search.top() - body.top() < px(8. * scale));
+        assert!(first.top() >= search.bottom() && first.top() - search.bottom() < px(16. * scale));
+        assert!(first.size.height <= px(23. * scale));
         w.click(("add-track", 0usize), cx);
         w.render_frame(cx);
-        assert!(w.try_find("function-add-strip").is_none());
+        assert_ne!(w.find("function-add-submit").disabled(), Some(true));
+        assert_eq!(h.document(cx).history_lengths(), history);
+        w.click("track-search", cx);
+        w.input("no-match-222", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("function-add-submit").disabled(), Some(true));
+        w.press("cmd-a", cx);
+        w.press("backspace", cx);
+        w.render_frame(cx);
+        w.press("down", cx);
+        w.render_frame(cx);
+        assert_ne!(w.find("function-add-submit").disabled(), Some(true));
+        w.press("enter", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("function-add-dialog").is_none());
         h.view.update(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             assert_eq!(
@@ -3805,6 +3955,7 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
         w.render_frame(cx);
         w.click("input-type-Weight", cx);
         w.render_frame(cx);
+        assert!(w.find("function-add-surface").visible());
     });
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
@@ -3832,10 +3983,10 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
         w.render_frame(cx);
         w.click("definition-add-operation", cx);
         w.render_frame(cx);
-        w.within("popup-menu").hover(0usize, cx);
-        w.render_frame(cx);
+        assert!(w.find("function-choices").visible());
         w.click("operation-Control-0", cx);
         w.render_frame(cx);
+        assert!(w.find("function-add-surface").visible());
     });
     cx.run_until_parked();
     h.in_window(cx, |w, cx| {
@@ -4632,7 +4783,7 @@ fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppCon
         w.render_frame(cx);
         w.click("track-add-constraint", cx);
         w.render_frame(cx);
-        w.click(format!("constraint-source-{spring}-Wind"), cx);
+        w.double_click(format!("constraint-source-{spring}-Wind"), cx);
         w.render_frame(cx);
         w.click(format!("constraint-map-{spring}-Wind"), cx);
         w.render_frame(cx);
@@ -4718,7 +4869,7 @@ fn constraint_input_picker_maps_slider_keys_and_restores_setup(cx: &mut TestAppC
             w.render_frame(cx);
             w.click("track-add-constraint", cx);
             w.render_frame(cx);
-            w.click(format!("constraint-source-{slider}-Time"), cx);
+            w.double_click(format!("constraint-source-{slider}-Time"), cx);
             w.render_frame(cx);
             let name = if action == "cancel" {
                 "restore"
@@ -5542,6 +5693,7 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
             w.render_frame(cx);
             w.click(format!("map-{seq}-false"), cx);
             w.render_frame(cx);
+            assert!(w.find("function-add-surface").visible());
             w.click(("map-output", 0usize), cx);
             w.render_frame(cx);
             w.click(("map-output", 0usize), cx);
@@ -5596,6 +5748,8 @@ fn add_parameter_property_and_shift_key_with_grid(cx: &mut TestAppContext) {
         w.click("track-add-parameter", cx);
         w.render_frame(cx);
         w.click(("add-property", 0usize), cx);
+        w.render_frame(cx);
+        w.click("function-add-submit", cx);
         w.render_frame(cx);
         let view = h.document(cx).parameter_timeline().unwrap();
         assert_eq!(view.properties.len(), 1);
@@ -5749,7 +5903,7 @@ fn parameter_picker_adds_bone_components_independently(cx: &mut TestAppContext) 
                 cx,
             );
             w.render_frame(cx);
-            w.click(("add-property", index), cx);
+            w.double_click(("add-property", index), cx);
             w.render_frame(cx);
             let v = view(cx);
             let row = v
@@ -5817,7 +5971,7 @@ fn parameter_picker_edits_independent_mesh_sources(cx: &mut TestAppContext) {
             w.click("track-search",cx);
             w.input(query,cx);
             w.render_frame(cx);
-            if query=="Opacity"{w.click(("add-property",i),cx);}else{w.click(format!("add-deform-{mesh}"),cx);}
+            if query=="Opacity"{w.double_click(("add-property",i),cx);}else{w.double_click(format!("add-deform-{mesh}"),cx);}
             w.render_frame(cx);
             if query=="Opacity"{
                 let v = view(cx);
@@ -5912,6 +6066,7 @@ fn parameter_shared_table_requires_its_own_review(cx: &mut TestAppContext) {
         for button in ["grid-remove-cancel", "grid-remove-confirm"] {
             w.click(format!("shared-{table}-Insert"), cx);
             w.render_frame(cx);
+            assert!(gpui_kit::component::WindowExt::has_active_dialog(w, cx));
             assert_eq!(h.document(cx).history_lengths(), initial);
             w.click(button, cx);
             w.render_frame(cx);
@@ -6014,6 +6169,21 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
             w.render_frame(cx);
             w.click(("add-property", index), cx);
             w.render_frame(cx);
+            assert!(w.find("track-search").visible());
+            assert!(w.find("function-add-surface").visible());
+            if button == "function-cancel" {
+                w.click("track-search", cx);
+                w.press("cmd-a", cx);
+                w.input("no-match-zzzz", cx);
+                w.render_frame(cx);
+                w.render_frame(cx);
+                assert!(w.try_find("function-submit").is_none());
+                w.press("cmd-a", cx);
+                w.input("Rotation", cx);
+                w.render_frame(cx);
+                w.double_click(("add-property", index), cx);
+                w.render_frame(cx);
+            }
             assert_eq!(rotation(cx), 25.);
             assert_eq!(h.document(cx).history_lengths(), history);
             w.click("function-value", cx);
@@ -6025,6 +6195,19 @@ fn parameter_rotation_override_requires_confirmation(cx: &mut TestAppContext) {
         }
         assert_eq!(rotation(cx), 12.);
         assert_eq!(h.document(cx).history_lengths().0, history.0 + 1);
+        use gpui_kit::{Focusable, component::WindowExt};
+        assert!(!w.has_active_dialog(cx), "still modal");
+        assert!(!w.has_focused_input(cx), "still input");
+        let focus = h
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .timeline
+            .read(cx)
+            .focus_handle(cx);
+        assert!(focus.is_focused(w), "timeline unfocused");
         w.press("cmd-z", cx);
         w.render_frame(cx);
         assert_eq!(rotation(cx), 25.);
@@ -6091,13 +6274,22 @@ fn joint_picker_uses_inputs_without_an_ordinary_binding(cx: &mut TestAppContext)
             w.input(query, cx);
             w.render_frame(cx);
             if query == "Opacity" {
-                w.click(("add-property", index), cx);
+                w.double_click(("add-property", index), cx);
             } else {
-                w.click(format!("add-deform-{mesh}"), cx);
+                w.double_click(format!("add-deform-{mesh}"), cx);
             }
             w.render_frame(cx);
             assert_eq!(h.document(cx).history_lengths().0, before);
-            w.click(format!("joint-axis-{Y}"), cx);
+            if query == "Opacity" {
+                w.click("joint-back", cx);
+                w.render_frame(cx);
+                assert!(w.try_find(format!("add-deform-{mesh}")).is_none());
+                w.click(("add-property", index), cx);
+                w.render_frame(cx);
+                w.click("function-add-submit", cx);
+                w.render_frame(cx);
+            }
+            w.double_click(format!("joint-axis-{Y}"), cx);
             w.render_frame(cx);
             let v = view(cx);
             assert_eq!(v.rows.len(), 1);

@@ -355,6 +355,17 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
         let value = h.document(cx).expression_entry(&entry).unwrap().1.value;
         assert_eq!(value, 0.45, "{:?}", h.view.read(cx).feedback.error);
         window.click("timeline-add-expression-entry", cx);
+        window.render_frame(cx);
+        assert!(window.find("expression-add-dialog").visible());
+        assert_eq!(
+            h.document(cx)
+                .expression_definition(&expression)
+                .unwrap()
+                .entries
+                .len(),
+            1
+        );
+        window.press("enter", cx);
     });
     cx.run_until_parked();
     h.in_window(cx, |_, cx| {

@@ -432,7 +432,10 @@ impl Review {
         w: &mut Window,
         cx: &mut App,
     ) {
-        if w.has_active_dialog(cx) || !at.owner.upgrade().is_some_and(|o| at.valid(o.read(cx))) {
+        let add = super::add::active(&at.owner, cx);
+        if (w.has_active_dialog(cx) && add.is_none())
+            || !at.owner.upgrade().is_some_and(|o| at.valid(o.read(cx)))
+        {
             return;
         }
         let input = if let Some(FunctionValue::Constant { value, .. }) = source {
@@ -469,7 +472,8 @@ impl Review {
             || view.state.cancel_focus.clone(),
             |field| field.read(cx).focus_handle(cx),
         );
-        form_dialog::open(
+        super::add::form(
+            add,
             form,
             FormDialogOptions {
                 title,

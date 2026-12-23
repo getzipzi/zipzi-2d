@@ -371,6 +371,7 @@ impl FunctionEditor {
                                 ..
                             }) = this.output_form.take()
                             {
+                                this.dismiss_add(w, cx);
                                 at.publish(this.owner.clone(), plan, w, cx);
                             }
                             cx.notify();
@@ -381,7 +382,8 @@ impl FunctionEditor {
                         .ghost()
                         .xsmall()
                         .icon(IconName::X)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.dismiss_add(w, cx);
                             this.output_form = None;
                             cx.notify();
                         })),

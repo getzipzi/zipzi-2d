@@ -169,6 +169,7 @@ impl FunctionEditor {
                     .parent
                     .is_some_and(|n| locks.is_locked(&view.rows[n].binding_ref()));
             let change = |action: A, label: String, title: String| {
+                let address = at.clone();
                 let (host, panel, object) = (self.owner.clone(), cx.weak_entity(), owner.clone());
                 let summary = format!(
                     "{} · {} · {}",
@@ -208,12 +209,16 @@ impl FunctionEditor {
                         return;
                     };
                     let _ = panel.update(cx, |this, cx| {
-                        this.dismiss_add(w, cx);
-                        w.focus(&this.focus, cx);
-                        this.parameter_review = Some(Rc::new(ParameterReview::Shared {
+                        let review = Rc::new(ParameterReview::Shared {
                             summary: summary.clone(),
                             plan,
-                        }));
+                        });
+                        if matches!(action, A::Insert | A::MakeLocal) {
+                            this.open_add(&address, Some(review), w, cx);
+                            return;
+                        }
+                        w.focus(&this.focus, cx);
+                        this.parameter_review = Some(review);
                         cx.notify();
                     });
                 })

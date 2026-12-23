@@ -35,7 +35,7 @@ impl FunctionEditor {
                     )
                 })
         });
-        compact::header_button(Button::new("grid-add-shape"))
+        super::add::side_action("grid-add-shape")
             .label(label.clone())
             .disabled(!available)
             .tooltip(if available {
@@ -43,8 +43,11 @@ impl FunctionEditor {
             } else {
                 t!("timeline.sampling_select")
             })
-            .on_click(cx.listener(move |this, _, w, cx| {
-                if !this.allowed(w, cx) || this.axis_drag.is_some() || this.interaction.is_some() {
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.target(cx).is_none()
+                    || this.axis_drag.is_some()
+                    || this.interaction.is_some()
+                {
                     return;
                 }
                 let Some(owner) = this.owner.upgrade() else {
@@ -54,10 +57,8 @@ impl FunctionEditor {
                     return;
                 };
                 let rows = doc.sampling_targets();
-                this.dismiss_add(w, cx);
                 let selected = vec![true; rows.len()];
                 this.review_sampling(source, rows, selected, A::Current, cx);
-                w.focus(&this.focus, cx);
             }))
     }
 
@@ -236,17 +237,19 @@ impl FunctionEditor {
             );
         }
         let current = review.clone();
-        let cancel = compact::header_button(Button::new("sampling-cancel"))
+        let cancel = Button::new("sampling-cancel")
+            .small()
             .label(t!("project.cancel"))
             .on_click(cx.listener(|this, _, w, cx| {
-                this.dismiss_parameter_review(w, cx);
+                this.dismiss_add(w, cx);
             }));
-        let apply = compact::header_button(Button::new("sampling-apply"))
+        let apply = Button::new("sampling-apply")
+            .small()
             .primary()
             .label(t!("timeline.sampling_apply"))
             .disabled(s.plan.is_err())
             .on_click(cx.listener(move |this, _, w, cx| {
-                if !this.allowed(w, cx)
+                if this.target(cx).is_none()
                     || !this
                         .parameter_review
                         .as_ref()
@@ -258,33 +261,26 @@ impl FunctionEditor {
                     return;
                 };
                 let Ok(plan) = &s.plan else { return };
-                this.dismiss_parameter_review(w, cx);
+                this.dismiss_add(w, cx);
                 let _ = this.owner.update(cx, |o, cx| {
                     let result = o.editor.execute_parameter_sampling(document, plan);
                     o.complete_edit(result, cx);
                 });
             }));
-        let line = || {
-            super::add::tool_group()
-                .h(compact::rem(24.))
-                .w_full()
-                .px_1()
-        };
-        let scroll = |id: &'static str| div().id(id).flex_1().min_w_0().overflow_x_scroll();
         div()
             .flex()
             .flex_col()
-            .flex_shrink_0()
+            .gap_3()
             .w_full()
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .child(t!("timeline.sampling"))
+            .child(actions.flex_wrap())
             .child(
-                line()
-                    .child(scroll("sampling-actions").child(actions))
-                    .child(cancel)
-                    .child(apply),
+                div()
+                    .id("sampling-targets")
+                    .max_h(compact::rem(210.))
+                    .overflow_y_scroll()
+                    .child(rows.flex_col().items_start().w_full()),
             )
-            .child(line().child(scroll("sampling-targets").child(rows)))
             .when_some(s.plan.as_ref().err(), |strip, error| {
                 strip.child(
                     div()
@@ -293,6 +289,12 @@ impl FunctionEditor {
                         .child(error.clone()),
                 )
             })
+            .child(
+                super::add::tool_group()
+                    .justify_end()
+                    .child(cancel)
+                    .child(apply),
+            )
             .into_any_element()
     }
 }

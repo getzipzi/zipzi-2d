@@ -269,6 +269,7 @@ impl FunctionEditor {
         );
         let object = object.clone();
         if group {
+            let name = row.name.clone();
             let can_add = allowed
                 && can_edit_expression(editor)
                 && editor
@@ -291,27 +292,46 @@ impl FunctionEditor {
                         else {
                             return;
                         };
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |owner, cx| {
-                                let editor = &owner.editor;
-                                if editor.active_id() != Some(document)
-                                    || !can_edit_expression(editor)
-                                    || editor.expression_target() != Some(object.id.as_str())
-                                {
-                                    return;
-                                }
-                                if let Some(context) = AuthoringContext::capture(editor) {
-                                    owner.run_animation_action(
-                                        context,
-                                        AnimationAction::Create(
-                                            ObjectKind::ExpressionEntry,
-                                            Some(object),
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            });
+                        let name = name.clone();
+                        window.open_alert_dialog(cx, move |dialog, _, _| {
+                            let (owner, object) = (owner.clone(), object.clone());
+                            dialog
+                                .confirm()
+                                .title(t!("authoring.new_expression_entry"))
+                                .child(
+                                    div()
+                                        .id("expression-add-dialog")
+                                        .test_support()
+                                        .child(name.clone()),
+                                )
+                                .on_ok(move |_, window, cx| {
+                                    let (owner, object) = (owner.clone(), object.clone());
+                                    window.defer(cx, move |window, cx| {
+                                        let _ = owner.update(cx, |owner, cx| {
+                                            let editor = &owner.editor;
+                                            if editor.active_id() != Some(document)
+                                                || !can_edit_expression(editor)
+                                                || editor.expression_target()
+                                                    != Some(object.id.as_str())
+                                            {
+                                                return;
+                                            }
+                                            if let Some(context) = AuthoringContext::capture(editor)
+                                            {
+                                                owner.run_animation_action(
+                                                    context,
+                                                    AnimationAction::Create(
+                                                        ObjectKind::ExpressionEntry,
+                                                        Some(object),
+                                                    ),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        });
+                                    });
+                                    true
+                                })
                         });
                     })),
             );

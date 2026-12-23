@@ -470,8 +470,7 @@ impl FunctionEditor {
             window.focus(&this.focus, cx);
             let id = id.clone();
             let channel = channel.clone();
-            let additive =
-                event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
+            let additive = input::extend_selection(event);
             this.finish_number(cx);
             if id == TimelineRowId::Parameters {
                 this.toggle_group(id, cx);

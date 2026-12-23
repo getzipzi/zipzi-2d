@@ -571,9 +571,16 @@ impl FunctionEditor {
             row = row.child(
                 div()
                     .absolute()
-                    .left(drag.start.min(drag.current) - drag.offset)
-                    .w((drag.start - drag.current).abs())
-                    .h_full()
+                    .left(drag.start.x.min(drag.current.x) - drag.bounds.left())
+                    .w((drag.start.x - drag.current.x).abs())
+                    .when_else(
+                        drag.rectangle,
+                        |d| {
+                            d.top(drag.start.y.min(drag.current.y) - drag.bounds.top())
+                                .h((drag.start.y - drag.current.y).abs())
+                        },
+                        |d| d.h_full(),
+                    )
                     .border_1()
                     .border_color(cx.theme().primary)
                     .bg(cx.theme().primary.opacity(0.14)),
@@ -589,10 +596,23 @@ impl FunctionEditor {
         if selection.is_some() && call.is_none() {
             row = row.bg(cx.theme().primary.opacity(0.09));
         }
+        let ordinate = move |value: f32| {
+            if expanded {
+                1. - (value - plot.values.0) / (plot.values.1 - plot.values.0)
+            } else {
+                0.5
+            }
+        };
         let positions = targets
             .iter()
             .filter(|t| t.handle.is_none())
-            .map(|t| ((t.point.time - min) / (max - min), t.key.clone()))
+            .map(|t| {
+                (
+                    (t.point.time - min) / (max - min),
+                    ordinate(t.point.value),
+                    t.key.clone(),
+                )
+            })
             .collect::<Vec<_>>();
         let b = bounds.clone();
         let at = address.clone();
@@ -613,6 +633,9 @@ impl FunctionEditor {
                         return None;
                     }
                     let binding = o.editor.timeline_binding(panel_id)?;
+                    if enabled && input::extend_selection(ev) {
+                        return Some(binding);
+                    }
                     if lane.is_some() {
                         o.editor.focus_motion_call(binding, lane.clone());
                     } else {
@@ -633,19 +656,18 @@ impl FunctionEditor {
                     if this.interaction.is_some() || this.axis_drag.is_some() {
                         return;
                     }
-                    if enabled && ev.modifiers.shift {
+                    if enabled && input::extend_selection(ev) {
                         w.focus(&this.focus, cx);
                         let rect = b.get();
                         this.set_gesture(input::Gesture::Range(RangeDrag {
-                            offset: rect.left(),
-                            start: ev.position.x,
-                            current: ev.position.x,
+                            bounds: rect,
+                            lane: lane.clone(),
+                            rectangle: expanded && crate::settings::primary_modifier(ev.modifiers),
+                            start: ev.position,
+                            current: ev.position,
                             source: name.clone(),
                             binding,
-                            positions: positions
-                                .iter()
-                                .map(|(f, id)| (rect.left() + rect.size.width * *f, id.clone()))
-                                .collect(),
+                            positions: positions.clone(),
                         }));
                     } else if enabled && ev.click_count == 2 {
                         w.focus(&this.focus, cx);
@@ -683,11 +705,7 @@ impl FunctionEditor {
                 continue;
             }
             let x = (point.time - min) / (max - min);
-            let y = if expanded {
-                1. - (point.value - plot.values.0) / (plot.values.1 - plot.values.0)
-            } else {
-                0.5
-            };
+            let y = ordinate(point.value);
             let id = match (target.handle, call) {
                 (Some((second, ..)), Some(_)) => {
                     format!("function-handle-{source}-{}", usize::from(second))
@@ -699,23 +717,16 @@ impl FunctionEditor {
                 (None, None) => format!("scalar-key-{source}-{}", target.key),
             };
             let selected = target.handle.is_none()
-                && selection
-                    .as_ref()
-                    .is_some_and(|s| s.keys.contains(&target.key));
+                && match self.gesture() {
+                    Some(input::Gesture::Range(drag)) if drag.source == source => {
+                        drag.contains(drag.position(x, y), drag.current)
+                    }
+                    _ => selection
+                        .as_ref()
+                        .is_some_and(|s| s.keys.contains(&target.key)),
+                };
             if target.handle.is_none() {
                 markers.push((x, y, selected));
-            }
-            let mut keys = vec![target.key.clone()];
-            if selected {
-                keys.extend(
-                    selection
-                        .as_ref()
-                        .unwrap()
-                        .keys
-                        .iter()
-                        .filter(|k| **k != target.key)
-                        .cloned(),
-                );
             }
             let panel = cx.weak_entity();
             let owner = self.owner.clone();
@@ -745,7 +756,11 @@ impl FunctionEditor {
                 if w.has_active_dialog(cx) {
                     return;
                 }
-                let Ok(Some(binding)) = owner.update(cx, |o, cx| {
+                let toggle = enabled
+                    && !handle
+                    && ev.button == MouseButton::Left
+                    && input::extend_selection(ev);
+                let Ok(Some((binding, keys, removed))) = owner.update(cx, |o, cx| {
                     if !address.valid(o)
                         || !o.prepare_property_inputs(address.document, w, cx)
                         || !address.valid(o)
@@ -753,6 +768,21 @@ impl FunctionEditor {
                         return None;
                     }
                     let binding = o.editor.timeline_binding(panel_id)?;
+                    let previous = o
+                        .editor
+                        .focused_function_curve()
+                        .filter(|s| s.binding == binding && s.source == source)
+                        .map(|s| s.keys.as_slice())
+                        .unwrap_or_default();
+                    let selected = previous.contains(&target.key);
+                    let removed = toggle && selected;
+                    let mut keys = Vec::new();
+                    if !removed {
+                        keys.push(target.key.clone());
+                    }
+                    if !handle && (selected || toggle) {
+                        keys.extend(previous.iter().filter(|id| **id != target.key).cloned());
+                    }
                     if (ev.button == MouseButton::Left && lane.is_some() || !enabled)
                         && target.handle.is_none()
                     {
@@ -774,11 +804,11 @@ impl FunctionEditor {
                             keys: keys.clone(),
                         }),
                     );
-                    Some(binding)
+                    Some((binding, keys, removed))
                 }) else {
                     return;
                 };
-                if ev.button == MouseButton::Right {
+                if removed || ev.button == MouseButton::Right {
                     let _ = panel.update(cx, |this, cx| {
                         w.focus(&this.focus, cx);
                         cx.notify();
@@ -1011,22 +1041,33 @@ impl FunctionEditor {
 }
 use zipzi_editor_core::CallKeySelection;
 pub(super) struct RangeDrag {
-    pub offset: Pixels,
-    pub start: Pixels,
-    pub current: Pixels,
+    pub bounds: Bounds<Pixels>,
+    pub lane: Option<String>,
+    pub rectangle: bool,
+    pub start: Point<Pixels>,
+    pub current: Point<Pixels>,
     pub source: String,
     pub binding: zipzi_editor_core::TimelineBinding,
-    pub positions: Vec<(Pixels, String)>,
+    pub positions: Vec<(f32, f32, String)>,
 }
 
 impl RangeDrag {
-    pub fn finish(self, end: Pixels) -> Option<CallKeySelection> {
-        let bounds = self.start.min(end)..=self.start.max(end);
-        let keys: Vec<_> = self
-            .positions
+    fn position(&self, x: f32, y: f32) -> Point<Pixels> {
+        point(
+            self.bounds.left() + self.bounds.size.width * x,
+            self.bounds.top() + px(5.) + (self.bounds.size.height - px(10.)) * y,
+        )
+    }
+    fn contains(&self, p: Point<Pixels>, end: Point<Pixels>) -> bool {
+        let x = self.start.x.min(end.x)..=self.start.x.max(end.x);
+        let y = self.start.y.min(end.y)..=self.start.y.max(end.y);
+        x.contains(&p.x) && (!self.rectangle || y.contains(&p.y))
+    }
+    pub fn finish(mut self, end: Point<Pixels>) -> Option<CallKeySelection> {
+        let keys: Vec<_> = std::mem::take(&mut self.positions)
             .into_iter()
-            .filter(|(x, _)| bounds.contains(x))
-            .map(|(_, id)| id)
+            .filter(|(x, y, _)| self.contains(self.position(*x, *y), end))
+            .map(|(_, _, id)| id)
             .collect();
         (!keys.is_empty()).then_some(CallKeySelection {
             binding: self.binding,

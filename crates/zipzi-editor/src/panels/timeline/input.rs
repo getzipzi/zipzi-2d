@@ -2,6 +2,10 @@ use super::drawing::{Hit, track_range, x_time, y_value};
 use super::*;
 use zipzi_sdk::MotionBezierHandle;
 
+pub(super) fn extend_selection(event: &MouseDownEvent) -> bool {
+    event.modifiers.shift || crate::settings::primary_modifier(event.modifiers)
+}
+
 pub(super) enum Gesture {
     Pan {
         last: Point<f32>,
@@ -181,7 +185,7 @@ impl FunctionEditor {
                 cx.notify();
             }
         });
-        let additive = event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
+        let additive = extend_selection(event);
         match hit {
             Some(Ok(Some(Hit::Curve(channel, key)))) => {
                 if let Some(key) = key {
@@ -435,7 +439,7 @@ impl FunctionEditor {
         }
         if let Some(Gesture::Range(range)) = TimelineInteraction::pointer_mut(&mut self.interaction)
         {
-            range.current = event.position.x;
+            range.current = event.position;
             cx.notify();
             cx.stop_propagation();
             return;
@@ -717,11 +721,14 @@ impl FunctionEditor {
                 cx.stop_propagation();
                 return;
             }
-            if let Gesture::Range(range) = gesture {
+            if let Gesture::Range(mut range) = gesture {
                 let binding = range.binding;
                 let _ = self.owner.update(cx, |o, _| {
+                    if let Some(lane) = range.lane.take() {
+                        o.editor.focus_motion_call(binding, Some(lane));
+                    }
                     o.editor
-                        .set_call_key_selection(binding, range.finish(event.position.x))
+                        .set_call_key_selection(binding, range.finish(event.position))
                 });
                 cx.notify();
                 cx.stop_propagation();

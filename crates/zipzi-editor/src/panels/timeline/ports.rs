@@ -191,7 +191,7 @@ impl FunctionEditor {
         address: &Address,
         enabled: bool,
     ) -> Option<AnyElement> {
-        let items = self.template_choices(model, address);
+        let items = Rc::new(self.template_choices(model, address));
         if items.is_empty() {
             return None;
         }
@@ -202,23 +202,29 @@ impl FunctionEditor {
                 .label(t!("timeline.insert_function"))
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled)
-                .dropdown_menu(move |menu, _, _| {
-                    let mut menu = compact::menu(menu).scrollable(true);
-                    for choice in &items {
-                        let (id, name) = (
-                            choice.id.clone(),
-                            format!("{}   {}", choice.name, choice.detail),
-                        );
-                        let (owner, address, action) =
-                            (owner.clone(), address.clone(), choice.action.clone());
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(id.clone()).test_support().child(name.clone())
-                            })
-                            .on_click(move |_, w, cx| action.apply(&owner, &address, w, cx)),
-                        );
-                    }
-                    menu
+                .on_click(move |_, w, cx| {
+                    let (items, owner, address) = (items.clone(), owner.clone(), address.clone());
+                    super::add::choices(
+                        &owner.clone(),
+                        &address.clone(),
+                        w,
+                        cx,
+                        t!("timeline.insert_function").into(),
+                        move |_| {
+                            div().children(items.iter().map(|choice| {
+                                let (owner, address, action) =
+                                    (owner.clone(), address.clone(), choice.action.clone());
+                                super::add::choice(
+                                    choice.id.clone(),
+                                    format!("{}   {}", choice.name, choice.detail),
+                                    move |w, cx| {
+                                        super::add::close_picker(&owner, w, cx);
+                                        action.apply(&owner, &address, w, cx)
+                                    },
+                                )
+                            }))
+                        },
+                    )
                 })
                 .into_any_element(),
         )

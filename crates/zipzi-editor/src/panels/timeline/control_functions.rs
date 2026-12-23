@@ -28,7 +28,7 @@ pub(super) fn grid_row(height: f32) -> Div {
 }
 
 impl FunctionEditor {
-    fn parameter_actions(
+    pub(super) fn parameter_actions(
         &self,
         model: &zipzi_core::state::DocumentState,
         view: &ParameterTimeline,
@@ -41,7 +41,11 @@ impl FunctionEditor {
         let Domain::Control(domain) = axis.domain else {
             return None;
         };
-        let mut bar = super::add::tool_group().child(self.sampling_button(view.source(), cx));
+        let mut bar = super::add::tool_group()
+            .flex_col()
+            .items_start()
+            .w_full()
+            .child(self.sampling_button(view.source(), cx));
         if owner
             .read(cx)
             .editor
@@ -49,7 +53,7 @@ impl FunctionEditor {
             .is_some()
         {
             bar = bar.child(
-                compact::header_button(Button::new("grid-cell-key"))
+                super::add::side_action("grid-cell-key")
                     .label(format!("{}  K", t!("parameter.add_keyform")))
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.dismiss_add(w, cx);
@@ -63,37 +67,32 @@ impl FunctionEditor {
         let create_input = axis.id.clone();
         let default_name = format!("{} · {}", axis.name, t!("timeline.parameter_function"));
         bar = bar.child(
-            compact::button(Button::new("function-control-create"))
+            super::add::side_action("function-control-create")
                 .icon(IconName::Plus)
                 .label(t!("timeline.call_control"))
+                .tooltip(desc)
                 .on_click(move |_, w, cx| {
-                    let port = create_input.clone();
-                    confirm_batch(
-                        create.clone(),
-                        create_address.clone(),
-                        t!("timeline.call_control").into_owned(),
-                        desc.clone(),
-                        Field::Name(default_name.clone()),
-                        move |name| {
-                            let id = new_id();
-                            Ok(vec![
-                                FunctionEdit::Create {
-                                    id: id.clone(),
-                                    name: name.into(),
-                                    domain,
-                                    unit: Unit::Control,
-                                },
-                                FunctionEdit::AddCall {
-                                    owner: CHARACTER_INSTANCE.into(),
-                                    id: new_id(),
-                                    function: id,
-                                    arguments: vec![FunctionArgument {
-                                        port: "x".into(),
-                                        value: input(&port),
-                                    }],
-                                },
-                            ])
-                        },
+                    let id = new_id();
+                    super::add::close_picker(&create, w, cx);
+                    create_address.apply(
+                        &create,
+                        vec![
+                            FunctionEdit::Create {
+                                id: id.clone(),
+                                name: default_name.clone(),
+                                domain,
+                                unit: Unit::Control,
+                            },
+                            FunctionEdit::AddCall {
+                                owner: CHARACTER_INSTANCE.into(),
+                                id: new_id(),
+                                function: id,
+                                arguments: vec![FunctionArgument {
+                                    port: "x".into(),
+                                    value: input(&create_input),
+                                }],
+                            },
+                        ],
                         w,
                         cx,
                     )
@@ -135,7 +134,8 @@ impl FunctionEditor {
         if !bindings.is_empty() {
             let default_name = targets[0].label.clone();
             bar = bar.child(
-                action_button(Button::new("function-extract"), IconName::Layers)
+                super::add::side_action("function-extract")
+                    .icon(IconName::Layers)
                     .label(format!(
                         "{} ({})",
                         t!("timeline.call_extract"),
@@ -191,11 +191,6 @@ impl FunctionEditor {
         let axis_id = axis.id.clone();
         if !channels.inspector {
             channels.add = Some(self.add_button(&address, !view.linked_preview, cx));
-            if self.add_panel.is_some() && !view.linked_preview {
-                channels.add_actions = self
-                    .parameter_actions(&model, view, &address, cx)
-                    .map(|bar| bar.into_any_element());
-            }
         }
         let Some(program) = model.function_program() else {
             return Some(());
@@ -386,36 +381,52 @@ impl FunctionEditor {
                 .tooltip(t!("timeline.call_rotation"))
                 .accessibility_label(t!("timeline.call_rotation").into_owned())
                 .disabled(bones.is_empty())
-                .dropdown_menu(move |m, _, _| {
-                    let mut m = compact::menu(m);
-                    for (bone, name) in &bones {
-                        let (host, at, source, edge) =
-                            (host.clone(), at.clone(), parent.clone(), edge.clone());
-                        let bone = bone.clone();
-                        let title = format!("{active} › {name}   {current}");
-                        let label = name.clone();
-                        let id = SharedString::from(format!("control-bone-{bone}"));
-                        m = m.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(id.clone()).test_support().child(label.clone())
-                            })
-                            .on_click(move |_, w, cx| {
-                                rotation_key(
+                .on_click(move |_, w, cx| {
+                    let (host, at, parent, edge, active, bones) = (
+                        host.clone(),
+                        at.clone(),
+                        parent.clone(),
+                        edge.clone(),
+                        active.clone(),
+                        bones.clone(),
+                    );
+                    super::add::choices(
+                        &host.clone(),
+                        &at.clone(),
+                        w,
+                        cx,
+                        t!("timeline.call_rotation").into(),
+                        move |_| {
+                            div().children(bones.iter().map(|(bone, name)| {
+                                let (host, at, source, edge, bone) = (
                                     host.clone(),
                                     at.clone(),
-                                    source.clone(),
+                                    parent.clone(),
                                     edge.clone(),
                                     bone.clone(),
-                                    current,
-                                    0.,
-                                    title.clone(),
-                                    w,
-                                    cx,
                                 );
-                            }),
-                        );
-                    }
-                    m
+                                let title = format!("{active} › {name}   {current}");
+                                super::add::choice(
+                                    SharedString::from(format!("control-bone-{bone}")),
+                                    name.clone(),
+                                    move |w, cx| {
+                                        rotation_key(
+                                            host.clone(),
+                                            at.clone(),
+                                            source.clone(),
+                                            edge.clone(),
+                                            bone.clone(),
+                                            current,
+                                            0.,
+                                            title.clone(),
+                                            w,
+                                            cx,
+                                        )
+                                    },
+                                )
+                            }))
+                        },
+                    )
                 }),
             );
             channels.properties(&call.id, &template.name, label, header);

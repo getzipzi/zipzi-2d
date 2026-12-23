@@ -474,7 +474,6 @@ impl Render for FunctionEditor {
             .h(compact::rem(compact::DOCK_HEADER))
             .px(compact::header_padding(cx));
         use zipzi_editor_core::FunctionChannels;
-        let editor = &owner.read(cx).editor;
         if self
             .call_form
             .as_ref()
@@ -482,16 +481,17 @@ impl Render for FunctionEditor {
         {
             self.call_form = None
         }
-        let link = self.link_preview(cx);
-        let outputs = self.output_preview(cx);
-        if self.view.connections
-            || self
-                .add_panel
-                .as_ref()
-                .is_some_and(|panel| !panel.address.valid(owner.read(cx)))
-        {
-            self.add_panel = None;
+        let outputs = if self.add_panel.is_none() {
+            self.output_preview(cx)
+        } else {
+            None
+        };
+        if self.add_panel.as_ref().is_some_and(|panel| {
+            panel.connections != self.view.connections || !panel.address.valid(owner.read(cx))
+        }) {
+            self.dismiss_add(window, cx);
         }
+        let editor = &owner.read(cx).editor;
         if self.view.connections || editor.edit_target() != EditTarget::Character {
             self.parameter_review = None;
         }
@@ -624,7 +624,7 @@ impl Render for FunctionEditor {
                             .output_form
                             .as_ref()
                             .is_none_or(|form| form.accepts_more_routes())
-                        && link.is_none()
+                        && self.link_form.is_none()
                         && self.call_form.is_none()
                         && self.parameter_review.is_none()
                     {
@@ -658,9 +658,9 @@ impl Render for FunctionEditor {
         panel = panel
             .children(self.source_bar(channels.context, cx))
             .child(toolbar)
-            .children(self.parameter_review_strip(cx))
-            .children(self.add_strip(channels.add_actions, cx))
-            .children(link)
+            .when(self.add_panel.is_none(), |panel| {
+                panel.children(self.parameter_review_strip(cx))
+            })
             .children(outputs)
             .children(drivers)
             .children(self.call_form.clone());

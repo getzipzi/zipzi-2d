@@ -292,6 +292,7 @@ impl MappingDialog {
         w: &mut Window,
         cx: &mut App,
     ) {
+        let add = super::add::active(&host, cx);
         let first = source
             .discrete
             .iter()
@@ -316,11 +317,25 @@ impl MappingDialog {
             dialog.refresh(cx);
             dialog
         });
+        if let Some(add) = add {
+            super::add::details(
+                add,
+                panel.clone(),
+                move |w, cx| panel.update(cx, |view, cx| view.submit(w, cx)),
+                cx,
+            );
+            return;
+        }
         w.open_dialog(cx, move |d, _, cx| {
             d.title(t!("sequence.outputs"))
                 .w(compact::scaled(520., cx))
                 .child(panel.clone())
         });
+    }
+    fn close(&self, w: &mut Window, cx: &mut App) {
+        if !super::add::close_picker(&self.host, w, cx) {
+            w.close_dialog(cx);
+        }
     }
     fn replacing(&self) -> Vec<String> {
         self.source
@@ -425,9 +440,9 @@ impl MappingDialog {
         }
         cx.notify();
     }
-    fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(plan) = self.preview.take() else {
-            return;
+            return false;
         };
         let result = self
             .host
@@ -444,10 +459,11 @@ impl MappingDialog {
             })
             .and_then(|r| r);
         match result {
-            Ok(()) => w.close_dialog(cx),
+            Ok(()) => true,
             Err(e) => {
                 self.summary = e.to_string();
                 cx.notify();
+                false
             }
         }
     }
@@ -535,14 +551,18 @@ impl Render for MappingDialog {
                     .child(
                         compact::button(Button::new("map-cancel"))
                             .label(t!("sequence.cancel"))
-                            .on_click(|_, w, cx| w.close_dialog(cx)),
+                            .on_click(cx.listener(|s, _, w, cx| s.close(w, cx))),
                     )
                     .child(
                         compact::button(Button::new("map-confirm"))
                             .primary()
                             .label(t!("sequence.apply"))
                             .disabled(self.preview.is_none())
-                            .on_click(cx.listener(|s, _, w, cx| s.submit(w, cx))),
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                if s.submit(w, cx) {
+                                    s.close(w, cx)
+                                }
+                            })),
                     ),
             )
     }

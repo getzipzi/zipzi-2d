@@ -158,90 +158,95 @@ impl FunctionEditor {
         let add = compact::button(Button::new("definition-add-input"))
             .icon(IconName::Plus)
             .label(t!("timeline.scalar_add_input"))
-            .dropdown_menu(move |menu, _, _| {
-                let mut menu = compact::menu(menu);
-                let mut domains = vec![
-                    Domain::Weight,
-                    Domain::Seconds {
-                        duration: 1.,
-                        fps: 30.,
-                        restricted_beziers: false,
+            .on_click(move |_, w, cx| {
+                let (owner, addr, count) = (owner.clone(), addr.clone(), count.clone());
+                super::add::choices(
+                    &owner.clone(),
+                    &addr.clone(),
+                    w,
+                    cx,
+                    t!("timeline.scalar_add_input").into(),
+                    move |_| {
+                        let mut rows = div();
+                        let mut domains = vec![
+                            Domain::Weight,
+                            Domain::Seconds {
+                                duration: 1.,
+                                fps: 30.,
+                                restricted_beziers: false,
+                            },
+                        ];
+                        let default = zipzi_core::function::ControlDomain {
+                            minimum: 0.,
+                            maximum: 1.,
+                            default_value: 0.,
+                            decimal_places: 3,
+                            repeat: false,
+                        };
+                        domains.extend([
+                            Domain::Control(default),
+                            Domain::Degrees(zipzi_core::function::ControlDomain {
+                                minimum: -180.,
+                                maximum: 180.,
+                                ..default
+                            }),
+                        ]);
+                        domains.extend(
+                            [
+                                Unit::Control,
+                                Unit::Degrees,
+                                Unit::Weight,
+                                Unit::Seconds,
+                                Unit::Ratio,
+                                Unit::Distance,
+                            ]
+                            .map(|unit| Domain::Value { unit }),
+                        );
+                        for domain in domains {
+                            let (host, at) = (owner.clone(), addr.clone());
+                            let unit = domain.unit();
+                            let name = unit_name(unit);
+                            let (prefix, kind) = if domain.is_axis() {
+                                ("type", t!("timeline.input_axis"))
+                            } else {
+                                ("value", t!("timeline.input_value"))
+                            };
+                            let key = SharedString::from(format!("input-{prefix}-{unit:?}"));
+                            let label = format!("{kind} · {name}");
+                            let count = count.clone();
+                            rows = rows.child(super::add::choice(key, label, move |w, cx| {
+                                let id = Uuid::new_v4().to_string();
+                                let definition = at.view.definition.clone();
+                                let initial = if unit == Unit::Weight { 0.5 } else { 0. };
+                                confirm_operation(
+                                    host.clone(),
+                                    at.clone(),
+                                    t!("timeline.scalar_add_input").into_owned(),
+                                    format!(
+                                        "{} · {} {initial} × {count}",
+                                        unit_name(unit),
+                                        t!("timeline.scalar_initial")
+                                    ),
+                                    Field::Name(name.clone()),
+                                    move |doc, text| {
+                                        doc.plan_function_input(
+                                            &definition,
+                                            Input {
+                                                id: id.clone(),
+                                                name: text.into(),
+                                                domain,
+                                            },
+                                            initial,
+                                        )
+                                    },
+                                    w,
+                                    cx,
+                                );
+                            }));
+                        }
+                        rows
                     },
-                ];
-                let default = zipzi_core::function::ControlDomain {
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    decimal_places: 3,
-                    repeat: false,
-                };
-                domains.extend([
-                    Domain::Control(default),
-                    Domain::Degrees(zipzi_core::function::ControlDomain {
-                        minimum: -180.,
-                        maximum: 180.,
-                        ..default
-                    }),
-                ]);
-                domains.extend(
-                    [
-                        Unit::Control,
-                        Unit::Degrees,
-                        Unit::Weight,
-                        Unit::Seconds,
-                        Unit::Ratio,
-                        Unit::Distance,
-                    ]
-                    .map(|unit| Domain::Value { unit }),
-                );
-                for domain in domains {
-                    let (host, at) = (owner.clone(), addr.clone());
-                    let unit = domain.unit();
-                    let name = unit_name(unit);
-                    let (prefix, kind) = if domain.is_axis() {
-                        ("type", t!("timeline.input_axis"))
-                    } else {
-                        ("value", t!("timeline.input_value"))
-                    };
-                    let key = SharedString::from(format!("input-{prefix}-{unit:?}"));
-                    let label = format!("{kind} · {name}");
-                    let count = count.clone();
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, _| {
-                            div().id(key.clone()).test_support().child(label.clone())
-                        })
-                        .on_click(move |_, w, cx| {
-                            let id = Uuid::new_v4().to_string();
-                            let definition = at.view.definition.clone();
-                            let initial = if unit == Unit::Weight { 0.5 } else { 0. };
-                            confirm_operation(
-                                host.clone(),
-                                at.clone(),
-                                t!("timeline.scalar_add_input").into_owned(),
-                                format!(
-                                    "{} · {} {initial} × {count}",
-                                    unit_name(unit),
-                                    t!("timeline.scalar_initial")
-                                ),
-                                Field::Name(name.clone()),
-                                move |doc, text| {
-                                    doc.plan_function_input(
-                                        &definition,
-                                        Input {
-                                            id: id.clone(),
-                                            name: text.into(),
-                                            domain,
-                                        },
-                                        initial,
-                                    )
-                                },
-                                w,
-                                cx,
-                            );
-                        }),
-                    );
-                }
-                menu
+                )
             });
         let host = self.owner.clone();
         let at = at.clone();
@@ -254,66 +259,85 @@ impl FunctionEditor {
         let op = compact::button(Button::new("definition-add-operation"))
             .icon(IconName::Plus)
             .label(t!("timeline.scalar_add_op"))
-            .dropdown_menu(move |menu, w, cx| {
-                let mut menu = compact::menu(menu);
-                for unit in [
-                    Unit::Control,
-                    Unit::Ratio,
-                    Unit::Weight,
-                    Unit::Degrees,
-                    Unit::Seconds,
-                    Unit::Distance,
-                ] {
-                    let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
-                    menu = menu.submenu(unit_name(unit), w, cx, move |menu, _, _| {
-                        let mut menu = compact::menu(menu);
-                        for (index, op) in operations(
-                            unit,
-                            axis.or_else(|| inputs.first().map(|p| p.domain.unit()))
-                                .unwrap_or(unit),
-                        )
-                        .into_iter()
-                        .enumerate()
-                        {
+            .on_click(move |_, w, cx| {
+                let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
+                super::add::choices(
+                    &host.clone(),
+                    &at.clone(),
+                    w,
+                    cx,
+                    t!("timeline.scalar_add_op").into(),
+                    move |cx| {
+                        let mut rows = div();
+                        for unit in [
+                            Unit::Control,
+                            Unit::Ratio,
+                            Unit::Weight,
+                            Unit::Degrees,
+                            Unit::Seconds,
+                            Unit::Distance,
+                        ] {
                             let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
-                            let display = label(op);
-                            let item = SharedString::from(format!("operation-{unit:?}-{index}"));
-                            menu = menu.item(
-                                PopupMenuItem::element(move |_, _| {
-                                    div().id(item.clone()).test_support().child(display.clone())
-                                })
-                                .on_click(move |_, w, cx| {
-                                    let (addr, ports) = (at.clone(), inputs.clone());
-                                    let field = if matches!(op, ScalarOp::Constant { .. }) {
-                                        let (min, max) = bounds(unit);
-                                        Field::Number(0., min, max)
-                                    } else {
-                                        Field::Name(label(op))
-                                    };
-                                    let title = if matches!(op, ScalarOp::Constant { .. }) {
-                                        label(op)
-                                    } else {
-                                        t!("timeline.scalar_output").into_owned()
-                                    };
-                                    confirm_batch(
-                                        host.clone(),
-                                        at.clone(),
-                                        title,
-                                        format!("{} · {}", label(op), unit_name(unit)),
-                                        field,
-                                        move |name| insert(&addr, &ports, op, name),
-                                        w,
-                                        cx,
-                                    );
-                                }),
+                            rows = rows.child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(unit_name(unit)),
                             );
+                            let mut group = div().flex().flex_wrap().gap_1();
+                            for (index, op) in operations(
+                                unit,
+                                axis.or_else(|| inputs.first().map(|p| p.domain.unit()))
+                                    .unwrap_or(unit),
+                            )
+                            .into_iter()
+                            .enumerate()
+                            {
+                                let (host, at, inputs) = (host.clone(), at.clone(), inputs.clone());
+                                let display = label(op);
+                                let item =
+                                    SharedString::from(format!("operation-{unit:?}-{index}"));
+                                group =
+                                    group.child(Button::new(item).small().label(display).on_click(
+                                        move |_, w, cx| {
+                                            let (addr, ports) = (at.clone(), inputs.clone());
+                                            let field = if matches!(op, ScalarOp::Constant { .. }) {
+                                                let (min, max) = bounds(unit);
+                                                Field::Number(0., min, max)
+                                            } else {
+                                                Field::Name(label(op))
+                                            };
+                                            let title = if matches!(op, ScalarOp::Constant { .. }) {
+                                                label(op)
+                                            } else {
+                                                t!("timeline.scalar_output").into_owned()
+                                            };
+                                            confirm_batch(
+                                                host.clone(),
+                                                at.clone(),
+                                                title,
+                                                format!("{} · {}", label(op), unit_name(unit)),
+                                                field,
+                                                move |name| insert(&addr, &ports, op, name),
+                                                w,
+                                                cx,
+                                            );
+                                        },
+                                    ));
+                            }
+                            rows = rows.child(group);
                         }
-                        menu
-                    });
-                }
-                menu
+                        rows
+                    },
+                )
             });
-        super::add::tool_group().child(add).child(op)
+        super::add::tool_group()
+            .flex_col()
+            .w_full()
+            .gap_2()
+            .child(add.small().w_full().justify_start())
+            .child(op.small().w_full().justify_start())
     }
 }
 

@@ -488,7 +488,7 @@ impl FunctionEditor {
                             None
                         };
                         let value = hit.or_else(|| {
-                            (in_plot && !event.modifiers.shift).then(|| {
+                            (in_plot && !input::extend_selection(event)).then(|| {
                                 input_axis.drag_coordinate(
                                     drawing::x_time(
                                         (event.position.x - bounds.left()).as_f32(),
@@ -510,7 +510,7 @@ impl FunctionEditor {
                                     document,
                                     source,
                                     target.clone(),
-                                    event.modifiers.shift,
+                                    input::extend_selection(event),
                                 )
                                 .and_then(|()| {
                                     if let Some(value) = value {
@@ -524,7 +524,7 @@ impl FunctionEditor {
                                 && in_plot
                                 && hit.is_none()
                                 && !disabled
-                                && !event.modifiers.shift
+                                && !input::extend_selection(event)
                                 && event.click_count == 2;
                             owner.complete_edit(result, cx);
                         });
@@ -1042,6 +1042,9 @@ impl FunctionEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.add_panel.is_some() && self.parameter_review.is_some() {
+            return self.dismiss_add(window, cx);
+        }
         if self.parameter_review.take().is_none() {
             return false;
         }
@@ -1102,7 +1105,8 @@ impl FunctionEditor {
                         .label(confirm)
                         .tooltip(summary)
                         .on_click(cx.listener(move |this, _, w, cx| {
-                            if !this.allowed(w, cx)
+                            if this.target(cx).is_none()
+                                || (this.add_panel.is_none() && w.has_active_dialog(cx))
                                 || !this
                                     .parameter_review
                                     .as_ref()

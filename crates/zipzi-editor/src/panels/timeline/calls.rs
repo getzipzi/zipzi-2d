@@ -10,8 +10,7 @@ use gpui_kit::{
 use uuid::Uuid;
 use zipzi_core::{
     function::{
-        Argument, Domain, FunctionArgument, FunctionDef, FunctionEdit, FunctionValue, Target,
-        TimelineTarget, Unit,
+        Argument, Domain, FunctionArgument, FunctionDef, FunctionEdit, FunctionValue, Target, Unit,
     },
     state::{ContentId, DocumentState},
 };
@@ -324,7 +323,9 @@ fn open_call_form(
     w: &mut Window,
     cx: &mut App,
 ) {
-    if w.has_active_dialog(cx) {
+    let add = super::add::active(&owner, cx);
+    let modal = add.is_some() || matches!(field, Field::Independent(_));
+    if w.has_active_dialog(cx) && add.is_none() {
         return;
     }
     let text = match field {
@@ -358,7 +359,7 @@ fn open_call_form(
                 this.refresh_preview(cx);
                 cx.notify();
             }
-            if matches!(this.field, Field::Independent(_)) {
+            if this.modal {
                 form_dialog::input_enter(event, w, cx);
             } else if matches!(
                 event,
@@ -371,6 +372,7 @@ fn open_call_form(
             }
         });
         let mut dialog = CallDialog {
+            modal,
             title: title.clone(),
             owner,
             address,
@@ -386,12 +388,11 @@ fn open_call_form(
     });
     let d = dialog.read(cx);
     let initial_focus = d.input.read(cx).focus_handle(cx);
-    if !matches!(d.field, Field::Independent(_)) {
+    if !d.modal {
         if let Some(panel) = d.panel(cx) {
             panel.update(cx, |this, cx| {
                 this.link_form = None;
                 this.output_form = None;
-                this.add_panel = None;
                 this.call_form = Some(dialog);
                 cx.notify();
             });
@@ -399,7 +400,8 @@ fn open_call_form(
         }
         return;
     }
-    form_dialog::open(
+    super::add::form(
+        add,
         dialog,
         FormDialogOptions {
             title,
@@ -414,6 +416,7 @@ fn open_call_form(
     )
 }
 pub(super) struct CallDialog {
+    modal: bool,
     title: String,
     owner: WeakEntity<EditorView>,
     address: Address,
@@ -609,7 +612,7 @@ impl FormDialogView for CallDialog {
     fn error_message(e: &anyhow::Error) -> String {
         e.to_string()
     }
-    fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
+    fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         // Text input can be committed before GPUI delivers the queued Change.
         // Reuse the cached plan whenever the displayed text is already current.
         self.refresh_preview(cx);
@@ -649,12 +652,18 @@ impl FormDialogView for CallDialog {
             o.redraw(cx);
             Ok(())
         })??;
+        if self.modal
+            && let Some(panel) = self.panel(cx)
+        {
+            let focus = panel.read(cx).focus.clone();
+            w.focus(&focus, cx);
+        }
         Ok(())
     }
 }
 impl Render for CallDialog {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !matches!(self.field, Field::Independent(_)) {
+        if !self.modal {
             return self.inline(cx);
         }
         div()
@@ -664,17 +673,37 @@ impl Render for CallDialog {
             .flex()
             .flex_col()
             .gap_2()
-            .child(self.description.clone())
-            .child(crate::ui::slide_number_input::SlideNumberInput::text_field(
-                &self.input,
-                "function-value",
-                t!("timeline.call_value"),
-                -1e6..=1e6,
-                1.,
-                false,
-                w,
-                cx,
-            ))
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.description.clone()),
+            )
+            .child(div().mt_2().child(match self.field {
+                Field::Name(_) => t!("workspace.resource_name"),
+                _ => t!("timeline.value"),
+            }))
+            .child(match self.field {
+                Field::Independent(_) => {
+                    crate::ui::slide_number_input::SlideNumberInput::text_field(
+                        &self.input,
+                        "function-value",
+                        t!("timeline.call_value"),
+                        -1e6..=1e6,
+                        1.,
+                        false,
+                        w,
+                        cx,
+                    )
+                    .into_any_element()
+                }
+                _ => gpui_kit::component::input::Input::new(&self.input)
+                    .id(if matches!(self.field, Field::Name(_)) {
+                        "function-name"
+                    } else {
+                        "function-value"
+                    })
+                    .into_any_element(),
+            })
             .when_some(self.state.error.clone(), |v, e| {
                 v.child(div().text_color(cx.theme().red).child(e))
             })
@@ -812,7 +841,12 @@ pub(super) fn motion_name(model: &DocumentState, id: &str) -> String {
         .or_else(|| model.function_catalog().get(id).map(|t| t.name.clone()))
         .unwrap_or_else(|| id.into())
 }
-pub(super) fn motion_outputs(model: &DocumentState, id: &str) -> String {
+pub(super) fn motion_outputs(
+    model: &DocumentState,
+    id: &str,
+    projection: &TimelineProjection,
+    doc: &Document,
+) -> String {
     let source = model.motion_source(id).unwrap();
     source
         .curves
@@ -829,14 +863,17 @@ pub(super) fn motion_outputs(model: &DocumentState, id: &str) -> String {
             t if let Some(input_id) = t.control_id() => {
                 Some(model.parameter(input_id)?.name.clone())
             }
-            t if let Some((target, channel)) = t.skeletal_channel() => Some(format!(
-                "{} {channel:?}",
-                model.bone(target).map_or(target, |b| &b.name)
-            )),
-            Target::Timeline {
-                channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. },
-            } => None,
-            t => Some(format!("{t:?}")),
+            Target::Property { key, .. } => {
+                let id = TimelineChannelId::Property(key.clone());
+                projection
+                    .channel(&id)
+                    .map(|ch| ch.name.clone())
+                    .or_else(|| Some(doc.object_index().name(&id.object()?).to_owned()))
+            }
+            Target::ModelEffect { runtime_id } | Target::Unresolved { runtime_id, .. } => {
+                Some(runtime_id.clone())
+            }
+            _ => None,
         })
         .collect::<Vec<_>>()
         .join("   ·   ")

@@ -410,7 +410,7 @@ impl FunctionEditor {
                         document,
                         source,
                         id.clone(),
-                        event.modifiers.shift,
+                        input::extend_selection(event),
                     );
                     o.complete_edit(result, cx);
                 });

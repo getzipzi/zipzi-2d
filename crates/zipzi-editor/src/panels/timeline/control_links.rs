@@ -44,91 +44,103 @@ impl FunctionEditor {
     ) -> AnyElement {
         let host = self.owner.clone();
         let at = address.clone();
-        action_button(Button::new("control-link"), IconName::Link)
+        super::add::side_action("control-link")
+            .icon(IconName::Link)
             .label(t!("timeline.control_link"))
             .disabled(model.parameter_order().len() < 2)
-            .dropdown_menu(move |menu, window, cx| {
-                let mut menu = compact::menu(menu);
-                let Some(owner) = host.upgrade() else {
-                    return menu;
-                };
-                let Some(doc) = owner.read(cx).editor.document() else {
-                    return menu;
-                };
-                let model = doc.skeletal_document();
-                let axis = at.axis();
-                let Domain::Control(_) = axis.domain else {
-                    return menu;
-                };
-                let blend: Blend = model
-                    .function_mix_or_default(zipzi_core::state::PropertyHost::Parameter(&axis.id))
-                    .into();
-                for id in model.parameter_order().iter().filter(|id| **id != axis.id) {
-                    let Some(p) = model.parameter(id) else {
-                        continue;
-                    };
-                    let (host, at, id, p) = (host.clone(), at.clone(), id.clone(), p.clone());
-                    let panel = panel.clone();
-                    menu = menu.submenu(p.name.clone(), window, cx, move |menu, _, _| {
-                        let mut menu = compact::menu(menu);
-                        let (start, end) = match blend {
-                            Blend::Overwrite => (p.minimum, p.maximum),
-                            Blend::Add => (0., p.maximum - p.minimum),
-                            Blend::Multiply => (1., 0.),
+            .on_click(move |_, w, cx| {
+                let (host, at, panel) = (host.clone(), at.clone(), panel.clone());
+                super::add::choices(
+                    &host.clone(),
+                    &at.clone(),
+                    w,
+                    cx,
+                    t!("timeline.control_link").into(),
+                    move |cx| {
+                        let mut rows = div();
+                        let Some(owner) = host.upgrade() else {
+                            return rows;
                         };
-                        for (reverse, lo, hi) in [(false, start, end), (true, end, start)] {
-                            let name = if reverse {
-                                t!("timeline.call_reverse").into_owned()
-                            } else {
-                                mode(blend)
+                        let Some(doc) = owner.read(cx).editor.document() else {
+                            return rows;
+                        };
+                        let model = doc.skeletal_document();
+                        let axis = at.axis();
+                        let Domain::Control(_) = axis.domain else {
+                            return rows;
+                        };
+                        let blend: Blend = model
+                            .function_mix_or_default(zipzi_core::state::PropertyHost::Parameter(
+                                &axis.id,
+                            ))
+                            .into();
+                        for id in model.parameter_order().iter().filter(|id| **id != axis.id) {
+                            let Some(p) = model.parameter(id) else {
+                                continue;
                             };
-                            let label = format!("{name}    {lo} → {hi}");
-                            let item = SharedString::from(format!(
-                                "control-link-{id}-{blend:?}-{reverse}"
-                            ));
-                            let (host, at, target) = (host.clone(), at.clone(), id.clone());
-                            menu = menu.item(
-                                PopupMenuItem::element(move |_, _| {
-                                    div().id(item.clone()).test_support().child(label.clone())
-                                })
-                                .on_click(move |_, w, cx| {
-                                    at.apply(
-                                        &host,
-                                        link_edits(&at, &target, blend, lo, hi, 1., guid()),
-                                        w,
-                                        cx,
-                                    );
-                                }),
+                            let (host, at, id, p) =
+                                (host.clone(), at.clone(), id.clone(), p.clone());
+                            let panel = panel.clone();
+                            let mut group = super::add::tool_group()
+                                .flex_wrap()
+                                .child(div().flex_1().min_w_0().truncate().child(p.name.clone()));
+                            let (start, end) = match blend {
+                                Blend::Overwrite => (p.minimum, p.maximum),
+                                Blend::Add => (0., p.maximum - p.minimum),
+                                Blend::Multiply => (1., 0.),
+                            };
+                            for (reverse, lo, hi) in [(false, start, end), (true, end, start)] {
+                                let name = if reverse {
+                                    t!("timeline.call_reverse").into_owned()
+                                } else {
+                                    mode(blend)
+                                };
+                                let label = format!("{name}    {lo} → {hi}");
+                                let item = SharedString::from(format!(
+                                    "control-link-{id}-{blend:?}-{reverse}"
+                                ));
+                                let (host, at, target) = (host.clone(), at.clone(), id.clone());
+                                group =
+                                    group.child(Button::new(item).small().label(label).on_click(
+                                        move |_, w, cx| {
+                                            super::add::close_picker(&host, w, cx);
+                                            at.apply(
+                                                &host,
+                                                link_edits(&at, &target, blend, lo, hi, 1., guid()),
+                                                w,
+                                                cx,
+                                            );
+                                        },
+                                    ));
+                            }
+                            let (panel, at, id, p) =
+                                (panel.clone(), at.clone(), id.clone(), p.clone());
+                            let key = SharedString::from(format!("control-custom-{id}"));
+                            rows = rows.child(
+                                group.child(
+                                    Button::new(key)
+                                        .small()
+                                        .label(t!("timeline.custom_curve"))
+                                        .on_click(move |_, w, cx| {
+                                            let _ = panel.update(cx, |this, cx| {
+                                                this.create_link_form(
+                                                    at.clone(),
+                                                    id.clone(),
+                                                    p.name.clone(),
+                                                    blend,
+                                                    start,
+                                                    end,
+                                                    w,
+                                                    cx,
+                                                )
+                                            });
+                                        }),
+                                ),
                             );
                         }
-                        let (panel, at, id, p) = (panel.clone(), at.clone(), id.clone(), p.clone());
-                        let key = SharedString::from(format!("control-custom-{id}"));
-                        menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div()
-                                    .id(key.clone())
-                                    .test_support()
-                                    .child(t!("timeline.custom_curve"))
-                            })
-                            .on_click(move |_, w, cx| {
-                                let _ = panel.update(cx, |this, cx| {
-                                    this.add_panel = None;
-                                    this.create_link_form(
-                                        at.clone(),
-                                        id.clone(),
-                                        p.name.clone(),
-                                        blend,
-                                        start,
-                                        end,
-                                        w,
-                                        cx,
-                                    )
-                                });
-                            }),
-                        )
-                    });
-                }
-                menu
+                        rows
+                    },
+                )
             })
             .into_any_element()
     }
@@ -702,21 +714,22 @@ impl FunctionEditor {
             .test_support()
             .capture_action(
                 cx.listener(|this, _: &gpui_kit::component::input::Escape, w, cx| {
-                    this.link_form = None;
-                    w.focus(&this.focus, cx);
+                    this.dismiss_add(w, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
             )
-            .overflow_x_scroll()
             .w_full()
             .flex()
-            .items_center()
+            .flex_col()
             .flex_shrink_0()
-            .gap_2()
-            .p_1()
-            .child(format!("{} → {}", form.at.axis().name, form.label))
-            .child(mode(form.blend));
+            .gap_3()
+            .child(format!(
+                "{} → {}  ·  {}",
+                form.at.axis().name,
+                form.label,
+                mode(form.blend)
+            ));
         let Domain::Control(domain) = form.at.axis().domain else {
             return None;
         };
@@ -725,11 +738,17 @@ impl FunctionEditor {
             (1, "link-max", format!("{} →", domain.maximum)),
             (2, "link-weight", t!("timeline.control_weight").into_owned()),
         ] {
-            row = row.child(label).child(
-                div()
-                    .w(compact::rem(58.))
-                    .flex_shrink_0()
-                    .child(Input::new(&form.inputs[i]).id(id).small()),
+            row = row.child(
+                super::add::tool_group()
+                    .w_full()
+                    .gap_3()
+                    .child(div().w(relative(0.34)).truncate().child(label))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&form.inputs[i]).id(id)),
+                    ),
             );
         }
         let hint = match &form.preview {
@@ -747,29 +766,39 @@ impl FunctionEditor {
                     .child(hint.clone()),
             )
             .child(
-                Button::new("link-apply")
-                    .small()
-                    .label(t!("timeline.apply_change"))
-                    .disabled(form.preview.is_err())
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        let Some(form) = this.link_form.take() else {
-                            return;
-                        };
-                        if let Ok((plan, _)) = form.preview {
-                            form.at.publish(this.owner.clone(), plan, w, cx);
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("link-cancel")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::X)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.link_form = None;
-                        cx.notify();
-                    })),
+                super::add::tool_group()
+                    .w_full()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("link-cancel")
+                            .small()
+                            .label(t!("project.cancel"))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.dismiss_add(w, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("link-apply")
+                            .small()
+                            .primary()
+                            .label(t!("timeline.apply_change"))
+                            .disabled(form.preview.is_err())
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                let Some(form) = this.link_form.take() else {
+                                    return;
+                                };
+                                this.dismiss_add(w, cx);
+                                if let Ok((plan, _)) = form.preview {
+                                    form.at.publish(this.owner.clone(), plan, w, cx);
+                                }
+                                cx.notify();
+                            })),
+                    ),
             )
             .into_any_element(),
         )

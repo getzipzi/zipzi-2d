@@ -133,21 +133,6 @@ impl FunctionEditor {
             }
             channels.tool(bar);
             channels.add = Some(self.add_button(address, true, cx));
-            if self.add_panel.is_some() {
-                channels.add_actions = Some(
-                    self.scalar_tools(
-                        &model,
-                        address,
-                        editor
-                            .document()
-                            .unwrap()
-                            .asset_index()
-                            .direct_count(&address.view.definition),
-                    )
-                    .children(self.template_menu(&model, address, true))
-                    .into_any_element(),
-                );
-            }
         }
         let samples = match editor.definition_samples(false) {
             Ok(samples) => samples,
