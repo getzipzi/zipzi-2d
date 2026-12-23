@@ -28,6 +28,42 @@ pub(crate) struct MeshEdit {
     pub has_base_dependencies: bool,
 }
 
+/// Capture the inverse seed before the deformer, independent of visible Glue.
+pub(crate) fn parent_input(
+    document: &zipzi_core::state::DocumentState,
+    mesh: &zipzi_core::Mesh,
+    scene: &crate::CanvasScene,
+) -> Result<Vec<zipzi_core::Vec2>> {
+    let mut points = zipzi_core::evaluation::authoring_mesh_positions(
+        document,
+        &mesh.id,
+        scene.parameter_values(),
+    )
+    .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+    if mesh.skinning.is_some() && mesh.parent_id.is_some() {
+        let rig = document.prepared_rig().map_err(Clone::clone)?.unwrap();
+        let worlds = document
+            .bone_order()
+            .iter()
+            .map(|id| {
+                scene
+                    .skeleton
+                    .worlds
+                    .get(id.as_str())
+                    .copied()
+                    .ok_or_else(|| anyhow::anyhow!("Missing bone {id}"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let index = document
+            .mesh_order()
+            .iter()
+            .position(|id| id == &mesh.id)
+            .unwrap();
+        rig.evaluate_mesh_geometry(index, mesh, &worlds, &mut points, None)?;
+    }
+    Ok(points)
+}
+
 /// Differential of the same bind-shape conversion used by skeletal evaluation.
 pub(crate) fn skin_bases(
     document: &zipzi_core::state::DocumentState,
@@ -47,9 +83,11 @@ pub(crate) fn skin_bases(
         .collect();
     let vertices = skinning.vertices_by_id();
     let per_vertex = |id: &u32| {
-        zipzi_core::evaluation::pose_edit::skin_edit_basis(vertices[id], |bone| {
-            Some((**reference.get(bone)?, *scene.skeleton.worlds.get(bone)?))
-        })
+        zipzi_core::evaluation::pose_edit::skin_edit_basis(
+            vertices[id],
+            skinning.reference,
+            |bone| Some((**reference.get(bone)?, *scene.skeleton.worlds.get(bone)?)),
+        )
     };
     Ok(Some(mesh.vertex_ids.iter().map(per_vertex).collect()))
 }

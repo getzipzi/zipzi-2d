@@ -231,6 +231,35 @@ impl Model<'_> {
         }
         Ok(Some(c))
     }
+    fn destination_map(
+        &self,
+        id: &str,
+        context: &ReparentContext,
+        domain: bool,
+        evaluate: bool,
+        changing: &[String],
+    ) -> Result<ParentMap, Status> {
+        if !domain
+            && changing
+                .iter()
+                .all(|key| self.get_mesh(key).is_some_and(|m| m.skinning.is_some()))
+            && self.get_transform(id).is_some_and(|t| t.warp().is_some())
+        {
+            let mut map = self.reparent_parent_map("", context, false, false)?;
+            if evaluate {
+                let space =
+                    crate::evaluation::MeshParentSpace::new(self, id, &context.parameter_values)?;
+                if !space.affine() {
+                    return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
+                }
+                let [x, y, a, b, c, d] = space.skin_reference(id)?.map(|v| v as f32);
+                map.origin = PsmVec2::new(x, y);
+                map.warp_basis = Some([Vec2::new(a, b), Vec2::new(c, d)]);
+            }
+            return Ok(map);
+        }
+        self.reparent_parent_map(id, context, domain, evaluate)
+    }
     fn reparent_parent_map(
         &self,
         id: &str,
@@ -479,7 +508,12 @@ impl Model<'_> {
                 .get_mesh(id)
                 .is_some_and(|mesh| mesh.skinning.is_some())
             {
-                return Err(Status::error("SKINNING_REQUIRES_MODEL_SPACE", id));
+                if self.get_mesh(id).unwrap().parent_id.is_some()
+                    || self.get_transform(&edit.parent_id).is_none()
+                    || edit.strategy == ReparentStrategy::KeepLocalData
+                {
+                    return Err(Status::error("SKINNING_REQUIRES_REFERENCE", id));
+                }
             }
             if self
                 .get_mesh(id)
@@ -538,7 +572,8 @@ impl Model<'_> {
                     }
                 }
             }
-            let destination = self.reparent_parent_map(&edit.parent_id, context, domain, false)?;
+            let destination =
+                self.destination_map(&edit.parent_id, context, domain, false, &changing)?;
             if self.bone_part(&edit.parent_id).is_some() {
                 destination.inverse(Vec2::default())?;
             }
@@ -773,11 +808,12 @@ impl Model<'_> {
         let cost = self.conversion_report_cost(&affected, cost, limits)?;
         control.checkpoint()?;
         let new_map = if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {
-            Some(self.reparent_parent_map(
+            Some(self.destination_map(
                 &edit.parent_id,
                 context.as_ref().unwrap(),
                 edit.strategy == ReparentStrategy::PreserveParameterDomain,
                 true,
+                &changing,
             )?)
         } else {
             None
@@ -907,6 +943,14 @@ impl Model<'_> {
                         blend_bindings.push(next);
                     }
                     crate::geometry::validate_positions(&mesh.base_positions).into_result()?;
+                }
+                if let Some(binding) = mesh.skinning.as_mut() {
+                    let space = crate::evaluation::MeshParentSpace::new(
+                        self,
+                        &edit.parent_id,
+                        &context.as_ref().unwrap().parameter_values,
+                    )?;
+                    Arc::make_mut(binding).reference = Some(space.skin_reference(id)?);
                 }
                 mesh.parent_id = self.resolve_space_parent(&edit.parent_id);
                 self.validate_mesh_properties(&mesh).into_result()?;

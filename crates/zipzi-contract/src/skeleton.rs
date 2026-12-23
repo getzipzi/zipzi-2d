@@ -367,6 +367,10 @@ pub struct BoneInfluence {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct MeshSkinning {
+    /// Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
+    /// Required for a Mesh under a deformer. Absent for model space and control shapes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<[f64; 6]>,
     /// One binding per geometry vertex, matched by vertex ID.
     pub vertices: crate::SharedVec<MeshSkinVertex>,
 }
@@ -406,6 +410,13 @@ pub struct MeshSkinInfluence {
 }
 
 impl MeshSkinning {
+    pub fn model_delta(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        match self.reference {
+            Some([_, _, a, b, c, d]) => [a * x + c * y, b * x + d * y],
+            None => [x, y],
+        }
+    }
+
     /// Packed deform follows geometry vertex order, then each vertex's ordered influences.
     pub fn packed_layout(&self) -> std::collections::BTreeMap<VertexId, Vec<(u32, &str)>> {
         self.vertices
@@ -442,6 +453,7 @@ impl MeshSkinning {
 impl From<Vec<WeightedVertex>> for MeshSkinning {
     fn from(weights: Vec<WeightedVertex>) -> Self {
         Self {
+            reference: None,
             vertices: weights
                 .into_iter()
                 .map(|vertex| MeshSkinVertex {

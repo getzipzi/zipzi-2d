@@ -697,6 +697,7 @@ fn v53_skinned_mesh(vertices: usize, influences_per_vertex: usize) -> Vec<u8> {
         });
     }
     let skinning = MeshSkinning {
+        reference: None,
         vertices: (0..vertices as u32)
             .map(|vid| MeshSkinVertex {
                 vertex_id: vid,

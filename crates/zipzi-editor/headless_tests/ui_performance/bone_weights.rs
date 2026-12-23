@@ -91,6 +91,7 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
         c.set_mesh_skinning(
             &other_mesh.id,
             Some(MeshSkinning {
+                reference: None,
                 vertices: other_mesh
                     .vertex_ids
                     .iter()
@@ -144,6 +145,7 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
         c.set_mesh_skinning(
             &mesh.id,
             Some(MeshSkinning {
+                reference: None,
                 vertices: mesh
                     .vertex_ids
                     .iter()

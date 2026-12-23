@@ -205,7 +205,7 @@ pub struct Mesh {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meshing: Option<MeshMeshing>,
     /// Bone-local bindings for this geometry, independent of slot and skin selection.
-    /// A bound mesh has no geometry parent. Influences can reference bones in any Part.
+    /// A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skinning: Option<std::sync::Arc<crate::skeleton::MeshSkinning>>,
     /// External format/runtime identifier retained for import/export; not the document object ID.

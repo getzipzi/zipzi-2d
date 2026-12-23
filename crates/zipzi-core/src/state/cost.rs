@@ -136,6 +136,7 @@ no_extra!(
     u32,
     u8,
     [u32; 3],
+    [f64; 6],
     Vec2,
     crate::skeleton::ConstraintChannel,
     crate::skeleton::TransformMapping,
@@ -226,7 +227,7 @@ fields! {
     crate::skeleton::DrawOrderKey => [id, values, mesh_values];
     crate::skeleton::WarpKey => [id, offsets, bezier];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
-    crate::skeleton::MeshSkinning => [vertices];
+    crate::skeleton::MeshSkinning => [reference, vertices];
     crate::skeleton::MeshSkinVertex => [influences];
     crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];

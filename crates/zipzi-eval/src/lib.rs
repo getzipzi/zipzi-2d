@@ -53,6 +53,28 @@ pub struct BoneWorld {
 }
 
 impl BoneWorld {
+    pub fn skin_reference([x, y, a, b, c, d]: [f64; 6]) -> Self {
+        Self {
+            origin: [x, y],
+            x_axis: [a, b],
+            y_axis: [c, d],
+        }
+    }
+
+    pub fn validate_skin_reference(frame: [f64; 6], id: &str) -> Result<(), Status> {
+        let [_, _, a, b, c, d] = frame;
+        let scale = a.abs().max(b.abs()).max(c.abs()).max(d.abs());
+        let det = a * d - b * c;
+        if frame
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > f32::MAX as f64)
+            || det.abs() <= scale * scale * f32::EPSILON as f64
+        {
+            return Err(Status::error("SINGULAR_SKIN_REFERENCE", id));
+        }
+        Ok(())
+    }
+
     pub fn point(&self, local: [f64; 2]) -> [f64; 2] {
         let d = self.vector(local);
         [self.origin[0] + d[0], self.origin[1] + d[1]]

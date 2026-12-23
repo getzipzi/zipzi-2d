@@ -207,12 +207,6 @@ impl PreparedRig {
         let bones = &topology.tree;
         let slot_indices = &topology.slot_indices;
         let bone_indices = bones.indices();
-        for id in doc.mesh_order() {
-            let mesh = doc.get_mesh(id).expect("ordered Mesh");
-            if mesh.skinning.is_some() && mesh.parent_id.is_some() {
-                return Err(invalid("Skinned Mesh needs model space", id));
-            }
-        }
         let grouped_meshes = doc.draw_order_groups().map(|groups| {
             groups
                 .iter()

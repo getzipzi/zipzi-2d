@@ -267,6 +267,7 @@ impl ModelInput {
                 if images.is_empty() {
                     images.push(texture(m.texture_asset_id.as_str())?)
                 }
+                PreparedSkinning::validate_parent(m)?;
                 let parent = match &m.parent_id {
                     Some(SpaceParentId::Bone(id)) => {
                         Some(*bones.get(id.as_str()).ok_or_else(|| invalid(id))?)

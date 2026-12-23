@@ -422,6 +422,7 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
     let mut weighted = session.snapshot().document().mesh(&mesh).unwrap().clone();
     weighted.skinning = Some(
         MeshSkinning {
+            reference: None,
             vertices: weighted
                 .vertex_ids
                 .iter()

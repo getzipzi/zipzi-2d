@@ -101,6 +101,21 @@ pub struct SkinPose<'a> {
     original: bool,
 }
 impl SkinPose<'_> {
+    // The scene stage consumes parent-local positions, including Warp parameters.
+    fn restore_parent_space(&self, points: &mut [Vec2]) -> Result<(), Status> {
+        if let Some(frame) = self.binding.reference {
+            let basis = BoneWorld::skin_reference(frame);
+            for p in points {
+                let [x, y] = basis
+                    .inverse_point([p.x.into(), p.y.into()])
+                    .ok_or_else(|| {
+                        Status::error("SINGULAR_SKIN_REFERENCE", "Invalid parent frame")
+                    })?;
+                *p = Vec2::new(x as f32, y as f32);
+            }
+        }
+        Ok(())
+    }
     fn shaped(&self, positions: &[Vec2]) -> bool {
         !std::ptr::eq(positions, self.setup) && positions != self.setup
     }
@@ -122,25 +137,46 @@ impl SkinPose<'_> {
             for (p, v) in positions.iter_mut().zip(self.plan.bind_points(self.worlds)) {
                 *p = v;
             }
-            Ok(())
         } else {
-            self.deform(positions, shaped)
+            self.deform(positions, shaped)?;
         }
+        self.restore_parent_space(positions)
     }
     pub(crate) fn append(&self, positions: &[Vec2], out: &mut Vec<Vec2>) -> Result<(), Status> {
         let shaped = self.shaped(positions);
+        let start = out.len();
         if self.packed(shaped) {
             self.plan.append_bind_points(self.worlds, out);
-            Ok(())
         } else {
-            let start = out.len();
             out.extend_from_slice(positions);
-            self.deform(&mut out[start..], shaped)
+            self.deform(&mut out[start..], shaped)?;
         }
+        self.restore_parent_space(&mut out[start..])
     }
 }
 
 impl PreparedSkinning {
+    pub(crate) fn validate_parent(mesh: &zipzi_contract::model::Mesh) -> Result<(), Status> {
+        use zipzi_contract::model::SpaceParentId;
+        if let Some(s) = &mesh.skinning {
+            match (&mesh.parent_id, s.reference) {
+                (None, None) => {}
+                (Some(SpaceParentId::Transform(_)), Some(frame)) => {
+                    BoneWorld::validate_skin_reference(frame, &mesh.id)?
+                }
+                _ => {
+                    return Err(Status::error(
+                        "INVALID_RIG",
+                        format!(
+                            "Skinned Mesh requires matching parent and reference: {}",
+                            mesh.id
+                        ),
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn bone_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.influences
             .iter()
@@ -282,7 +318,7 @@ impl PreparedSkinning {
                     f64::from(point.x) - f64::from(base[slot].x),
                     f64::from(point.y) - f64::from(base[slot].y),
                 ];
-                (delta != [0., 0.]).then_some((delta, reference))
+                (delta != [0., 0.]).then_some((skinning.model_delta(delta), reference))
             });
             let mut invalid_basis = false;
             *point = skin_vertex(self.influences[start..end].iter().enumerate().map(

@@ -329,8 +329,8 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandSetMeshSkinning(Command)
 ```
 
-Set per-vertex weights on a model-space mesh or remove an existing binding.
-A bound mesh has no geometry parent and can use bones in any Part.
+Set per-vertex weights on a mesh or remove an existing binding.
+A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
 A mesh in a slot keeps its membership and skin mappings.
 
 | Field | Type | Constructor default (wire JSON) | Description |

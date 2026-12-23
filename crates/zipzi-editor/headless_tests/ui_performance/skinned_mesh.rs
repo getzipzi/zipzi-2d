@@ -3,6 +3,15 @@ use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
 
 #[gpui_kit::test]
 fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext) {
+    check_skinned_drag(false, cx);
+}
+
+#[gpui_kit::test]
+fn post_skin_warp_drag_updates_local_and_displayed_positions(cx: &mut TestAppContext) {
+    check_skinned_drag(true, cx);
+}
+
+fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
     use super::super::{
         canvas::common::present_canvas,
         document_fixture, setup_with_document,
@@ -38,9 +47,49 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
                     },
                 },
             )?;
+            if warp {
+                use zipzi_core::{SpaceParentId, Transform, TransformData, Vec2, WarpTransform};
+                let parent = uuid::Uuid::new_v4().to_string();
+                document_fixture::insert_transform(
+                    edit,
+                    Transform {
+                        id: parent.clone(),
+                        part_id: Some(mesh.part_id.clone().into()),
+                        data: TransformData::Warp(WarpTransform {
+                            rows: 1,
+                            columns: 1,
+                            quad: true,
+                            bezier: None,
+                            points: vec![
+                                Vec2::new(0., 0.),
+                                Vec2::new(256., 0.),
+                                Vec2::new(0., 256.),
+                                Vec2::new(256., 256.),
+                            ],
+                        }),
+                        ..Default::default()
+                    },
+                )?;
+                let mut child = (*mesh).clone();
+                child.parent_id = SpaceParentId::transform(parent);
+                for p in &mut child.base_positions {
+                    p.x /= 256.;
+                    p.y /= 256.;
+                }
+                edit.replace_mesh(child)?;
+                edit.bind_meshes(
+                    vec![mesh.id.clone()],
+                    zipzi_contract::kernel_commands::MeshBindTarget::Weighted { bones: vec![bone] },
+                    Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                continue;
+            }
             edit.set_mesh_skinning(
                 &mesh.id,
                 Some(MeshSkinning {
+                    reference: None,
                     vertices: mesh
                         .vertex_ids
                         .iter()
@@ -120,7 +169,9 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
                     for (i, p) in mesh.base_positions.iter().enumerate() {
                         let expected_x = p.x + delta;
                         assert!(
-                            (next.base_positions[i].x - expected_x).abs() < 0.002,
+                            (next.base_positions[i].x * if warp { 256. } else { 1. } - expected_x)
+                                .abs()
+                                < 0.002,
                             "Mesh {index}, vertex {i}, after dragging {count} meshes by {dx}px"
                         );
                         let local = bind.vertices[i].influences[0].bind.local;

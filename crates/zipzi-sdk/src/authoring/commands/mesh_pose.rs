@@ -130,7 +130,7 @@ impl Commands<'_> {
                     .enumerate()
                     .map(|(i, id)| (*id, i))
                     .collect();
-                let local = evaluation::authoring_mesh_positions(&doc, id, &values)?;
+                let mut local = evaluation::authoring_mesh_positions(&doc, id, &values)?;
                 let parent = MeshParentSpace::new(&doc, mesh.parent(), &values)?;
                 let skin_vertices = mesh.skinning.as_ref().map(|skin| skin.vertices_by_id());
                 let mut bones = HashMap::new();
@@ -140,6 +140,10 @@ impl Commands<'_> {
                         .prepared_rig()
                         .map_err(Clone::clone)?
                         .ok_or_else(|| error("MISSING_RIG", id))?;
+                    if mesh.parent_id.is_some() {
+                        let index = doc.mesh_order().iter().position(|key| key == id).unwrap();
+                        rig.evaluate_mesh_geometry(index, mesh, &posed, &mut local, None)?;
+                    }
                     for ((bone, bind), world) in
                         doc.bone_order().iter().zip(rig.bind_worlds()).zip(posed)
                     {
@@ -161,7 +165,16 @@ impl Commands<'_> {
                         let v = vertices
                             .get(vertex)
                             .ok_or_else(|| error("MISSING_SKIN_VERTEX", &vertex.to_string()))?;
-                        let basis = skin_edit_basis(v, |id| bones.get(id).copied());
+                        let delta = if mesh.parent_id.is_some() {
+                            let p = parent.displaced_point(local[i], *delta)?;
+                            Vec2::new(p.x - local[i].x, p.y - local[i].y)
+                        } else {
+                            *delta
+                        };
+                        let basis =
+                            skin_edit_basis(v, mesh.skinning.as_ref().unwrap().reference, |id| {
+                                bones.get(id).copied()
+                            });
                         let [x, y] = basis
                             .and_then(|b| b.authoring_point([delta.x.into(), delta.y.into()]))
                             .ok_or_else(|| error("SINGULAR_SKIN_BASIS", &vertex.to_string()))?;

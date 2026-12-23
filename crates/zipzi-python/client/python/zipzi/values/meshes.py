@@ -180,7 +180,7 @@ class Mesh(Value):
     array offsets.
     meshing: Optional single-region modeling topology in UV space; independent of posed positions.
     skinning: Bone-local bindings for this geometry, independent of slot and skin selection.
-    A bound mesh has no geometry parent. Influences can reference bones in any Part.
+    A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part.
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
@@ -460,9 +460,12 @@ class MeshSkinning(Value):
     """One ordered set of bone influences for each vertex of a mesh or control shape.
 
     Fields:
+    reference: Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
+    Required for a Mesh under a deformer. Absent for model space and control shapes.
     vertices: One binding per geometry vertex, matched by vertex ID.
     """
     _type = 'MeshSkinning'
+    reference: tuple[float, ...] | None = None
     vertices: tuple[MeshSkinVertex, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)

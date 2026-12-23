@@ -1357,6 +1357,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     // Vertex 10 carries duplicate influences for both `child` (positive weights 0.25 + 0.50)
     // and `zero` (two zero-weight entries); vertex 20 carries duplicate `root` influences.
     let mesh_skinning = MeshSkinning {
+        reference: None,
         vertices: vec![
             MeshSkinVertex {
                 vertex_id: 10,

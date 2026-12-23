@@ -292,7 +292,7 @@ or rewriting vertex geometry and skinning weights.
 | `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle triples of stable vertex IDs; preserve winding and do not substitute position-<br>array offsets. |
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
-| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh has no geometry parent. Influences can reference bones in any Part. |
+| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
 | `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | Typed Transform or Bone space parent. None denotes model space. |
@@ -659,6 +659,7 @@ One ordered set of bone influences for each vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `reference` | `tuple[float, ...] \| None` | `null` (`None`) | Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).<br>Required for a Mesh under a deformer. Absent for model space and control shapes. |
 | `vertices` | `tuple[MeshSkinVertex, ...]` | Required | One binding per geometry vertex, matched by vertex ID. |
 
 Related: [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)

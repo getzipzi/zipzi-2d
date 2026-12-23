@@ -940,6 +940,15 @@ fn part_channel_without_pose_does_not_dim_the_artwork() {
 // Reuse the two-bone setup from the SDK mesh_deform_motion test.
 #[test]
 fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
+    check_weighted_shape(false);
+}
+
+#[test]
+fn post_skin_warp_keeps_parameter_shape_and_influence_motion_in_package() {
+    check_weighted_shape(true);
+}
+
+fn check_weighted_shape(warp: bool) {
     use zipzi_core::{
         document::{MotionContainer, MotionEdit},
         BindingAxis, BindingAxisEditing, MeshBinding,
@@ -960,11 +969,35 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
         Bone, BoneChannel, BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
     };
 
-    let mut session = session();
+    let mut session = session_with_artwork(|doc| {
+        if warp {
+            use zipzi_core::{SpaceParentId, Transform, TransformData, WarpTransform};
+            doc.meshes[0].parent_id = SpaceParentId::transform(id(50));
+            doc.transforms.push(Transform {
+                id: id(50),
+                runtime_id: "head".into(),
+                part_id: Some(id(2).into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    bezier: None,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(2., 0.),
+                        Vec2::new(0., 4.),
+                        Vec2::new(2., 4.),
+                    ],
+                }),
+                ..Default::default()
+            });
+        }
+    });
     let resources = ResourceStore::default();
     image(&mut session, &resources, [255; 4]);
     let mesh = session.snapshot().document().mesh(&id(3)).unwrap().clone();
     let binding = MeshSkinning {
+        reference: warp.then_some([0., 0., 2., 0., 0., 4.]),
         vertices: mesh
             .vertex_ids
             .iter()
@@ -977,7 +1010,11 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
                         id: influence_id,
                         bind: BoneInfluence {
                             bone_id: id(bone),
-                            local,
+                            local: if warp {
+                                Vec2::new(2. * local.x, 4. * local.y)
+                            } else {
+                                local
+                            },
                             weight: 0.5,
                         },
                     })
@@ -1093,8 +1130,14 @@ fn weighted_mesh_keeps_parameter_shape_in_snapshot_and_package() {
         .unwrap();
         frame.drawables[0].positions[0]
     });
-    for (point, value) in reference.iter().zip([1.5, 2., 0.5]) {
-        assert!((point.x - value).abs() < 1e-5 && (point.y - value).abs() < 1e-5);
+    // Warp scales the shape delta by two before the 90 degree bone rotation.
+    // The influence offsets already use bone units.
+    let expected = if warp { [3., 3.5, 0.5] } else { [1.5, 2., 0.5] };
+    for (point, value) in reference.iter().zip(expected) {
+        assert!(
+            (point.x - value).abs() < 1e-5 && (point.y - value).abs() < 1e-5,
+            "{point:?}, expected {value}"
+        );
     }
     let mut preview = MotionEditingPreview::new(linked.document());
     preview.sample(Some(&id(40)), 0.25).unwrap();

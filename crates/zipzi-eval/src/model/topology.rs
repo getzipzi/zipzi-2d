@@ -85,6 +85,13 @@ impl Topology {
                     return Err(invalid(id));
                 }
                 attachments.push(if let Some(shape) = m.control() {
+                    if shape
+                        .skinning
+                        .as_ref()
+                        .is_some_and(|s| s.reference.is_some())
+                    {
+                        return Err(invalid(id));
+                    }
                     let skin = shape
                         .skinning
                         .as_ref()
@@ -186,6 +193,7 @@ impl PreparedSkeleton {
             if ids.insert(mesh.id.as_str(), i).is_some() {
                 return Err(Status::error("INVALID_RIG", &mesh.id));
             }
+            PreparedSkinning::validate_parent(mesh)?;
             let weighted = if let Some(w) = &mesh.skinning {
                 Some(WeightedMesh {
                     vertices: mesh.vertex_ids.clone(),

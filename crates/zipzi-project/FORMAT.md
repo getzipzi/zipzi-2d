@@ -130,7 +130,12 @@ in the tree while its geometry stays in model space. Mesh and Transform records
 use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
 or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
 Opening v22–v24 reads the historical Mesh `deformer_id` and Transform `parent_id`.
-Meshes and control shapes own their skinning bindings. Native Mesh keys address each bone influence
+Meshes and control shapes own their skinning bindings. A weighted Mesh under a
+Transform stores a fixed six-number `skinning.reference` in v53 (origin, X axis,
+Y axis, each in model XY). Skinning uses this frame and returns to parent-local
+space before the current Transform is applied. Model-space Meshes and control
+shapes omit the reference. A weighted Mesh cannot directly parent to a Bone.
+Native Mesh keys address each bone influence
 by its stable ID. Mesh-local deform keys address vertices by ID.
 Skeletal timelines and keys have stable IDs. Motions own skeletal tracks
 and event payloads.

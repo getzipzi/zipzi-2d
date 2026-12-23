@@ -165,6 +165,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             commands.set_mesh_skinning(
                 &mesh.id,
                 Some(MeshSkinning {
+                    reference: None,
                     vertices: mesh
                         .vertex_ids
                         .iter()

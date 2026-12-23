@@ -418,6 +418,7 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
     }
     mesh.skinning = Some(
         MeshSkinning {
+            reference: None,
             vertices: vertices.into(),
         }
         .into(),
@@ -1076,6 +1077,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     image(&mut session, &resources, [255; 4]);
     let mesh = session.snapshot().document().mesh(&id(3)).unwrap().clone();
     let binding = MeshSkinning {
+        reference: None,
         vertices: mesh
             .vertex_ids
             .iter()
@@ -2267,4 +2269,212 @@ fn warp_motion_samples_local_offsets_and_preserves_layout_and_controller() {
     );
     session.undo(session.version()).unwrap();
     assert!(session.snapshot().document().motion(&id(10)).is_none());
+}
+
+mod post_skin {
+    use super::*;
+    use zipzi_contract::kernel_commands::MeshBindTarget;
+    use zipzi_core::{
+        skeleton::{Bone, BoneLocal},
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, SpaceParentId,
+        Transform, TransformData, WarpKeyform, WarpTransform,
+    };
+
+    #[test]
+    fn post_skin_warp_preserves_parameter_and_composes_after_bones() {
+        let mut s = session();
+        image(&mut s, &ResourceStore::default(), [255; 4]);
+        let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
+        mesh.base_positions = vec![
+            Vec2::new(0.25, 0.25),
+            Vec2::new(0.75, 0.25),
+            Vec2::new(0.5, 0.5),
+        ];
+        mesh.parent_id = SpaceParentId::transform(id(20));
+        let lattice = |t: f32| {
+            (0..=2)
+                .flat_map(move |y| {
+                    (0..=2).map(move |x| {
+                        Vec2::new(
+                            10. + 5. * x as f32 + if x == 1 && y == 1 { t * 2. } else { 0. },
+                            20. + 5. * y as f32,
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        s.edit("set up", |c| {
+            for (bone, parent, x, y) in [(5, None, 12.5, 22.5), (6, Some(id(5)), 2.5, 0.)] {
+                c.create_bone(
+                    id(2).into(),
+                    Bone {
+                        id: id(bone),
+                        name: "segment".into(),
+                        parent_id: parent,
+                        length: 2.5,
+                        inherit: Default::default(),
+                        setup: BoneLocal {
+                            x,
+                            y,
+                            ..Default::default()
+                        },
+                    },
+                )?;
+            }
+            c.create_parameter(Parameter {
+                id: id(7),
+                name: "Turn".into(),
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            crate::support::insert_transform(
+                c,
+                Transform {
+                    id: id(20),
+                    name: "Head".into(),
+                    part_id: Some(id(2).into()),
+                    data: TransformData::Warp(WarpTransform {
+                        rows: 2,
+                        columns: 2,
+                        quad: true,
+                        points: lattice(0.),
+                        bezier: None,
+                    }),
+                    ..Default::default()
+                },
+            )?;
+            c.replace_mesh(mesh)?;
+            c.create_scene_binding(SceneBinding {
+                id: id(21),
+                axes: vec![BindingAxis::new(id(7), vec![0., 1.])],
+                track: SceneTrack::Warp {
+                    target_id: id(20).into(),
+                    keyforms: [0., 1.]
+                        .map(|t| WarpKeyform {
+                            keys: vec![t],
+                            positions: lattice(t),
+                            ..Default::default()
+                        })
+                        .into(),
+                },
+            })
+        })
+        .unwrap();
+        s.edit("bind", |c| {
+            c.bind_meshes(
+                vec![id(3)],
+                MeshBindTarget::WeightedChain {
+                    bones: vec![id(5), id(6)],
+                    sigma: 1.,
+                    root_anchor_radius: 0.2,
+                },
+                [(id(7), 0.)].into(),
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
+        fn rotated(s: &AuthoringSession, degrees: f32) -> Vec<Vec2> {
+            let doc = s.snapshot().document();
+            let mut locals = [
+                doc.bone(&id(5)).unwrap().setup,
+                doc.bone(&id(6)).unwrap().setup,
+            ];
+            locals[1].rotation = degrees;
+            let mut frame = zipzi_core::DrawableFrame::default();
+            let status = zipzi_core::FrameEvaluator::default().evaluate_with_pose_capture(
+                doc,
+                &[(id(7), 1.)].into(),
+                &mut frame,
+                true,
+                zipzi_core::skeleton::RigPoseInput {
+                    locals: Some(&locals),
+                    ..Default::default()
+                },
+                None,
+                None,
+                None,
+            );
+            assert!(status.is_ok(), "{:?}", status);
+            frame.drawables[0].positions.clone()
+        }
+
+        let p = rotated(&s, 30.)[2];
+        assert!(
+            (p.x - 16.066386).abs() < 1e-5 && (p.y - 24.83253).abs() < 1e-5,
+            "{p:?}"
+        );
+        let saved = crate::support::roundtrip(s.snapshot());
+        let m = saved.document().mesh(&id(3)).unwrap();
+        assert_eq!(m.parent(), id(20));
+        assert_eq!(
+            m.skinning.as_ref().unwrap().reference,
+            Some([10., 20., 10., 0., 0., 10.])
+        );
+        let mut actor = saved.compile_playback().unwrap().instance();
+        for t in [0., 0.5, 1.] {
+            actor.set_parameter(&id(7), Some(t)).unwrap();
+            let expected = Vec2::new(15. + 2. * t, 25.);
+            assert_eq!(actor.seek(0.).unwrap().positions()[2], expected);
+            assert_eq!(
+                crate::support::frame(&saved, &[(id(7), t)].into())
+                    .unwrap()
+                    .drawables[0]
+                    .positions[2],
+                expected
+            );
+        }
+        let mut bad = m.clone();
+        std::sync::Arc::make_mut(bad.skinning.as_mut().unwrap()).reference = Some([0.; 6]);
+        assert!(s.edit("invalid", |c| c.replace_mesh(bad)).is_err());
+        edit(&mut s, |c| {
+            c.displace_mesh_pose(
+                &[zipzi_contract::kernel_commands::MeshPoseDisplacement {
+                    mesh: id(3),
+                    target: ShapeTarget::Base,
+                    updates: vec![(3, Vec2::new(0.6, 0.))],
+                }],
+                &[(id(7), 1.)].into(),
+                Default::default(),
+                &Default::default(),
+            )
+        });
+        assert!((rotated(&s, 0.)[2].x - 17.6).abs() < 0.001);
+        s.undo(s.version()).unwrap();
+        assert_eq!(rotated(&s, 0.)[2], Vec2::new(17., 25.));
+
+        // Recover a flattened model-space binding at an affine pose only.
+        use zipzi_sdk::{ReparentContext, ReparentEdit, ReparentStrategy};
+        let mut root = m.clone();
+        root.parent_id = None;
+        for p in &mut root.base_positions {
+            p.x = 10. + 10. * p.x;
+            p.y = 20. + 10. * p.y;
+        }
+        std::sync::Arc::make_mut(root.skinning.as_mut().unwrap()).reference = None;
+        edit(&mut s, |c| c.replace_mesh(root));
+        let attach = |t| zipzi_core::document::SceneEdit::Reparent {
+            edit: ReparentEdit {
+                strategy: ReparentStrategy::PreserveEditState,
+                context: Some(ReparentContext {
+                    parameter_values: [(id(7), t)].into(),
+                    ..Default::default()
+                }),
+                ..ReparentEdit::keep_local(vec![id(3)], id(20))
+            },
+        };
+        assert!(s
+            .edit("curved", |c| c.edit_scene(
+                attach(1.),
+                Default::default(),
+                &Default::default()
+            ))
+            .is_err());
+        edit(&mut s, |c| {
+            c.edit_scene(attach(0.), Default::default(), &Default::default())
+                .map(|_| ())
+        });
+        assert_eq!(rotated(&s, 0.)[2], Vec2::new(17., 25.));
+        assert_eq!(rotated(&s, 30.)[2], p);
+    }
 }

@@ -375,7 +375,8 @@ fn same_mesh_skinning_layout(old: &Mesh, new: &Mesh) -> bool {
         (None, None) => true,
         (Some(a), Some(b)) => {
             Arc::ptr_eq(a, b)
-                || (a.vertices.len() == b.vertices.len()
+                || (a.reference == b.reference
+                    && a.vertices.len() == b.vertices.len()
                     && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
                         a.vertex_id == b.vertex_id
                             && a.influences.len() == b.influences.len()

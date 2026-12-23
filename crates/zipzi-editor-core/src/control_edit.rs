@@ -868,12 +868,7 @@ impl ControlEdit {
             original
         };
         let target = if let ResolvedControl::Mesh(native, source) = &resolved {
-            let local = zipzi_core::evaluation::authoring_mesh_positions(
-                &*doc,
-                &object.id,
-                scene.parameter_values(),
-            )
-            .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+            let local = crate::mesh_edit::parent_input(&doc, native, scene)?;
             let geometry = scene
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh preview is unavailable"))?;
@@ -1047,6 +1042,23 @@ impl ControlEdit {
                 continue;
             }
             if let Some(bases) = &mesh.skin_bases {
+                let delta = if self.space.parent.is_some() {
+                    let initial = mesh.local[slot];
+                    let before = self.to_model(initial);
+                    let p = self.from_model(
+                        ModelPoint {
+                            x: before.x + delta.x,
+                            y: before.y + delta.y,
+                        },
+                        initial,
+                    )?;
+                    crate::ModelVector {
+                        x: p.x - initial.x,
+                        y: p.y - initial.y,
+                    }
+                } else {
+                    delta
+                };
                 let [x, y] = bases[slot]
                     .and_then(|basis| {
                         basis.authoring_point([f64::from(delta.x), f64::from(delta.y)])

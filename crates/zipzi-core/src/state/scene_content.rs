@@ -248,7 +248,7 @@ impl DocumentBuilder {
                         .get(&influence.bind.bone_id)
                         .ok_or_else(|| Status::error("MISSING_BONE", &influence.bind.bone_id))?;
                     let local = world
-                        .inverse_vector(delta)
+                        .inverse_vector(old.skinning.as_ref().unwrap().model_delta(delta))
                         .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", id))?;
                     translate(&mut influence.bind.local, local);
                 }

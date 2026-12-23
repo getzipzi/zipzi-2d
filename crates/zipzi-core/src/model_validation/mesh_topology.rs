@@ -273,7 +273,7 @@ fn skinning(
                 let [x, y] = bind_worlds
                     .get(group.bone_id)
                     .ok_or_else(|| Status::error("MISSING_BONE", group.bone_id))?
-                    .inverse_vector(extension.offset)
+                    .inverse_vector(binding.model_delta(extension.offset))
                     .ok_or_else(|| Status::error("SINGULAR_BONE", group.bone_id))?;
                 local = Vec2::new(
                     (f64::from(local.x) + x) as f32,
@@ -297,6 +297,7 @@ fn skinning(
     }
     Ok((
         Some(Arc::new(MeshSkinning {
+            reference: binding.reference,
             vertices: result.into(),
         })),
         seeded,

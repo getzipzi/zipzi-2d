@@ -224,6 +224,7 @@ fn weighted_mesh_editor() -> anyhow::Result<(Editor, tempfile::TempDir)> {
         commands.set_mesh_skinning(
             &mesh.id,
             Some(MeshSkinning {
+                reference: None,
                 vertices: mesh
                     .vertex_ids
                     .iter()

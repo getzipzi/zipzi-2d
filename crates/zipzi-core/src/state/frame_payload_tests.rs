@@ -626,6 +626,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
     // Author order of bind records differs from geometry order. Each vertex
     // also has two distinct influences from the same bone.
     mesh.skinning = Some(Arc::new(MeshSkinning {
+        reference: None,
         vertices: mesh
             .vertex_ids
             .iter()

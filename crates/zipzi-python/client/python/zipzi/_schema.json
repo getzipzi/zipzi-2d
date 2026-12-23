@@ -3766,7 +3766,7 @@
           "rust_name": "EditMeshSequence"
         },
         {
-          "doc": "Set per-vertex weights on a model-space mesh or remove an existing binding.\nA bound mesh has no geometry parent and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
+          "doc": "Set per-vertex weights on a mesh or remove an existing binding.\nA weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
           "fields": [
             {
               "doc": "Stable mesh ID.",
@@ -13491,7 +13491,7 @@
         },
         {
           "default": null,
-          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.\nA bound mesh has no geometry parent. Influences can reference bones in any Part.",
+          "doc": "Bone-local bindings for this geometry, independent of slot and skin selection.\nA bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part.",
           "name": "skinning",
           "rust_name": "skinning",
           "shape": {
@@ -14994,6 +14994,23 @@
     "MeshSkinning": {
       "doc": "One ordered set of bone influences for each vertex of a mesh or control shape.",
       "fields": [
+        {
+          "default": null,
+          "doc": "Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).\nRequired for a Mesh under a deformer. Absent for model space and control shapes.",
+          "name": "reference",
+          "rust_name": "reference",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "f64"
+              },
+              "kind": "array",
+              "length": 6
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
         {
           "doc": "One binding per geometry vertex, matched by vertex ID.",
           "name": "vertices",

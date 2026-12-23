@@ -993,6 +993,7 @@ mod tests {
             influences: vec![influence(u32::MAX, "a", 3., 1.)],
         };
         let mut skin = MeshSkinning {
+            reference: None,
             vertices: vec![original.clone()].into(),
         };
         bind_unbound_bone(&mut skin, "b", &worlds).unwrap();
@@ -1005,6 +1006,7 @@ mod tests {
         assert_eq!(vertex.influences[1].id, 0);
         worlds.get_mut("b").unwrap().x_axis = [0., 0.];
         let mut unchanged = MeshSkinning {
+            reference: None,
             vertices: vec![original.clone()].into(),
         };
         assert!(bind_unbound_bone(&mut unchanged, "b", &worlds).is_err());

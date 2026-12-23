@@ -141,7 +141,13 @@ impl OriginalParentSpace {
             crate::evaluation::pose_edit::invert_warp_point(goal, initial, 0.001, |p| self.point(p))
         }
     }
-    fn affine(&self) -> bool {
+    pub fn skin_reference(&self, id: &str) -> Result<[f64; 6], Status> {
+        let [x, y] = self.basis;
+        let frame = [self.origin.x, self.origin.y, x.x, x.y, y.x, y.y].map(f64::from);
+        crate::skeleton::BoneWorld::validate_skin_reference(frame, id)?;
+        Ok(frame)
+    }
+    pub(crate) fn affine(&self) -> bool {
         self.affine
     }
     fn test_affine(&self) -> bool {
