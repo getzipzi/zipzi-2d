@@ -68,11 +68,10 @@ impl PhysicsInspectorView {
         &mut self,
         output: bool,
         asset: &PhysicsAsset,
-        parameters: &[zipzi_editor_core::ParameterValue],
         rig_index: usize,
         trace: Option<&zipzi_contract::animation::PhysicsRigSnapshot>,
         values: &BTreeMap<String, f32>,
-        manual: Option<&zipzi_editor_core::PhysicsPreviewSettings>,
+        manual: Option<&[zipzi_editor_core::ParameterValue]>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -189,23 +188,12 @@ impl PhysicsInspectorView {
                 .w_full()
                 .text_align(TextAlign::Right)
                 .text_size(compact::rem(compact::CAPTION));
-            if let Some((settings, parameter)) = manual.and_then(|settings| {
+            if let Some(parameter) = manual.and_then(|parameters| {
                 source
                     .parameter_id()
                     .and_then(|id| parameters.iter().find(|p| &p.id == id))
-                    .map(|parameter| (settings, parameter))
             }) {
-                let temporary = settings.last_input(&parameter.id).map_or_else(
-                    || {
-                        settings
-                            .baseline
-                            .get(&parameter.id)
-                            .copied()
-                            .unwrap_or(parameter.default_value)
-                    },
-                    |input| input.value.unwrap_or(parameter.default_value),
-                );
-                value = value.child(self.physics_manual_input(parameter, temporary, window, cx));
+                value = value.child(self.physics_manual_input(parameter, window, cx));
             } else {
                 value = value
                     .child(observed.map_or_else(|| "—".into(), |v| format_one_decimal(v as f64)));

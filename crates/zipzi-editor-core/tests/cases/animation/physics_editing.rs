@@ -262,10 +262,28 @@ fn cursor_preview_drives_physics_returns_to_default_and_restores_timeline() -> a
     editor.advance_animation_clock(0.27);
     let returning = sample(&mut editor, &mut evaluator)?.snapshot.parameters[input];
     assert!(returning < input_value && returning > parameter.default_value);
+    let last = |editor: &Editor| {
+        editor
+            .animation()
+            .unwrap()
+            .physics_preview
+            .last_input(input)
+            .unwrap()
+            .value
+    };
+    let expected = parameter.default_value + (input_value - parameter.default_value) * 0.25;
+    assert!((last(&editor).unwrap() - expected).abs() < 1e-5);
     editor.advance_animation_clock(0.4);
     assert_eq!(
         sample(&mut editor, &mut evaluator)?.snapshot.parameters[input],
         parameter.default_value
+    );
+    assert_eq!(last(&editor), None);
+    let count = editor.animation().unwrap().physics_preview.inputs.len();
+    editor.advance_animation_clock(0.41);
+    assert_eq!(
+        editor.animation().unwrap().physics_preview.inputs.len(),
+        count
     );
     editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(editor.cursor_physics_active());

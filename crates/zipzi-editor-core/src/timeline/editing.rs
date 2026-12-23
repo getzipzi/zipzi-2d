@@ -1930,6 +1930,42 @@ impl Editor {
         Ok(edit.identity)
     }
 
+    /// Returning to the press value must also undo any track or key inserted by
+    /// the preview. Keep the draft so cancellation and version checks still apply.
+    pub(crate) fn restore_timeline_baseline(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+    ) -> Result<TimelineCandidateIdentity> {
+        self.ensure_animation_target(document)?;
+        let session = self.active_session_mut().unwrap();
+        let timeline = &mut session.animation.timeline;
+        let edit = timeline
+            .edit
+            .as_mut()
+            .filter(|edit| edit.identity == gesture && edit.function_key.is_none())
+            .ok_or_else(|| anyhow::anyhow!("Timeline gesture changed"))?;
+        ensure!(
+            edit.base_version == session.document.session.version(),
+            "Timeline edit is stale"
+        );
+        edit.draft.preview_from_baseline(|_| Ok(()))?;
+        edit.last_command = None;
+        edit.candidate = edit.original_candidate.clone();
+        edit.identity.revision += 1;
+        let identity = edit.identity;
+        session.animation.playback.set_candidate(Some(identity));
+        session.animation.playback.frames.source = Some(edit.source.clone());
+        let projection = edit.original_projection.clone();
+        let state = timeline.current_mut().unwrap();
+        let same_rows = Arc::ptr_eq(&state.projection.rows, &projection.rows);
+        state.projection = projection;
+        if !same_rows {
+            state.refresh_visible();
+        }
+        Ok(identity)
+    }
+
     /// Keep the gesture token returned by begin across updates. Only its edit ID
     /// is matched here; the returned revision identifies each immutable candidate.
     pub fn update_timeline_edit(

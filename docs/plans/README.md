@@ -1,5 +1,7 @@
 # 计划索引
 
+- **[Controller 重构方案 · 参数面板与交互预览](parameter-input-refactor.md)**（通用接口已实现）。[Controller 和 Binding 接口](parameter-input-refactor.md#1-controller-和-binding-接口)统一参数映射和批量目标，收拢滑块与数字拖动的 Motion 编辑流程，保留交互预览的时钟和释放行为。[合入顺序](parameter-input-refactor.md#4-重构顺序与验收) · [验证结果](parameter-input-refactor.md#6-重构后验证)
+- [Viewport Controller 原型记录](viewport-controllers.md)（已搁置，代码已移除）。
 - **[统一播放执行器](unified-playback-executor.md)**（已完成）。[最终调用链](unified-playback-executor.md#最终调用链) · [复验记录](unified-playback-executor.md#复验记录)。将完整预览、SDK 与游戏的播放步进、动作调度、历史和事件交付统一到 Eval，按需提供编辑观察数据。[迁移顺序](unified-playback-executor.md#迁移顺序) · [验收与回退](unified-playback-executor.md#验收与回退)
 - **[Editor、SDK 与游戏共享的高性能播放内核](shared-playback-kernel.md)**（已完成，平台范围见验收记录）。[逐项验收](shared-playback-kernel/acceptance.md) · [架构](shared-playback-kernel/architecture.md) · [模型包](shared-playback-kernel/model-package.md) · [阶段 0 至 4](shared-playback-kernel/migration.md) · [阶段 5 至 8](shared-playback-kernel/integration.md) · [功能验收](shared-playback-kernel/parity.md) · [性能验收](shared-playback-kernel/performance.md)
 - **[Assets Panel 管理工程资产与引用](assets-panel.md)**（已实现，待验收）。统一动作、表情、函数、参数物理和姿势的管理入口。参数与约束保留独立面板。迁入原有列表操作后移除三个旧面板和 Function Editor 常驻「打开」。[样例对照](assets-panel.md#代码和样例核对) · [交付顺序与验收](assets-panel.md#交付顺序与验收)

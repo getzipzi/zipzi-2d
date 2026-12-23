@@ -39,7 +39,11 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use zipzi_editor_core::{DocumentId, EditorCommand, ObjectRef, ParameterValue, ParameterVisual};
+use zipzi_editor_core::{
+    ControllerGesture, DocumentId, EditorCommand, ObjectRef, ParameterBatch, ParameterValue,
+    ParameterVisual,
+    controller::{Binding, Bindings, ControllerSample, Endpoints},
+};
 
 // Group headers and parameter rows share the uniform list's measured height.
 const PARAMETER_ROW_HEIGHT: f32 = group_header::GROUP_ROW_HEIGHT;
@@ -104,6 +108,12 @@ fn slide_number_options(
     }
 }
 
+struct NumberEdit {
+    source: Entity<SlideNumberInput>,
+    // A rejected begin still owns change events until End/Cancel.
+    edit: Option<ControllerGesture>,
+}
+
 pub struct ParametersPanel {
     owner: WeakEntity<EditorView>,
     focus: FocusHandle,
@@ -126,11 +136,7 @@ pub struct ParametersPanel {
     _focus_events: Vec<Subscription>,
     rows: Vec<ParameterRowModel>,
     animation: bool,
-    number_edit: Option<(
-        DocumentId,
-        String,
-        zipzi_editor_core::TimelineCandidateIdentity,
-    )>,
+    number_edit: Option<NumberEdit>,
     rows_disabled: bool,
     owner_disabled: bool,
     scroll: UniformListScrollHandle,

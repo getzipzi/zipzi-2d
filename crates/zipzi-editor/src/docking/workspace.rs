@@ -124,11 +124,12 @@ impl EditorView {
                 if let Some(dock) = &this.dock
                     && !dock.displayed(PanelKind::Parameters, cx)
                 {
-                    if let Some((doc, token)) = dock
-                        .parameters
-                        .update(cx, |panel, cx| panel.take_parameter_drag(window, cx))
-                    {
-                        this.editor.cancel_timeline_edit_for(doc, token);
+                    if let Some(edit) = dock.parameters.update(cx, |panel, cx| {
+                        panel
+                            .take_parameter_drag(window, cx)
+                            .or_else(|| panel.take_number_edit(cx))
+                    }) {
+                        let _ = edit.end(&mut this.editor, false);
                         this.redraw(cx);
                     }
                 }

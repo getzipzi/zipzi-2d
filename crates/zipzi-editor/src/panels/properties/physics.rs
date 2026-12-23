@@ -372,17 +372,15 @@ impl Render for PhysicsInspectorView {
         let manual =
             animation.physics_preview.manual && !owner.read(cx).editor.cursor_physics_active();
         let physics_enabled = animation.preview_effects().physics;
-        let settings = animation.physics_preview.clone();
-        // Parameter ranges and defaults are only used by manual input controls.
-        let parameters = if manual {
-            owner
-                .read(cx)
-                .editor
-                .document()
-                .map_or_else(Vec::new, |document| document.parameters())
-        } else {
-            Vec::new()
-        };
+        let manual_parameters = manual.then(|| {
+            let mut parameters = owner.read(cx).editor.document().unwrap().parameters();
+            for parameter in &mut parameters {
+                parameter.value = animation
+                    .physics_preview
+                    .manual_value(&parameter.id, parameter.default_value);
+            }
+            parameters
+        });
         let snapshot = owner.read(cx).displayed_animation();
         // Retained canvas images can predate a candidate; never label their traces
         // as current-configuration observations while a replacement is pending.
@@ -610,11 +608,10 @@ impl Render for PhysicsInspectorView {
             body = body.child(self.physics_table(
                 false,
                 &asset,
-                &parameters,
                 rig_index,
                 trace.as_ref(),
                 &final_values,
-                manual.then_some(&settings),
+                manual_parameters.as_deref(),
                 window,
                 cx,
             ));
@@ -739,7 +736,6 @@ impl Render for PhysicsInspectorView {
             body = body.child(self.physics_table(
                 true,
                 &asset,
-                &parameters,
                 rig_index,
                 trace.as_ref(),
                 &final_values,

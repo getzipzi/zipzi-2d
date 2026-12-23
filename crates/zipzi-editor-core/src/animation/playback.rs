@@ -723,7 +723,7 @@ impl Editor {
             }
             if animation.physics_preview.manual {
                 animation.time = target.max(animation.time);
-                animation.sample_cursor_preview(&session.document);
+                animation.sample_cursor_preview();
                 return;
             }
             if let Some(motion) = motion {

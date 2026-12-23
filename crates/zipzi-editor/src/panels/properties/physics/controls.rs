@@ -71,10 +71,10 @@ impl PhysicsInspectorView {
     pub(super) fn physics_manual_input(
         &mut self,
         parameter: &zipzi_editor_core::ParameterValue,
-        value: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let value = parameter.value;
         let label = t!("physics.test_input").into_owned();
         let id = &parameter.id;
         let decimal = |value: f32| value.to_string().parse::<f64>().unwrap_or(value as f64);

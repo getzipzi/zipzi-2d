@@ -67,6 +67,12 @@ impl ParametersPanel {
                 .any(|(row, parameter)| row.parameter.group_id != parameter.group_id);
         if layout_changed {
             self.cancel_parameter_drag(window, cx);
+            if let Some(edit) = self.take_number_edit(cx) {
+                owner.update(cx, |owner, cx| {
+                    let _ = edit.end(&mut owner.editor, false);
+                    owner.redraw(cx);
+                });
+            }
             if self.document_id != document_id {
                 self.collapsed_groups.clear();
             }
@@ -282,17 +288,10 @@ impl ParametersPanel {
         let cursor = self.navigation_focused
             && self.navigation.cursor.as_ref() == Some(&ParameterCursor::Object(object));
         let slider = cx.new(|_| {
-            let span = parameter.maximum - parameter.minimum;
             SliderState::new()
                 .min(parameter.minimum)
                 .max(parameter.maximum)
-                .step(
-                    10_f32
-                        .powi(-(parameter.decimal_places as i32))
-                        .min(span)
-                        .max(span / 1000.)
-                        .max(f32::EPSILON),
-                )
+                .step(parameter.slider_step())
                 .default_value(parameter.value)
         });
         let input = cx.new(|cx| {
@@ -352,7 +351,7 @@ impl ParametersPanel {
                 }) {
                     this.apply_values(
                         document_id,
-                        &[(parameter_id.clone(), event.0 as f32)],
+                        vec![(parameter_id.clone(), event.0 as f32)],
                         window,
                         cx,
                     );
@@ -371,7 +370,7 @@ impl ParametersPanel {
                   cx| {
                 use crate::ui::slide_number_input::SlideNumberGesture;
                 let Some(document) = document_id.filter(|_| {
-                    this.animation
+                    this.document_id == document_id
                         && this.rows.iter().any(|row| {
                             row.parameter.id == gesture_id
                                 && row
@@ -384,46 +383,33 @@ impl ParametersPanel {
                 };
                 let _ = this.owner.update(cx, |owner, cx| match event {
                     SlideNumberGesture::Begin => {
-                        if !owner.editor.motion_head_editable() {
-                            return;
-                        }
-                        let channel = zipzi_editor_core::TimelineChannelId::Property(
-                            StateProperty::Parameter {
-                                parameter: gesture_id.clone(),
-                            },
+                        let edit = ControllerGesture::begin(
+                            &mut owner.editor,
+                            document,
+                            &[&gesture_id],
+                            0,
                         );
-                        let result = owner
-                            .editor
-                            .motion_field_command(&channel, None)
-                            .and_then(|_| {
-                                owner
-                                    .editor
-                                    .inspect_animation_resource(document, channel.object().unwrap())
-                            })
-                            .and_then(|_| {
-                                owner
-                                    .editor
-                                    .begin_timeline_edit(document, "Edit motion parameter")
-                            });
-                        if let Ok(token) = result {
-                            this.number_edit = Some((document, gesture_id.clone(), token));
+                        if let Err(error) = &edit {
+                            owner.set_edit_error(error.to_string(), cx);
                         }
+                        this.number_edit = Some(NumberEdit {
+                            source: source.clone(),
+                            edit: edit.ok(),
+                        });
                     }
                     SlideNumberGesture::End | SlideNumberGesture::Cancel => {
-                        if let Some((doc, id, token)) = this.number_edit.take()
-                            && id == gesture_id
-                            && owner
-                                .editor
-                                .timeline_edit()
-                                .is_some_and(|e| e.identity.edit == token.edit)
+                        if this
+                            .number_edit
+                            .as_ref()
+                            .is_some_and(|e| &e.source == source)
+                            && let Some(edit) = this.number_edit.take().and_then(|state| state.edit)
                         {
-                            let result = if matches!(event, SlideNumberGesture::End) {
-                                owner.editor.finish_timeline_edit(doc, token)
-                            } else {
-                                owner.editor.cancel_timeline_edit_for(doc, token);
-                                Ok(())
-                            };
-                            owner.complete_edit(result, cx);
+                            let motion = edit.is_motion();
+                            let result = edit
+                                .end(&mut owner.editor, matches!(event, SlideNumberGesture::End));
+                            if motion || result.is_err() {
+                                owner.complete_edit(result, cx);
+                            }
                         }
                     }
                 });

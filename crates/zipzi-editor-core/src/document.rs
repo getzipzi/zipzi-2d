@@ -71,6 +71,17 @@ pub struct ParameterValue {
     pub decimal_places: usize,
 }
 
+impl ParameterValue {
+    pub fn slider_step(&self) -> f32 {
+        let span = self.maximum - self.minimum;
+        10_f32
+            .powi(-(self.decimal_places as i32))
+            .min(span)
+            .max(span / 1000.)
+            .max(f32::EPSILON)
+    }
+}
+
 /// Navigable samples in a reusable function, separate from editable parameter keys.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FunctionKeySource {

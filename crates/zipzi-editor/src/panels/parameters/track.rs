@@ -10,28 +10,6 @@ const MARKER_SIZE: f32 = 10.;
 const HANDLE_HIT_SIZE: f32 = 16.;
 pub(super) const PAD_VERTICAL_INSET: f32 = 6.;
 
-pub(super) fn parameter_step(parameter: &ParameterValue) -> f32 {
-    let span = parameter.maximum - parameter.minimum;
-    10_f32
-        .powi(-(parameter.decimal_places as i32))
-        .min(span)
-        .max(span / 1000.)
-        .max(f32::EPSILON)
-}
-
-pub(super) fn value_from_fraction(parameter: &ParameterValue, fraction: f32) -> f32 {
-    let fraction = fraction.clamp(0., 1.);
-    if fraction <= 0. {
-        return parameter.minimum;
-    }
-    if fraction >= 1. {
-        return parameter.maximum;
-    }
-    let raw = parameter.minimum + (parameter.maximum - parameter.minimum) * fraction;
-    let step = parameter_step(parameter);
-    ((raw / step).round() * step).clamp(parameter.minimum, parameter.maximum)
-}
-
 pub(super) fn pad_full_bounds(row_bounds: Bounds<Pixels>, role: LinkedRole) -> Bounds<Pixels> {
     let origin = match role {
         LinkedRole::Top => row_bounds.origin,
@@ -46,9 +24,7 @@ pub(super) fn pad_full_bounds(row_bounds: Bounds<Pixels>, role: LinkedRole) -> B
     )
 }
 
-pub(super) fn pad_values_at_position(
-    top: &ParameterValue,
-    bottom: &ParameterValue,
+pub(super) fn pad_fractions(
     full_bounds: Bounds<Pixels>,
     position: Point<Pixels>,
     cx: &App,
@@ -59,10 +35,7 @@ pub(super) fn pad_values_at_position(
     let grid_height = (full_bounds.size.height - inset * 2.).max(px(1.));
     let x_fraction = ((position.x - full_bounds.left()) / width).clamp(0., 1.);
     let y_fraction = (1. - (position.y - grid_top) / grid_height).clamp(0., 1.);
-    (
-        value_from_fraction(top, x_fraction),
-        value_from_fraction(bottom, y_fraction),
-    )
+    (x_fraction, y_fraction)
 }
 
 pub(super) fn parameter_track(
@@ -110,7 +83,7 @@ pub(super) fn parameter_track(
                 ) {
                     cx.stop_propagation();
                     let _ = snap_panel.update(cx, |panel, cx| {
-                        panel.apply_values(id, &[(snap_parameter.id.clone(), *key)], window, cx)
+                        panel.apply_values(id, vec![(snap_parameter.id.clone(), *key)], window, cx)
                     });
                 }
             })
@@ -248,7 +221,7 @@ fn track_marks(
                                     } else {
                                         panel.apply_values(
                                             id,
-                                            &[(parameter_id.clone(), key_value)],
+                                            vec![(parameter_id.clone(), key_value)],
                                             window,
                                             cx,
                                         );
@@ -444,13 +417,22 @@ pub(super) fn parameter_pad_track(
                     return;
                 }
                 let full_bounds = pad_full_bounds(row_bounds, role);
-                let (x_val, y_val) = pad_values_at_position(
-                    &snap_top,
-                    &snap_bottom,
-                    full_bounds,
-                    event.position,
-                    cx,
-                );
+                let (u, v) = pad_fractions(full_bounds, event.position, cx);
+                let Some(controller) = ControllerSample::fractions([Some(u), Some(v)]) else {
+                    return;
+                };
+                let Ok(bindings) = Bindings::new(vec![
+                    Binding::linear(0, &snap_top, Endpoints::Pinned),
+                    Binding::linear(1, &snap_bottom, Endpoints::Pinned),
+                ]) else {
+                    return;
+                };
+                let Some(batch) = bindings.edit(controller) else {
+                    return;
+                };
+                let [(_, x_val), (_, y_val)] = batch.entries() else {
+                    return;
+                };
                 let distance = |point: &zipzi_editor_core::ParameterGridPoint| {
                     ((point.x - x_val) / top_span).powi(2)
                         + ((point.y - y_val) / bottom_span).powi(2)
@@ -464,7 +446,7 @@ pub(super) fn parameter_pad_track(
                     let _ = snap_panel.update(cx, |panel, cx| {
                         panel.apply_values(
                             id,
-                            &[
+                            vec![
                                 (snap_top.id.clone(), point.x),
                                 (snap_bottom.id.clone(), point.y),
                             ],
@@ -658,7 +640,7 @@ fn pad_marks(
                             let _ = panel.update(cx, |panel, cx| {
                                 panel.apply_values(
                                     id,
-                                    &[(top_id.clone(), vx), (bottom_id.clone(), vy)],
+                                    vec![(top_id.clone(), vx), (bottom_id.clone(), vy)],
                                     window,
                                     cx,
                                 )

@@ -2691,3 +2691,137 @@ fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
         }
     });
 }
+
+#[gpui_kit::test]
+fn animation_parameter_number_drag_updates_one_candidate_or_cancels(cx: &mut TestAppContext) {
+    use super::canvas::common::present_motion;
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{AnimationEvaluator, EditorCommand, PanelKind, TimelineChannelId};
+    let (doc, assets) = super::document_fixture::sample_document_with_parameters(2).unwrap();
+    let id = doc.parameters()[0].id.clone();
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: id.clone(),
+    });
+    let h = setup_with_document(cx, doc, assets);
+    let (document, history) = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor.seek_timeline(doc, 0.4).unwrap();
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::Parameters, None, w, cx);
+            v.redraw(cx);
+            (doc, v.editor.document().unwrap().history_lengths())
+        })
+    });
+    let mut evaluator = AnimationEvaluator::default();
+    for cancel in [true, false] {
+        let origin = h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let origin = w.find(format!("parameter-value-{id}")).bounds().center();
+            press(w, origin, cx);
+            assert!(h.view.read(cx).editor.timeline_edit().is_none());
+            origin
+        });
+        let at = |dx| point(origin.x + px(dx), origin.y);
+        cx.run_until_parked();
+        let notifications = Rc::new(Cell::new(0));
+        let seen = notifications.clone();
+        let observer = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+        let mut identity = None;
+        let mut revision = 0;
+        let mut previous = 0.;
+        let mut previous_rows = None;
+        let mut projections = None;
+        for dx in [18., 36., 60., 0., 60.] {
+            h.in_window(cx, |w, cx| slide(w, at(dx), false, cx));
+            cx.run_until_parked();
+            h.in_window(cx, |w, cx| {
+                w.render_frame(cx);
+                h.view.update(cx, |v, cx| {
+                    let token = v.editor.timeline_edit().expect("live number edit").identity;
+                    assert_eq!(*identity.get_or_insert(token.edit), token.edit);
+                    assert!(token.revision > revision);
+                    revision = token.revision;
+                    let value = v.editor.motion_field_value(&channel).unwrap();
+                    let rows = v.editor.timeline_projection().unwrap().rows.clone();
+                    if dx == 0. {
+                        assert_eq!(value, 0.);
+                        assert!(rows.is_empty());
+                        previous_rows = None;
+                    } else {
+                        assert!(value > previous, "{previous} -> {value}");
+                        if let Some(before) = &previous_rows {
+                            assert!(std::sync::Arc::ptr_eq(before, &rows));
+                        }
+                        previous_rows = Some(rows);
+                    }
+                    previous = value;
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), history);
+                    present_motion(v, cx, &mut evaluator);
+                    let presented = v.editor.animation().unwrap().presented.as_ref().unwrap();
+                    assert_eq!(presented.parameters[&id], value);
+                    let dock = v.dock.as_ref().unwrap();
+                    let (slider, text) =
+                        dock.parameters.read(cx).parameter_display_in_test(&id, cx);
+                    assert_eq!(slider, value);
+                    assert_eq!(text.parse::<f32>().unwrap(), value);
+                    let builds = dock.properties.read(cx).work_counts().0;
+                    assert_eq!(*projections.get_or_insert(builds), builds);
+                });
+                let row = w.within(format!("parameter-value-{id}"));
+                let surface = row.find("slide-number-surface");
+                assert_eq!(
+                    surface.value().unwrap(),
+                    crate::ui::slide_number_input::format_one_decimal(previous.into())
+                );
+            });
+            cx.run_until_parked();
+            assert_eq!(
+                notifications.get(),
+                0,
+                "number drag notified the editor owner"
+            );
+        }
+        drop(observer);
+        h.in_window(cx, |w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, at(60.), cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(editor.timeline_edit().is_none());
+            if cancel {
+                assert_eq!(editor.document().unwrap().history_lengths(), history);
+            } else {
+                assert_eq!(
+                    editor.document().unwrap().history_lengths().0,
+                    history.0 + 1
+                );
+                assert_eq!(editor.motion_field_value(&channel), Some(previous));
+                h.view.update(cx, |v, cx| {
+                    v.editor.execute_for(document, EditorCommand::Undo).unwrap();
+                    v.redraw(cx);
+                });
+            }
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .timeline_projection()
+                    .unwrap()
+                    .rows
+                    .is_empty()
+            );
+        });
+    }
+}

@@ -178,7 +178,7 @@ impl Editor {
             cursor.rebase_clock(time);
         }
         animation.time = 0.;
-        animation.sample_cursor_preview(&session.document);
+        animation.sample_cursor_preview();
         animation.rebuild();
         Ok(())
     }
@@ -211,18 +211,18 @@ impl AnimationSession {
 
 impl PhysicsPreviewSettings {
     pub fn last_input(&self, parameter: &str) -> Option<&PhysicsPreviewInput> {
-        self.inputs
-            .reverse()
-            .find(|input| input.parameter == parameter)
+        self.inputs.latest(parameter)
+    }
+
+    pub fn manual_value(&self, parameter: &str, default: f32) -> f32 {
+        self.last_input(parameter)
+            .map(|input| input.value.unwrap_or(default))
+            .or_else(|| self.baseline.get(parameter).copied())
+            .unwrap_or(default)
     }
 
     fn push_input(&mut self, parameter: &str, time: f32, value: f32, default: f32) -> bool {
-        let current = self
-            .last_input(parameter)
-            .map(|input| input.value.unwrap_or(default))
-            .or_else(|| self.baseline.get(parameter).copied())
-            .unwrap_or(default);
-        if current == value {
+        if self.manual_value(parameter, default) == value {
             return false;
         }
         // Append even at the same clock time so the evaluator can keep its history.
