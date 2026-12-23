@@ -35,7 +35,7 @@ pub use types::DrawableFrameBounds;
 
 pub use evaluator::{
     evaluate_frame, evaluate_frame_including_hidden, evaluate_observation_frame, mesh_binding_pose,
-    EvaluatedRigPose, EvaluationTimings, FrameEvaluator,
+    warp_binding_pose, EvaluatedRigPose, EvaluationTimings, FrameEvaluator,
 };
 pub use glue_controls::{
     evaluated_glue_intensity, evaluated_glue_operations, ordinary_glue_intensity, GlueOperation,

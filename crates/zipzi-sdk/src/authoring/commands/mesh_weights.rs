@@ -1,6 +1,7 @@
 use super::*;
 mod prune;
 mod spatial;
+mod warp;
 use crate::manual_mesh_transfer::UvSampler;
 use spatial::{chain_weights, WeightTransfer};
 use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
@@ -127,14 +128,11 @@ impl Commands<'_> {
         self.run(|this| {
             this.unlocked(mesh)?;
             let doc = this.read_document()?;
-            let record = doc
-                .mesh(mesh)
-                .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
+
             doc.bone(bone)
                 .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone))?;
-            let original = record
-                .skinning
-                .as_deref()
+            let original = doc
+                .geometry_skinning(mesh)
                 .ok_or_else(|| Status::error("MISSING_SKINNING", mesh))?;
             if updates.is_empty() {
                 return Ok(());
@@ -178,7 +176,13 @@ impl Commands<'_> {
                 changed |= bone_weight(&skin.vertices[slot], bone) != before;
             }
             if changed {
-                this.set_mesh_skinning(mesh, Some(skin))?;
+                this.set_geometry_weights(
+                    mesh,
+                    Some(skin),
+                    doc.transform(mesh)
+                        .and_then(|t| t.warp())
+                        .map(|w| [w.rows, w.columns]),
+                )?;
             }
             Ok(())
         })
@@ -197,6 +201,9 @@ impl Commands<'_> {
         self.run(|this| {
             this.unlocked(id)?;
             let source = this.read_document()?;
+            if source.transform(id).is_some() {
+                return this.edit_warp_binding(id, edit, values, limits, control);
+            }
             let mesh = source
                 .mesh(id)
                 .ok_or_else(|| Status::error("MISSING_MESH", id))?;
@@ -217,7 +224,10 @@ impl Commands<'_> {
             {
                 let skin = prune::clean(
                     &source,
-                    mesh,
+                    id,
+                    mesh.skinning
+                        .as_deref()
+                        .ok_or_else(|| Status::error("MISSING_SKINNING", id))?,
                     vertices.as_deref(),
                     *max_influences,
                     *threshold,
@@ -309,19 +319,7 @@ impl Commands<'_> {
             // The first write to SharedVec copies every existing influence and bone ID,
             // including vertices outside an Auto selection.
             if let Some(skin) = &mesh.skinning {
-                for vertex in &skin.vertices {
-                    control.check()?;
-                    charge_binding(
-                        &mut budget,
-                        vertex
-                            .influences
-                            .len()
-                            .saturating_mul(size_of::<MeshSkinInfluence>()),
-                    )?;
-                    for influence in &vertex.influences {
-                        charge_binding(&mut budget, influence.bind.bone_id.len())?;
-                    }
-                }
+                charge_existing_influences(skin, &mut budget, control)?;
             }
             let slots: HashMap<_, _> = mesh
                 .vertex_ids
@@ -574,6 +572,27 @@ impl Commands<'_> {
             Ok(())
         })
     }
+}
+
+fn charge_existing_influences(
+    skin: &MeshSkinning,
+    budget: &mut usize,
+    control: &ConversionControl,
+) -> Result<(), Status> {
+    for vertex in &skin.vertices {
+        control.check()?;
+        charge_binding(
+            budget,
+            vertex
+                .influences
+                .len()
+                .saturating_mul(size_of::<MeshSkinInfluence>()),
+        )?;
+        for influence in &vertex.influences {
+            charge_binding(budget, influence.bind.bone_id.len())?;
+        }
+    }
+    Ok(())
 }
 
 fn charge_binding(remaining: &mut usize, bytes: usize) -> Result<(), Status> {

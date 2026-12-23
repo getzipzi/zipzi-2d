@@ -48,6 +48,33 @@ impl BrushSelectionBar {
                 .child(hint)
                 .into_any_element();
         }
+        let grid = editor.weight_grid();
+        if let Some((cols, rows, meshes)) = &grid {
+            let points = (cols + 1) * (rows + 1);
+            let label = t!(
+                "editor.weight_grid",
+                cols = cols,
+                rows = rows,
+                points = points,
+                count = meshes.len()
+            )
+            .into_owned();
+            let detail = if meshes.is_empty() {
+                label.clone()
+            } else {
+                meshes.join(" · ")
+            };
+            row = row.child(
+                div()
+                    .id("weight-grid")
+                    .test_support()
+                    .aria_label(label.clone())
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
+                    })
+                    .child(label),
+            );
+        }
         let label = t!(if picking {
             "editor.weight_bind_done"
         } else {
@@ -263,7 +290,17 @@ impl BrushSelectionBar {
             .label(t!("editor.weight_bind"))
             .gap(compact::rem(1.))
             .content(bind)
-            .content(secondary_icon_button(island, cx))
+            .content(if grid.is_some() {
+                action(
+                    "weight-unbind-warp",
+                    "editor.weight_unbind_warp",
+                    IconName::X,
+                    || EditorCommand::UnbindWarp,
+                )
+                .into_any_element()
+            } else {
+                secondary_icon_button(island, cx).into_any_element()
+            })
             .content(clean)
             .content(action(
                 "weight-auto",

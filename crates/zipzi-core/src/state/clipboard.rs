@@ -524,6 +524,9 @@ impl ObjectClipboard {
         }
         for t in &mut delta.transforms {
             t.name = names.next(t.part(), &t.name);
+            if let Some(skin) = &mut t.warp_skinning {
+                remap_weights(&mut Arc::make_mut(skin).binding, map);
+            }
         }
         for o in &mut delta.offscreens {
             if self.objects.len() == 1 {

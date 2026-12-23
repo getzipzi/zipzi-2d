@@ -11,7 +11,7 @@ mod budget;
 mod deformer_original;
 mod effects;
 mod mesh;
-mod warp;
+pub(crate) mod warp;
 use super::mesh_topology::MeshTopologyChanges;
 
 pub use zipzi_contract::document::{
@@ -35,7 +35,59 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<ContentChanges, Status> {
         control.check()?;
-        let (work, growth) = self.content_growth(&edit)?;
+        let (mut work, mut growth) = self.content_growth(&edit)?;
+        if let SceneContentEdit::ResizeWarp {
+            transform_id,
+            rows,
+            columns,
+            ..
+        } = &edit
+        {
+            let count = (*rows as usize)
+                .saturating_add(1)
+                .saturating_mul((*columns as usize).saturating_add(1));
+            if let Some(skin) = self
+                .get_transform(transform_id)
+                .and_then(|t| t.warp_skinning.as_ref())
+            {
+                // Each destination may combine up to four distinct source palettes.
+                let largest = skin
+                    .binding
+                    .vertices
+                    .iter()
+                    .map(|v| {
+                        v.influences
+                            .iter()
+                            .map(|i| size_of_val(i) + i.bind.bone_id.len())
+                            .sum::<usize>()
+                    })
+                    .max()
+                    .unwrap_or(0);
+                let per_node = largest.saturating_mul(4).saturating_add(
+                    size_of::<Vec2>() + size_of::<crate::skeleton::MeshSkinVertex>(),
+                );
+                growth = growth.saturating_add(count.saturating_mul(per_node));
+            }
+            for clip in self
+                .motion_order()
+                .iter()
+                .filter_map(|key| self.get_motion(key))
+            {
+                if let Some(track) = clip
+                    .skeletal
+                    .as_ref()
+                    .and_then(|m| m.channels.warps.get(transform_id))
+                {
+                    work = work.saturating_add(track.keys.len());
+                    growth = growth.saturating_add(
+                        track
+                            .keys
+                            .len()
+                            .saturating_mul(count.saturating_mul(size_of::<Vec2>())),
+                    );
+                }
+            }
+        }
         let input = self.content_edit_payload(&edit);
         let payload = input.checked_add(growth).ok_or_else(|| {
             Status::error("AUTHORING_CAPACITY_OVERFLOW", "Content payload overflows")

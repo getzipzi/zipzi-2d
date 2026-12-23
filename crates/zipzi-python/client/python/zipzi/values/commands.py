@@ -146,16 +146,18 @@ class CommandEditMeshSequence(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandSetMeshSkinning(Command):
-    """Set per-vertex weights on a mesh or remove an existing binding.
+    """Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
     A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
     A mesh in a slot keeps its membership and skin mappings.
 
     Fields:
     mesh: Stable mesh ID.
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     binding: Complete per-vertex binding. Omit to remove the mesh’s skinning.
     """
     _variant = 'set_mesh_skinning'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     binding: meshes.MeshSkinning | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -217,20 +219,28 @@ class CommandWriteBonePose(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandEditMeshBinding(Command):
-    """Bind, automatically weight or update bind points at a parameter-defined pose.
+    """Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
+
+    Fields:
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     """
     _variant = 'edit_mesh_binding'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     edit: bindings.MeshBindingEdit
     parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(CommandEditMeshBinding, 'parameter_values'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandAdjustMeshWeights(Command):
-    """Absolute per-vertex weights for one bone. First use of a bone prepares
+    """Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
     zero-weight bind points in the setup pose on the rest of the mesh.
+
+    Fields:
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     """
     _variant = 'adjust_mesh_weights'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     bone: str
     updates: tuple[tuple[int, float], ...]
 

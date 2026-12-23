@@ -326,6 +326,19 @@ impl DocumentBuilder {
                         }
                         let mut layout = new.clone();
                         layout.data.clone_from(&old.data);
+                        // Core reads weights from the current snapshot. The prepared
+                        // plan only fixes the influence slots and their bone indices.
+                        match (&old.warp_skinning, &new.warp_skinning) {
+                            (Some(a), Some(b))
+                                if Arc::ptr_eq(a, b)
+                                    || (a.setup == b.setup
+                                        && same_binding_layout(&a.binding, &b.binding)) =>
+                            {
+                                layout.warp_skinning.clone_from(&old.warp_skinning);
+                            }
+                            (None, None) => {}
+                            _ => return Ok(false),
+                        }
                         layout.appearance = old.appearance;
                         if layout != *old {
                             return Ok(false);
@@ -373,25 +386,29 @@ impl DocumentBuilder {
 fn same_mesh_skinning_layout(old: &Mesh, new: &Mesh) -> bool {
     match (&old.skinning, &new.skinning) {
         (None, None) => true,
-        (Some(a), Some(b)) => {
-            Arc::ptr_eq(a, b)
-                || (a.reference == b.reference
-                    && a.vertices.len() == b.vertices.len()
-                    && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
-                        a.vertex_id == b.vertex_id
-                            && a.influences.len() == b.influences.len()
-                            && a.influences.iter().zip(&b.influences).all(|(a, b)| {
-                                a.id == b.id
-                                    && a.bind.bone_id == b.bind.bone_id
-                                    // The prepared table may retain positive bone dependencies.
-                                    && b.bind.weight.is_finite()
-                                    && b.bind.weight >= 0.
-                                    && (a.bind.weight > 0.) == (b.bind.weight > 0.)
-                            })
-                    }))
-        }
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || same_binding_layout(a, b),
         _ => false,
     }
+}
+
+fn same_binding_layout(
+    a: &crate::skeleton::MeshSkinning,
+    b: &crate::skeleton::MeshSkinning,
+) -> bool {
+    a.reference == b.reference
+        && a.vertices.len() == b.vertices.len()
+        && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
+            a.vertex_id == b.vertex_id
+                && a.influences.len() == b.influences.len()
+                && a.influences.iter().zip(&b.influences).all(|(a, b)| {
+                    a.id == b.id
+                        && a.bind.bone_id == b.bind.bone_id
+                        // The prepared table may retain positive bone dependencies.
+                        && b.bind.weight.is_finite()
+                        && b.bind.weight >= 0.
+                        && (a.bind.weight > 0.) == (b.bind.weight > 0.)
+                })
+        })
 }
 
 fn mesh_bind_positions_finite(old: &Mesh, new: &Mesh) -> bool {

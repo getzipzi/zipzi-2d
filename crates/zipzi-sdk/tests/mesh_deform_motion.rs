@@ -2478,3 +2478,517 @@ mod post_skin {
         assert_eq!(rotated(&s, 30.)[2], p);
     }
 }
+
+#[test]
+fn skinned_warp_nested_pose_update_resize_and_detach() {
+    use zipzi_contract::kernel_commands::MeshBindingEdit;
+    use zipzi_core::{
+        skeleton::{Bone, BoneLocal},
+        SceneBinding, SceneTrack, SpaceParentId, WarpKeyform, WarpTransform,
+    };
+    let mut s = session();
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
+    mesh.base_positions = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0.5, 0.5)];
+    mesh.parent_id = SpaceParentId::transform(id(21));
+    let grid = |size: f32| {
+        (0..=2)
+            .flat_map(move |r| {
+                (0..=2).map(move |c| Vec2::new(c as f32 * size / 2., r as f32 * size / 2.))
+            })
+            .collect::<Vec<_>>()
+    };
+    edit(&mut s, |c| {
+        for n in [5, 6] {
+            c.create_bone(
+                id(2).into(),
+                Bone {
+                    id: id(n),
+                    name: format!("Bone {n}"),
+                    length: 10.,
+                    parent_id: (n == 6).then(|| id(5)),
+                    inherit: Default::default(),
+                    setup: BoneLocal::default(),
+                },
+            )?;
+        }
+        for n in [20, 21] {
+            crate::support::insert_transform(
+                c,
+                Transform {
+                    id: id(n),
+                    name: format!("Warp {n}"),
+                    part_id: Some(id(2).into()),
+                    parent_id: if n == 21 {
+                        SpaceParentId::transform(id(20))
+                    } else {
+                        None
+                    },
+                    data: TransformData::Warp(WarpTransform {
+                        rows: 2,
+                        columns: 2,
+                        quad: true,
+                        points: grid(if n == 20 { 100. } else { 1. }),
+                        bezier: None,
+                    }),
+                    ..Default::default()
+                },
+            )?;
+        }
+        c.replace_mesh(mesh)?;
+        c.create_parameter(Parameter {
+            id: id(7),
+            name: "Curl".into(),
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        c.create_scene_binding(SceneBinding {
+            id: id(22),
+            axes: vec![BindingAxis::new(id(7), vec![0., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(21).into(),
+                keyforms: [0., 1.]
+                    .map(|k| {
+                        let mut positions = grid(1.);
+                        positions[4].y += k * 0.125;
+                        WarpKeyform {
+                            keys: vec![k],
+                            positions,
+                            ..Default::default()
+                        }
+                    })
+                    .into(),
+            },
+        })?;
+        c.edit_warp_binding(
+            &id(21),
+            MeshBindingEdit::BindChain {
+                bones: vec![id(5), id(6)],
+                sigma: 10.,
+                root_anchor_radius: 1.,
+            },
+            &[(id(7), 1.)].into(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        c.adjust_mesh_weights(
+            &id(21),
+            &id(6),
+            &(1..=9)
+                .map(|n| (n, if n == 5 { 1. } else { 0. }))
+                .collect::<Vec<_>>(),
+        )?;
+        c.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Bend".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteBoneKey {
+                bone: id(6),
+                channel: zipzi_core::skeleton::BoneChannel::X,
+                track_id: id(12),
+                key_id: id(13),
+                time: 0.,
+                value: Some(10.),
+            },
+        )?;
+        c.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteWarpKey {
+                deformer: id(21),
+                track_id: id(14),
+                key_id: id(15),
+                time: 0.,
+                offsets: Some(vec![Vec2::new(0., 0.0625); 9]),
+                bezier: None,
+            },
+        )
+    });
+    let check = |s: &AuthoringSession, dim: u32| {
+        let saved = crate::support::roundtrip(s.snapshot());
+        let doc = saved.document();
+        let skin = doc
+            .transform(&id(21))
+            .unwrap()
+            .warp_skinning
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            skin.binding.vertices.len(),
+            ((dim + 1) * (dim + 1)) as usize
+        );
+        assert_eq!(skin.binding.reference, Some([0., 0., 100., 0., 0., 100.]));
+        assert!(doc.mesh(&id(3)).unwrap().skinning.is_none());
+        let frame = crate::support::frame(&saved, &Default::default()).unwrap();
+        let mut request = zipzi_contract::kernel_tasks::SampleSkinWeights {
+            mesh_id: id(21),
+            vertex_ids: vec![1, (dim + 1).pow(2)],
+            trace: false,
+        };
+        let sample = zipzi_sdk::skin_weights::sample(doc, &frame, &request).unwrap();
+        let json = serde_json::to_value(sample).unwrap();
+        assert_eq!(json["binding"], "weighted");
+        assert_eq!(json["vertices"][1]["vertex_id"], (dim + 1).pow(2));
+        request.vertex_ids = vec![0];
+        assert!(zipzi_sdk::skin_weights::sample(doc, &frame, &request).is_err());
+        let mut a = saved.compile_playback().unwrap().instance();
+        let model = saved.compile_playback().unwrap();
+        a.select(model.motion(&id(10)).unwrap()).unwrap();
+        for k in [0., 1.] {
+            let p = crate::support::frame(&saved, &[(id(7), k)].into())
+                .unwrap()
+                .drawables[0]
+                .positions[2];
+            assert_eq!(p, Vec2::new(50., 50. + 12.5 * k));
+            a.set_parameter(&id(7), Some(k)).unwrap();
+            let p = a.seek(0.).unwrap().positions()[2];
+            assert_eq!(p, Vec2::new(60., 56.25 + 12.5 * k));
+        }
+    };
+    check(&s, 2);
+    edit(&mut s, |c| {
+        c.edit_warp_binding(
+            &id(21),
+            MeshBindingEdit::Update,
+            &[(id(7), 1.)].into(),
+            Default::default(),
+            &Default::default(),
+        )
+    });
+    check(&s, 2);
+    edit(&mut s, |c| {
+        c.edit_scene_content(
+            SceneContentEdit::ResizeWarp {
+                transform_id: id(21),
+                rows: 4,
+                columns: 4,
+                quad: true,
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    });
+    check(&s, 4);
+    let mut invalid = s.snapshot().document().transform(&id(21)).unwrap().clone();
+    std::sync::Arc::make_mut(invalid.warp_skinning.as_mut().unwrap())
+        .binding
+        .vertices[0]
+        .influences[0]
+        .bind
+        .weight = 2.;
+    assert!(s
+        .edit("reject invalid weights", |c| c.replace_transform(invalid))
+        .is_err());
+    check(&s, 4);
+    s.undo(s.version()).unwrap();
+    check(&s, 2);
+    edit(&mut s, |c| c.set_geometry_weights(&id(21), None, None));
+    assert!(s.snapshot().document().geometry_skinning(&id(21)).is_none());
+}
+
+mod skinned_warp {
+    use super::{id, image, session, AuthoringSession, ResourceStore, Vec2};
+    use zipzi_contract::document::{
+        ConversionDomain, ReparentContext, ReparentEdit, ReparentStrategy, SceneContentEdit,
+        SceneEdit,
+    };
+    use zipzi_contract::kernel_commands::MeshBindingEdit;
+    use zipzi_core::BindingAxisEditing;
+    use zipzi_core::{
+        skeleton::{Bone, BoneLocal},
+        BindingAxis, BoneKeyform, Parameter, SceneBinding, SceneTrack, SpaceParentId, Transform,
+        TransformData, WarpTransform,
+    };
+    fn make() -> AuthoringSession {
+        let mut s = session();
+        image(&mut s, &ResourceStore::default(), [255; 4]);
+        let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
+        mesh.parent_id = SpaceParentId::transform(id(21));
+        s.edit("setup", |c| {
+            for n in [5, 6] {
+                c.create_bone(
+                    id(2).into(),
+                    Bone {
+                        id: id(n),
+                        name: format!("B {n}"),
+                        parent_id: None,
+                        length: 10.,
+                        inherit: Default::default(),
+                        setup: Default::default(),
+                    },
+                )?;
+            }
+            crate::support::insert_transform(
+                c,
+                Transform {
+                    id: id(21),
+                    name: "Grid".into(),
+                    part_id: Some(id(2).into()),
+                    data: TransformData::Warp(WarpTransform {
+                        rows: 1,
+                        columns: 1,
+                        quad: true,
+                        bezier: None,
+                        points: vec![
+                            Vec2::new(0., 0.),
+                            Vec2::new(100., 0.),
+                            Vec2::new(0., 100.),
+                            Vec2::new(100., 100.),
+                        ],
+                    }),
+                    ..Default::default()
+                },
+            )?;
+            c.replace_mesh(mesh)?;
+            c.create_parameter(Parameter {
+                id: id(7),
+                name: "move".into(),
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            let axis = BindingAxis::new(id(7), vec![0., 1.]);
+            let keyforms = [0., 10.]
+                .into_iter()
+                .zip(&axis.samples)
+                .map(|(x, sample)| BoneKeyform {
+                    local: BoneLocal {
+                        x,
+                        ..Default::default()
+                    },
+                    samples: vec![sample.id.clone()],
+                    ..Default::default()
+                })
+                .collect();
+            c.create_scene_binding(SceneBinding {
+                id: id(8),
+                axes: vec![axis],
+                track: SceneTrack::Bone {
+                    target_id: id(5),
+                    keyforms,
+                },
+            })?;
+            c.edit_warp_binding(
+                &id(21),
+                MeshBindingEdit::Bind {
+                    bones: vec![id(5), id(6)],
+                },
+                &Default::default(),
+                Default::default(),
+                &Default::default(),
+            )?;
+            c.adjust_mesh_weights(&id(21), &id(5), &[(1, 1.), (2, 1.), (3, 1.), (4, 1.)])
+        })
+        .unwrap();
+        s
+    }
+    fn vertex(s: &AuthoringSession, k: f32) -> Vec2 {
+        let mut f = zipzi_core::DrawableFrame::default();
+        zipzi_core::evaluation::evaluate_frame(
+            s.snapshot().document(),
+            &[(id(7), k)].into(),
+            &mut f,
+        )
+        .into_result()
+        .unwrap();
+        f.drawables[0].positions[1]
+    }
+    #[test]
+    fn reparent_rejects_unproven_bone_driven_parameter_domain() {
+        let mut s = make();
+        let p = vertex(&s, 1.);
+        let r = s.edit("move", |c| {
+            c.edit_scene(
+                SceneEdit::Reparent {
+                    edit: ReparentEdit {
+                        sources: vec![id(3)],
+                        parent_id: String::new(),
+                        strategy: ReparentStrategy::PreserveParameterDomain,
+                        placement: None,
+                        tolerance: 0.001,
+                        relative_tolerance: 1e-6,
+                        context: Some(ReparentContext {
+                            parameter_values: [(id(7), 0.)].into(),
+                            parameter_domain: vec![ConversionDomain {
+                                parameter_id: id(7),
+                                minimum: 0.,
+                                maximum: 1.,
+                            }],
+                            ..Default::default()
+                        }),
+                    },
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        });
+        assert_eq!(r.err().unwrap().code, "NONLINEAR_PARENT_UNPROVEN");
+        assert_eq!(p, vertex(&s, 1.));
+    }
+
+    #[test]
+    fn weight_changes_reuse_layout_and_update_deformation() {
+        let mut s = make();
+        let mut previous = None;
+        for (weight, expected) in [(0.5, 105.), (0.6, 104.)] {
+            s.edit("adjust", |c| {
+                c.adjust_mesh_weights(&id(21), &id(6), &[(2, weight)])
+            })
+            .unwrap();
+            let doc = s.snapshot().document();
+            let layout = (doc.evaluation_layout_id(), doc.canvas_topology_id());
+            if let Some(old) = previous {
+                assert_eq!(old, layout);
+            }
+            previous = Some(layout);
+            assert!((vertex(&s, 1.).x - expected).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn repaint_pruned_warp_point_keeps_rest_position() {
+        let mut s = make();
+        let p = vertex(&s, 0.);
+        s.edit("prune", |c| {
+            c.edit_warp_binding(
+                &id(21),
+                MeshBindingEdit::Prune {
+                    vertices: Some(vec![2]),
+                    max_influences: Some(1),
+                    threshold: 0.1,
+                    restrict_to_bones: None,
+                },
+                &Default::default(),
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
+        s.edit("adjust", |c| {
+            c.adjust_mesh_weights(&id(21), &id(6), &[(2, 0.5)])
+        })
+        .unwrap();
+        assert_eq!(p, vertex(&s, 0.));
+    }
+    #[test]
+    fn update_accounts_for_existing_influences() {
+        let mut s = make();
+        let n = 64;
+        s.edit("many bones", |c| {
+            let keys: Vec<_> = (100..100 + n).map(id).collect();
+            for key in &keys {
+                c.create_bone(
+                    id(2).into(),
+                    Bone {
+                        id: key.clone(),
+                        name: key.clone(),
+                        parent_id: None,
+                        length: 10.,
+                        inherit: Default::default(),
+                        setup: Default::default(),
+                    },
+                )?;
+            }
+            c.edit_warp_binding(
+                &id(21),
+                MeshBindingEdit::Bind { bones: keys },
+                &Default::default(),
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap();
+        let b = s.snapshot().document().geometry_skinning(&id(21)).unwrap();
+        let payload = b
+            .vertices
+            .iter()
+            .flat_map(|v| v.influences.iter())
+            .map(|i| std::mem::size_of_val(i) + i.bind.bone_id.len())
+            .sum::<usize>();
+        let limits = zipzi_sdk::ConversionLimits {
+            max_workspace_bytes: 5000,
+            ..Default::default()
+        };
+        let res = s.edit("update", |c| {
+            c.edit_warp_binding(
+                &id(21),
+                MeshBindingEdit::Update,
+                &[(id(7), 1.)].into(),
+                limits,
+                &Default::default(),
+            )
+        });
+        assert!(payload > limits.max_workspace_bytes as usize);
+        assert_eq!(res.err().unwrap().code, "AUTHORING_MEMORY_LIMIT");
+    }
+
+    #[test]
+    fn reject_stale_binding_after_rows_and_columns_swap() {
+        let mut s = make();
+        let resize = |s: &mut AuthoringSession, rows, columns| {
+            s.edit("resize", |c| {
+                c.edit_scene_content(
+                    SceneContentEdit::ResizeWarp {
+                        transform_id: id(21),
+                        rows,
+                        columns,
+                        quad: true,
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )
+            })
+            .unwrap();
+        };
+        resize(&mut s, 1, 2);
+        s.edit("set varied weights", |c| {
+            c.adjust_mesh_weights(&id(21), &id(6), &[(3, 1.)])
+        })
+        .unwrap();
+        let old = s
+            .snapshot()
+            .document()
+            .geometry_skinning(&id(21))
+            .unwrap()
+            .clone();
+        resize(&mut s, 2, 1);
+        let lattice = |s: &AuthoringSession| {
+            zipzi_core::evaluation::warp_binding_pose(
+                s.snapshot().document(),
+                &id(21),
+                &Default::default(),
+            )
+            .unwrap()
+            .skinned
+        };
+        let before = lattice(&s);
+        let res = s.edit("stale", |c| {
+            c.set_geometry_weights(&id(21), Some(old), Some([1, 2]))
+        });
+        assert_eq!(res.err().unwrap().code, "INCOMPATIBLE_WARP_LAYOUT");
+        for warp_grid in [None, Some([1, 2]), Some([2, 1])] {
+            let result = s.edit("indexed adjustment", |c| {
+                c.execute(
+                    zipzi_contract::kernel_commands::Command::AdjustMeshWeights {
+                        mesh: id(21),
+                        warp_grid,
+                        bone: id(6),
+                        updates: vec![(2, 0.5)],
+                    },
+                    &ResourceStore::default(),
+                    Default::default(),
+                    &Default::default(),
+                )
+            });
+            if warp_grid == Some([2, 1]) {
+                result.unwrap();
+            } else {
+                assert_eq!(result.err().unwrap().code, "INCOMPATIBLE_WARP_LAYOUT");
+                assert_eq!(before, lattice(&s));
+            }
+        }
+    }
+}

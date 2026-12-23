@@ -336,7 +336,8 @@ impl Workspace {
             }
         }
         if let (Some(c), Some(v)) = (&p.controls, &mut out.controls) {
-            v.scene.spaces(c, &out.worlds, &mut v.meshes)?;
+            v.scene
+                .spaces(c, &out.worlds, &p.topology.bind_worlds, &mut v.meshes)?;
         }
         out.fixed = None;
         let mut ranked;

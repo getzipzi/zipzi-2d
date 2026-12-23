@@ -316,7 +316,8 @@ impl Model<'_> {
         if let Some(warp) = t.warp() {
             // Reuse the construction envelope used by keep-children edits.
             // Equivalent float32 lattice construction orders need not be equal.
-            if self.binding_for_scene(id).is_some()
+            if t.warp_skinning.is_some()
+                || self.binding_for_scene(id).is_some()
                 || !self.blend_bindings_for_target(id).is_empty()
             {
                 return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
@@ -504,6 +505,12 @@ impl Model<'_> {
             .cloned()
             .collect();
         for id in &changing {
+            if self
+                .get_transform(id)
+                .is_some_and(|t| t.warp_skinning.is_some())
+            {
+                return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", id));
+            }
             if self
                 .get_mesh(id)
                 .is_some_and(|mesh| mesh.skinning.is_some())

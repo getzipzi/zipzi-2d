@@ -97,7 +97,10 @@ impl Model<'_> {
         self.validate_transform(&replacement).into_result()?;
         let mut ancestor = id;
         while !ancestor.is_empty() {
-            if self.binding_for_scene(ancestor).is_some()
+            if self
+                .get_transform(ancestor)
+                .is_some_and(|t| t.warp_skinning.is_some())
+                || self.binding_for_scene(ancestor).is_some()
                 || !self.blend_bindings_for_target(ancestor).is_empty()
                 || (self.bone_part(ancestor).is_some()
                     && !self.reparent_drivers(ancestor)?.is_empty())
@@ -154,6 +157,12 @@ impl Model<'_> {
             control.checkpoint()?;
             self.authoring_unlocked(child)?;
             affected.push(child.clone());
+            if self
+                .get_transform(child)
+                .is_some_and(|t| t.parent() == id && t.warp_skinning.is_some())
+            {
+                return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", child));
+            }
             drivers.extend(self.reparent_drivers(child)?);
             let binding_ids: Vec<_> = self
                 .binding_for_mesh(child)

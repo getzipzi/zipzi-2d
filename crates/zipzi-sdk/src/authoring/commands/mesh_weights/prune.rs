@@ -1,9 +1,10 @@
 use super::*;
-use zipzi_core::{state::DocumentState, Mesh};
+use zipzi_core::state::DocumentState;
 
 pub(super) fn clean(
     doc: &DocumentState,
-    mesh: &Mesh,
+    id: &str,
+    original: &MeshSkinning,
     selection: Option<&[VertexId]>,
     max_influences: Option<usize>,
     threshold: f32,
@@ -17,10 +18,6 @@ pub(super) fn clean(
             "Use a positive influence limit and threshold in [0,1]",
         ));
     }
-    let original = mesh
-        .skinning
-        .as_deref()
-        .ok_or_else(|| Status::error("MISSING_SKINNING", &mesh.id))?;
     let allowed =
         restrict_to_bones.map(|bones| bones.iter().map(String::as_str).collect::<HashSet<_>>());
     if let Some(bones) = &allowed {
@@ -33,7 +30,7 @@ pub(super) fn clean(
         if ids.is_empty() {
             return Ok(original.clone());
         }
-        let vertices: HashSet<_> = mesh.vertex_ids.iter().copied().collect();
+        let vertices: HashSet<_> = original.vertices.iter().map(|v| v.vertex_id).collect();
         if let Some(id) = ids.iter().find(|id| !vertices.contains(id)) {
             return Err(Status::error("MISSING_VERTEX", id.to_string()));
         }
@@ -49,13 +46,16 @@ pub(super) fn clean(
     }
     // Packed timelines index ordered influences. Native deform keys can also
     // address their stable IDs. A zero weight leaves both representations valid.
+    // Keep dormant Warp bind coordinates for repainting. A bone with no
+    // remaining positive weights can be removed from the entire lattice.
+    let warp = doc.transform(id).is_some();
     let preserve_layout = doc
-        .slot_member(&mesh.id)
+        .slot_member(id)
         .is_some_and(|(_, m)| doc.member_has_animated_positions(m))
         || doc.skeletal_motions().any(|m| {
             m.channels
                 .deforms
-                .get(&mesh.id)
+                .get(id)
                 .is_some_and(|t| t.keys.iter().any(|k| k.influence_offsets.is_some()))
         });
     let mut skin = original.clone();
@@ -112,8 +112,31 @@ pub(super) fn clean(
                 influence.bind.weight = 0.;
             }
         }
-        if !preserve_layout {
+        if !preserve_layout && !warp {
             v.influences.retain(|i| i.bind.weight > 0.);
+        }
+    }
+    if warp {
+        let mut active = HashSet::new();
+        for v in &skin.vertices {
+            control.check()?;
+            let untouched = selected
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&v.vertex_id));
+            for i in &v.influences {
+                if (untouched || i.bind.weight > 0.) && !active.contains(&i.bind.bone_id) {
+                    active.insert(i.bind.bone_id.clone());
+                }
+            }
+        }
+        for v in &mut skin.vertices {
+            control.check()?;
+            if selected
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&v.vertex_id))
+            {
+                v.influences.retain(|i| active.contains(&i.bind.bone_id));
+            }
         }
     }
     Ok(skin)

@@ -377,7 +377,8 @@ fields! {
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
  Mesh=>[id,name,texture_asset_id,sequence,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
- Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];
+ Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape,warp_skinning];
+ crate::WarpSkinning=>[setup,binding];
  crate::WarpTransform=>[points,bezier];
  crate::WarpBezier=>[nodes];
  crate::DeformerOriginal=>[capture_error,snapshot];

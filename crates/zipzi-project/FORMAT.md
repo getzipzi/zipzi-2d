@@ -135,6 +135,14 @@ Transform stores a fixed six-number `skinning.reference` in v53 (origin, X axis,
 Y axis, each in model XY). Skinning uses this frame and returns to parent-local
 space before the current Transform is applied. Model-space Meshes and control
 shapes omit the reference. A weighted Mesh cannot directly parent to a Bone.
+In v53, a Warp Transform may store `warp_skinning` with its cell counts
+(`rows`, `columns`), local setup lattice (`setup`) and weighted `binding`.
+Point IDs start at 1 in row-major order, with `columns + 1` points per row.
+Local shape and motion offsets relative to the setup lattice are skinned
+before applying the current parent. The binding follows the Mesh reference
+rule above. The Warp belongs to a Part and cannot have a direct Bone parent.
+Unbound Transforms omit this field.
+
 Native Mesh keys address each bone influence
 by its stable ID. Mesh-local deform keys address vertices by ID.
 Skeletal timelines and keys have stable IDs. Motions own skeletal tracks

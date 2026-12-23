@@ -329,13 +329,14 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandSetMeshSkinning(Command)
 ```
 
-Set per-vertex weights on a mesh or remove an existing binding.
+Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
 A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
 A mesh in a slot keeps its membership and skin mappings.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required | Stable mesh ID. |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `binding` | `meshes.MeshSkinning \| None` | `null` (`None`) | Complete per-vertex binding. Omit to remove the mesh’s skinning. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning)
@@ -447,11 +448,12 @@ Related: [zipzi.values.BonePoseTarget](values-motion.md#zipzi-values-boneposetar
 class CommandEditMeshBinding(Command)
 ```
 
-Bind, automatically weight or update bind points at a parameter-defined pose.
+Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `edit` | `bindings.MeshBindingEdit` | Required |  |
 | `parameter_values` | `Mapping[str, float]` | `{}` |  |
 
@@ -465,12 +467,13 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandAdjustMeshWeights(Command)
 ```
 
-Absolute per-vertex weights for one bone. First use of a bone prepares
+Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
 zero-weight bind points in the setup pose on the rest of the mesh.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `bone` | `str` | Required |  |
 | `updates` | `tuple[tuple[int, float], ...]` | Required |  |
 

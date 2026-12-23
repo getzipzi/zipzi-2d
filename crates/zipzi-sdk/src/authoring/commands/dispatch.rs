@@ -87,8 +87,12 @@ impl Commands<'_> {
                     this.patch_mesh(&id, patch)?;
                     None
                 }
-                Command::SetMeshSkinning { mesh, binding } => {
-                    this.set_mesh_skinning(&mesh, binding)?;
+                Command::SetMeshSkinning {
+                    mesh,
+                    binding,
+                    warp_grid,
+                } => {
+                    this.set_geometry_weights(&mesh, binding, warp_grid)?;
                     None
                 }
                 Command::EditParameterKeyforms {
@@ -144,17 +148,33 @@ impl Commands<'_> {
                 }
                 Command::EditMeshBinding {
                     mesh,
+                    warp_grid,
                     edit,
                     parameter_values,
                 } => {
+                    use zipzi_contract::kernel_commands::MeshBindingEdit;
+                    if warp_grid.is_some()
+                        || matches!(
+                            &edit,
+                            MeshBindingEdit::Auto { vertices: Some(_) }
+                                | MeshBindingEdit::Prune {
+                                    vertices: Some(_),
+                                    ..
+                                }
+                        )
+                    {
+                        this.check_weight_grid(&mesh, warp_grid)?;
+                    }
                     this.edit_mesh_binding(&mesh, edit, &parameter_values, limits, control)?;
                     None
                 }
                 Command::AdjustMeshWeights {
                     mesh,
+                    warp_grid,
                     bone,
                     updates,
                 } => {
+                    this.check_weight_grid(&mesh, warp_grid)?;
                     this.adjust_mesh_weights(&mesh, &bone, &updates)?;
                     None
                 }

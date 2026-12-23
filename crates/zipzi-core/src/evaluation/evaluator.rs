@@ -285,6 +285,7 @@ pub fn evaluate_observation_frame(
 }
 
 enum Capture<'a> {
+    Warp(&'a str, &'a mut zipzi_eval::transform::WarpBindingPose),
     Rig(&'a mut EvaluatedRigPose),
     Binding {
         mesh: &'a str,
@@ -324,6 +325,30 @@ pub fn mesh_binding_pose(
     }
 }
 
+/// Capture the skinned lattice immediately before the parent and its constrained bones.
+pub fn warp_binding_pose(
+    doc: &impl EvaluationModel,
+    id: &str,
+    values: &PreviewValues,
+) -> Result<zipzi_eval::transform::WarpBindingPose, Status> {
+    if doc.get_transform(id).and_then(|t| t.warp()).is_none() {
+        return Err(Status::error("NOT_WARP", id));
+    }
+    let mut pose = Default::default();
+    evaluate_into(
+        doc,
+        values,
+        &mut FrameEvaluator::default(),
+        true,
+        RigPoseInput::default(),
+        None,
+        Some(Capture::Warp(id, &mut pose)),
+        None,
+    )
+    .into_result()?;
+    Ok(pose)
+}
+
 fn evaluate_into(
     doc: &impl EvaluationModel,
     preview: &PreviewValues,
@@ -331,7 +356,7 @@ fn evaluate_into(
     include_hidden_geometry: bool,
     pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
-    capture: Option<Capture<'_>>,
+    mut capture: Option<Capture<'_>>,
     vertex_trace: Option<&mut super::VertexTrace>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
@@ -620,7 +645,24 @@ fn evaluate_into(
         None => &[],
     };
     let appearance = appearance.as_ref().or(pose.channels);
-    let status = super::transforms::evaluate(doc, layout, worlds, &mut state);
+    let target = match capture.as_mut() {
+        Some(Capture::Warp(id, pose)) => {
+            pose.worlds.extend_from_slice(worlds);
+            Some((*id, &mut **pose))
+        }
+        _ => None,
+    };
+    let status = super::transforms::evaluate(
+        doc,
+        layout,
+        worlds,
+        prepared.rig.as_ref().map_or(&[][..], |r| r.bind_worlds()),
+        target,
+        &mut state,
+    );
+    if matches!(capture, Some(Capture::Warp(..))) {
+        return status;
+    }
     if !status.is_ok() {
         return status;
     }

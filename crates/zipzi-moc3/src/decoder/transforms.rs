@@ -155,6 +155,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 let base = &keyforms[0];
                 check_status!(self.doc.create_transform(Transform {
                     rotation_scale_unit: None,
+                    warp_skinning: None,
                     warp_authoring: None,
                     original_shape: None,
                     id: id.clone(),
@@ -293,6 +294,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 let base = &keyforms[0];
                 check_status!(self.doc.create_transform(Transform {
                     rotation_scale_unit: (scale_unit != 1.).then_some(scale_unit),
+                    warp_skinning: None,
                     warp_authoring: None,
                     original_shape: None,
                     id: id.clone(),

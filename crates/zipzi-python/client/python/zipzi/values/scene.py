@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
+from . import meshes as meshes
 from . import pose as pose
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -360,6 +361,7 @@ class Transform(Value):
     rotation-pose interpretation.
     enabled: Whether this object participates in evaluation; editor hiding is a separate state.
     appearance: Opacity and multiply/screen color factors for this object or shape.
+    warp_skinning: Weighted lattice points evaluated before the geometric parent. Warp only.
     warp_authoring: Persistent Warp editing policy; never used for runtime deformation evaluation.
     rotation_scale_unit: Unit multiplier already applied to an imported Rotation's scale channel.
     Retains its BlendShape clamp limits and export units without multiplying
@@ -375,6 +377,7 @@ class Transform(Value):
     data: TransformData
     enabled: bool
     appearance: common.Appearance
+    warp_skinning: WarpSkinning | None = None
     warp_authoring: WarpAuthoringSettings | None = None
     rotation_scale_unit: float | None = None
     original_shape: DeformerOriginal | None = None
@@ -537,6 +540,22 @@ class WarpShapeAction(StrEnum):
     REFORM = 'reform'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class WarpSkinning(Value):
+    """Frozen local rest positions and row-major weights of a Warp lattice.
+
+    Fields:
+    columns: Horizontal cell count at binding or last resampling.
+    rows: Vertical cell count at binding or last resampling.
+    setup: Local base shape at binding. Edits to the base remain visible as deltas.
+    binding: Vertex IDs are one plus the row-major point index.
+    """
+    _type = 'WarpSkinning'
+    columns: int
+    rows: int
+    setup: tuple[common.Vec2, ...]
+    binding: meshes.MeshSkinning
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class WarpTransform(Value):
     """Warp lattice and optional authoring controller in the parent coordinate space.
 
@@ -624,18 +643,18 @@ __all__ = [
     'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings',
     'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
     'WarpBezierNode', 'WarpGridPreviewMetrics', 'WarpKey', 'WarpPointPatch',
-    'WarpShapeAction', 'WarpTransform', 'WeightedVertex', 'AttachmentSequence',
-    'Bone', 'BoneDisplay', 'BoneLocal', 'BoneRecord',
-    'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath',
-    'ControlKindClipping', 'ControlShape', 'Inherit', 'Placeholder',
-    'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
-    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDarkColor',
-    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
-    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
-    'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape',
-    'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
-    'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'Skin',
-    'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh',
-    'SkinRecord', 'Slot', 'SlotMember', 'SlotMemberMesh',
-    'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'WarpShapeAction', 'WarpSkinning', 'WarpTransform', 'WeightedVertex',
+    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
+    'BoneRecord', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
+    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
+    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
+    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
+    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot',
+    'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot',
+    'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape',
+    'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint',
+    'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

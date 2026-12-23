@@ -77,6 +77,7 @@ pub(super) struct EvaluationLayout {
     pub(super) part_slots: HashMap<String, usize>,
     pub(super) part_parents: Vec<Option<usize>>,
     pub(super) transforms: Vec<String>,
+    pub(super) warp_skins: Vec<Option<zipzi_eval::skinning::PreparedSkinning>>,
     pub(super) transform_parents: Vec<(Option<usize>, SpaceParent)>,
     pub(super) mesh_parents: Vec<(Option<usize>, SpaceParent)>,
     pub(super) assets: HashMap<String, usize>,
@@ -215,6 +216,15 @@ impl PreparedEvaluation {
             };
             Ok((part_slots.get(part).copied(), space))
         };
+        let warp_skins = transforms
+            .iter()
+            .map(|id| {
+                zipzi_eval::skinning::PreparedSkinning::warp(
+                    doc.get_transform(id).unwrap(),
+                    &bone_slots,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let transform_parents = transforms
             .iter()
             .map(|id| {
@@ -420,6 +430,7 @@ impl PreparedEvaluation {
             parts,
             part_slots,
             part_parents,
+            warp_skins,
             transform_parents,
             mesh_parents,
             transforms,

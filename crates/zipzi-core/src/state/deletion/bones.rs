@@ -76,8 +76,24 @@ impl Model<'_> {
         }
         for id in self.transform_order() {
             control.checkpoint()?;
-            let parent = self.get_transform(id).unwrap().parent();
-            if bones.contains(parent) && !deletes(DeletionKind::Deformer, id) {
+            let transform = self.get_transform(id).unwrap();
+            if deletes(DeletionKind::Deformer, id) {
+                continue;
+            }
+            if let Some(influence) = transform
+                .warp_skinning
+                .iter()
+                .flat_map(|s| s.binding.vertices.iter())
+                .flat_map(|v| &v.influences)
+                .find(|i| bones.contains(i.bind.bone_id.as_str()))
+            {
+                block(
+                    id,
+                    format!("Warp {id} is weighted to bone {}", influence.bind.bone_id),
+                );
+            }
+            let parent = transform.parent();
+            if bones.contains(parent) {
                 block(
                     id,
                     format!("Deformer {id} uses bone {parent} as its space parent"),

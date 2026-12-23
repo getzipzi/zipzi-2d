@@ -3766,7 +3766,7 @@
           "rust_name": "EditMeshSequence"
         },
         {
-          "doc": "Set per-vertex weights on a mesh or remove an existing binding.\nA weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
+          "doc": "Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.\nA weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
           "fields": [
             {
               "doc": "Stable mesh ID.",
@@ -3774,6 +3774,23 @@
               "rust_name": "mesh",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Expected [rows, columns] for Warp point writes. Omit for Mesh targets.",
+              "name": "warp_grid",
+              "rust_name": "warp_grid",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "array",
+                  "length": 2
+                },
+                "kind": "optional"
               },
               "skip": false
             },
@@ -4058,7 +4075,7 @@
           "rust_name": "WriteBonePose"
         },
         {
-          "doc": "Bind, automatically weight or update bind points at a parameter-defined pose.",
+          "doc": "Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.",
           "fields": [
             {
               "doc": "",
@@ -4066,6 +4083,23 @@
               "rust_name": "mesh",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Expected [rows, columns] for Warp point writes. Omit for Mesh targets.",
+              "name": "warp_grid",
+              "rust_name": "warp_grid",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "array",
+                  "length": 2
+                },
+                "kind": "optional"
               },
               "skip": false
             },
@@ -4098,7 +4132,7 @@
           "rust_name": "EditMeshBinding"
         },
         {
-          "doc": "Absolute per-vertex weights for one bone. First use of a bone prepares\nzero-weight bind points in the setup pose on the rest of the mesh.",
+          "doc": "Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares\nzero-weight bind points in the setup pose on the rest of the mesh.",
           "fields": [
             {
               "doc": "",
@@ -4106,6 +4140,23 @@
               "rust_name": "mesh",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Expected [rows, columns] for Warp point writes. Omit for Mesh targets.",
+              "name": "warp_grid",
+              "rust_name": "warp_grid",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "array",
+                  "length": 2
+                },
+                "kind": "optional"
               },
               "skip": false
             },
@@ -35835,6 +35886,23 @@
         },
         {
           "default": null,
+          "doc": "Weighted lattice points evaluated before the geometric parent. Warp only.",
+          "name": "warp_skinning",
+          "rust_name": "warp_skinning",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "WarpSkinning"
+              },
+              "kind": "shared"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
           "doc": "Persistent Warp editing policy; never used for runtime deformation evaluation.",
           "name": "warp_authoring",
           "rust_name": "warp_authoring",
@@ -36779,6 +36847,56 @@
           "rust_name": "Reform"
         }
       ]
+    },
+    "WarpSkinning": {
+      "doc": "Frozen local rest positions and row-major weights of a Warp lattice.",
+      "fields": [
+        {
+          "doc": "Horizontal cell count at binding or last resampling.",
+          "name": "columns",
+          "rust_name": "columns",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Vertical cell count at binding or last resampling.",
+          "name": "rows",
+          "rust_name": "rows",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Local base shape at binding. Edits to the base remain visible as deltas.",
+          "name": "setup",
+          "rust_name": "setup",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Vertex IDs are one plus the row-major point index.",
+          "name": "binding",
+          "rust_name": "binding",
+          "shape": {
+            "kind": "ref",
+            "name": "MeshSkinning"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::model::WarpSkinning",
+      "transparent": false,
+      "tuple": false
     },
     "WarpTransform": {
       "doc": "Warp lattice and optional authoring controller in the parent coordinate space.",

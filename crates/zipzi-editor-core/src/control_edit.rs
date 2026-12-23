@@ -470,6 +470,7 @@ fn resolve_target<'a>(
 
 #[derive(Clone)]
 pub(crate) struct WarpEdit {
+    skin: Option<Vec<(Vec2, Option<zipzi_core::skeleton::BoneWorld>)>>,
     transform: Transform,
     binding: Option<SceneBinding>,
     controller: zipzi_core::WarpBezier,
@@ -849,7 +850,39 @@ impl ControlEdit {
                     )
             });
             let stored_controller = stored.clone();
+            let skin = if let Some(skin) = &transform.warp_skinning {
+                let pose = zipzi_core::evaluation::warp_binding_pose(
+                    &*doc,
+                    &object.id,
+                    scene.parameter_values(),
+                )?;
+                let rig = doc
+                    .prepared_rig()
+                    .map_err(Clone::clone)?
+                    .ok_or_else(|| anyhow::anyhow!("Missing Warp rig"))?;
+                Some(
+                    skin.binding
+                        .vertices
+                        .iter()
+                        .zip(pose.skinned)
+                        .map(|(v, p)| {
+                            let basis = zipzi_core::evaluation::pose_edit::skin_edit_basis(
+                                v,
+                                skin.binding.reference,
+                                |key| {
+                                    let i = *rig.bone_tree().indices().get(key)?;
+                                    Some((rig.bind_worlds()[i], pose.worlds[i]))
+                                },
+                            );
+                            (p, basis)
+                        })
+                        .collect(),
+                )
+            } else {
+                None
+            };
             Some(WarpEdit {
+                skin,
                 transform,
                 binding,
                 controller,
@@ -1322,14 +1355,16 @@ impl ControlEdit {
             if delta.x == 0. && delta.y == 0. {
                 continue;
             }
-            let before = self.to_model(*point);
-            *point = self.from_model(
+            let initial = self.lattice_input(*id, *point);
+            let before = self.to_model(initial);
+            let target = self.from_model(
                 ModelPoint {
                     x: before.x + delta.x,
                     y: before.y + delta.y,
                 },
-                *point,
+                initial,
             )?;
+            *point = self.lattice_delta(*id, *point, initial, target)?;
         }
         self.write_warp(
             edit,
@@ -1348,8 +1383,26 @@ impl ControlEdit {
             self.from_model(desired, p)
         }
     }
+    fn lattice_input(&self, id: u32, point: Vec2) -> Vec2 {
+        self.warp()
+            .and_then(|w| w.skin.as_ref())
+            .map_or(point, |skin| skin[id as usize].0)
+    }
+    fn lattice_delta(&self, id: u32, point: Vec2, initial: Vec2, target: Vec2) -> Result<Vec2> {
+        let Some(skin) = self.warp().and_then(|w| w.skin.as_ref()) else {
+            return Ok(target);
+        };
+        let [x, y] = skin[id as usize]
+            .1
+            .and_then(|b| {
+                b.authoring_point([(target.x - initial.x) as f64, (target.y - initial.y) as f64])
+            })
+            .ok_or_else(|| anyhow::anyhow!("Singular skinning basis at Warp point {id}"))?;
+        Ok(Vec2::new(point.x + x as f32, point.y + y as f32))
+    }
     fn changed_weighted_point(&self, id: u32, p: Vec2, change: ControlChange) -> Result<Vec2> {
-        let before = self.to_model(p);
+        let initial = self.lattice_input(id, p);
+        let before = self.to_model(initial);
         let after = change.apply_to(before);
         let weight = *self.point_weights.get(&id).unwrap_or(&1.);
         let desired = ModelPoint {
@@ -1359,7 +1412,7 @@ impl ControlEdit {
         if desired == before {
             Ok(p)
         } else {
-            self.from_model(desired, p)
+            self.lattice_delta(id, p, initial, self.from_model(desired, initial)?)
         }
     }
     fn preview_warp(
@@ -1427,7 +1480,8 @@ impl ControlEdit {
         let mut positions = if all {
             baseline
                 .into_iter()
-                .map(|p| self.changed_point(p, change))
+                .enumerate()
+                .map(|(i, p)| self.changed_weighted_point(i as u32, p, change))
                 .collect::<Result<Vec<_>>>()?
         } else if bezier && controller_changed {
             if settings.auto_reform {

@@ -53,6 +53,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
+- [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
 
 <a id="zipzi-values-canvas"></a>
@@ -563,11 +564,12 @@ Document deformation transform with independent organization and deformation par
 | `data` | `TransformData` | Required | Typed Warp or Rotation deformation definition; its variant determines lattice versus<br>rotation-pose interpretation. |
 | `enabled` | `bool` | Required | Whether this object participates in evaluation; editor hiding is a separate state. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
+| `warp_skinning` | `WarpSkinning \| None` | `null` (`None`) | Weighted lattice points evaluated before the geometric parent. Warp only. |
 | `warp_authoring` | `WarpAuthoringSettings \| None` | `null` (`None`) | Persistent Warp editing policy; never used for runtime deformation evaluation. |
 | `rotation_scale_unit` | `float \| None` | `null` (`None`) | Unit multiplier already applied to an imported Rotation's scale channel.<br>Retains its BlendShape clamp limits and export units without multiplying<br>the pose again. None uses native authoring units (1). |
 | `original_shape` | `DeformerOriginal \| None` | `null` (`None`) | Independent original shape and its first-key update policy, retained only by native projects. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings), [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
 
 <a id="zipzi-values-transformdata"></a>
 
@@ -802,6 +804,25 @@ Choose how to synchronize a stored Warp controller and baked shape.
 | --- | --- | --- |
 | `RESET_CONTROLLER` | `'reset_controller'` | Refit a controller from the existing baked lattice, preserving the baked points. |
 | `REFORM` | `'reform'` | Replace baked points by sampling the controller. |
+
+<a id="zipzi-values-warpskinning"></a>
+
+## zipzi.values.WarpSkinning
+
+```python
+class WarpSkinning(Value)
+```
+
+Frozen local rest positions and row-major weights of a Warp lattice.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `columns` | `int` | Required | Horizontal cell count at binding or last resampling. |
+| `rows` | `int` | Required | Vertical cell count at binding or last resampling. |
+| `setup` | `tuple[common.Vec2, ...]` | Required | Local base shape at binding. Edits to the base remain visible as deltas. |
+| `binding` | `meshes.MeshSkinning` | Required | Vertex IDs are one plus the row-major point index. |
+
+Related: [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-warptransform"></a>
 

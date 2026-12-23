@@ -29,6 +29,16 @@ CASES = [
         30,
     ),
 ]
+GRID = "--grid" in sys.argv[2:]
+if GRID:
+    CASES = [
+        ("W1", "Layer alignment", "source layers", 60),
+        ("W2", "Tip detail at a half-cell", "coarse fine mesh", 30),
+        ("W3", "Crossing points", "shared4 shared16 separate", 30),
+        ("W4", "Resampling after binding", "original dense roundtrip", 100),
+        *CASES[4:],
+    ]
+
 W, H = 1200, 720
 INK = "#1c2a41"
 FONTS = {s: ImageFont.truetype(FONT, 2 * s) for s in (16, 20, 32)}
@@ -72,7 +82,28 @@ def draw_frame(case, title, data, frame, clean):
                 light,
                 5,
             )
+        for overlay, fill in zip(
+            row.get("layers", []), ["#293777", "#96b4ff", "#e9faff"]
+        ):
+            pen.polygon([xy(p) for p in overlay[::3] + overlay[2::3][::-1]], fill)
         if not clean:
+            if case == "W2":
+                # Magnified screen-space offset relative to the stationary tip.
+                tx, ty = xy((-12.5, 25.0))
+                pen.line([(tx, ty + 22), (tx, ty + 46)], INK, 2)
+                x, y = xy(row["locks"][0][61])
+                pen.line([(tx, ty + 35), (tx + (x - tx) * 8, ty + 35)], "#28a79b", 7)
+                label(mid, 155, "Tip delta   /   8x indicator", 16, anchor="mm")
+            if case == "W4":
+                for a, b in zip(data["original"][frame]["locks"], row["locks"]):
+                    for p, q in zip(a, b):
+                        if math.dist(p, q) > 0.03:
+                            pen.line(
+                                [xy(p), xy([v + (w - v) * 12 for v, w in zip(p, q)])],
+                                "#ed3974",
+                                3,
+                            )
+                label(mid, 155, "Difference   /   12x", 16, anchor="mm")
             for j, points in enumerate(row["locks"]):
                 pen.line(
                     [
@@ -90,7 +121,7 @@ def draw_frame(case, title, data, frame, clean):
                         outline=INK,
                         width=3,
                     )
-            k = 43 if case == "M2" else 61
+            k = 43 if case in {"M2", "W3"} else 61
             a, b = row["locks"][0][k]
             dx, dy = rows[0]["locks"][0][k]
             label(
@@ -100,7 +131,12 @@ def draw_frame(case, title, data, frame, clean):
                 16,
                 anchor="mm",
             )
-    label(36, 679, "POST-SKIN WARP     /     0.5x", 16)
+    label(
+        36,
+        679,
+        "SKINNED WARP     /     0.5x" if GRID else "POST-SKIN WARP     /     0.5x",
+        16,
+    )
     if not clean:
         label(
             1164,
@@ -163,6 +199,45 @@ def review():
                 == [r["bones"] for r in next(iter(data.values()))]
                 for rows in data.values()
             )
+        if case == "W1":
+            for row in data["layers"]:
+                for layer, k in zip(row["layers"], [30, 26, 19], strict=True):
+                    assert math.dist(layer[k], row["locks"][0][31]) < 1e-4
+        if case == "W2":
+            for mode, rows in data.items():
+                assert (
+                    abs(
+                        rows[30]["locks"][0][61][0]
+                        - rows[0]["locks"][0][61][0]
+                        - (0 if mode == "coarse" else 4)
+                    )
+                    < 1e-4
+                )
+        if case == "W3":
+            for mode, rows in data.items():
+                assert (
+                    abs(
+                        math.dist(*[lock[43] for lock in rows[30]["locks"]])
+                        - (16 if mode == "separate" else 0)
+                    )
+                    < 1e-4
+                )
+        if case == "W4":
+            with (folder / "error.csv").open("w", newline="") as file:
+                out = csv.writer(file)
+                out.writerow(["mode", "frame", "distance", "lock", "vertex_id"])
+                for mode in ("dense", "roundtrip"):
+                    for i, (a, b) in enumerate(
+                        zip(data["original"], data[mode], strict=True)
+                    ):
+                        error = max(
+                            (math.dist(p, q), j, k + 1)
+                            for j in range(2)
+                            for k, (p, q) in enumerate(
+                                zip(a["locks"][j], b["locks"][j], strict=True)
+                            )
+                        )
+                        out.writerow([mode, i, *error])
         if case == "M1":
             error = max(
                 math.dist(p, q)
@@ -199,7 +274,7 @@ def review():
                         out.writerow(
                             [mode, r["frame"], j, *lock[1], *lock[43], *lock[61], *tip]
                         )
-        for f in {0, peak, 120}:
+        for f in {0, 20, 40, 60, 80, 100, 120} if case == "W4" else {0, peak, 90, 120}:
             draw_frame(case, title, data, f, False).save(folder / f"{stem}-{f:03}.png")
         movie(
             folder / f"{stem}-clean.mp4",

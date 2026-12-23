@@ -1,6 +1,6 @@
 # Warp 与骨骼蒙皮的组合建模
 
-**第一阶段已有[实现与实测](post-skin-warp-review.md)，晶格蒙皮待实施。** [逐项审阅样例](warp-skinning-examples.md)是两个功能的交付清单。每个效果都要有能在 Editor 打开、改动、重播的工程和同输入对照。文中的预期值用于验收，实测值另行记录。
+**第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)。** [逐项审阅样例](warp-skinning-examples.md)是两个功能的交付清单。每个效果都要有能在 Editor 打开、改动、重播的工程和同输入对照。文中的预期值用于验收，实测值另行记录。
 
 建模师已经用 Body Warp 和 Head Warp 做好了转身、转头和透视压缩。现在给头发加骨骼物理，希望保留原来的角度关键形，既能带着底色、阴影和高光一起摆动，又能单独调整两根交叉的发梢。建议按**需要独立运动的最小单元**选择配权对象。
 
@@ -40,7 +40,7 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 | 环节 | 当前实现 | 本期改动 |
 | --- | --- | --- |
 | 首次加权绑定 | [SDK](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights.rs) 取 Glue 前的模型点，把有父级的 Mesh 按 `PreserveEditState` 移到根空间 | 对 Transform 下的 Mesh 保留原父级、参数轴和关键形。绑定采样增加父级应用前的局部点 |
-| 关系校验 | [数据契约](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[骨架准备](../../crates/zipzi-core/src/skeleton/rig.rs)和[换父](../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)限制蒙皮 Mesh 的几何父级 | 允许具备有效绑定空间的 Transform 子级。保留同 Part 的影响骨检查，禁止同一对象既直接挂 Bone 又加权 |
+| 关系校验 | [数据契约](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[骨架准备](../../crates/zipzi-core/src/skeleton/rig.rs)和[换父](../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)限制蒙皮 Mesh 的几何父级 | 允许具备有效绑定空间的 Transform 子级。保留跨 Part 影响骨支持，禁止同一对象既直接挂 Bone 又加权 |
 | Mesh 求值 | [Core](../../crates/zipzi-core/src/evaluation/meshes.rs) 与 [Eval 播放](../../crates/zipzi-eval/src/model/output.rs) 都先求蒙皮，再应用变形器 | 让蒙皮结果先回到父变形器的输入空间。两条路径共用实现 |
 | Warp 求值 | [Transform](../../crates/zipzi-eval/src/transform.rs) 先求局部晶格，再由单骨或父变形器变换格点 | 在局部晶格完成后增加多骨蒙皮。沿用既有父子组合、外观和插值 |
 | 反向编辑 | [姿势编辑](../../crates/zipzi-sdk/src/authoring/commands/mesh_pose.rs)和[手动拓扑](../../crates/zipzi-editor-core/src/tools/manual_mesh/mapping.rs)分别处理蒙皮与父空间 | 拾取用最终几何，拖动按正向求值的相反顺序还原到被编辑的通道 |
@@ -93,14 +93,14 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 
 ### A · 让蒙皮 Mesh 留在原层级
 
-1. 在变形树选中一个或多个 Mesh，在骨骼树选择同 Part 的骨链。权重工具列出每个目标的几何父级、绑定姿势与参考平面。选择加权绑定后，预览保留父级的结果。直接刚性挂骨仍走现有换父命令。
+1. 在变形树选中一个或多个 Mesh，在骨骼树选择要绑定的骨链。权重工具列出每个目标的几何父级、绑定姿势与参考平面。选择加权绑定后，预览保留父级的结果。直接刚性挂骨仍走现有换父命令。
 2. 在预览内切换原图与绑定结果，拖动角度参数或试摆子骨。确认后以一次编辑提交。保留基础点的坐标含义、顶点 ID、参数关键形、BlendShape、Slot/Skin、绘制顺序与遮罩。已有序列位置或附件动画与新绑定不兼容时，列明冲突的 Mesh 和轨道，整批不写入。
 3. 使用现有自动配权、链式配权、笔刷和更新绑定。自动配权和权重转移在同一参考平面比较距离。跨参考平面转移时先把采样位置换到共同的显示姿势，转移权重后为目标重新计算绑定点。不能直接复制源的骨局部坐标。
 4. 对已在根空间蒙皮的 Mesh 提供显式「挂到变形器」预览。若当前父映射可证为可逆仿射，按其逆变换转换基础点和绝对关键形，位移只变换线性部分，保留独立骨局部绑定点与影响 ID。其余情形可从绑定前工程恢复局部数据并按顶点 ID 转移权重。只有扁平化结果时，不能推断已丢失的角度关键形。无法满足所选保形范围时报告原因，禁止静默降级。
 
 ### B · 直接给 Warp 配权
 
-1. 选中 Hair Warp 进入同一权重工具。显示晶格密度、点数、影响骨和受影响的子 Mesh 列表。允许绑定同 Part 的连续骨链、自动分配、选点改权重、刷权重、锁定发根、更新绑定和解除绑定。预览时可切换晶格、权重颜色和干净成片。
+1. 选中 Hair Warp 进入同一权重工具。显示晶格密度、点数、影响骨和受影响的子 Mesh 列表。允许绑定连续骨链、自动分配、选点改权重、刷权重、锁定发根、更新绑定和解除绑定。预览时可切换晶格、权重颜色和干净成片。
 2. `rows × columns` 表示单元数，配权对象为 `(rows + 1) × (columns + 1)` 个实际晶格点。按行列选点，沿用[链式配权](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights/spatial.rs)的骨段距离与根部固定半径。规则网格用相邻行列做平滑，不生成供绘制的 Mesh。子 Mesh 的顶点、贴图和关键形保持独立。
 3. 贝塞尔控制器继续编辑蒙皮前的局部晶格。调整手柄密度且实际晶格拓扑未变时，权重保持原样。用实际晶格显示蒙皮后结果，不把弯曲结果回拟合进贝塞尔手柄。只改权重不生成形状键。
 4. 改变实际晶格密度时扩展[现有重采样](../../crates/zipzi-core/src/model_validation/scene_content/warp.rs)。按新格点的参数坐标在旧晶格取样，用原三角形或四边形插值系数混合各骨权重。原位置重合点保留绑定，新点按每项的权重贡献合成骨局部绑定点，零权重项不参与除法。同步处理基础形、关键形、BlendShape 和受影响的 Warp 动作键。预览列出点数、权重与[采样误差](../../crates/zipzi-sdk/src/warp_metrics.rs)，另对弯曲姿势测量子 Mesh 的最终偏差。任一依赖不能转换时，保留旧网格并定位冲突。
@@ -117,7 +117,7 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 ## 数据和播放边界
 
 - **共享契约。** 在 [Mesh](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs) 和 [Warp](../../crates/zipzi-contract/src/model/parameters_transforms.rs) 上表达各自的绑定。沿用[骨影响记录](../../crates/zipzi-contract/src/skeleton.rs)的骨 ID、权重、骨局部点和影响 ID。Mesh 沿用顶点 ID，Warp 用所属对象、晶格尺寸与行列定位，改密后旧选点请求失效。每个目标只存一份参考变换，不保存逐帧派生位置。根空间既有 Mesh 保持原义。
-- **校验和命令。** Transform 父级的蒙皮目标必须具备有效参考变换。允许没有父级的晶格蒙皮。Warp 配权需要明确所属 Part，影响骨须与它同 Part。保留已有变形器跨 Part 规则。无骨架、错误目标类型、无效格点数、非有限值、非法权重、重复点或悬空引用在读取和提交时一致拒绝。绑定、改权、采样与观察同步更新 Contract、Core、SDK、Runtime、Python 生成接口及 Editor 调用方。
+- **校验和命令。** Transform 父级的蒙皮目标必须具备有效参考变换。允许没有父级的晶格蒙皮。Warp 配权需要明确所属 Part，沿用现有跨 Part 影响骨规则。保留已有变形器跨 Part 规则。无骨架、错误目标类型、无效格点数、非有限值、非法权重、重复点或悬空引用在读取和提交时一致拒绝。绑定、改权、采样与观察同步更新 Contract、Core、SDK、Runtime、Python 生成接口及 Editor 调用方。
 - **求值和缓存。** 在 [Eval](../../crates/zipzi-eval/src/skinning.rs) 共享绑定准备和求值，接入 [Core](../../crates/zipzi-core/src/evaluation/transforms.rs)、[播放适配](../../crates/zipzi-animation/src/playback.rs)和[独立运行时](../../crates/zipzi-eval/src/model/controls/scene.rs)。将晶格蒙皮纳入骨骼引用查询、复制删除、增量校验、内存预算和脏标记。点序、参考变换、权重或拓扑变化须使对应缓存失效。仅姿势变化复用绑定表。零动作或只有骨骼驱动的 Warp 也要进入播放计划。
 - **原生工程。** 本分支[当前写盘版本](../../crates/zipzi-project/src/codec/mod.rs)为 v53。两个功能共用一种当前格式，按[工程格式](../../crates/zipzi-project/FORMAT.md)扩展读写和预算校验，不为中间实现加版本或迁移。已发行 v22、v23、v24、v47、v48 及当前工程均需打开、另存为当前格式、重开比对。没有新绑定的旧工程不自动创建绑定或改变父级。
 - **播放包和外部格式。** [model.zzr](../../crates/zipzi-rust/src/wire.rs) 完整携带绑定和必要的骨引用，同步校验格式签名和解码上限。保留普通 Cubism 与 Spine 导入导出行为。对目标格式无法表达的组合，导出前列出对象路径、影响骨与缺失能力。不得丢权重、清空父级或隐式烘焙。[混合模型烘焙](mixed-model-export-baking.md)另案处理。

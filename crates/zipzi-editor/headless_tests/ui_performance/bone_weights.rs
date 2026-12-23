@@ -2572,3 +2572,182 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         });
     });
 }
+
+fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String) {
+    use zipzi_core::{Transform, TransformData, Vec2, WarpTransform};
+    let (mut doc, assets) = document_fixture::sample_document_with_parts().unwrap();
+    let path = doc.save(&assets.path().join("grid.zipzi")).unwrap().path;
+    let model = doc.skeletal_document();
+    let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
+    let mut session = document_fixture::open_fixture(&path).unwrap();
+    let uid = || uuid::Uuid::new_v4().to_string();
+    let id = uid();
+    let bones = vec![uid(), uid()];
+    document_fixture::publish_fixture(&mut session, "Grid", |c| {
+        for b in &bones {
+            c.create_bone(
+                mesh.part_id.clone().into(),
+                Bone {
+                    id: b.clone(),
+                    name: b.clone(),
+                    parent_id: None,
+                    length: 10.,
+                    inherit: Default::default(),
+                    setup: Default::default(),
+                },
+            )?;
+        }
+        document_fixture::insert_transform(
+            c,
+            Transform {
+                id: id.clone(),
+                part_id: Some(mesh.part_id.clone().into()),
+                name: "Hair".into(),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    bezier: None,
+                    points: vec![
+                        Vec2::new(64., 64.),
+                        Vec2::new(192., 64.),
+                        Vec2::new(64., 192.),
+                        Vec2::new(192., 192.),
+                    ],
+                }),
+                ..Default::default()
+            },
+        )?;
+        c.edit_warp_binding(
+            &id,
+            zipzi_contract::kernel_commands::MeshBindingEdit::Bind {
+                bones: bones.clone(),
+            },
+            &Default::default(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        c.adjust_mesh_weights(&id, &bones[0], &[(1, 0.5), (2, 0.5), (3, 0.5), (4, 0.5)])
+    })
+    .unwrap();
+    document_fixture::save_fixture(&mut session, &path).unwrap();
+    let mut doc = zipzi_editor_core::Document::open(&path).unwrap();
+    doc.navigate(ObjectRef::new(ObjectKind::Deformer, &id))
+        .unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.click("tool_bone_weights", cx);
+    });
+    present_canvas(&h, cx);
+    (h, id)
+}
+
+#[gpui_kit::test]
+fn skinned_warp_weight_drag_retains_lattice_and_undo(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    for cancel in [true, false] {
+        present_canvas(&h, cx);
+        let (at, history) = h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let overlay = h.editor(cx).overlay();
+            assert_eq!(overlay.weight_pies.len(), 4);
+            assert!(w.find("weight-grid").bounds().size.width > px(0.));
+            let p = overlay.weight_pies[0].position;
+            let at = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+            let history = h.document(cx).history_lengths();
+            let bounds = w.find("canvas-body").bounds();
+            assert!(bounds.contains(&at), "{at:?} outside {bounds:?}");
+            press(w, at, cx);
+            assert!(
+                h.editor(cx).gesture_active(),
+                "press at {at:?} {bounds:?} cancel {cancel} error {:?}",
+                h.view.read(cx).feedback.error
+            );
+            assert_eq!(h.editor(cx).bone_weight_controls().unwrap().selected, 1);
+            (at, history)
+        });
+        for dy in [8., 16.] {
+            h.in_window(cx, |w, cx| {
+                let trace = zipzi_core::benchmark::Capture::start();
+                slide(w, at - point(px(0.), px(dy)), false, cx);
+                let work = trace.finish();
+                if dy == 16. {
+                    assert!(work.get("core.validate_document").is_none(), "{work:?}");
+                    assert!(work.get("core.prepare_evaluation").is_none(), "{work:?}");
+                }
+                assert!(work.get("editor.object_index_build").is_none(), "{work:?}");
+                assert_eq!(
+                    work.get("core.freeze_candidate").map(|x| x.calls),
+                    Some(1),
+                    "cancel {cancel} dy {dy} feedback {:?} active {} {work:?}",
+                    h.view.read(cx).feedback.error,
+                    h.editor(cx).gesture_active()
+                );
+            });
+            present_canvas(&h, cx);
+            h.view.read_with(cx, |v, _| {
+                assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
+                let controls = v.editor.bone_weight_controls().unwrap();
+                assert!((controls.uniform.unwrap() - (0.5 + dy / 100.)).abs() < 0.0001);
+                assert_eq!(v.editor.overlay().weight_pies.len(), 4);
+                assert_eq!(v.editor.document().unwrap().history_lengths(), history);
+            });
+        }
+        h.in_window(cx, |w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, at - point(px(0.), px(16.)), cx);
+        });
+        h.view.update(cx, |v, _| {
+            if !cancel {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+            }
+            let d = v.editor.document().unwrap();
+            assert_eq!(history.0, d.history_lengths().0);
+            assert_eq!(
+                d.skeletal_document()
+                    .geometry_skinning(&id)
+                    .unwrap()
+                    .vertices[0]
+                    .influences[0]
+                    .bind
+                    .weight,
+                0.5
+            );
+        });
+    }
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("weight-unbind-warp", cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&id)
+                .is_none()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn skinned_warp_select_all_covers_every_point_and_allows_auto(cx: &mut TestAppContext) {
+    let (h, _) = enter_skinned_warp(cx);
+
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        h.view.update(cx, |v, _| {
+            v.editor
+                .dispatch(v.editor.command(zipzi_editor_core::CommandId::SelectAll))
+                .unwrap();
+            let overlay = v.editor.overlay();
+            assert_eq!(overlay.weight_pies.len(), 4);
+            let selected = overlay.weight_pies.iter().filter(|p| p.selected).count();
+            let result = v.editor.execute(EditorCommand::AutoBoneWeights);
+            assert_eq!(selected, 4, "Auto returned {result:?}");
+            result.unwrap();
+        });
+    });
+}

@@ -13,6 +13,7 @@ use zipzi_contract::{
 
 type Axes = Vec<(usize, Vec<f32>, f32)>;
 struct Parent {
+    skin: Option<crate::skinning::PreparedSkinning>,
     bone: Option<usize>,
     transform: Option<usize>,
     part: Option<usize>,
@@ -97,6 +98,7 @@ impl Scene {
         let mut parents = vec![];
         for (i, t) in input.transforms.iter().enumerate() {
             let mut p = Parent {
+                skin: crate::skinning::PreparedSkinning::warp(t, rig)?,
                 part: t
                     .part_id
                     .as_ref()
@@ -502,6 +504,7 @@ impl Frame {
         &mut self,
         c: &ControlPlan,
         worlds: &[BoneWorld],
+        bind_worlds: &[BoneWorld],
         appearance: &mut [Appearance],
     ) -> Result<(), Status> {
         let s = &c.scene;
@@ -518,6 +521,18 @@ impl Frame {
                 parent.part.is_none_or(|part| self.enabled[part]),
                 parent.transform.map(|j| &prev[j]),
                 parent.bone.map(|j| &worlds[j]),
+                parent.skin.as_ref().map(|plan| {
+                    let skin = t.warp_skinning.as_ref().unwrap();
+                    plan.pose(
+                        &skin.binding,
+                        &skin.setup,
+                        bind_worlds,
+                        worlds,
+                        [None, None],
+                        true,
+                    )
+                }),
+                None,
                 binding.map(|&j| (&c.input.scene_bindings[j].track).into()),
                 binding.map(|&j| &self.selections[j]),
                 self.changes.get(&t.id).into_iter(),

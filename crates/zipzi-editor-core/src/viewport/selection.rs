@@ -231,6 +231,32 @@ impl Editor {
             }
             SelectionScope::Points => {
                 let mut hits = Vec::new();
+                if self.active_tool() == ToolId::BoneWeights {
+                    for object in objects {
+                        if object.kind != ObjectKind::Deformer
+                            || states.is_locked(object)
+                            || !frame.geometry.in_isolation_scope(object)
+                        {
+                            continue;
+                        }
+                        if let Some(grid) = frame
+                            .geometry
+                            .control(&object.id)
+                            .filter(|c| c.enabled && c.visible)
+                        {
+                            for (i, &point) in grid.points.iter().enumerate() {
+                                if region
+                                    .is_none_or(|r| r.contains(frame.transform.to_viewport(point)))
+                                {
+                                    hits.push(ComponentRef {
+                                        object: object.clone(),
+                                        id: i as u32,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
                 frame.geometry.visit_mesh_points(
                     objects,
                     frame.transform,

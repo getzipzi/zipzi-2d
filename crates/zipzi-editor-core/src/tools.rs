@@ -506,7 +506,7 @@ impl ToolController {
         self.active = tool;
         if !preserve_components || (from_brush && !self.show_points(document)) {
             self.clear_selection();
-        } else if tool == ToolId::BrushSelect {
+        } else if matches!(tool, ToolId::BrushSelect | ToolId::BoneWeights) {
             let model = document.model();
             self.components
                 .retain(|component| match component.object.kind {

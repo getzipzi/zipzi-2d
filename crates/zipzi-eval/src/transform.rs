@@ -199,12 +199,20 @@ impl TransformState {
     }
 }
 
+#[derive(Default)]
+pub struct WarpBindingPose {
+    pub local: Vec<Vec2>,
+    pub skinned: Vec<Vec2>,
+    pub worlds: Vec<BoneWorld>,
+}
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate<'a>(
     t: &Transform,
     part_enabled: bool,
     ancestor: Option<&TransformState>,
     bone: Option<&BoneWorld>,
+    skin: Option<crate::skinning::SkinPose<'_>>,
+    mut local_capture: Option<&mut WarpBindingPose>,
     b: Option<SceneSamples<'_>>,
     selection: Option<&Selection>,
     changes: impl Iterator<Item = &'a SceneDelta>,
@@ -409,6 +417,17 @@ pub fn evaluate<'a>(
             1.0
         };
 
+        if let Some(out) = local_capture.as_mut() {
+            out.local.clone_from(points);
+        }
+        if let Some(skin) = skin {
+            if let Err(e) = skin.apply(points) {
+                return e;
+            }
+        }
+        if let Some(out) = local_capture {
+            out.skinned.clone_from(points);
+        }
         if let Some(world) = bone {
             world.apply_points(points);
         }

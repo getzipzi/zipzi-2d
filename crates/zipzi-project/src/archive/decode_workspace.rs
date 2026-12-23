@@ -79,6 +79,7 @@ enum Shape {
     Transform,
     TransformData,
     WarpData,
+    WarpSkinning,
     Meshes,
     Mesh,
     Skinning,
@@ -132,6 +133,10 @@ impl Shape {
             (Document, b"scene") => Scene,
             (Scene, b"transforms") => Transforms,
             (Transform, b"data") => TransformData,
+            (Transform, b"warp_skinning") => WarpSkinning,
+            (WarpSkinning, b"binding") => Skinning,
+            (WarpSkinning, b"setup") => Vec2Array,
+            (WarpSkinning, b"rows" | b"columns") => Scalar,
             (TransformData, b"Warp") => WarpData,
             (WarpData, b"points") => Vec2Array,
             (Scene, b"meshes") => Meshes,
@@ -285,6 +290,7 @@ impl Scope {
                     | Shape::Scene
                     | Shape::Transform
                     | Shape::TransformData
+                    | Shape::WarpSkinning
                     | Shape::WarpData
                     | Shape::Mesh
                     | Shape::Skinning

@@ -49,6 +49,7 @@ pub(super) fn transform_from_wire(
     Ok(Transform {
         rotation_scale_unit: transform.rotation_scale_unit,
         original_shape: transform.original_shape,
+        warp_skinning: None,
         warp_authoring: transform.warp_authoring,
         id: transform.id,
         runtime_id: transform.runtime_id,

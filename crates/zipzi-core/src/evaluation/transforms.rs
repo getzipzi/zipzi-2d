@@ -9,6 +9,8 @@ pub(super) fn evaluate(
     doc: &impl EvaluationModel,
     prepared: &EvaluationLayout,
     bone_worlds: &[crate::skeleton::BoneWorld],
+    bind_worlds: &[crate::skeleton::BoneWorld],
+    mut capture: Option<(&str, &mut zipzi_eval::transform::WarpBindingPose)>,
     state: &mut EvalContext<'_>,
 ) -> crate::types::Status {
     state
@@ -40,6 +42,21 @@ pub(super) fn evaluate(
             } else {
                 None
             },
+            prepared.warp_skins[transform_slot].as_ref().map(|plan| {
+                let skin = t.warp_skinning.as_ref().unwrap();
+                plan.pose(
+                    &skin.binding,
+                    &skin.setup,
+                    bind_worlds,
+                    bone_worlds,
+                    [None, None],
+                    false,
+                )
+            }),
+            capture
+                .as_mut()
+                .filter(|(target, _)| *target == id)
+                .map(|(_, out)| &mut **out),
             rows,
             selection,
             [

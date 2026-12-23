@@ -77,7 +77,20 @@ fn strand(index: u32, rot: bool) -> Mesh {
         ..Default::default()
     }
 }
-fn build(root: &Path, case: &str, mode: &str, bind: bool) {
+fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
+    let grid = stage_two && mode != "mesh";
+    let bind = !grid && mode != "source";
+    let shared = grid && (case == "W1" || case == "W4" || mode.starts_with("shared"));
+    let dim = match mode {
+        "fine" => 8,
+        "shared16" => 16,
+        _ => 4,
+    };
+    let weight = |u: f32, v: f32| match case {
+        "W2" => (1. - (8. * u - 3.).abs()).max(0.) * (1. - (8. * v - 1.).abs()).max(0.),
+        "W3" => (4. * (1. - v)).clamp(0., 1.),
+        _ => ((0.75 - v) * 2.).clamp(0., 1.),
+    };
     let dir = root.join(case);
     fs::create_dir_all(&dir).unwrap();
     let rot = case == "M4";
@@ -110,6 +123,30 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
             }),
             ..Default::default()
         });
+    }
+    let rest: Vec<_> = (0..=dim)
+        .flat_map(|r| {
+            (0..=dim).map(move |c| Vec2::new(c as f32 / dim as f32, r as f32 / dim as f32))
+        })
+        .collect();
+    if grid {
+        for i in 0..if shared { 1 } else { 2 } {
+            transforms.push(Transform {
+                id: id(40 + i),
+                name: format!("Hair Warp {i}"),
+                runtime_id: format!("HairGrid{i}"),
+                parent_id: SpaceParentId::transform(id(3)),
+                part_id: Some(id(2).into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: dim,
+                    columns: dim,
+                    quad: true,
+                    points: rest.clone(),
+                    bezier: (case == "W4").then(|| WarpBezier::from_lattice(dim, dim, true, &rest)),
+                }),
+                ..Default::default()
+            });
+        }
     }
     let state = DocumentState::from_owned(OwnedDocument {
         id: id(1),
@@ -195,7 +232,54 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
             }
             c.create_empty_asset(id(20 + i), format!("Silk {i}"))?;
             c.replace_image(&id(20 + i), store.prepare_rgba(32, 128, Arc::from(pixels))?)?;
-            c.create_mesh(strand(i, rot))?;
+            let mut lock = strand(i, rot);
+            if grid {
+                lock.parent_id = SpaceParentId::transform(id(if shared { 40 } else { 40 + i }));
+            }
+            if case == "W2" && i == 0 {
+                for p in &mut lock.base_positions {
+                    p.x -= 0.248 * (1. - p.y);
+                    p.y = 0.125 + 0.875 * p.y;
+                }
+                lock.base_positions[61] = Vec2::new(0.375, 0.125);
+            }
+            if case == "W1" && i == 0 {
+                for layer in 0..3 {
+                    let mut m = lock.clone();
+                    m.id = id(71 + layer);
+                    m.runtime_id = format!("Overlay{layer}");
+                    m.name = ["Shadow", "Glint", "Stripe"][layer as usize].into();
+                    m.draw_order = Some(502. + layer as f32);
+                    m.appearance.opacity = 0.65;
+                    let start = layer as usize * 2;
+                    let end = 20 - start;
+                    m.base_positions = m.base_positions[3 * start..3 * (end + 1)].to_vec();
+                    m.uvs = m.uvs[3 * start..3 * (end + 1)].to_vec();
+                    for (row, uv) in m
+                        .base_positions
+                        .chunks_exact_mut(3)
+                        .zip(m.uvs.chunks_exact_mut(3))
+                    {
+                        let (a, b) = match layer {
+                            0 => (0., 1.),
+                            1 => (-0.5, 0.),
+                            _ => (-0.08, 0.08),
+                        };
+                        let mid = row[1].x;
+                        let half = row[2].x - mid;
+                        for j in 0..3 {
+                            row[j].x = mid + half * (a + (b - a) * j as f32 / 2.);
+                            uv[j].x = [0.9, 0.25, 0.55][layer as usize];
+                        }
+                    }
+                    m.vertex_ids.truncate(m.base_positions.len());
+                    m.triangles
+                        .retain(|t| t.iter().all(|i| *i as usize <= m.vertex_ids.len()));
+                    c.create_mesh(m)?;
+                }
+            }
+            let local = lock.base_positions.clone();
+            c.create_mesh(lock)?;
             let n = 30 + i * 3;
             for j in 0..3 {
                 c.create_bone(
@@ -222,6 +306,25 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
                     },
                 )?;
             }
+            if grid && (!shared || i == 0) {
+                c.edit_warp_binding(
+                    &id(40 + i),
+                    zipzi_contract::kernel_commands::MeshBindingEdit::BindChain {
+                        bones: (n..n + 3).map(id).collect(),
+                        sigma: 29.,
+                        root_anchor_radius: 15.,
+                    },
+                    &Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                let changes = rest
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| (k as u32 + 1, weight(p.x, p.y)))
+                    .collect::<Vec<_>>();
+                c.adjust_mesh_weights(&id(40 + i), &id(n + 2), &changes)?;
+            }
             if bind {
                 c.bind_meshes(
                     vec![id(10 + i)],
@@ -239,6 +342,15 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
                         (1..=3).map(move |k| (r * 3 + k, (r as f32 / 4. - 2.5).clamp(0., 1.)))
                     })
                     .collect();
+                let tips = if stage_two {
+                    local
+                        .iter()
+                        .enumerate()
+                        .map(|(k, p)| (k as u32 + 1, weight(p.x, p.y)))
+                        .collect()
+                } else {
+                    tips
+                };
                 c.adjust_mesh_weights(&id(10 + i), &id(n + 2), &tips)?;
             }
             if case.starts_with('P') && mode != "rigid" && (case == "P1" || mode.ends_with("_wind"))
@@ -267,10 +379,94 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
                 })?;
             }
         }
+        if case == "W4" {
+            for (n, name) in [(50, "Curl"), (51, "Lift")] {
+                c.create_parameter(Parameter {
+                    id: id(n),
+                    name: name.into(),
+                    runtime_id: name.into(),
+                    kind: if n == 51 {
+                        ParameterKind::BlendShape
+                    } else {
+                        ParameterKind::Normal
+                    },
+                    maximum: 1.,
+                    ..Default::default()
+                })?;
+            }
+            c.create_scene_binding(SceneBinding {
+                id: id(52),
+                axes: vec![BindingAxis::new(id(50), vec![0., 1.])],
+                track: SceneTrack::Warp {
+                    target_id: id(40).into(),
+                    keyforms: [0., 1.]
+                        .map(|k| {
+                            let mut positions = rest.clone();
+                            positions[12].x += 0.12 * k;
+                            WarpKeyform {
+                                keys: vec![k],
+                                bezier: Some(WarpBezier::from_lattice(4, 4, true, &positions)),
+                                positions,
+                                ..Default::default()
+                            }
+                        })
+                        .into(),
+                },
+            })?;
+            use zipzi_sdk::BlendAuthoringEdit as B;
+            c.edit_blend_shape(
+                B::CreateTable {
+                    table: BlendShapeKeyTable {
+                        id: id(53),
+                        parameter_id: id(51),
+                        keys: vec![0., 1.],
+                        base_key_idx: 0,
+                        samples: vec![],
+                        base_sample_id: String::new(),
+                    },
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            c.edit_blend_shape(
+                B::CreateBinding {
+                    id: id(54),
+                    target_id: id(40),
+                    target_kind: BlendShapeTargetKind::Warp,
+                    key_table_id: id(53),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            c.replace_blend_binding(BlendShapeBinding {
+                id: id(54),
+                target_id: id(40),
+                target_kind: BlendShapeTargetKind::Warp,
+                key_table_id: id(53),
+                constraint_ids: vec![],
+                constraint_mix: Default::default(),
+                keyforms: DeltaKeyforms::Warp(
+                    [0., 1.]
+                        .map(|v| {
+                            let mut points = vec![Vec2::default(); 25];
+                            points[7].y = v * 0.08;
+                            DeltaWarpKeyform {
+                                points,
+                                ..Default::default()
+                            }
+                        })
+                        .into(),
+                ),
+            })?;
+        }
         Ok(())
     })
     .unwrap();
     let angle: &[(u32, f32)] = match case {
+        "W1" => &[(0, 0.), (30, 30.), (60, 30.), (90, 0.), (120, 0.)],
+        "W2" => &[(0, 0.), (120, 0.)],
+        "W3" => &[(0, 0.), (60, 0.), (90, 30.), (120, 0.)],
+        "W4" => &[(0, 0.), (80, 0.), (100, 30.), (120, 0.)],
         "P1" => &[(0, 0.), (12, 30.), (120, 30.)],
         "P2" => &[(0, 30.), (120, 30.)],
         "M2" => &[(0, 0.), (90, 0.), (120, 30.)],
@@ -283,6 +479,45 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
         value: angle[j].1,
     };
     s.edit("Review", |c| {
+        let mut tracks = Vec::new();
+        if case == "W4" {
+            for (j, n) in [50, 51].into_iter().enumerate() {
+                let key = |k: u32, v| MotionKey {
+                    id: id(600 + n * 4 + k),
+                    time: (j as f32 + k as f32) / 3.,
+                    value: v,
+                };
+                tracks.push(MotionTrack {
+                    id: id(400 + n),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(n) },
+                    },
+                    initial: key(0, 0.),
+                    segments: Arc::new(vec![MotionSegment::new(
+                        key(1, 1.),
+                        MotionCurve::Linear {},
+                    )]),
+                    fade_in: None,
+                    fade_out: None,
+                    extensions: Default::default(),
+                });
+            }
+        }
+        tracks.push(MotionTrack {
+            id: id(91),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(5) },
+            },
+            initial: key(0),
+            segments: Arc::new(
+                (1..angle.len())
+                    .map(|j| MotionSegment::new(key(j), MotionCurve::Linear {}))
+                    .collect(),
+            ),
+            fade_in: None,
+            fade_out: None,
+            extensions: Default::default(),
+        });
         c.create_motion(MotionClip {
             id: id(90),
             name: format!("{case}_{mode}"),
@@ -292,22 +527,7 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
             restricted_beziers: false,
             fade_in: Some(0.),
             fade_out: Some(0.),
-            tracks: vec![MotionTrack {
-                id: id(91),
-                target: MotionTrackTarget::Property {
-                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(5) },
-                },
-                initial: key(0),
-                segments: Arc::new(
-                    (1..angle.len())
-                        .map(|j| MotionSegment::new(key(j), MotionCurve::Linear {}))
-                        .collect(),
-                ),
-                fade_in: None,
-                fade_out: None,
-                extensions: Default::default(),
-            }]
-            .into(),
+            tracks: tracks.into(),
             track_order: vec![],
             events: Default::default(),
             extensions: Default::default(),
@@ -319,6 +539,26 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
         for i in 0..2 {
             let sign = if i == 0 { 1. } else { -1. };
             let (bone, channel, keys): (u32, _, &[(u32, f32)]) = match case {
+                "W1" if mode != "source" => (
+                    32,
+                    BoneChannel::Rotation,
+                    &[(0, 0.), (30, 0.), (60, 25.), (90, 25.), (120, 0.)],
+                ),
+                "W2" => (
+                    32,
+                    BoneChannel::Y,
+                    &[(0, 0.), (30, 4.), (60, 0.), (120, 0.)],
+                ),
+                "W3" => (
+                    32,
+                    BoneChannel::Y,
+                    &[(0, 0.), (30, 8.), (90, 8.), (120, 0.)],
+                ),
+                "W4" => (
+                    32,
+                    BoneChannel::Rotation,
+                    &[(0, 0.), (60, 0.), (80, 25.), (120, 25.)],
+                ),
                 "P1" if mode != "warp" => (30, BoneChannel::X, &[(0, 0.), (12, 10.), (120, 10.)]),
                 "M2" => (
                     32,
@@ -363,6 +603,41 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
                 )?;
             }
         }
+        if case == "W4" {
+            for (key, time, v) in [(501, 0., 0.), (502, 40. / 60., 0.), (503, 1., -0.12)] {
+                let mut offsets = vec![Vec2::default(); 25];
+                offsets[2].x = v;
+                c.edit_motion_curve(
+                    &id(90),
+                    MotionCurveEdit::WriteWarpKey {
+                        deformer: id(40),
+                        track_id: id(500),
+                        key_id: id(key),
+                        time,
+                        offsets: Some(offsets),
+                        bezier: None,
+                    },
+                )?;
+            }
+            if mode != "original" {
+                for size in if mode == "roundtrip" {
+                    &[8, 4][..]
+                } else {
+                    &[8][..]
+                } {
+                    c.edit_scene_content(
+                        document::SceneContentEdit::ResizeWarp {
+                            transform_id: id(40),
+                            rows: *size,
+                            columns: *size,
+                            quad: true,
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                }
+            }
+        }
         Ok(())
     })
     .unwrap();
@@ -370,6 +645,20 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
     let path = dir.join(format!("{mode}.zipzi"));
     s.save_as(&io, &path, None, || true).unwrap();
     let loaded = io.load(&path, || true).unwrap();
+    if grid {
+        let skins: Vec<_> = loaded
+            .document
+            .transform_order()
+            .iter()
+            .filter_map(|k| loaded.document.transform(k)?.warp_skinning.as_ref())
+            .collect();
+        assert_eq!(skins.len(), if shared { 1 } else { 2 });
+        fs::write(
+            dir.join(format!("{mode}.weights.json")),
+            serde_json::to_vec(&skins).unwrap(),
+        )
+        .unwrap();
+    }
     let model = Snapshot::new(loaded.document, loaded.resources)
         .unwrap()
         .compile_playback()
@@ -381,12 +670,19 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
     for f in 0..=120 {
         let packet = actor.advance_to(f as f64 / 60.).unwrap();
         let mut locks = vec![vec![]; 2];
+        let mut layers = Vec::<Vec<[f32; 2]>>::new();
         for d in packet.draws() {
+            if d.id != id(10) && d.id != id(11) {
+                layers.push(d.positions.iter().map(|p| [p.x, p.y]).collect());
+                continue;
+            }
             let i = usize::from(d.id == id(11));
             locks[i] = d.positions.iter().map(|p| [p.x, p.y]).collect();
         }
         assert!(locks.iter().all(|p| p.len() == 63));
-        rows.push(serde_json::json!({"frame":f,"locks":locks,"bones":actor.worlds()}));
+        rows.push(
+            serde_json::json!({"frame":f,"locks":locks,"layers":layers,"bones":actor.worlds()}),
+        );
     }
     fs::write(
         dir.join(format!("{mode}.json")),
@@ -396,7 +692,8 @@ fn build(root: &Path, case: &str, mode: &str, bind: bool) {
 }
 fn main() {
     let root = std::path::absolute(std::env::args().nth(1).expect("output folder")).unwrap();
-    for (case, modes) in [
+    let stage_two = std::env::args().nth(2).as_deref() == Some("--grid");
+    let mut cases = vec![
         ("M1", &["source", "bound", "swing"][..]),
         ("M2", &["source", "split"]),
         ("M3", &["front", "side"]),
@@ -415,10 +712,20 @@ fn main() {
                 "curve_wind",
             ],
         ),
-    ] {
+    ];
+    if stage_two {
+        cases.retain(|(case, _)| case.starts_with('P'));
+        cases.extend([
+            ("W1", &["source", "layers"][..]),
+            ("W2", &["coarse", "fine", "mesh"][..]),
+            ("W3", &["shared4", "shared16", "separate"][..]),
+            ("W4", &["original", "dense", "roundtrip"][..]),
+        ]);
+    }
+    for (case, modes) in cases {
         for &mode in modes {
             println!("{case}/{mode}");
-            build(Path::new(&root), case, mode, mode != "source");
+            build(Path::new(&root), case, mode, stage_two);
         }
     }
 }

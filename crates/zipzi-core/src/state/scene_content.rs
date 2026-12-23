@@ -70,11 +70,74 @@ impl DocumentBuilder {
             ) {
                 this.validate_attachment_layouts()?;
             }
-            let changes = this
+            let resize = match &edit {
+                SceneContentEdit::ResizeWarp {
+                    transform_id,
+                    rows,
+                    columns,
+                    ..
+                } => Some((transform_id.clone(), *rows, *columns)),
+                _ => None,
+            };
+            let mut changes = this
                 .content
                 .model()
                 .plan_scene_content_with_control(edit, limits, control)?;
+            let mut motions = Vec::new();
+            if let Some((transform_id, rows, columns)) = &resize {
+                let model = this.content.model();
+                if let Some(old) = model.get_transform(transform_id).and_then(|t| t.warp()) {
+                    if (*rows, *columns) != (old.rows, old.columns)
+                        && (1..=64).contains(rows)
+                        && (1..=64).contains(columns)
+                    {
+                        for clip in model
+                            .motion_order()
+                            .iter()
+                            .filter_map(|id| model.get_motion(id))
+                        {
+                            let Some(track) = clip
+                                .skeletal
+                                .as_ref()
+                                .and_then(|s| s.channels.warps.get(transform_id))
+                            else {
+                                continue;
+                            };
+                            this.authoring_unlocked(&clip.id)?;
+                            this.authoring_unlocked(&track.id)?;
+                            for k in &track.keys {
+                                this.authoring_unlocked(&k.id)?;
+                            }
+                            let mut clip = clip.clone();
+                            let channels =
+                                Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+                            for key in &mut channels.warps.get_mut(transform_id).unwrap().keys {
+                                control.check()?;
+                                if key.offsets.len() != old.points.len() {
+                                    return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", &key.id));
+                                }
+                                key.offsets =
+                                    crate::model_validation::scene_content::warp::resample(
+                                        &key.offsets,
+                                        old,
+                                        *rows,
+                                        *columns,
+                                        control,
+                                    )?
+                                    .into();
+                                key.rows = *rows;
+                                key.columns = *columns;
+                            }
+                            motions.push(clip);
+                        }
+                    }
+                }
+            }
             this.install_scene_delta(changes.domain.delta)?;
+            for clip in motions {
+                changes.domain.affected.push(clip.id.clone());
+                this.replace_authored_motion(clip)?;
+            }
             if let Some(topology) = changes.topology {
                 this.install_mesh_topology(topology)?;
             }

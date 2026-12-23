@@ -21,6 +21,7 @@ impl crate::EditorCommand {
                 | Self::SetBoneWeightMode(_)
                 | Self::ToggleWeightBinding
                 | Self::StartWeightIslandBinding
+                | Self::UnbindWarp
                 | Self::UpdateWeightBindings
                 | Self::AutoBoneWeights
                 | Self::PruneBoneWeights { .. }
@@ -90,6 +91,7 @@ impl crate::DocumentSession {
                     "Finish choosing bones first"
                 );
                 match command {
+                    UnbindWarp => WeightBindingEdit::UnbindWarp,
                     UpdateWeightBindings => WeightBindingEdit::Update,
                     PruneBoneWeights {
                         max_influences,
@@ -210,21 +212,93 @@ impl BindSelection {
     }
 }
 
+// Canvas lattice slots are zero-based. Only skin records use one-based IDs.
+impl ComponentRef {
+    pub(crate) fn weight_vertex(&self) -> Option<u32> {
+        if self.object.kind == ObjectKind::Deformer {
+            return crate::warp_bezier::component(self.id)
+                .is_none()
+                .then(|| self.id + 1);
+        }
+        Some(self.id)
+    }
+
+    fn from_weight_vertex(object: &ObjectRef, vertex: u32) -> Self {
+        Self {
+            object: object.clone(),
+            id: if object.kind == ObjectKind::Deformer {
+                vertex - 1
+            } else {
+                vertex
+            },
+        }
+    }
+}
+
+fn weight_points(frame: &CanvasFrame, id: &str) -> Option<HashMap<u32, ViewportPoint>> {
+    if let Some(mesh) = frame.geometry.mesh(id) {
+        return Some(
+            mesh.vertices
+                .iter()
+                .map(|&(i, p)| (i, frame.transform.to_viewport(p)))
+                .collect(),
+        );
+    }
+    let grid = frame
+        .geometry
+        .control(id)
+        .filter(|c| c.visible && c.enabled)?;
+    Some(
+        grid.points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (i as u32 + 1, frame.transform.to_viewport(p)))
+            .collect(),
+    )
+}
+
 fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
     match selection {
-        [mesh] if mesh.kind == ObjectKind::Mesh => Some(mesh),
+        [mesh] if matches!(mesh.kind, ObjectKind::Mesh | ObjectKind::Deformer) => Some(mesh),
         _ => None,
     }
 }
 
 fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
     let model = document.model();
-    model
-        .mesh(&object.id)
-        .is_some_and(|mesh| !mesh.vertex_ids.is_empty() && !model.bone_order().is_empty())
+    !model.bone_order().is_empty()
+        && (model
+            .mesh(&object.id)
+            .is_some_and(|mesh| !mesh.vertex_ids.is_empty())
+            || model.transform(&object.id).is_some_and(|t| {
+                t.part_id.is_some()
+                    && t.warp().is_some()
+                    && !matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
+            }))
 }
 
 impl crate::Editor {
+    pub fn weight_grid(&self) -> Option<(u32, u32, Vec<String>)> {
+        let target = selected_mesh(self.workspace_selection())?;
+        let doc = self.document()?.skeletal_document();
+        let grid = doc.transform(&target.id)?.warp()?;
+        let meshes = doc
+            .mesh_order()
+            .iter()
+            .filter(|id| {
+                let mut parent = doc.mesh(id).unwrap().parent();
+                while let Some(t) = doc.transform(parent) {
+                    if t.id == target.id {
+                        return true;
+                    }
+                    parent = t.parent();
+                }
+                false
+            })
+            .map(|id| doc.mesh(id).unwrap().name.clone())
+            .collect();
+        Some((grid.columns, grid.rows, meshes))
+    }
     pub fn can_bind_selected_mesh(&self) -> bool {
         self.document().is_some_and(|document| {
             selected_mesh(self.workspace_selection())
@@ -272,9 +346,14 @@ impl ToolController {
             .ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
-        let mesh = model
-            .mesh(&object.id)
-            .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
+        ensure!(
+            can_bind_mesh(document, object),
+            "Select a Mesh or a Warp in a Part"
+        );
+        ensure!(
+            !islands || object.kind == ObjectKind::Mesh,
+            "A Warp has one continuous grid. Use Auto."
+        );
         let available: HashSet<_> = model.bone_order().iter().cloned().collect();
         ensure!(!available.is_empty(), "The model has no bones");
         let island_seeds = if islands {
@@ -289,21 +368,22 @@ impl ToolController {
         } else {
             None
         };
-        let bound = mesh
-            .skinning
-            .iter()
+        let bound = model
+            .geometry_skinning(&object.id)
+            .into_iter()
             .filter(|_| !islands)
             .flat_map(|s| s.referenced_bones().into_keys().map(str::to_owned))
             .collect();
-        let chosen = mesh
-            .parent_id
-            .iter()
+        let chosen = model
+            .mesh(&object.id)
+            .and_then(|m| m.parent_id.as_ref())
+            .into_iter()
             .filter(|_| !islands)
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
         self.bone_weights.binding = Some(BindSelection {
-            mesh: mesh.id.clone(),
+            mesh: object.id.clone(),
             available,
             bound,
             chosen,
@@ -323,14 +403,13 @@ impl ToolController {
         model: &zipzi_core::state::DocumentState,
         object: &ObjectRef,
     ) -> Option<BoneWeightControls> {
-        let mesh = model.mesh(&object.id)?;
-        let skin = mesh.skinning.as_ref()?;
+        let skin = model.geometry_skinning(&object.id)?;
         let bound = skin.referenced_bones();
         let pending = self
             .bone_weights
             .active_bone
             .as_deref()
-            .filter(|_| self.bone_weights.pending_mesh.as_deref() == Some(mesh.id.as_str()));
+            .filter(|_| self.bone_weights.pending_mesh.as_deref() == Some(object.id.as_str()));
         let mut bones = Vec::new();
         let mut colors = HashMap::new();
         for (index, record) in model
@@ -375,7 +454,7 @@ impl ToolController {
                 self.components
                     .iter()
                     .filter(|c| &c.object == object)
-                    .map(|c| c.id),
+                    .filter_map(ComponentRef::weight_vertex),
             );
         }
         if let Some((gesture, edit)) = preview {
@@ -407,7 +486,7 @@ impl ToolController {
         allow_unbound: bool,
     ) -> bool {
         let model = document.model();
-        let Some(mesh) = self.weight_mesh(document).and_then(|r| model.mesh(&r.id)) else {
+        let Some(mesh) = self.weight_mesh(document).cloned() else {
             return false;
         };
         if let Some(pick) = &mut self.bone_weights.binding {
@@ -420,7 +499,7 @@ impl ToolController {
             }
             return true;
         }
-        let Some(skin) = &mesh.skinning else {
+        let Some(skin) = model.geometry_skinning(&mesh.id) else {
             return false;
         };
         if model.bone(id).is_none() {
@@ -450,7 +529,22 @@ impl ToolController {
     ) -> Option<HitTarget> {
         let object = self.weight_mesh(document)?;
         let locks = document.object_state_index();
-        if !frame.geometry.mesh_points_available(object, &locks) {
+        if object.kind == ObjectKind::Deformer {
+            if locks.is_locked(object) || !frame.geometry.in_isolation_scope(object) {
+                return None;
+            }
+            if controls.mode == BoneWeightMode::Direct
+                && let Some((id, _)) = weight_points(frame, &object.id)?
+                    .into_iter()
+                    .map(|(i, p)| (i, crate::picking::distance2(point, p)))
+                    .filter(|(_, d)| *d <= crate::canvas_style::POINT_HIT_RADIUS.powi(2))
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            {
+                return Some(HitTarget::Component(ComponentRef::from_weight_vertex(
+                    object, id,
+                )));
+            }
+        } else if !frame.geometry.mesh_points_available(object, &locks) {
             return None;
         }
         if controls.mode == BoneWeightMode::Direct
@@ -492,7 +586,12 @@ impl ToolController {
         frame: &CanvasFrame,
         point: ViewportPoint,
     ) -> Option<HitTarget> {
-        if self.alt || self.shift {
+        if self.alt
+            || self.shift
+            || self
+                .weight_mesh(document)
+                .is_some_and(|o| o.kind == ObjectKind::Deformer)
+        {
             return None;
         }
         // Pass no preferred selection so the top visible, unlocked mesh wins overlaps.
@@ -565,20 +664,19 @@ impl ToolController {
         append: bool,
     ) -> Option<WeightEdit> {
         let object = self.weight_mesh(document)?.clone();
-        if !frame
-            .geometry
-            .mesh_points_available(&object, &document.object_state_index())
+        if !frame.geometry.in_isolation_scope(&object)
+            || document.object_state_index().is_locked(&object)
+            || (object.kind == ObjectKind::Mesh && !frame.geometry.mesh_visible(&object.id))
         {
             return None;
         }
         let model = document.model();
-        let skin = model.mesh(&object.id)?.skinning.clone()?;
-        let scene_mesh = frame.geometry.mesh(&object.id)?;
-        let positions: HashMap<_, _> = scene_mesh
-            .vertices
-            .iter()
-            .map(|&(id, p)| (id, frame.transform.to_viewport(p)))
-            .collect();
+        let skin = if let Some(m) = model.mesh(&object.id) {
+            m.skinning.clone()?
+        } else {
+            Arc::new(model.geometry_skinning(&object.id)?.clone())
+        };
+        let positions = weight_points(frame, &object.id)?;
         let points: Vec<_> = skin
             .vertices
             .iter()
@@ -588,7 +686,7 @@ impl ToolController {
             .components
             .iter()
             .filter(|c| c.object == object)
-            .map(|c| c.id)
+            .filter_map(ComponentRef::weight_vertex)
             .collect();
         let eligible = skin
             .vertices
@@ -711,10 +809,9 @@ impl WeightGesture {
             } else {
                 region::SelectionOperation::Replace
             };
-            let hits = edit.marquee_hits(&self.press).map(|id| ComponentRef {
-                object: edit.mesh.clone(),
-                id,
-            });
+            let hits = edit
+                .marquee_hits(&self.press)
+                .map(|id| ComponentRef::from_weight_vertex(&edit.mesh, id));
             operation.apply(components, hits.collect());
         } else if d.has_bone_weight_edit() {
             d.finish_edit()?;
@@ -828,24 +925,30 @@ impl ToolController {
         let Some(object) = self.weight_mesh(d) else {
             return;
         };
-        if !f.geometry.in_isolation_scope(object) || !f.geometry.mesh_visible(&object.id) {
+        if !f.geometry.in_isolation_scope(object)
+            || (object.kind == ObjectKind::Mesh && !f.geometry.mesh_visible(&object.id))
+        {
             return;
         }
         out.feedback.point_unavailable = d
             .ensure_editable(std::slice::from_ref(object))
             .err()
             .map(|e| e.to_string());
-        let Some(skin) = model.mesh(&object.id).and_then(|m| m.skinning.as_deref()) else {
+        let Some(skin) = model.geometry_skinning(&object.id) else {
             return;
         };
-        let Some(mesh) = f.geometry.mesh(&object.id) else {
+        let Some(vertices) = weight_points(f, &object.id) else {
             return;
         };
-        let vertices: HashMap<_, _> = mesh
-            .vertices
-            .iter()
-            .map(|&(id, p)| (id, f.transform.to_viewport(p)))
-            .collect();
+        let triangles;
+        let faces = if let Some(mesh) = f.geometry.mesh(&object.id) {
+            mesh.triangles.as_ref()
+        } else if let Some(w) = model.transform(&object.id).and_then(|t| t.warp()) {
+            triangles = w.lattice_triangles();
+            &triangles[..]
+        } else {
+            return;
+        };
         let bone_slots: HashMap<_, _> = controls
             .bones
             .iter()
@@ -880,8 +983,7 @@ impl ToolController {
                 slices,
             });
         }
-        out.weight_triangles = mesh
-            .triangles
+        out.weight_triangles = faces
             .iter()
             .filter_map(|ids| {
                 let [Some(a), Some(b), Some(c)] = ids.map(|i| values.get(&i)) else {

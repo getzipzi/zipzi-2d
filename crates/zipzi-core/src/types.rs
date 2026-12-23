@@ -6,7 +6,8 @@ pub use zipzi_contract::model::{
 pub use zipzi_contract::model::{
     BoneKeyform, DeformerOriginal, DeformerOriginalAction, DeformerOriginalShape,
     DeformerOriginalSnapshot, DeformerOriginalSource, Part, PartKeyform, RotationKeyform,
-    RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpTransform,
+    RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpSkinning,
+    WarpTransform,
 };
 
 pub use zipzi_contract::model::Mesh;

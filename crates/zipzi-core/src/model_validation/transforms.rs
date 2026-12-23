@@ -17,6 +17,20 @@ impl Model<'_> {
     }
 
     pub(crate) fn validate_transform_record(&self, t: &Transform) -> Status {
+        if t.warp_skinning.is_some() {
+            let Some(rig) = self.content.rig else {
+                return Status::error("MISSING_RIG", &t.id);
+            };
+            let bones = rig
+                .bones
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (b.id.clone(), i))
+                .collect();
+            if let Err(e) = zipzi_eval::skinning::PreparedSkinning::warp(t, &bones) {
+                return e;
+            }
+        }
         let (minimum, maximum) = t.rotation_scale_bounds();
         if t.rotation_scale_unit.is_some()
             && (t.rotation().is_none()

@@ -590,12 +590,15 @@ pub enum Command {
         mesh: String,
         edit: MeshSequenceEdit,
     },
-    /// Set per-vertex weights on a mesh or remove an existing binding.
+    /// Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
     /// A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
     /// A mesh in a slot keeps its membership and skin mappings.
     SetMeshSkinning {
         /// Stable mesh ID.
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         /// Complete per-vertex binding. Omit to remove the mesh’s skinning.
         binding: Option<crate::skeleton::MeshSkinning>,
     },
@@ -640,17 +643,23 @@ pub enum Command {
         frame: f32,
         targets: Vec<BonePoseTarget>,
     },
-    /// Bind, automatically weight or update bind points at a parameter-defined pose.
+    /// Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
     EditMeshBinding {
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         edit: MeshBindingEdit,
         #[serde(default)]
         parameter_values: crate::evaluation::PreviewValues,
     },
-    /// Absolute per-vertex weights for one bone. First use of a bone prepares
+    /// Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
     /// zero-weight bind points in the setup pose on the rest of the mesh.
     AdjustMeshWeights {
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         bone: String,
         updates: Vec<(VertexId, f32)>,
     },

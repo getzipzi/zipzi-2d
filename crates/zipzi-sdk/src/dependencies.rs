@@ -91,10 +91,11 @@ impl Relations<'_> {
     }
     fn geometry(&mut self, doc: &DocumentState) {
         for id in doc.transform_order() {
-            self.space(
-                node(K::Transform, id),
-                &doc.transform(id).unwrap().parent_id,
-            );
+            let t = doc.transform(id).unwrap();
+            self.space(node(K::Transform, id), &t.parent_id);
+            if let Some(s) = &t.warp_skinning {
+                self.skinning(node(K::Transform, id), &s.binding);
+            }
         }
         for id in doc.mesh_order() {
             let m = doc.mesh(id).unwrap();

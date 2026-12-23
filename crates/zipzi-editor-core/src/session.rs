@@ -435,7 +435,8 @@ impl DocumentSession {
                 invalidate = had_pending || self.document.model_generation() != model_generation;
                 result
             }
-            EditorCommand::UpdateWeightBindings
+            EditorCommand::UnbindWarp
+            | EditorCommand::UpdateWeightBindings
             | EditorCommand::AutoBoneWeights
             | EditorCommand::PruneBoneWeights { .. } => self.execute_weight_command(command, false),
             EditorCommand::GenerateMeshGrid {

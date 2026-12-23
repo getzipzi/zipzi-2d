@@ -339,6 +339,6 @@ __all__ = [
     'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
     'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode',
     'WarpBezierGrid', 'WarpBezierNode', 'WarpGridPreviewMetrics', 'WarpKey',
-    'WarpKeyform', 'WarpPointPatch', 'WarpShapeAction', 'WarpTransform',
-    'WeightedVertex',
+    'WarpKeyform', 'WarpPointPatch', 'WarpShapeAction', 'WarpSkinning',
+    'WarpTransform', 'WeightedVertex',
 ]

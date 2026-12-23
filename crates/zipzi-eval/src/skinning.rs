@@ -156,6 +156,41 @@ impl SkinPose<'_> {
 }
 
 impl PreparedSkinning {
+    pub fn warp(
+        t: &zipzi_contract::model::Transform,
+        bones: &HashMap<String, usize>,
+    ) -> Result<Option<Self>, Status> {
+        use zipzi_contract::model::SpaceParentId;
+        let Some(s) = &t.warp_skinning else {
+            return Ok(None);
+        };
+        let invalid = || Status::error("INVALID_WARP_SKINNING", &t.id);
+        let w = t.warp().ok_or_else(invalid)?;
+        if t.part_id.is_none()
+            || (s.rows, s.columns) != (w.rows, w.columns)
+            || s.setup.len() != w.points.len()
+            || s.binding.vertices.len() != s.setup.len()
+        {
+            return Err(invalid());
+        }
+        match (&t.parent_id, s.binding.reference) {
+            (None, None) => {}
+            (Some(SpaceParentId::Transform(_)), Some(frame)) => {
+                BoneWorld::validate_skin_reference(frame, &t.id)?
+            }
+            _ => return Err(invalid()),
+        }
+        crate::geometry::validate_positions(&s.setup).into_result()?;
+        for (i, v) in s.binding.vertices.iter().enumerate() {
+            let sum: f64 = v.influences.iter().map(|a| f64::from(a.bind.weight)).sum();
+            if v.vertex_id != i as u32 + 1 || (sum - 1.).abs() > 1e-5 {
+                return Err(invalid());
+            }
+        }
+        let ids: Vec<_> = (1..=s.setup.len() as u32).collect();
+        Self::new(&t.id, &ids, &s.binding, bones).map(Some)
+    }
+
     pub(crate) fn validate_parent(mesh: &zipzi_contract::model::Mesh) -> Result<(), Status> {
         use zipzi_contract::model::SpaceParentId;
         if let Some(s) = &mesh.skinning {

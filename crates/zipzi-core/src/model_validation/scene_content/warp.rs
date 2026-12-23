@@ -66,6 +66,20 @@ impl Model<'_> {
             plan.domain.delta.transforms.push(transform);
             return Ok(());
         }
+        if let E::ResizeWarp { rows, columns, .. } = &edit {
+            if let Some(skin) = &transform.warp_skinning {
+                let w = transform
+                    .warp()
+                    .ok_or_else(|| Status::error("NOT_WARP", id))?;
+                if (1..=64).contains(rows)
+                    && (1..=64).contains(columns)
+                    && (*rows, *columns) != (w.rows, w.columns)
+                {
+                    transform.warp_skinning =
+                        Some(resample_binding(skin, w, *rows, *columns, control)?.into());
+                }
+            }
+        }
         let warp = transform
             .warp_mut()
             .ok_or_else(|| Status::error("NOT_WARP", id))?;
@@ -314,7 +328,7 @@ fn derived_controller(
         |grid| WarpBezier::from_lattice_grid(rows, columns, quad, points, grid),
     )
 }
-fn resample(
+pub(crate) fn resample(
     points: &[Vec2],
     old: &WarpTransform,
     rows: u32,
@@ -340,4 +354,93 @@ fn resample(
         }
     }
     Ok(out)
+}
+
+// Mix weighted bind coordinates, not just weights. This preserves the old
+// skinned surface at every new node for arbitrary affine bone poses.
+fn resample_binding(
+    s: &crate::WarpSkinning,
+    old: &WarpTransform,
+    rows: u32,
+    columns: u32,
+    control: &ConversionControl,
+) -> Result<crate::WarpSkinning, Status> {
+    use crate::skeleton::{BoneInfluence, MeshSkinInfluence, MeshSkinVertex, MeshSkinning};
+    let mut vertices = Vec::new();
+    for r in 0..=rows {
+        for c in 0..=columns {
+            control.check()?;
+            let u = c as f64 * old.columns as f64 / columns as f64;
+            let v = r as f64 * old.rows as f64 / rows as f64;
+            let x = (u as u32).min(old.columns - 1);
+            let y = (v as u32).min(old.rows - 1);
+            let (a, b) = (u - x as f64, v - y as f64);
+            let stride = old.columns + 1;
+            let i = y * stride + x;
+            let corners = [i, i + 1, i + stride, i + stride + 1];
+            let weights = if old.quad {
+                [(1. - a) * (1. - b), a * (1. - b), (1. - a) * b, a * b]
+            } else if a + b <= 1. {
+                [1. - a - b, a, b, 0.]
+            } else {
+                [0., 1. - b, 1. - a, a + b - 1.]
+            };
+            let vertex_id = vertices.len() as u32 + 1;
+            if let Some(slot) = weights.iter().position(|w| *w == 1.) {
+                let mut original = s.binding.vertices[corners[slot] as usize].clone();
+                original.vertex_id = vertex_id;
+                vertices.push(original);
+                continue;
+            }
+            let mut sums = std::collections::BTreeMap::new();
+            for (corner, k) in corners.into_iter().zip(weights) {
+                if k <= 0. {
+                    continue;
+                }
+                for entry in &s.binding.vertices[corner as usize].influences {
+                    let p = &entry.bind;
+                    let w = k * p.weight as f64;
+                    // Keep dormant bind points paintable even when all contributing weights are zero.
+                    let a = sums.entry(&p.bone_id).or_insert([0f64; 6]);
+                    a[3] += k;
+                    a[4] += k * p.local.x as f64;
+                    a[5] += k * p.local.y as f64;
+                    a[0] += w;
+                    a[1] += w * p.local.x as f64;
+                    a[2] += w * p.local.y as f64;
+                }
+            }
+            let influences = sums
+                .into_iter()
+                .enumerate()
+                .map(
+                    |(j, (bone, [weight, x, y, support, sx, sy]))| MeshSkinInfluence {
+                        id: j as u32 + 1,
+                        bind: BoneInfluence {
+                            bone_id: bone.clone(),
+                            weight: weight as f32,
+                            local: if weight > 0. {
+                                Vec2::new((x / weight) as f32, (y / weight) as f32)
+                            } else {
+                                Vec2::new((sx / support) as f32, (sy / support) as f32)
+                            },
+                        },
+                    },
+                )
+                .collect();
+            vertices.push(MeshSkinVertex {
+                vertex_id,
+                influences,
+            });
+        }
+    }
+    Ok(crate::WarpSkinning {
+        rows,
+        columns,
+        setup: resample(&s.setup, old, rows, columns, control)?,
+        binding: MeshSkinning {
+            reference: s.binding.reference,
+            vertices: vertices.into(),
+        },
+    })
 }

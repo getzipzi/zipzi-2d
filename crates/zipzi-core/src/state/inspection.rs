@@ -164,6 +164,18 @@ impl DocumentState {
             .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))
     }
 
+    /// Row-major grid point bindings on a Warp or vertex bindings on a Mesh.
+    pub fn geometry_skinning(&self, id: &str) -> Option<&crate::skeleton::MeshSkinning> {
+        self.mesh(id)
+            .and_then(|m| m.skinning.as_deref())
+            .or_else(|| {
+                self.transform(id)?
+                    .warp_skinning
+                    .as_ref()
+                    .map(|s| &s.binding)
+            })
+    }
+
     /// Meshes and warps whose geometry depends on native bone transforms.
     pub fn bone_driven_geometry(&self) -> impl Iterator<Item = &str> {
         self.mesh_order()
@@ -175,8 +187,10 @@ impl DocumentState {
                 })
             })
             .chain(self.transform_order().iter().filter(|id| {
-                self.transform(id)
-                    .is_some_and(|t| matches!(t.parent_id, Some(crate::SpaceParentId::Bone(_))))
+                self.transform(id).is_some_and(|t| {
+                    t.warp_skinning.is_some()
+                        || matches!(t.parent_id, Some(crate::SpaceParentId::Bone(_)))
+                })
             }))
             .map(String::as_str)
     }

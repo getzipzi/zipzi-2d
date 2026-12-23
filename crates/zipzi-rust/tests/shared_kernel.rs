@@ -2150,3 +2150,84 @@ fn local_editing_reuses_whole_ticks_after_a_tail_and_discards_cancelled_work() {
         assert_eq!(live.actor().frame().positions(), previous);
     }
 }
+
+#[test]
+fn skinned_root_warp_is_active_with_only_bone_motion_in_game_package() {
+    use zipzi_contract::kernel_commands::MeshBindingEdit;
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        skeleton::{Bone, BoneChannel},
+        SpaceParentId, Transform, TransformData, WarpTransform,
+    };
+    let mut s = session_with_artwork(|art| {
+        art.meshes[0].parent_id = SpaceParentId::transform(id(7));
+        art.transforms.push(Transform {
+            id: id(7),
+            name: "Hair".into(),
+            runtime_id: "Hair".into(),
+            part_id: Some(id(2).into()),
+            data: TransformData::Warp(WarpTransform {
+                rows: 1,
+                columns: 1,
+                quad: true,
+                bezier: None,
+                points: vec![
+                    Vec2::new(0., 0.),
+                    Vec2::new(10., 0.),
+                    Vec2::new(0., 20.),
+                    Vec2::new(10., 20.),
+                ],
+            }),
+            ..Default::default()
+        });
+    });
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    s.edit("Bone only", |c| {
+        c.create_bone(
+            id(2).into(),
+            Bone {
+                id: id(5),
+                name: "Tip".into(),
+                length: 10.,
+                parent_id: None,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+        )?;
+        c.edit_warp_binding(
+            &id(7),
+            MeshBindingEdit::Bind { bones: vec![id(5)] },
+            &Default::default(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        c.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Move".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curve(
+            &id(10),
+            zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+                bone: id(5),
+                channel: BoneChannel::X,
+                track_id: id(12),
+                key_id: id(13),
+                time: 0.,
+                value: Some(5.),
+            },
+        )
+    })
+    .unwrap();
+    let package = Model::from_snapshot(s.snapshot())
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap();
+    let mut player = game.model.instance();
+    player.select(game.model.motion(&id(10)).unwrap()).unwrap();
+    assert_eq!(
+        player.seek(0.).unwrap().positions(),
+        &[Vec2::new(5., 0.), Vec2::new(15., 0.), Vec2::new(5., 20.)]
+    );
+}

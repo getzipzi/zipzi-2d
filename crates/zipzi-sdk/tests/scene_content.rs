@@ -1471,6 +1471,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
             e,
             Transform {
                 rotation_scale_unit: None,
+                warp_skinning: None,
                 warp_authoring: None,
                 original_shape: None,
                 id: id(2),
