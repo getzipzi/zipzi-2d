@@ -4,22 +4,137 @@ use std::{
     io::{BufWriter, Write},
 };
 use zipzi_animation::MotionPreview;
+use zipzi_core::{document::CursorPreviewAxis, skeleton::BoneWorld};
 use zipzi_rust::{GameModel, Model};
 use zipzi_sdk::Snapshot;
+
+const ORIGINAL_PEAKS: [f64; 2] = [982.223736, 1054.551411];
+const CORRECTED_PEAKS: [f64; 2] = [380.035622, 392.483363];
+const CORRECTED: &str = "ZIPZI_FISH_CORRECTED_PROJECT";
 
 #[test]
 #[ignore = "requires the local dual-chain project in ZIPZI_FISH_PROJECT"]
 fn fish_dual_chain() {
-    run_fish("ZIPZI_FISH_PROJECT", 135)
+    run_fish("ZIPZI_FISH_PROJECT", 135, ORIGINAL_PEAKS)
 }
 
 #[test]
 #[ignore = "requires the local converted project in ZIPZI_FISH_SINGLE_PROJECT"]
 fn fish_single_chain() {
-    run_fish("ZIPZI_FISH_SINGLE_PROJECT", 74)
+    run_fish("ZIPZI_FISH_SINGLE_PROJECT", 74, ORIGINAL_PEAKS)
 }
 
-fn run_fish(env: &str, bones: usize) {
+#[test]
+#[ignore = "requires the corrected single chain in ZIPZI_FISH_CORRECTED_PROJECT"]
+fn fish_corrected_drivers() {
+    run_fish(CORRECTED, 74, CORRECTED_PEAKS)
+}
+
+#[test]
+#[ignore = "requires the corrected dual reference in ZIPZI_FISH_DUAL_REFERENCE"]
+fn fish_driver_reference() {
+    run_fish("ZIPZI_FISH_DUAL_REFERENCE", 135, CORRECTED_PEAKS)
+}
+
+#[test]
+#[ignore = "requires the corrected single chain in ZIPZI_FISH_CORRECTED_PROJECT"]
+fn fish_corrected_cursor() {
+    let path = std::fs::canonicalize(std::env::var_os(CORRECTED).expect(CORRECTED)).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let source = Model::open(&path, tmp.path()).unwrap();
+    let doc = source.document();
+    let bindings = doc.cursor_bindings();
+    for (x, y) in [(1., 0.), (1., -1.), (-1., -1.), (1., 1.), (-1., 1.)] {
+        let mut preview = MotionPreview::new(doc);
+        for f in 0..=30 {
+            let t = f as f32 / 60.;
+            let ramp = ((f as f32 - 9.) / 10.).clamp(0., 1.);
+            for (id, binding) in &bindings {
+                let value = match binding.axis {
+                    CursorPreviewAxis::X => x,
+                    CursorPreviewAxis::Y => y,
+                    _ => continue,
+                };
+                let mapping = doc.cursor_mapping(id, *binding).unwrap();
+                preview
+                    .schedule_parameter_input(id, t, mapping.sample(|_| value * ramp))
+                    .unwrap();
+            }
+            preview.advance_to_with_progress(t, |_, _| true).unwrap();
+        }
+        let read = |name: &str| {
+            preview.snapshot().parameters[&doc.parameter_by_runtime_id(name).unwrap().id]
+        };
+        // Dropping the cursor bindings would make a stationary rig pass the gap check.
+        for axis in ["AngleX", "AngleZ", "PositionX", "PositionZ"] {
+            assert_eq!(read(axis), x * 30.);
+        }
+        for axis in ["AngleY", "PositionY"] {
+            assert_eq!(read(axis), y * 30.);
+        }
+        for control in ["ParamBodyAngleRX", "ParamBodyAngleX2", "HipAngleX2"] {
+            assert_eq!(read(control), read(&format!("Bone{control}")));
+        }
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+        let full = preview.evaluate_observation(Some(&mut pose), None).unwrap();
+        // Compare the physical root with the same skin-space point carried
+        // through the actual parent lattice. A straight bone need not follow
+        // the rest of the non-linear Warp.
+        for (root, target) in [
+            ("sim_bangs_C_0", "Warp63"),
+            ("sim_bh_L_outer_0", "ArtMesh178"),
+            ("sim_bh_R_outer_0", "ArtMesh179"),
+            ("sim_ear_L_0", "Warp160"),
+            ("sim_ear_R_0", "Warp163"),
+            ("sim_tail_0", "ArtMesh740"),
+        ] {
+            let i = doc
+                .bone_order()
+                .iter()
+                .position(|id| doc.bone(id).unwrap().name == root)
+                .unwrap();
+            let id = doc
+                .transform_order()
+                .iter()
+                .find(|id| doc.transform(id).unwrap().name == target)
+                .or_else(|| {
+                    doc.mesh_order()
+                        .iter()
+                        .find(|id| doc.mesh(id).unwrap().name == target)
+                })
+                .unwrap();
+            let parent = doc
+                .transform(id)
+                .map(|t| t.parent())
+                .unwrap_or_else(|| doc.mesh(id).unwrap().parent());
+            let warp = doc.transform(parent).unwrap().warp().unwrap();
+            let deformer = full.deformers.iter().find(|d| d.id == parent).unwrap();
+            let points = deformer
+                .points
+                .iter()
+                .flat_map(|p| [p.x, p.y])
+                .collect::<Vec<_>>();
+            let basis =
+                BoneWorld::skin_reference(doc.geometry_skinning(id).unwrap().reference.unwrap());
+            let [u, v] = basis.inverse_point(pose.skin_worlds[i].origin).unwrap();
+            let mut projected = [0.; 2];
+            zipzi_core::deformers::warp_points(
+                warp.rows as i32,
+                warp.columns as i32,
+                warp.quad,
+                &points,
+                &[u as f32, v as f32],
+                &mut projected,
+                1,
+            );
+            let [a, b] = pose.worlds[i].origin;
+            let gap = (a - f64::from(projected[0])).hypot(b - f64::from(projected[1]));
+            assert!(gap < 70., "{root} at cursor ({x}, {y}): {gap}");
+        }
+    }
+}
+
+fn run_fish(env: &str, bones: usize, [turn, mix]: [f64; 2]) {
     let mut elapsed = std::time::Duration::ZERO;
     let path = std::fs::canonicalize(std::env::var_os(env).expect(env)).unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -66,8 +181,8 @@ fn run_fish(env: &str, bones: usize) {
     let mut total = 0;
     // Independent geometry checkpoints catch drift shared by all three evaluators.
     for (test, peak_frame, expected_peak) in [
-        ("turn", 58, 982.223736),
-        ("mix", 74, 1054.551411),
+        ("turn", 58, turn),
+        ("mix", 74, mix),
         ("ear", 60, 274.068374),
     ] {
         let mut initial = HashMap::new();
