@@ -2462,6 +2462,16 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
             assert_eq!(p, Vec2::new(0., 0.));
             assert!((actor.worlds()[0].origin[0] - 2. * v as f64).abs() < 1e-4);
         }
+        actor
+            .set_bone(&id(5), zipzi_rust::BoneChannel::X, Some(10.))
+            .unwrap();
+        actor.seek(0.).unwrap();
+        assert_eq!(actor.worlds()[0].origin[0], 10.);
+        actor
+            .set_bone(&id(5), zipzi_rust::BoneChannel::X, None)
+            .unwrap();
+        actor.seek(0.).unwrap();
+        assert_eq!(actor.worlds()[0].origin[0], 2.);
     }
     assert!(s
         .edit("Feedback", |c| c.edit_warp_binding(

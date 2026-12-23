@@ -34,6 +34,28 @@ pub(super) fn collect(
         );
     }
     let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
+    let bake_pose = "Enable final-pose baking or save a native project.";
+    for bone in doc.rig().into_iter().flat_map(|rig| &rig.bones) {
+        if bone.motion_space.is_some() {
+            add(
+                &bone.id,
+                "SPINE_MOTION_SPACE",
+                format!("Bone '{}' uses a separate skinning parent", bone.name),
+                bake_pose,
+            );
+        }
+        if let Some(anchor) = &bone.surface_anchor {
+            add(
+                &bone.id,
+                "SPINE_SURFACE_ANCHOR",
+                format!(
+                    "Bone '{}' follows surface {}",
+                    bone.name, anchor.transform_id
+                ),
+                bake_pose,
+            );
+        }
+    }
     let rename = "Give each object in this namespace a unique, nonempty name.";
     let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
     for id in doc.mesh_order() {

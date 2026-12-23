@@ -564,6 +564,10 @@ pub fn terminal_path<T>(
     for &bone in chain {
         affected[bone] = true;
     }
+    // Skinning recomposes these bones from their solved local transforms.
+    if tree.skin_steps.iter().any(|(bone, _)| affected[*bone]) {
+        return None;
+    }
     let mut parent = tree.parent(root);
     while let Some(bone) = parent {
         affected[bone] = true;

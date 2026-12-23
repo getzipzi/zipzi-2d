@@ -364,7 +364,8 @@ struct BonePreviewSample {
 impl TimelineBonePreview {
     fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClip) -> Option<Self> {
         let rig = model.rig()?;
-        if !model.has_character_bone_calls()
+        if !rig.bones.iter().any(|b| b.surface_anchor.is_some())
+            && !model.has_character_bone_calls()
             && !model.scene_binding_order().iter().any(|id| {
                 let binding = model.scene_binding(id).expect("ordered scene binding");
                 matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })

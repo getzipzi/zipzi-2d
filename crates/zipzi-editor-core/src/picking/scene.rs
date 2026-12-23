@@ -70,12 +70,13 @@ impl CanvasSkeleton {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
-        let sampled = model.scene_binding_order().iter().any(|id| {
-            matches!(
-                model.scene_binding(id).map(|binding| &binding.track),
-                Some(zipzi_core::SceneTrack::Bone { .. })
-            )
-        });
+        let sampled = rig.bones.iter().any(|b| b.surface_anchor.is_some())
+            || model.scene_binding_order().iter().any(|id| {
+                matches!(
+                    model.scene_binding(id).map(|binding| &binding.track),
+                    Some(zipzi_core::SceneTrack::Bone { .. })
+                )
+            });
         let locals = sampled
             .then(|| zipzi_core::evaluation::sample_bone_base(model, value))
             .and_then(Result::ok);

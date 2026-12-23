@@ -463,16 +463,15 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     Ok(())
 }
 
-#[test]
-fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result<()> {
-    use zipzi_animation::{MotionEditingPreview, MotionPreview};
-    use zipzi_core::document::{AxisReduction, BindingGridEdit, GridOperation};
+fn sleeve_fixture(
+    temp: &tempfile::TempDir,
+    anchored: bool,
+) -> anyhow::Result<(zipzi_sdk::AuthoringSession, BoneLocal)> {
     use zipzi_core::{
-        BindingAxis, BindingAxisEditing, DrawableFrame, Parameter, SceneBinding, SceneTrack,
-        Transform, TransformData, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, Transform,
+        TransformData, WarpKeyform, WarpTransform,
     };
 
-    let temp = tempfile::tempdir()?;
     let asset = temp.path().join("accent.png");
     std::fs::write(&asset, include_bytes!("../../fixtures/accent.png"))?;
     let image = crate::support::image_fixture(&id(9), "Sleeve", &asset)?;
@@ -496,25 +495,25 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 ..Default::default()
             },
         )?;
-        edit.create_bone(
-            id(2).into(),
-            Bone {
-                id: id(3),
-                name: "Forearm".into(),
-                parent_id: None,
-                length: 2.,
-                surface_anchor: None,
-                motion_space: None,
-                inherit: Default::default(),
-                setup,
-            },
-        )?;
+        let bone = |surface_anchor| Bone {
+            id: id(3),
+            name: "Forearm".into(),
+            parent_id: None,
+            length: 2.,
+            surface_anchor,
+            motion_space: None,
+            inherit: Default::default(),
+            setup,
+        };
+        if !anchored {
+            edit.create_bone(id(2).into(), bone(None))?;
+        }
         edit.create_parameter(Parameter {
             id: id(4),
             name: "Sleeve".into(),
             minimum: 0.,
             maximum: 1.,
-            default_value: 0.,
+            default_value: if anchored { 1. } else { 0. },
             ..Default::default()
         })?;
         crate::support::insert_transform(
@@ -523,7 +522,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 id: id(5),
                 name: "Sleeve Warp".into(),
                 part_id: Some(id(2).into()),
-                parent_id: Some(zipzi_core::SpaceParentId::Bone(id(3))),
+                parent_id: (!anchored).then(|| zipzi_core::SpaceParentId::Bone(id(3))),
                 data: TransformData::Warp(WarpTransform {
                     rows: 1,
                     columns: 1,
@@ -573,6 +572,36 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
             registration_id: id(11),
             destination: MotionContainer::Root,
         })?;
+        if anchored {
+            edit.create_bone(
+                id(2).into(),
+                bone(Some(zipzi_core::skeleton::SurfaceAnchor {
+                    transform_id: id(5),
+                    point: [0.5, 0.5],
+                    orient: false,
+                })),
+            )?;
+            edit.bind_meshes(
+                vec![id(6)],
+                zipzi_contract::kernel_commands::MeshBindTarget::Weighted { bones: vec![id(3)] },
+                Default::default(),
+                Default::default(),
+                &Default::default(),
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok((sdk, setup))
+}
+
+#[test]
+fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result<()> {
+    use zipzi_animation::{MotionEditingPreview, MotionPreview};
+    use zipzi_core::DrawableFrame;
+    use zipzi_core::document::{AxisReduction, BindingGridEdit, GridOperation};
+    let temp = tempfile::tempdir()?;
+    let (mut sdk, setup) = sleeve_fixture(&temp, false)?;
+    crate::support::publish_fixture(&mut sdk, "Return motion", |edit| {
         edit.edit_motion(MotionEdit::Create {
             id: id(12),
             name: "Return".into(),
@@ -1623,5 +1652,39 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
         reopened.motion(&clip),
         editor.document().unwrap().skeletal_document().motion(&clip)
     );
+    Ok(())
+}
+
+#[test]
+fn anchored_bone_uses_surface_base_for_keys_and_projects_weight_lines() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (mut sdk, _) = sleeve_fixture(&temp, true)?;
+    let path = temp.path().join("anchor.zipzi");
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let mut doc = Document::open(&path)?;
+    let projection = TimelineProjection::new(&doc, &id(10))?;
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
+        channel: BoneChannel::X,
+    });
+    assert_eq!(projection.raw_value(&channel, None, 0.)?, 0.5);
+    assert_eq!(
+        projection.bone_contribution(projection.channel(&channel).unwrap(), 0., 0.5)?,
+        0.
+    );
+
+    doc.navigate(ObjectRef::new(ObjectKind::Mesh, id(6)))?;
+    let mut editor = crate::support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    editor.execute(EditorCommand::SetTool(ToolId::BoneWeights))?;
+    let frame = editor.preview()?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay();
+    assert!(!overlay.weight_pies.is_empty());
+    assert_eq!(overlay.warp_frame_lines.len(), 16);
     Ok(())
 }

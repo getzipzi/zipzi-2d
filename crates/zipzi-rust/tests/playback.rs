@@ -400,12 +400,7 @@ fn state_can_cross_threads() {
     shared::<zipzi_rust::Instance>();
 }
 
-#[test]
-fn path_chains_preserve_descendants_and_downstream_local_reads() {
-    use zipzi_core::skeleton::RigPoseInput;
-
-    // A chain with an unconstrained tip and an intermediate side branch.
-    // The second case forces reconstruction of a local pose after path writes.
+fn path_chain(extra: &str, weighted: bool) -> Model {
     let input = r#"{
         "skeleton":{"spine":"4.3.26"},
         "bones":[{"name":"root"},{"name":"curve","parent":"root"},
@@ -420,7 +415,7 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
         "skins":[{"name":"default","attachments":{
             "guide":{"line":{"type":"path","vertexCount":6,"lengths":[12,12],
                 "vertices":[-4,0,0,0,4,3,8,-2,12,0,16,0]}},
-            "sprite":{"tile":{"width":2,"height":2}}}}],
+            "sprite":{"tile":ATTACHMENT}}}],
         "constraints":[{"type":"path","name":"follow","slot":"guide",
             "bones":["a","b","c"],"position":0.1,"rotateMode":"chain","spacingMode":"fixed","spacing":2}EXTRA],
         "animations":{"move":{"bones":{"curve":{"translatey":[{},{"time":1,"value":10}]}}}}
@@ -433,14 +428,35 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
     )
     .unwrap();
     fs::copy(fixture().join("dating/tile.png"), root.join("tile.png")).unwrap();
+    let attachment = if weighted {
+        r#"{"type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],
+            "vertices":[1,2,0,0,1,1,2,1,0,1,1,2,0,1,1]}"#
+    } else {
+        r#"{"width":2,"height":2}"#
+    };
+    let path = root.join("rig.json");
+    fs::write(
+        &path,
+        input
+            .replace("EXTRA", extra)
+            .replace("ATTACHMENT", attachment),
+    )
+    .unwrap();
+    Model::import_spine(&path).unwrap()
+}
+
+#[test]
+fn path_chains_preserve_descendants_and_downstream_local_reads() {
+    use zipzi_core::skeleton::RigPoseInput;
+
+    // A chain with an unconstrained tip and an intermediate side branch.
+    // The second case forces reconstruction of a local pose after path writes.
     for extra in [
         "",
         r#",{"type":"transform","name":"copytip","source":"b","bones":["copy"],
         "localSource":true,"localTarget":true,"properties":{"x":{"to":{"x":{}}},"rotate":{"to":{"rotate":{}}}}}"#,
     ] {
-        let path = root.join("rig.json");
-        fs::write(&path, input.replace("EXTRA", extra)).unwrap();
-        let m = Model::import_spine(&path).unwrap();
+        let m = path_chain(extra, false);
         let d = m.document();
         let rig = d.prepared_rig().unwrap().unwrap();
         let compiled = GameModel::from_bytes(&m.bake(&Default::default()).unwrap().bytes)
@@ -1655,4 +1671,29 @@ fn bake_reports_unused_assets_and_rejects_unresolved_mesh_images() {
     let error = broken.bake(&Default::default()).err().unwrap();
     assert!(error.message.contains(&doc.asset_order()[0]));
     assert!(error.message.contains(&doc.mesh_order()[0]));
+}
+
+#[test]
+fn terminal_path_updates_motion_space_skinning() {
+    let m = path_chain("", true);
+    let d = m.document();
+    let mut edit = d.builder();
+    let mut bone = d.rig().unwrap().bones[2].clone();
+    assert_eq!(bone.name, "a");
+    bone.motion_space = Some(zipzi_core::skeleton::MotionSpace {
+        neutral: [0., 0., 1., 0., 0., 1.],
+    });
+    edit.replace_bone(bone, None).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let source = Model::new(doc.clone(), m.resources().clone());
+    let compiled = source.compile(&Default::default()).unwrap();
+    let mut player = compiled.instance();
+    let actual = player.sample(0.).unwrap().positions().to_vec();
+    let mut frame = zipzi_core::DrawableFrame::default();
+    zipzi_core::evaluation::evaluate_frame(&doc, &Default::default(), &mut frame)
+        .into_result()
+        .unwrap();
+    let expected = &frame.drawables[0].positions;
+    assert!(expected[0].x > 1.);
+    assert_eq!(&actual, expected);
 }

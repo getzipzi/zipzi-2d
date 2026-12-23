@@ -530,9 +530,8 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     }
 }
 
-#[test]
-fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
-    use serde_json::{json, Value};
+fn weighted_elbow(merge: bool) -> (zipzi_core::state::DocumentBuilder, DocumentState) {
+    use serde_json::json;
     use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
     use zipzi_spine::{import_animation_with_options, ResolvedRegion};
     let asset = "00000000-0000-4000-8000-000000000003";
@@ -556,11 +555,19 @@ fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
     })
     .unwrap();
     let regions = [("tile".into(), ResolvedRegion::whole_image(asset.into()))].into();
+    let mut b = base.clone();
+    import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
+        .unwrap();
+    (base, b.freeze().unwrap().state)
+}
+
+#[test]
+fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
+    use serde_json::{json, Value};
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
     for merge in [false, true] {
-        let mut b = base.clone();
-        import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
-            .unwrap();
-        let doc = b.freeze().unwrap().state;
+        let (base, doc) = weighted_elbow(merge);
+        let asset = doc.asset_order()[0].as_str();
         let export = zipzi_spine::export::build(&doc).unwrap();
         let v: Value = serde_json::from_str(&export.skeleton).unwrap();
         assert_eq!(v["bones"][1]["name"], "arm");
@@ -2191,4 +2198,79 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
         .find(|i| i.code == "SPINE_SETUP_SKINS")
         .unwrap();
     assert_eq!(setup_skins.object_kind.as_deref(), Some("document"));
+}
+
+#[test]
+fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
+    let (_, doc) = weighted_elbow(false);
+    let mut edit = doc.builder();
+    let mut arm = doc.rig().unwrap().bones[1].clone();
+    let id = arm.id.clone();
+    arm.motion_space = Some(zipzi_core::skeleton::MotionSpace {
+        neutral: [10., 0., 1., 0., 0., 1.],
+    });
+    edit.replace_bone(arm, None).unwrap();
+    let mut other = doc.rig().unwrap().bones[0].clone();
+    other.id = "00000000-0000-4000-8000-000000000099".into();
+    other.name = "other".into();
+    other.setup.x = 20.;
+    edit.create_bone(PART.into(), other.clone()).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|i| i.code == "SPINE_MOTION_SPACE" && i.object_id == id));
+    let sample = |d: &DocumentState| {
+        let mut frame = zipzi_core::DrawableFrame::default();
+        zipzi_core::evaluation::evaluate_frame(d, &Default::default(), &mut frame)
+            .into_result()
+            .unwrap();
+        frame.drawables[0].positions.clone()
+    };
+    let before = sample(&doc);
+    assert_eq!(before[0].x, 18.5);
+    let mut edit = doc.builder();
+    edit.reparent_bone(&id, Some(other.id)).unwrap();
+    let after = edit.freeze().unwrap().state;
+    assert_eq!(sample(&after), before);
+    assert_eq!(
+        after
+            .bone(&id)
+            .unwrap()
+            .motion_space
+            .as_ref()
+            .unwrap()
+            .neutral[0],
+        30.
+    );
+}
+
+#[test]
+fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
+    let doc = with_rig(r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}]}"#);
+    let mut edit = doc.builder();
+    let mut root = doc.rig().unwrap().bones[0].clone();
+    let id = root.id.clone();
+    let surface = "00000000-0000-4000-8000-000000000098";
+    edit.create_transform(zipzi_core::Transform {
+        id: surface.into(),
+        runtime_id: "surface".into(),
+        data: zipzi_core::TransformData::Rotation(Default::default()),
+        ..Default::default()
+    })
+    .unwrap();
+    root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
+        transform_id: surface.into(),
+        point: [0.; 2],
+        orient: false,
+    });
+    edit.replace_bone(root, None).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|i| i.code == "SPINE_SURFACE_ANCHOR" && i.object_id == id));
+    zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
 }

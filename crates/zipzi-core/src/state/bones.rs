@@ -65,6 +65,36 @@ pub fn skeletal_records_from_import(
 pub(super) type BindWorldCache =
     Arc<std::sync::OnceLock<Result<HashMap<String, BoneWorld>, Status>>>;
 
+/// Carry the old mapping from physical to skinning space across a parent change.
+pub(super) fn rebase_motion_space(
+    bone: &mut Bone,
+    old_parent: BoneWorld,
+    new_parent: BoneWorld,
+) -> Result<(), Status> {
+    let Some(space) = &mut bone.motion_space else {
+        return Ok(());
+    };
+    let neutral = BoneWorld::skin_reference(space.neutral);
+    let invalid = || Status::error("BONE_SETUP_NOT_PRESERVED", &bone.id);
+    let [x, y] = neutral.point(
+        old_parent
+            .authoring_point(new_parent.origin)
+            .ok_or_else(invalid)?,
+    );
+    let [a, b] = neutral.vector(
+        old_parent
+            .inverse_vector(new_parent.x_axis)
+            .ok_or_else(invalid)?,
+    );
+    let [c, d] = neutral.vector(
+        old_parent
+            .inverse_vector(new_parent.y_axis)
+            .ok_or_else(invalid)?,
+    );
+    space.neutral = [x, y, a, b, c, d];
+    BoneWorld::validate_skin_reference(space.neutral, &bone.id).map_err(|_| invalid())
+}
+
 impl DocumentBuilder {
     /// Unconstrained bind transforms depend only on the current bone records.
     pub fn bone_bind_worlds(&self) -> Result<&HashMap<String, BoneWorld>, Status> {
@@ -419,6 +449,13 @@ impl DocumentBuilder {
         record.bone.setup = bind[index]
             .setup_under(new_parent, record.bone.inherit, record.bone.setup)
             .ok_or_else(cannot_preserve)?;
+        if record.bone.motion_space.is_some() {
+            rebase_motion_space(
+                &mut record.bone,
+                bind[tree.parent(index).ok_or_else(cannot_preserve)?],
+                new_parent.ok_or_else(cannot_preserve)?,
+            )?;
+        }
         // The old sibling rank only applies under the previous parent.
         for projection in [
             crate::document::HierarchyProjection::Bone,
@@ -451,9 +488,17 @@ impl DocumentBuilder {
                 .all(|(&old, &new)| new.matches_authoring_pose(old))
         };
         if !matches(&bind, &candidate_bind)
+            || !matches(prepared.skin_bind(), candidate.skin_bind())
             || !matches(prepared.setup_worlds(), candidate.setup_worlds())
         {
             return Err(cannot_preserve());
+        }
+        if tree.has_motion_spaces() {
+            let before = prepared.pose_with_paths(Default::default())?;
+            let after = candidate.pose_with_paths(Default::default())?;
+            if !matches(&before.skin_worlds, &after.skin_worlds) {
+                return Err(cannot_preserve());
+            }
         }
         Ok(())
     }

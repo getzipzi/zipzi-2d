@@ -34,6 +34,7 @@ impl BoneParent<'_> {
                 return Err(Status::error("MISSING_BONE", copy));
             };
             if !rig.bind_worlds()[new].matches_authoring_pose(self.source.bind_worlds()[old])
+                || !rig.skin_bind()[new].matches_authoring_pose(self.source.skin_bind()[old])
                 || !rig.setup_worlds()[new].matches_authoring_pose(self.source.setup_worlds()[old])
             {
                 return Err(Status::error("BONE_SETUP_NOT_PRESERVED", id));
@@ -105,6 +106,13 @@ impl ObjectClipboard {
                     .ok_or_else(|| {
                         Status::error("BONE_SETUP_NOT_PRESERVED", &target.order[slot])
                     })?;
+                if let Some(parent) = target.source.bone_tree().parent(slot) {
+                    crate::state::bones::rebase_motion_space(
+                        &mut record.bone,
+                        target.source.bind_worlds()[parent],
+                        target.world,
+                    )?;
+                }
                 record.bone.parent_id = Some(target.id.to_owned());
             } else if let Some(parent) = &mut record.bone.parent_id {
                 if !map.contains_key(parent) {

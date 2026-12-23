@@ -947,14 +947,20 @@ impl ToolController {
             .map(|m| m.parent())
             .or_else(|| model.transform(&object.id).map(|t| t.parent()))
             .unwrap_or("");
-        if let Ok(space) = crate::control_edit::ControlSpace::new(d, &f.geometry, parent) {
+        if (skin.reference.is_some() || !f.geometry.skeleton.skin_worlds.is_empty())
+            && let Ok(space) = crate::control_edit::ControlSpace::new(d, &f.geometry, parent)
+        {
             let reference = skin.reference.map(BoneWorld::skin_reference);
             for key in skin.referenced_bones().into_keys() {
                 let Some(bone) = model.bone_record(key) else {
                     continue;
                 };
                 let skeleton = &f.geometry.skeleton;
-                let Some(world) = skeleton.skin_worlds.get(key) else {
+                let Some(world) = skeleton
+                    .skin_worlds
+                    .get(key)
+                    .or_else(|| skeleton.worlds.get(key))
+                else {
                     continue;
                 };
                 let mut prev = None;

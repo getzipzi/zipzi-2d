@@ -53,9 +53,6 @@ impl Workspace {
                 self.color_weights[i][j] = 1.;
             }
         }
-        for &(i, c, value) in &state.bones {
-            c.set(&mut self.locals[i], value);
-        }
     }
     fn blend(
         &mut self,
@@ -345,6 +342,10 @@ impl Instance {
         w.override_bones(&self.state);
         if let (Some(c), Some(v)) = (&p.controls, &w.output.controls) {
             v.scene.anchor(c, &mut w.locals)?;
+        }
+        // Manual channels override the complete driven pose, including surface motion.
+        for &(i, c, value) in &self.state.bones {
+            c.set(&mut w.locals[i], value);
         }
         w.solve(
             p,
