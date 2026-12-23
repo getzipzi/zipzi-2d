@@ -44,3 +44,19 @@ cargo test --locked -p zipzi-rust --features sdk --test shared_kernel hidden_war
 ## 修复说明
 
 原工程包含 38 条 Glue。SDK 首帧会在隐藏 Warp 的空晶格上取点。播放计划在需要 Glue 时保留隐藏网格，遮罩也要读取隐藏源。准备场景时沿相关网格的父链标记必须求值的变形器，按原可见性规则输出画面。没有 Glue 时只额外保留遮罩源所需的父级。该修复不改变工程格式或骨骼求解。
+
+## 第五阶段 · 单链复验
+
+```sh
+mkdir -p target/fish-regression
+export ZIPZI_FISH_SINGLE_PROJECT="$PWD/target/fish-regression/大肥鱼-单链.zipzi"
+uv run --locked python tools/fixtures/fish_single_chain.py "$ZIPZI_FISH_PROJECT" "$ZIPZI_FISH_SINGLE_PROJECT"
+ZIPZI_FISH_CAPTURE="$PWD/target/fish-regression/single.csv" cargo test --locked -p zipzi-rust --features sdk --test shared_kernel fish_single_chain -- --ignored --nocapture
+cmp target/fish-regression/dual.csv target/fish-regression/single.csv
+```
+
+转换器仅接受上面已人工审阅的原件哈希。其他工程、另存或改过的版本均拒绝转换。输出使用新路径。保留 74 根骨和 44 个 PhysicsConstraint，移除 61 根形变骨和 44 个传递约束及对应函数。以原形变根位置减去物理根的局部位置，分别校准 16 个链根。保留 63 个 Mesh、10 个 Warp 的局部绑定点和权重。左右耳各自保留控制骨。
+
+回归实测覆盖 128 个 Mesh。三段 60 Hz 输入共 273 帧，3,908,814 条顶点记录与第三阶段 CSV 逐字节相同。跳转与重放均通过。时间取 Apple M4 上调试构建的 SDK timeline.advance_to 均值，含观察字段，排除写盘、加载和回放。双链 15.67 ms，单链 19.69 ms。测试与编译并行，仅供定位耗时，不代表发布帧率。
+
+在骨骼属性中对驱动骨下方的链根打开「父级运动仅用于物理」，取当前设置姿势的父矩阵。转换工程已经写入校准值，关闭再打开会重新取值，检查时请用撤销恢复。骨骼工具保留物理姿势。权重工具选择已绑定的 Mesh 或 Warp，沿影响骨按 16 段投影到当前目标的父空间，检查曲线与权重范围。拖点反解沿用同一蒙皮姿势。

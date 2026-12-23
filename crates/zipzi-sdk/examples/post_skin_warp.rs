@@ -243,7 +243,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 }
                 lock.base_positions[61] = Vec2::new(0.375, 0.125);
             }
-            if case == "W1" && i == 0 {
+            if matches!(case, "W1" | "X1") && i == 0 {
                 for layer in 0..3 {
                     let mut m = lock.clone();
                     m.id = id(71 + layer);
@@ -326,6 +326,50 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                     .collect::<Vec<_>>();
                 c.adjust_mesh_weights(&id(40 + i), &id(n + 2), &changes)?;
             }
+            if i == 0 && (case == "X1" || case == "X2" && mode != "Once") {
+                for j in 0..2 {
+                    c.create_bone(
+                        id(2).into(),
+                        Bone {
+                            id: id(80 + j),
+                            name: ["Fixed", "Tip"][j as usize].into(),
+                            parent_id: None,
+                            length: 8.,
+                            motion_space: None,
+                            inherit: Default::default(),
+                            setup: Default::default(),
+                        },
+                    )?;
+                }
+                let moving = if mode == "Twice" { 30 } else { 81 };
+                c.bind_meshes(
+                    vec![id(10)],
+                    MeshBindTarget::Weighted {
+                        bones: vec![id(80), id(moving)],
+                    },
+                    Default::default(),
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                let changes = (1..=63)
+                    .map(|k| {
+                        (
+                            k,
+                            if case == "X2" {
+                                1.
+                            } else {
+                                match k {
+                                    61 => 0.25,
+                                    62 => 0.6,
+                                    63 => 1.,
+                                    _ => 0.,
+                                }
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                c.adjust_mesh_weights(&id(10), &id(moving), &changes)?;
+            }
             if bind {
                 c.bind_meshes(
                     vec![id(10 + i)],
@@ -354,7 +398,10 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 };
                 c.adjust_mesh_weights(&id(10 + i), &id(n + 2), &tips)?;
             }
-            if case.starts_with('P') && mode != "rigid" && (case == "P1" || mode.ends_with("_wind"))
+            if case == "X1" && i == 0
+                || case.starts_with('P')
+                    && mode != "rigid"
+                    && (case == "P1" || mode.ends_with("_wind"))
             {
                 c.edit_rig(RigEdit::CreateConstraint {
                     constraint: RigConstraint {
@@ -464,6 +511,8 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
     })
     .unwrap();
     let angle: &[(u32, f32)] = match case {
+        "X1" => &[(0, 0.), (30, 30.), (90, 30.), (120, 0.), (150, 0.)],
+        "X2" => &[(0, 0.), (120, 0.)],
         "W1" => &[(0, 0.), (30, 30.), (60, 30.), (90, 0.), (120, 0.)],
         "W2" => &[(0, 0.), (120, 0.)],
         "W3" => &[(0, 0.), (60, 0.), (90, 30.), (120, 0.)],
@@ -522,7 +571,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
         c.create_motion(MotionClip {
             id: id(90),
             name: format!("{case}_{mode}"),
-            duration: 2.,
+            duration: if case == "X1" { 2.5 } else { 2. },
             fps: 60.,
             looping: false,
             restricted_beziers: false,
@@ -538,8 +587,39 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             skeletal: None,
         })?;
         for i in 0..2 {
+            if i == 0 && matches!(mode, "Tip" | "Both" | "Corrected") {
+                let samples = if case == "X2" {
+                    [(0, 0.), (30, 0.), (60, 2.), (120, 2.)]
+                } else {
+                    [(0, 0.), (60, 0.), (90, 4.), (120, 0.)]
+                };
+                for (k, (f, v)) in samples.into_iter().enumerate() {
+                    c.edit_motion_curve(
+                        &id(90),
+                        MotionCurveEdit::WriteBoneKey {
+                            bone: id(81),
+                            channel: BoneChannel::X,
+                            track_id: id(202),
+                            key_id: id(330 + k as u32),
+                            time: f as f32 / 60.,
+                            value: Some(v),
+                        },
+                    )?;
+                }
+            }
             let sign = if i == 0 { 1. } else { -1. };
             let (bone, channel, keys): (u32, _, &[(u32, f32)]) = match case {
+                "X2" if i == 0 => (30, BoneChannel::X, &[(0, 0.), (30, 10.), (120, 10.)]),
+                "X1" if i == 0 && mode != "Tip" => (
+                    30,
+                    BoneChannel::X,
+                    &[(0, 0.), (30, 0.), (36, 10.), (42, 0.), (150, 0.)],
+                ),
+                "X1" if i == 1 && mode != "Main" => (
+                    32,
+                    BoneChannel::Rotation,
+                    &[(0, 0.), (60, 0.), (90, 12.), (120, 0.)],
+                ),
                 "W1" if mode != "source" => (
                     32,
                     BoneChannel::Rotation,
@@ -668,7 +748,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
     let mut actor = model.instance();
     actor.select(model.motion(&id(90)).unwrap()).unwrap();
     let mut rows = vec![];
-    for f in 0..=120 {
+    for f in 0..=if case == "X1" { 150 } else { 120 } {
         let packet = actor.advance_to(f as f64 / 60.).unwrap();
         let mut locks = vec![vec![]; 2];
         let mut layers = Vec::<Vec<[f32; 2]>>::new();
@@ -693,6 +773,17 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
 }
 fn main() {
     let root = std::path::absolute(std::env::args().nth(1).expect("output folder")).unwrap();
+    if std::env::args().nth(2).as_deref() == Some("--combined") {
+        for (case, modes) in [
+            ("X1", ["Main", "Tip", "Both"]),
+            ("X2", ["Once", "Twice", "Corrected"]),
+        ] {
+            for mode in modes {
+                build(&root, case, mode, true);
+            }
+        }
+        return;
+    }
     let stage_two = std::env::args().nth(2).as_deref() == Some("--grid");
     let mut cases = vec![
         ("M1", &["source", "bound", "swing"][..]),

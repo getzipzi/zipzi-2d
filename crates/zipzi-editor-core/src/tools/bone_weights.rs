@@ -940,6 +940,42 @@ impl ToolController {
         let Some(vertices) = weight_points(f, &object.id) else {
             return;
         };
+        // Overlay the skinning pose in this target's display space. Preserve the
+        // physical skeleton for constraint handles and bone manipulation.
+        let parent = model
+            .mesh(&object.id)
+            .map(|m| m.parent())
+            .or_else(|| model.transform(&object.id).map(|t| t.parent()))
+            .unwrap_or("");
+        if let Ok(space) = crate::control_edit::ControlSpace::new(d, &f.geometry, parent) {
+            let reference = skin.reference.map(BoneWorld::skin_reference);
+            for key in skin.referenced_bones().into_keys() {
+                let Some(bone) = model.bone_record(key) else {
+                    continue;
+                };
+                let skeleton = &f.geometry.skeleton;
+                let Some(world) = skeleton.skin_worlds.get(key) else {
+                    continue;
+                };
+                let mut prev = None;
+                for step in 0..=16 {
+                    let p = world.point([f64::from(bone.bone.length) * f64::from(step) / 16., 0.]);
+                    let Some([x, y]) = reference.map_or(Some(p), |r| r.inverse_point(p)) else {
+                        break;
+                    };
+                    let current = f
+                        .transform
+                        .to_viewport(space.to_model(zipzi_core::Vec2::new(x as f32, y as f32)));
+                    if !current.x.is_finite() || !current.y.is_finite() {
+                        break;
+                    }
+                    if let Some(start) = prev {
+                        out.warp_frame_lines.push((start, current));
+                    }
+                    prev = Some(current);
+                }
+            }
+        }
         let triangles;
         let faces = if let Some(mesh) = f.geometry.mesh(&object.id) {
             mesh.triangles.as_ref()

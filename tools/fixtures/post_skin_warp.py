@@ -39,6 +39,12 @@ if GRID:
         *CASES[4:],
     ]
 
+if "--combined" in sys.argv[2:]:
+    CASES = [
+        ("X1", "Group motion and tip correction", "Main Tip Both", 45),
+        ("X2", "Double motion", "Once Twice Corrected", 30),
+    ]
+
 W, H = 1200, 720
 INK = "#1c2a41"
 FONTS = {s: ImageFont.truetype(FONT, 2 * s) for s in (16, 20, 32)}
@@ -53,7 +59,7 @@ def draw_frame(case, title, data, frame, clean):
         pen.text((2 * x, 2 * y), text, font=FONTS[size], fill=color, anchor=anchor)
 
     label(36, 39, f"{case}   /   {title}", 32)
-    label(1164, 41, f"FRAME   {frame:03}   /   120", 20, anchor="rm")
+    label(1164, 41, f"FRAME   {frame:03}   /   {len(next(iter(data.values()))) - 1}", 20, anchor="rm")
     width = 1140 / len(data)
     for i, (mode, rows) in enumerate(data.items()):
         x = 30 + width * i
@@ -134,7 +140,7 @@ def draw_frame(case, title, data, frame, clean):
     label(
         36,
         679,
-        "SKINNED WARP     /     0.5x" if GRID else "POST-SKIN WARP     /     0.5x",
+        "SKINNED WARP     /     0.5x" if GRID or case.startswith("X") else "POST-SKIN WARP     /     0.5x",
         16,
     )
     if not clean:
@@ -193,6 +199,19 @@ def review():
             m: json.loads((folder / f"{m}.json").read_text()) for m in modes.split()
         }
         stem = "physics" if "_wind" in modes else "compare"
+        count = len(next(iter(data.values())))
+        if case == "X2":
+            for name, frame, expected in [
+                ("Once", 30, 10), ("Twice", 30, 20), ("Corrected", 30, 10), ("Corrected", 60, 12)
+            ]:
+                rows = data[name]
+                delta = rows[frame]["locks"][0][61][0] - rows[0]["locks"][0][61][0]
+                assert abs(delta - expected) < 0.0001, (name, delta)
+        if case == "X1":
+            for a, b in zip(data["Main"], data["Both"]):
+                assert a["locks"][0][:-3] == b["locks"][0][:-3]
+                assert a["layers"] == b["layers"]
+            assert data["Main"][90]["locks"][0][-3:] != data["Both"][90]["locks"][0][-3:]
         if case == "P2":
             assert all(
                 [r["bones"] for r in rows]
@@ -267,20 +286,20 @@ def review():
             for mode, rows in data.items():
                 for r in rows:
                     for j, lock in enumerate(r["locks"]):
-                        bone = r["bones"][3 * j + 2]
+                        bone = r["bones"][-1 if j else 2]
                         tip = [
                             a + 70 * b for a, b in zip(bone["origin"], bone["x_axis"])
                         ]
                         out.writerow(
                             [mode, r["frame"], j, *lock[1], *lock[43], *lock[61], *tip]
                         )
-        for f in {0, 20, 40, 60, 80, 100, 120} if case == "W4" else {0, peak, 90, 120}:
+        for f in {0, 20, 40, 60, 80, 100, 120} if case == "W4" else {0, peak, 60, 90, count - 1}:
             draw_frame(case, title, data, f, False).save(folder / f"{stem}-{f:03}.png")
         movie(
             folder / f"{stem}-clean.mp4",
-            (draw_frame(case, title, data, f, True) for f in range(121)),
+            (draw_frame(case, title, data, f, True) for f in range(count)),
         )
-        for f in range(121):
+        for f in range(count):
             yield draw_frame(case, title, data, f, False)
 
 

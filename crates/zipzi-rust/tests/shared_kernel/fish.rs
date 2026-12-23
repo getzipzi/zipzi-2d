@@ -10,15 +10,24 @@ use zipzi_sdk::Snapshot;
 #[test]
 #[ignore = "requires the local dual-chain project in ZIPZI_FISH_PROJECT"]
 fn fish_dual_chain() {
-    let path =
-        std::fs::canonicalize(std::env::var_os("ZIPZI_FISH_PROJECT").expect("ZIPZI_FISH_PROJECT"))
-            .unwrap();
+    run_fish("ZIPZI_FISH_PROJECT", 135)
+}
+
+#[test]
+#[ignore = "requires the local converted project in ZIPZI_FISH_SINGLE_PROJECT"]
+fn fish_single_chain() {
+    run_fish("ZIPZI_FISH_SINGLE_PROJECT", 74)
+}
+
+fn run_fish(env: &str, bones: usize) {
+    let mut elapsed = std::time::Duration::ZERO;
+    let path = std::fs::canonicalize(std::env::var_os(env).expect(env)).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let source = Model::open(&path, tmp.path()).unwrap();
     let doc = source.document();
     let snapshot = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
     let model = snapshot.compile_playback().unwrap();
-    assert_eq!(model.bones().len(), 135);
+    assert_eq!(model.bones().len(), bones);
     let mut targets = HashSet::new();
     let mut direct = 0;
     for id in doc.mesh_order() {
@@ -128,7 +137,9 @@ fn fish_dual_chain() {
             let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
             let full = preview.evaluate_observation(Some(&mut pose), None).unwrap();
             let visible = preview.evaluate_drawables().unwrap();
+            let start = std::time::Instant::now();
             sdk.advance_to(t).unwrap();
+            elapsed += start.elapsed();
             let a = sdk.frame();
             assert_eq!(sdk.worlds(), pose.worlds, "{test} {f}: preview rig");
             assert!(a
@@ -239,4 +250,5 @@ fn fish_dual_chain() {
     if let Some(mut out) = capture {
         out.flush().unwrap();
     }
+    eprintln!("SDK advance mean {:?} per frame", elapsed / 273);
 }
