@@ -518,7 +518,7 @@ fn version_label_does_not_convert_slider_data() {
 fn explicit_activation_and_native_cubic_survive_baked_export() {
     use zipzi_core::{
         document::{MotionCurve, MotionPoint},
-        function::{BeforeFirst, FunctionDef},
+        function::BeforeFirst,
     };
     let mut s = source();
     s["constraints"] = json!([]);
@@ -526,26 +526,22 @@ fn explicit_activation_and_native_cubic_survive_baked_export() {
         json!([{"time":0.25,"value":10},{"time":1,"value":20}]);
     let doc = load(&s);
     let mut b = doc.builder();
-    b.edit_functions(|graph, _| {
-        for f in graph.functions.values_mut() {
-            if let FunctionDef::Curve(c) = f {
-                c.before_first = BeforeFirst::Evaluate;
-                std::sync::Arc::make_mut(&mut c.segments)[0].curve = MotionCurve::Bezier {
-                    control1: MotionPoint {
-                        time: 0.5,
-                        value: 10.,
-                    },
-                    control2: MotionPoint {
-                        time: 0.75,
-                        value: 20.,
-                    },
-                    preset: None,
-                };
-            }
-        }
-        Ok(())
-    })
-    .unwrap();
+    let mut clip = doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    let track = &mut channels.scalars[0];
+    track.before_first = BeforeFirst::Evaluate;
+    std::sync::Arc::make_mut(&mut track.curve.segments)[0].curve = MotionCurve::Bezier {
+        control1: MotionPoint {
+            time: 0.5,
+            value: 10.,
+        },
+        control2: MotionPoint {
+            time: 0.75,
+            value: 20.,
+        },
+        preset: None,
+    };
+    b.replace_motion(clip).unwrap();
     let doc = b.freeze().unwrap().state;
     let err = zipzi_spine::export::build(&doc).err().unwrap();
     assert!(err.message.contains("0.25..1"), "{err:?}");

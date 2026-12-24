@@ -21,7 +21,16 @@ pub struct SkeletalMotion {
     pub channels: Arc<SkeletalChannels>,
 }
 
-#[derive(Clone, Debug, PartialEq, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
 pub struct NumericCurve {
     pub initial: MotionPoint,
     pub segments: Arc<Vec<crate::document::MotionSegment>>,
@@ -524,29 +533,6 @@ pub struct LegacyInterval {
     pub spine_bezier: Option<[MotionPoint; 2]>,
 }
 
-// Historical channel and deform-progress records use a point plus a separate
-// endpoint ID. Only the file boundary sees this layout.
-fn read_progress<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Arc<Vec<crate::document::MotionSegment>>, D::Error> {
-    Vec::<LegacyInterval>::deserialize(d)?
-        .into_iter()
-        .map(|s| s.try_into().map_err(serde::de::Error::custom))
-        .collect::<Result<Vec<_>, _>>()
-        .map(Arc::new)
-}
-fn write_progress<S: serde::Serializer>(
-    segments: &[crate::document::MotionSegment],
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    use serde::ser::SerializeSeq;
-    let mut seq = s.serialize_seq(Some(segments.len()))?;
-    for seg in segments {
-        seq.serialize_element(&LegacyInterval::try_from(seg).map_err(serde::ser::Error::custom)?)?;
-    }
-    seq.end()
-}
-
 /// The nine stored-precision points used by Spine scalar playback, in source order.
 pub fn spine_bezier_samples(
     start: MotionPoint,
@@ -1038,33 +1024,5 @@ impl WarpKey {
                 .map(|(a, b)| Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
                 .collect(),
         )
-    }
-}
-
-impl Serialize for NumericCurve {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Record<'a> {
-            initial: MotionPoint,
-            #[serde(serialize_with = "write_progress")]
-            segments: &'a [crate::document::MotionSegment],
-        }
-        Record {
-            initial: self.initial,
-            segments: &self.segments,
-        }
-        .serialize(s)
-    }
-}
-impl<'de> Deserialize<'de> for NumericCurve {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Record {
-            initial: MotionPoint,
-            #[serde(deserialize_with = "read_progress")]
-            segments: Arc<Vec<crate::document::MotionSegment>>,
-        }
-        let Record { initial, segments } = Record::deserialize(d)?;
-        Ok(Self { initial, segments })
     }
 }

@@ -51,7 +51,8 @@ time and value. Standalone mappings include an explicit signature.
 `bezier` stores controls for a continuous cubic. `uniform_cubic` stores two
 controls for ten equal parameter steps. Its nine interior points are derived
 at preparation. A `sampled` interval stores ordered `interior` points and
-a `stepped` flag. Imported time reversals inside an interval and tied keys
+a `stepped` flag. An empty `interior` with `stepped` false retains the original
+single-edge f32 arithmetic of imported linear keys. Imported time reversals inside an interval and tied keys
 retain their original order. No curve-level `sampling` field is accepted.
 
 Each motion's required `track_properties` map identifies direct track uses
