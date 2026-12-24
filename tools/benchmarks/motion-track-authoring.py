@@ -1,11 +1,18 @@
-"""Measure Python Local motion creation, existing-track edits and full-clip replay.
+"""Measure Python motion creation, existing-track edits and full-clip replay.
 
 Run from the repository root with ./tools/dev-python tools/benchmarks/motion-track-authoring.py.
+For Connected, add --host target/debug/examples/local_host_fixture.
 All cases use the same scene. Readback, verification and undo are outside the timings.
 """
 
+import argparse
+from contextlib import contextmanager
+import os
+from pathlib import Path
 from statistics import median
-from time import perf_counter
+import subprocess
+import tempfile
+from time import perf_counter, sleep
 from uuid import uuid4
 
 import zipzi
@@ -156,8 +163,49 @@ def sample(session, count, trials):
     return results
 
 
+@contextmanager
+def connected(host):
+    """Run an isolated fixture and never attach to a live Editor."""
+    with tempfile.TemporaryDirectory(dir=None if os.name == "nt" else "/tmp") as folder:
+        profile = "bench"
+        env = dict(os.environ, ZIPZI_RUNTIME_DIR=folder, ZIPZI_RUNTIME_PROFILE=profile)
+        for name in ("ZIPZI_DEV_SESSION_DIR", "ZIPZI_DEV_PID_FILE", "ZIPZI_DEV_READY_FILE",
+                     "ZIPZI_RUNTIME_OWNER_FD"):
+            env.pop(name, None)
+        if os.name == "nt":
+            from zipzi._windows_pipe import endpoint_name
+            endpoint = endpoint_name(Path(folder), profile)
+        else:
+            endpoint = Path(folder) / f"{profile}.sock"
+        with subprocess.Popen([host.resolve()], env=env, stdout=subprocess.DEVNULL) as process:
+            try:
+                deadline = perf_counter() + 30
+                while True:
+                    if process.poll() is not None:
+                        raise RuntimeError(f"Fixture exited with status {process.returncode}")
+                    try:
+                        runtime = zipzi.connect(endpoint=endpoint, timeout=180)
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        if perf_counter() >= deadline:
+                            raise TimeoutError("Fixture startup")
+                        sleep(0.01)
+                with runtime:
+                    yield runtime
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+
+
 def main():
-    with zipzi.local() as runtime:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", type=Path, help="Path to the local_host_fixture executable")
+    args = parser.parse_args()
+    with (connected(args.host) if args.host else zipzi.local()) as runtime:
         session = runtime.sessions.create()
         setup(session)
         sample(session, 1, 1)
