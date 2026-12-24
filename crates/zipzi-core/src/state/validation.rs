@@ -52,7 +52,7 @@ impl Content {
             expressions: RecordView::Projected(self.expressions.shared_map(), FunctionRecord::view),
             motion_order: self.motions.order_vec(),
             motions: RecordView::Projected(self.motions.shared_map(), FunctionRecord::view),
-            motion_child_ids: Some(&self.motions.cache),
+            motion_index: Some(&self.motions.cache),
             display_info: &self.display_info,
             editor_state: &self.editor_state,
             motion_groups: &self.motion_groups,
@@ -236,7 +236,7 @@ impl Content {
         if self.motions.shares_values(&base.motions) {
             // The base admitted all motion children. Only collisions with other
             // domains can have changed since then.
-            let children = model.motion_child_ids();
+            let children = model.motion_lookup();
             if let Some(id) = ids.iter().find(|id| children.contains(**id)) {
                 return Err(Status::error("DUPLICATE_ID", *id));
             }

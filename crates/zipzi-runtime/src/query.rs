@@ -428,10 +428,8 @@ fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<Qu
         ObjectKind::Offscreen => s.offscreen(id).map(|r| r as &dyn Record),
         ObjectKind::Expression => s.expression(id).map(|r| r as &dyn Record),
         ObjectKind::MotionTrack => s
-            .motion_order()
-            .iter()
-            .filter_map(|clip| s.motion_source(clip))
-            .find_map(|s| s.tracks.get(id))
+            .motion_track(id)
+            .and_then(|(clip, _)| s.motion_source(&clip.id)?.tracks.get(id))
             .map(|t| t as &dyn Record),
         ObjectKind::Motion => s.motion_source(id).map(|r| r as &dyn Record),
         ObjectKind::ControlShape => s
@@ -664,9 +662,11 @@ pub(crate) fn read(
                     "Expected an ordered finite clip-local range",
                 ));
             }
-            let track = motion::clip(s, &clip)?
-                .all_tracks()
-                .find(|t| t.id() == track)
+            motion::clip(s, &clip)?;
+            let track = s
+                .motion_track(&track)
+                .filter(|(owner, _)| owner.id == clip)
+                .map(|(_, t)| t)
                 .ok_or_else(|| error("MISSING_MOTION_TRACK", &track))?;
             record_page(
                 motion::keys(track, start, end).skip(offset),

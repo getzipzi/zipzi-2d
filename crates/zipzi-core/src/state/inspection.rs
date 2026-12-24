@@ -41,31 +41,14 @@ impl DocumentState {
     }
     /// Find an authored curve or skeletal track and its owning clip.
     pub fn motion_track(&self, id: &str) -> Option<(&MotionClipView, MotionTrackView<'_>)> {
-        self.motion_order()
-            .iter()
-            .filter_map(|id| self.motion(id))
-            .find_map(|clip| {
-                clip.all_tracks()
-                    .find(|track| track.id() == id)
-                    .map(|track| (clip, track))
-            })
+        self.content.model().track_view(id)
     }
     /// Find an authored key together with its owning track and clip.
     pub fn motion_key(
         &self,
         id: &str,
     ) -> Option<(&MotionClipView, MotionTrackView<'_>, MotionKeyView<'_>)> {
-        self.motion_order()
-            .iter()
-            .filter_map(|id| self.motion(id))
-            .find_map(|clip| {
-                clip.all_tracks().find_map(|track| {
-                    track
-                        .keys()
-                        .find(|key| key.id == id)
-                        .map(|key| (clip, track, key))
-                })
-            })
+        self.content.model().key_view(id)
     }
     pub fn parameter_group(&self, id: &str) -> Option<&CdiParameterGroup> {
         self.display_info()

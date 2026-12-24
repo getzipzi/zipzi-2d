@@ -163,21 +163,7 @@ impl Model<'_> {
         self.get_motion(id).is_some()
             || self.get_motion_group(id).is_some()
             || self.motion_registrations().any(|entry| entry.id == id)
-            || self.motion_child_ids().contains(id)
-    }
-
-    pub(crate) fn motion_child_ids(&self) -> &HashSet<String> {
-        self.content
-            .motion_child_ids
-            .unwrap_or(&self.local_motion_child_ids)
-            .get_or_init(|| {
-                self.content
-                    .motions
-                    .values()
-                    .flat_map(|clip| clip.child_ids())
-                    .map(str::to_owned)
-                    .collect()
-            })
+            || self.motion_lookup().contains(id)
     }
 
     pub fn reference_identities(&self) -> &[ReferenceIdentity] {
@@ -235,7 +221,7 @@ impl Model<'_> {
             || self.binding_identity(id).is_some()
             || self.reference_identity(id).is_some()
             || self.get_glue_pair(id).is_some()
-            || self.motion_child_ids().contains(id)
+            || self.motion_lookup().contains(id)
     }
     pub fn check_binding_ids(
         &self,
@@ -252,7 +238,7 @@ impl Model<'_> {
                 || base.contains(id.as_str())
                 || self.reference_identity(&id).is_some()
                 || self.get_glue_pair(&id).is_some()
-                || self.motion_child_ids().contains(&id)
+                || self.motion_lookup().contains(&id)
             {
                 return Err(Status::error("DUPLICATE_ID", id));
             }

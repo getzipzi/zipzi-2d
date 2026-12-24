@@ -7,7 +7,7 @@ use crate::skeleton::{
 
 /// The payload retains its typed target and interpolation data. Map-backed tracks
 /// also carry the target ID under which their payload is stored.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MotionTrackView<'a> {
     Curve(&'a MotionTrack),
     Scalar(&'a ScalarTrack),

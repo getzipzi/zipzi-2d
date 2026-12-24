@@ -103,7 +103,7 @@ pub(crate) struct ModelContent<'a> {
     pub expressions: RecordView<'a, ExpressionAsset, crate::state::FunctionRecord<ExpressionAsset>>,
     pub motion_order: &'a Vec<String>,
     pub motions: RecordView<'a, MotionClipView, crate::state::FunctionRecord<MotionClipView>>,
-    pub motion_child_ids: Option<&'a OnceLock<HashSet<String>>>,
+    pub motion_index: Option<&'a OnceLock<motion_authoring::MotionLookup>>,
     pub display_info: &'a DisplayInfo,
     pub editor_state: &'a EditorState,
     pub motion_groups: &'a Vec<MotionGroup>,

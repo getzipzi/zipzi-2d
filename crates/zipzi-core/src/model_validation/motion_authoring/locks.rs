@@ -139,12 +139,12 @@ impl Model<'_> {
         if let Some((MotionContainer::Group(group), _)) = self.get_motion_registration(id) {
             owners.push(group);
         }
-        if let Some((a, _)) = self.get_motion_track(id) {
+        if let Some((a, _)) = self.track_view(id) {
             owners.push(a.id.clone());
         }
-        if let Some((a, t, _)) = self.get_motion_key(id) {
+        if let Some((a, t, _)) = self.key_view(id) {
             owners.push(a.id.clone());
-            owners.push(t.id.clone());
+            owners.push(t.id().to_owned());
         }
         if let Some((a, _)) = self.get_motion_event(id) {
             owners.push(a.id.clone());
