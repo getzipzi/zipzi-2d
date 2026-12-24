@@ -175,6 +175,147 @@ def listen(session):
 
 
 class AnimationCases:
+    def test_shared_track_replacement_and_patch(self):
+        from dataclasses import replace
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            edit = model.edit()
+            params = edit.create_parameters(*(
+                v.ParameterCreateSpec(runtime_id=n, name=n, minimum=0, maximum=1, default_value=0)
+                for n in ("A", "B")
+            ))
+            shot = edit.motion("Share", fps=30, end_frame=30)
+            a, b = (shot.parameter(params[n], {0: 0, 30: 1}) for n in ("A", "B"))
+            with session.draft("Share") as draft:
+                edit.apply(draft)
+                draft.apply(v.CommandMotionCurve(clip=shot.id, edit=v.MotionCurveEditShare(
+                    track=b.id, source_track=a.id,
+                )))
+
+            def read():
+                motion = session.model.motions.by_id(shot.id)
+                return motion.track_data(tuple(motion.tracks))
+
+            before = read()
+            first, second = (t.content.initial for t in before)
+            self.assertNotEqual(first.id, second.id)
+
+            def change(sharing, value):
+                with session.draft("Replace shared") as draft:
+                    draft.apply(v.CommandMotionTracks(
+                        clip=shot.id, sharing=sharing, changes=(
+                            v.TrackChangeReplaceContent(
+                                track=b.id, content=replace(
+                                    before[1].content, initial=replace(second, value=value),
+                                ),
+                            ),
+                        ),
+                    ))
+
+            with self.assertRaisesRegex(zipzi.SdkFailure, "SHARED_MOTION_TRACK"):
+                change(v.TrackSharing.REJECT, 0.25)
+            self.assertEqual(read(), before)
+            change(v.TrackSharing.LINKED, 0.5)
+            self.assertEqual([t.content.initial for t in read()],
+                             [replace(first, value=0.5), replace(second, value=0.5)])
+            change(v.TrackSharing.INDEPENDENT, 0.75)
+            self.assertEqual([t.content.initial for t in read()],
+                             [replace(first, value=0.5), replace(second, value=0.75)])
+            with session.draft("Patch") as draft:
+                draft.apply(v.CommandMotionTracks(
+                    clip=shot.id, sharing=v.TrackSharing.REJECT, changes=(
+                        v.TrackChangePatch(edit=v.MotionCurveEditInterpolation(
+                            keys=(v.MotionKeyRef(track_id=b.id, key_id=second.id),),
+                            kind=v.MotionInterpolation.LINEAR,
+                        )),
+                    ),
+                ))
+            self.assertIsInstance(read()[1].content.segments[0].curve, v.MotionCurveLinear)
+
+    def test_track_request_limits_and_multi_batch_rollback(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            edit = model.edit()
+            shot = edit.motion("Split", fps=30, end_frame=30)
+            a = shot.bone(model.bones["Head"], v.BoneChannel.ROTATION, {0: 0, 30: 1})
+            b = shot.slot_color(model.slots["Eyes"], v.SlotColorChannel.ALPHA, {0: 1})
+            with session.draft("Create") as draft:
+                edit.apply(draft)
+            model = session.model
+            motion = model.motions.by_id(shot.id)
+            edit = model.edit()
+            edit.edit_tracks(motion, v.TrackChangeDelete(track=a.id),
+                             v.TrackChangeDelete(track=str(uuid4())))
+            with patch("zipzi.animation._edit._TRACK_BATCH_BYTES", 1):
+                with self.assertRaisesRegex(zipzi.SdkFailure, "RESOURCE_LIMIT"):
+                    with session.draft() as draft:
+                        edit.apply(draft)
+            with patch("zipzi.animation._edit._TRACK_BATCH_BYTES", 90):
+                with self.assertRaisesRegex(zipzi.SdkFailure, "MISSING_MOTION_TRACK"):
+                    with session.draft() as draft:
+                        with patch.object(draft, "apply", wraps=draft.apply) as calls:
+                            try:
+                                edit.apply(draft)
+                            finally:
+                                self.assertEqual(calls.call_count, 2)
+            self.assertEqual(session.model.version, model.version)
+            first, second = motion.tracks
+            self.assertEqual((first.id, second.id), (a.id, b.id))
+            edit = model.edit()
+            edit.edit_tracks(motion, v.TrackChangePatch(edit=v.MotionCurveEditInterpolation(
+                keys=(v.MotionKeyRef(track_id=a.id, key_id=first.keys.at_frame(0).id),),
+                kind=v.MotionInterpolation.BEZIER,
+            )))
+            edit.set_handles(first, end_key_id=first.keys.at_frame(30).id,
+                             controls=((10, 0.25), (20, 0.75)))
+            edit.set_key(second.keys.at_frame(0), value=0.5)
+            with session.draft() as draft:
+                edit.apply(draft)
+            first, second = session.model.motions.by_id(shot.id).tracks
+            self.assertEqual(first.data().content.segments[0].curve.control1.value, 0.25)
+            self.assertEqual(second.data().content.initial.value, 0.5)
+
+    def test_direct_track_batch_and_rollback(self):
+        from dataclasses import replace
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            edit = model.edit()
+            shot = edit.motion("Mixed batch", fps=30, end_frame=30)
+            a = shot.bone(model.bones["Head"], v.BoneChannel.SCALE_X, {0: 1, 30: 2})
+            b = shot.slot_color(model.slots["Eyes"], v.SlotColorChannel.ALPHA, {0: 1, 30: 0})
+            with session.draft("Create") as draft:
+                self.assertEqual(len(edit.apply(draft)), 1)
+            model = session.model
+            motion = model.motions.by_id(shot.id)
+            first, second = motion.tracks
+            self.assertEqual((first.id, second.id), (a.id, b.id))
+            bone, slot = motion.track_data((first, second))
+            self.assertEqual(bone.binding.contribution, v.Contribution.FACTOR)
+            self.assertIsInstance(slot.content.segments[0].curve, v.MotionCurveLinear)
+            updated = replace(bone.content, initial=replace(bone.content.initial, value=1.5))
+            edit = model.edit()
+            edit.replace_tracks(motion, {first: updated})
+            with session.draft("Replace one") as draft:
+                self.assertEqual(len(edit.apply(draft)), 1)
+            current = session.model.motions.by_id(shot.id)
+            self.assertEqual(current.track_data(tuple(current.tracks)), (replace(bone, content=updated), slot))
+            with self.assertRaisesRegex(zipzi.SdkFailure, "MISSING_MOTION_TRACK"):
+                with session.draft("Reject all") as draft:
+                    draft.apply(v.CommandMotionTracks(
+                        clip=shot.id, sharing=v.TrackSharing.REJECT, changes=(
+                            v.TrackChangeDelete(track=b.id),
+                            v.TrackChangeDelete(track=str(uuid4())),
+                        ),
+                    ))
+            session.undo()
+            restored = session.model.motions.by_id(shot.id)
+            self.assertEqual(restored.track_data(tuple(restored.tracks)), (bone, slot))
+
     def test_mixed_clip_execution_and_display_order(self):
         from dataclasses import replace
 

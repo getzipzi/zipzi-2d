@@ -12,6 +12,7 @@ mod mesh;
 mod mesh_pose;
 mod mesh_weights;
 mod motions;
+mod motion_tracks;
 mod organization;
 mod parameter_keyforms;
 mod parameters;

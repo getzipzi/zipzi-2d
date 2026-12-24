@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from collections.abc import Mapping
+import json
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from uuid import uuid4
@@ -416,26 +417,27 @@ class MotionBuilder:
         )
 
     def _curve_track(
-        self, id: str, binding: v.TrackBinding, first: v.MotionKey, rest: list[v.MotionKey]
+        self, id: str, binding: v.TrackBinding, first: v.MotionKey, rest: list[v.MotionKey],
+        *, spine: bool = False,
     ) -> TrackRef:
         self._tracks.append(
             v.TrackData(
                 id=id,
                 binding=binding,
                 content=v.TrackContentNumeric(
-                    sampling=v.CurveSampling.STANDARD,
+                    sampling=v.CurveSampling.SPINE if spine else v.CurveSampling.STANDARD,
                     initial=first,
                     segments=tuple(
                         v.MotionSegment(
                             end=k,
-                            curve=v.MotionCurveAutoSmooth(),
+                            curve=v.MotionCurveLinear() if spine else v.MotionCurveAutoSmooth(),
                             frame_step=v.MotionFrameStepOff(),
                         )
                         for k in rest
                     ),
                 ),
-                fade_in=0,
-                fade_out=0,
+                fade_in=None if spine else 0,
+                fade_out=None if spine else 0,
                 extensions={},
             )
         )
@@ -448,20 +450,17 @@ class MotionBuilder:
         self._edit._check(slot, Slot)
         if not isinstance(channel, v.SlotColorChannel):
             raise TypeError("Expected a slot color channel")
-        track = _id()
-        commands = [
-            v.CommandMotionCurve(
-                clip=self.id,
-                edit=v.MotionCurveEditWriteSlotColorKey(
-                    slot=slot.id, channel=channel, track_id=track,
-                    key_id=_id(), time=t, value=_range(y, 0, 1),
-                ),
-            )
+        first, *rest = [
+            v.MotionKey(id=_id(), time=t, value=_range(y, 0, 1))
             for t, y in self._times(keys)
         ]
         self._reserve(("slot_color", slot.id, channel.value))
-        self._extra.extend(commands)
-        return TrackRef(self.id, track)
+        return self._curve_track(
+            _id(), v.TrackBindingProperty(
+                key=v.PropertyKeySlotColor(slot=slot.id, channel=channel),
+                contribution=v.Contribution.ABSOLUTE,
+            ), first, rest, spine=True,
+        )
 
     def bone(
         self, bone: Bone, channel: v.BoneChannel, keys: Mapping[float, float]
@@ -470,24 +469,17 @@ class MotionBuilder:
         self._edit._check(bone, Bone)
         if not isinstance(channel, v.BoneChannel):
             raise TypeError("Expected a BoneChannel")
-        id = _id()
-        commands = [
-            v.CommandMotionCurve(
-                clip=self.id,
-                edit=v.MotionCurveEditWriteBoneKey(
-                    bone=bone.id,
-                    channel=channel,
-                    track_id=id,
-                    key_id=_id(),
-                    time=t,
-                    value=f32(y),
-                ),
-            )
-            for t, y in self._times(keys)
+        first, *rest = [
+            v.MotionKey(id=_id(), time=t, value=f32(y)) for t, y in self._times(keys)
         ]
         self._reserve(("bone", bone.id, channel.value))
-        self._extra.extend(commands)
-        return TrackRef(self.id, id)
+        scale = channel in (v.BoneChannel.SCALE_X, v.BoneChannel.SCALE_Y)
+        return self._curve_track(
+            _id(), v.TrackBindingProperty(
+                key=v.PropertyKeyBone(bone=bone.id, channel=channel),
+                contribution=v.Contribution.FACTOR if scale else v.Contribution.OFFSET,
+            ), first, rest, spine=True,
+        )
 
     def draw_order(self, member: Mesh | Slot, keys: Mapping[float, int | None]) -> None:
         """Set one member at each frame. None clears it while preserving the others."""
@@ -620,6 +612,11 @@ class MotionBuilder:
                     restricted_beziers=False,
                     fade_in=0,
                     fade_out=0,
+                    skeletal_binding=self.id if any(
+                        isinstance(t.content, v.TrackContentNumeric)
+                        and t.content.sampling == v.CurveSampling.SPINE
+                        for t in self._tracks
+                    ) else None,
                     tracks=tuple(self._tracks),
                     track_order=(),
                     events=(),
@@ -722,6 +719,30 @@ class MotionCall:
         return tuple(ApplicationRef(shot.id, f"{self.id}/{p.id}") for p in presets)
 
 
+# Leave room for the operation header within the Connected control frame.
+_TRACK_BATCH_BYTES = (16 << 20) - (16 << 10)
+
+
+def _track_batches(command: v.CommandMotionTracks) -> list[v.CommandMotionTracks]:
+    """Preflight complete changes before the first Draft mutation."""
+    result = []
+    pending: list[v.TrackChange] = []
+    used = 0
+    for change in command.changes:
+        size = len(json.dumps(change.to_wire(), allow_nan=False, separators=(",", ":")).encode()) + 1
+        if size > _TRACK_BATCH_BYTES:
+            raise SdkFailure("RESOURCE_LIMIT", "A single track change exceeds the request budget")
+        if used + size > _TRACK_BATCH_BYTES or len(pending) == 4096:
+            result.append(replace(command, changes=tuple(pending)))
+            pending = []
+            used = 0
+        pending.append(change)
+        used += size
+    if pending:
+        result.append(replace(command, changes=tuple(pending)))
+    return result
+
+
 class Edit(_Graph):
     """Record intent against a Model. Only apply writes to a Draft."""
 
@@ -730,6 +751,8 @@ class Edit(_Graph):
         self._model = model
         self._closed = False
         self._changes: list[v.Command] = []
+        self._track_keys: dict[str, Keys[Key]] = {}
+        self._readers: dict[str, bool] = {}
         self._moves: dict[tuple[str, str, str], float] = {}
         self._split: set[tuple[str, str]] = set()
         self._weights: set[str] = set()
@@ -1011,6 +1034,11 @@ class Edit(_Graph):
         t = key.track
         self._check(t, Track)
         self._check(t.motion, Motion)
+        if t.id in self._readers:
+            shared = self._readers[t.id]
+            if shared and not independent:
+                raise ValueError("Shared track requires an explicit sharing policy")
+            return shared
         tracks = yield lambda: t.motion.tracks
         if tracks.by_id(t.id) != t:
             raise ValueError(f"Resolve track {t.id} from the captured motion")
@@ -1035,7 +1063,8 @@ class Edit(_Graph):
             raise ValueError(
                 f"Shared or unknown track. Inspect paths {uses} or split a parameter track"
             )
-        return len(uses) > 1
+        self._readers[t.id] = len(uses) > 1
+        return self._readers[t.id]
 
     def _move[T: Timed](
         self, key: T, keys: Keys[T], m: Motion, owner: str, frame: float | None
@@ -1060,6 +1089,54 @@ class Edit(_Graph):
         self._moves[identity] = t
         return t
 
+    def edit_tracks(
+        self, motion: Motion, *changes: v.TrackChange,
+        sharing: v.TrackSharing = v.TrackSharing.REJECT,
+    ) -> None:
+        """Stage ordered direct track changes at the model's pinned source."""
+        self._check(motion, Motion)
+        if not changes or not all(isinstance(c, v.TrackChange) for c in changes):
+            raise ValueError("Supply one or more TrackChange values")
+        if not isinstance(sharing, v.TrackSharing):
+            raise TypeError("Expected TrackSharing")
+        self._changes.append(v.CommandMotionTracks(
+            clip=motion.id, changes=changes, sharing=sharing,
+        ))
+
+    def replace_tracks(
+        self, motion: Motion, replacements: Mapping[Track, v.TrackContent], *,
+        sharing: v.TrackSharing = v.TrackSharing.REJECT,
+    ) -> None:
+        """Replace selected contents without resending the rest of the motion."""
+        self._check(motion, Motion)
+        changes = []
+        for track, content in replacements.items():
+            self._check(track, Track)
+            if track.motion != motion or not isinstance(content, v.TrackContent):
+                raise ValueError("Expected direct tracks and content for this motion")
+            changes.append(v.TrackChangeReplaceContent(track=track.id, content=content))
+        self.edit_tracks(motion, *changes, sharing=sharing)
+
+    def set_handles(
+        self, track: Track, *, end_key_id: str,
+        controls: tuple[tuple[float, float], tuple[float, float]],
+        sharing: v.TrackSharing = v.TrackSharing.REJECT,
+    ) -> None:
+        """Set both controls on a Bézier interval as (frame, value) pairs."""
+        self._check(track, Track)
+        end = v.MotionKeyRef(track_id=track.id, key_id=end_key_id)
+        changes = tuple(
+            v.TrackChangePatch(edit=v.MotionCurveEditBezierHandle(
+                end=end, handle=handle,
+                point=v.MotionPoint(time=seconds(frame, track.motion.fps), value=f32(value)),
+            ))
+            for handle, (frame, value) in zip(
+                (v.MotionBezierHandle.CONTROL1, v.MotionBezierHandle.CONTROL2),
+                controls, strict=True,
+            )
+        )
+        self.edit_tracks(track.motion, *changes, sharing=sharing)
+
     @steps
     def set_key(
         self,
@@ -1069,23 +1146,24 @@ class Edit(_Graph):
         frame: float | None = None,
         make_independent: bool = False,
     ) -> Steps[None]:
-        """Move one existing bone or parameter key. Opt in to splitting a shared parameter curve."""
+        """Move a parameter, bone, Slot color or constraint key. Opt in to splitting a shared parameter curve."""
         self._check(key, Key)
         t = key.track
         if isinstance(t.curve_target, v.MotionTrackTargetProperty) and isinstance(t.curve_target.key, v.PropertyKeyParameter):
             parameters = yield lambda: self._model.parameters
             p = parameters.by_id(t.curve_target.key.parameter)
             value = _range(value, p.minimum, p.maximum)
-        elif not isinstance(t.channel, v.ChannelBone) or make_independent:
-            raise ValueError(
-                "Choose a parameter or bone key. Only parameter curves can split"
-            )
+        elif t.kind == v.MotionTrackKind.SCALAR and not make_independent:
+            value = (f32(value) if isinstance(t.channel, (v.ChannelBone, v.ChannelConstraint))
+                     else _range(value, 0, 1))
         else:
-            value = f32(value)
+            raise ValueError("Choose a numeric key. Only parameter curves can split")
         split = yield lambda: self._direct(
             key, make_independent or (t.motion.id, t.id) in self._split
         )
-        keys = yield lambda: t.keys
+        if t.id not in self._track_keys:
+            self._track_keys[t.id] = yield lambda: t.keys
+        keys = self._track_keys[t.id]
         time = self._move(key, keys, t.motion, t.id, frame)
         if split and (t.motion.id, t.id) not in self._split:
             self._changes.append(
@@ -1245,9 +1323,19 @@ class Edit(_Graph):
             raise ValueError("Nothing to apply")
         if draft.source != expected:
             raise SdkFailure("STALE_SOURCE", "Draft changed during validation")
+        batches = []
+        if len(commands) == 1 and isinstance(commands[0], v.CommandMotionTracks):
+            batches = _track_batches(commands[0])
         self._closed = True
         try:
+            if len(batches) > 1:
+                outcomes: list[WireMap] = []
+                for batch in batches:
+                    outcomes.extend((yield lambda: draft.apply(batch)))
+                return tuple(outcomes)
             return (yield lambda: draft.apply(*commands))
         except SdkFailure:
+            if len(batches) > 1 and draft.state == "ready":
+                yield draft.cancel
             self._closed = False
             raise

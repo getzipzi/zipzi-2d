@@ -558,6 +558,45 @@ Change only this existing character application's weight.
 
 Related: [zipzi.animation.Application](animation.md#zipzi-animation-application), [zipzi.animation.Signal](animation.md#zipzi-animation-signal)
 
+<a id="zipzi-animation-edit-edit_tracks"></a>
+
+### zipzi.animation.Edit.edit_tracks
+
+```python
+def edit_tracks(self, motion: Motion, *changes: v.TrackChange, sharing: v.TrackSharing=v.TrackSharing.REJECT) -> None:
+    ...
+```
+
+Stage ordered direct track changes at the model's pinned source.
+
+Related: [zipzi.animation.Motion](animation.md#zipzi-animation-motion), [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange), [zipzi.values.TrackSharing](values-motion.md#zipzi-values-tracksharing)
+
+<a id="zipzi-animation-edit-replace_tracks"></a>
+
+### zipzi.animation.Edit.replace_tracks
+
+```python
+def replace_tracks(self, motion: Motion, replacements: Mapping[Track, v.TrackContent], *, sharing: v.TrackSharing=v.TrackSharing.REJECT) -> None:
+    ...
+```
+
+Replace selected contents without resending the rest of the motion.
+
+Related: [zipzi.animation.Motion](animation.md#zipzi-animation-motion), [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent), [zipzi.values.TrackSharing](values-motion.md#zipzi-values-tracksharing)
+
+<a id="zipzi-animation-edit-set_handles"></a>
+
+### zipzi.animation.Edit.set_handles
+
+```python
+def set_handles(self, track: Track, *, end_key_id: str, controls: tuple[tuple[float, float], tuple[float, float]], sharing: v.TrackSharing=v.TrackSharing.REJECT) -> None:
+    ...
+```
+
+Set both controls on a Bézier interval as (frame, value) pairs.
+
+Related: [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.TrackSharing](values-motion.md#zipzi-values-tracksharing)
+
 <a id="zipzi-animation-edit-set_key"></a>
 
 ### zipzi.animation.Edit.set_key
@@ -567,7 +606,7 @@ def set_key(self, key: Key, *, value: float, frame: float | None=None, make_inde
     ...
 ```
 
-Move one existing bone or parameter key. Opt in to splitting a shared parameter curve.
+Move a parameter, bone, Slot color or constraint key. Opt in to splitting a shared parameter curve.
 
 Check curve sharing before moving an existing key. [Workflow](../diagnostics.md)
 

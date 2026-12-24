@@ -81,6 +81,8 @@ SPECIAL = {
     "Channel": "motion",
     "TrackBinding": "motion",
     "TrackContent": "motion",
+    "TrackSharing": "motion",
+    "TrackChange": "motion",
     "TrackData": "motion",
     "CurveSampling": "motion",
     "Contribution": "motion",

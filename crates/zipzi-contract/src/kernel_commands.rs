@@ -297,6 +297,36 @@ pub struct MotionPasteKey {
     pub point: MotionPoint,
     pub incoming: Option<MotionSegment>,
 }
+/// How a content edit reaches other direct applications of the same curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackSharing {
+    Reject,
+    Linked,
+    Independent,
+}
+
+/// Ordered changes within one clip. Replace only the content, preserving
+/// the binding, local track ID, ports, sampling and call metadata.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TrackChange {
+    Create {
+        track: TrackData,
+    },
+    ReplaceContent {
+        track: String,
+        content: TrackContent,
+    },
+    Delete {
+        track: String,
+    },
+    /// Use clip-local key references, including simultaneous cross-track moves.
+    Patch {
+        edit: MotionCurveEdit,
+    },
+}
+
 /// Key time order and Bezier roles use dedicated curve operations, never row sorting.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(
@@ -776,6 +806,12 @@ pub enum Command {
     Function {
         /// Ordered changes to the same candidate, validated as one graph.
         edits: Vec<crate::function::FunctionEdit>,
+    },
+    /// Edit direct tracks atomically. Deleting a track removes only its application.
+    MotionTracks {
+        clip: String,
+        changes: Vec<TrackChange>,
+        sharing: TrackSharing,
     },
     MotionCurve {
         clip: String,

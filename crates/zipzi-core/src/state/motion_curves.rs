@@ -372,6 +372,33 @@ impl MotionSource {
 }
 
 impl DocumentBuilder {
+    /// Resolve sharing against this draft, including links made earlier in the batch.
+    pub fn shared_motion_tracks(&mut self, id: &str) -> Result<BTreeSet<String>, Status> {
+        if !self.content.has_linked_curves {
+            return Ok(BTreeSet::new());
+        }
+        let motion = self.motion_source_for_edit(id)?;
+        let mut seen = BTreeSet::new();
+        let mut shared = BTreeSet::new();
+        for usage in self
+            .content
+            .motions
+            .ordered()
+            .filter_map(FunctionRecord::source)
+            .flat_map(|s| s.tracks.iter())
+        {
+            if !seen.insert(&usage.call.function_id) {
+                shared.insert(&usage.call.function_id);
+            }
+        }
+        Ok(motion
+            .tracks
+            .iter()
+            .filter(|u| shared.contains(&u.call.function_id))
+            .map(|u| u.call.id.clone())
+            .collect())
+    }
+
     fn motion_source_for_edit(&mut self, id: &str) -> Result<Arc<MotionSource>, Status> {
         let previous = self
             .base

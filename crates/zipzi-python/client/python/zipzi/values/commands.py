@@ -508,6 +508,15 @@ class CommandFunction(Command):
     edits: tuple[common.FunctionEdit, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandMotionTracks(Command):
+    """Edit direct tracks atomically. Deleting a track removes only its application.
+    """
+    _variant = 'motion_tracks'
+    clip: str
+    changes: tuple[motion.TrackChange, ...]
+    sharing: motion.TrackSharing
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMotionCurve(Command):
     """MotionCurve variant of Command.
     """
@@ -680,9 +689,9 @@ __all__ = [
     'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent',
     'CommandPatchSceneContent', 'CommandDelete', 'CommandReference', 'CommandModelSettings',
     'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandFunction',
-    'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression',
-    'CommandPutPose', 'CommandPose', 'CommandPutPhysics', 'CommandPhysics',
-    'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState', 'CommandDocument',
-    'CommandProperty', 'CommandRig', 'CommandReorderSiblings', 'CommandReparentBone',
-    'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
+    'CommandMotionTracks', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
+    'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
+    'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
+    'CommandDocument', 'CommandProperty', 'CommandRig', 'CommandReorderSiblings',
+    'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
 ]

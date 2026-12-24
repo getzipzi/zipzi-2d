@@ -153,6 +153,11 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.TrackBindingDrawOrder](values-motion.md#zipzi-values-trackbindingdraworder)
 - [zipzi.values.TrackBindingPhysicsReset](values-motion.md#zipzi-values-trackbindingphysicsreset)
 - [zipzi.values.TrackBindingSourceDeform](values-motion.md#zipzi-values-trackbindingsourcedeform)
+- [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange)
+- [zipzi.values.TrackChangeCreate](values-motion.md#zipzi-values-trackchangecreate)
+- [zipzi.values.TrackChangeReplaceContent](values-motion.md#zipzi-values-trackchangereplacecontent)
+- [zipzi.values.TrackChangeDelete](values-motion.md#zipzi-values-trackchangedelete)
+- [zipzi.values.TrackChangePatch](values-motion.md#zipzi-values-trackchangepatch)
 - [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
 - [zipzi.values.TrackContentNumeric](values-motion.md#zipzi-values-trackcontentnumeric)
 - [zipzi.values.TrackContentAttachment](values-motion.md#zipzi-values-trackcontentattachment)
@@ -163,6 +168,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.TrackContentMeshDeform](values-motion.md#zipzi-values-trackcontentmeshdeform)
 - [zipzi.values.TrackContentSourceDeform](values-motion.md#zipzi-values-trackcontentsourcedeform)
 - [zipzi.values.TrackData](values-motion.md#zipzi-values-trackdata)
+- [zipzi.values.TrackSharing](values-motion.md#zipzi-values-tracksharing)
 
 <a id="zipzi-values-animationissue"></a>
 
@@ -2626,6 +2632,84 @@ SourceDeform variant of TrackBinding.
 
 Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
 
+<a id="zipzi-values-trackchange"></a>
+
+## zipzi.values.TrackChange
+
+```python
+class TrackChange(Value)
+```
+
+Ordered changes within one clip. Replace only the content, preserving
+the binding, local track ID, ports, sampling and call metadata.
+
+Variants: [TrackChangeCreate](values-motion.md#zipzi-values-trackchangecreate), [TrackChangeReplaceContent](values-motion.md#zipzi-values-trackchangereplacecontent), [TrackChangeDelete](values-motion.md#zipzi-values-trackchangedelete), [TrackChangePatch](values-motion.md#zipzi-values-trackchangepatch)
+
+<a id="zipzi-values-trackchangecreate"></a>
+
+## zipzi.values.TrackChangeCreate
+
+```python
+class TrackChangeCreate(TrackChange)
+```
+
+Create variant of TrackChange.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `TrackData` | Required |  |
+
+Related: [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange), [zipzi.values.TrackData](values-motion.md#zipzi-values-trackdata)
+
+<a id="zipzi-values-trackchangereplacecontent"></a>
+
+## zipzi.values.TrackChangeReplaceContent
+
+```python
+class TrackChangeReplaceContent(TrackChange)
+```
+
+ReplaceContent variant of TrackChange.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `str` | Required |  |
+| `content` | `TrackContent` | Required |  |
+
+Related: [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackchangedelete"></a>
+
+## zipzi.values.TrackChangeDelete
+
+```python
+class TrackChangeDelete(TrackChange)
+```
+
+Delete variant of TrackChange.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `str` | Required |  |
+
+Related: [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange)
+
+<a id="zipzi-values-trackchangepatch"></a>
+
+## zipzi.values.TrackChangePatch
+
+```python
+class TrackChangePatch(TrackChange)
+```
+
+Use clip-local key references, including simultaneous cross-track moves.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `edit` | `MotionCurveEdit` | Required |  |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange)
+
 <a id="zipzi-values-trackcontent"></a>
 
 ## zipzi.values.TrackContent
@@ -2790,6 +2874,22 @@ use, including when multiple tracks share their underlying definition.
 | `extensions` | `Mapping[str, object]` | Required |  |
 
 Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-tracksharing"></a>
+
+## zipzi.values.TrackSharing
+
+```python
+class TrackSharing(StrEnum)
+```
+
+How a content edit reaches other direct applications of the same curve.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `REJECT` | `'reject'` |  |
+| `LINKED` | `'linked'` |  |
+| `INDEPENDENT` | `'independent'` |  |
 
 ## Earlier import paths
 

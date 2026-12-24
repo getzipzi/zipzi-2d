@@ -4978,6 +4978,46 @@
           "rust_name": "Function"
         },
         {
+          "doc": "Edit direct tracks atomically. Deleting a track removes only its application.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "changes",
+              "rust_name": "changes",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "TrackChange"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "sharing",
+              "rust_name": "sharing",
+              "shape": {
+                "kind": "ref",
+                "name": "TrackSharing"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_tracks",
+          "rust_name": "MotionTracks"
+        },
+        {
           "fields": [
             {
               "doc": "",
@@ -35457,6 +35497,92 @@
         }
       ]
     },
+    "TrackChange": {
+      "content": null,
+      "doc": "Ordered changes within one clip. Replace only the content, preserving\nthe binding, local track ID, ports, sampling and call metadata.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::TrackChange",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "ref",
+                "name": "TrackData"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create",
+          "rust_name": "Create"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "content",
+              "rust_name": "content",
+              "shape": {
+                "kind": "ref",
+                "name": "TrackContent"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "replace_content",
+          "rust_name": "ReplaceContent"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "delete",
+          "rust_name": "Delete"
+        },
+        {
+          "doc": "Use clip-local key references, including simultaneous cross-track moves.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "edit",
+              "rust_name": "edit",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionCurveEdit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "patch",
+          "rust_name": "Patch"
+        }
+      ]
+    },
     "TrackContent": {
       "content": null,
       "doc": "Ordered key payload. Numeric intervals include their endpoint and the\nsettings governing the interval from the preceding key.",
@@ -35724,6 +35850,33 @@
       "name": "zipzi_contract::document::track_data::TrackData",
       "transparent": false,
       "tuple": false
+    },
+    "TrackSharing": {
+      "content": null,
+      "doc": "How a content edit reaches other direct applications of the same curve.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::kernel_commands::TrackSharing",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "reject",
+          "rust_name": "Reject"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "linked",
+          "rust_name": "Linked"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "independent",
+          "rust_name": "Independent"
+        }
+      ]
     },
     "Transform": {
       "doc": "Document deformation transform with independent organization and deformation parents.",

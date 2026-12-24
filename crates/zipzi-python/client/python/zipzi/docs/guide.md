@@ -88,6 +88,64 @@ Never pass a publication's bone directly to a candidate. Keep `bone.id` and
 use `candidate.bones.by_id(bone.id)` for `candidate.motions[name].at(0).sample`.
 List `model.meshes` first and request `mesh.record()` only for geometry.
 
+## Write direct tracks
+
+`MotionBuilder.parameter`, `mesh_appearance`, `bone` and `slot_color` collect
+whole numeric tracks in call order. A motion containing only these tracks
+produces one `CommandCreateMotion` outcome, independent of the number of
+keys. Parameter and mesh tracks start with Auto Smooth. Bone and Slot
+tracks start linear with Spine sampling. Bone scale uses factors, other
+bone channels use offsets and Slot colors use absolute values in [0, 1].
+An attachment switch or draw-order change can add separate commands.
+
+For an existing motion, read and replace just the tracks you want to
+change. This example sets a bone rotation's first value to five degrees
+and keeps its other keys, controls and IDs.
+
+```python
+from dataclasses import replace
+from zipzi import values as v
+
+model = session.model
+motion = model.motions.by_id(motion_id)
+track = motion.tracks.by_id(rotation_track_id)
+data = track.data()
+assert isinstance(data.content, v.TrackContentNumeric)
+initial = replace(data.content.initial, value=5.0)
+edit = model.edit()
+edit.replace_tracks(motion, {track: replace(data.content, initial=initial)})
+with session.draft("Adjust rotation") as draft:
+    edit.apply(draft)
+```
+
+For a fitted curve, replace each segment's `curve` with
+`v.MotionCurveBezier(control1=..., control2=...)`. The two `v.MotionPoint`
+times use clip-local seconds. Keep the sampling mode, binding and endpoint
+IDs. For a small change to an existing Bézier interval use
+`edit.set_handles(track, end_key_id=key.id, controls=((10, 2), (20, 5)))`.
+Here the pairs use **frames** and values. `edit.set_key` also accepts Slot
+color and constraint keys. Resolve all inputs from the same model.
+
+`edit.edit_tracks(motion, *changes)` accepts `TrackChangeCreate`,
+`TrackChangeReplaceContent`, `TrackChangeDelete` and `TrackChangePatch`.
+Pass an existing key or interval edit to the patch. Put simultaneous
+cross-track moves in one `MotionCurveEditMoveKeys`. Deletion removes the
+direct application. Shared edits default to `TrackSharing.REJECT`. Choose
+`LINKED` to affect all uses of a shared parameter curve or `INDEPENDENT`
+to detach the selected use first. An instance path through another motion
+must be edited at its source. A stale source requires fresh reads.
+
+The low-level command is `v.CommandMotionTracks(clip=motion.id,
+changes=tuple(changes), sharing=v.TrackSharing.REJECT)`. It takes at most
+4,096 changes and one million work units per command. Work counts keys,
+explicit sample points, nine samples per Bézier interval, referenced patch
+keys and variable-size deformation or ordering entries. The transport
+also limits control frames to 16 MiB. For an Edit containing one track
+command, the client splits large requests between complete changes in
+the same Draft. Oversized individual changes fail before submission.
+An accepted failure discards the draft. Publish once for one undo step.
+The result tuple counts submitted commands, including any split batches.
+
 ## Generate and preview a PSD layer mesh
 
 Import the PSD with `session.import_project(path, v.ImportFormat.PSD)` and wait

@@ -1543,6 +1543,41 @@ class TrackBindingSourceDeform(TrackBinding):
     _variant = 'source_deform'
     attachment: str
 
+class TrackChange(Value):
+    """Ordered changes within one clip. Replace only the content, preserving
+    the binding, local track ID, ports, sampling and call metadata.
+    """
+    _type = 'TrackChange'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class TrackChangeCreate(TrackChange):
+    """Create variant of TrackChange.
+    """
+    _variant = 'create'
+    track: TrackData
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class TrackChangeReplaceContent(TrackChange):
+    """ReplaceContent variant of TrackChange.
+    """
+    _variant = 'replace_content'
+    track: str
+    content: TrackContent
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class TrackChangeDelete(TrackChange):
+    """Delete variant of TrackChange.
+    """
+    _variant = 'delete'
+    track: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class TrackChangePatch(TrackChange):
+    """Use clip-local key references, including simultaneous cross-track moves.
+    """
+    _variant = 'patch'
+    edit: MotionCurveEdit
+
 class TrackContent(Value):
     """Ordered key payload. Numeric intervals include their endpoint and the
     settings governing the interval from the preceding key.
@@ -1620,6 +1655,13 @@ class TrackData(Value):
     fade_out: float | None = None
     extensions: Mapping[str, object]
 
+class TrackSharing(StrEnum):
+    """How a content edit reaches other direct applications of the same curve.
+    """
+    REJECT = 'reject'
+    LINKED = 'linked'
+    INDEPENDENT = 'independent'
+
 from .rig import (
     ConstraintChannel as ConstraintChannel,
 )
@@ -1661,7 +1703,9 @@ __all__ = [
     'ScalarOpRemap', 'ScalarSegment', 'SequenceKey', 'SequenceMode',
     'SkeletalEventPayload', 'TrackBinding', 'TrackBindingUnspecified', 'TrackBindingModel',
     'TrackBindingUnresolved', 'TrackBindingProperty', 'TrackBindingDrawOrder', 'TrackBindingPhysicsReset',
-    'TrackBindingSourceDeform', 'TrackContent', 'TrackContentNumeric', 'TrackContentAttachment',
-    'TrackContentDrawOrder', 'TrackContentPhysicsReset', 'TrackContentSequence', 'TrackContentWarp',
-    'TrackContentMeshDeform', 'TrackContentSourceDeform', 'TrackData', 'ConstraintChannel',
+    'TrackBindingSourceDeform', 'TrackChange', 'TrackChangeCreate', 'TrackChangeReplaceContent',
+    'TrackChangeDelete', 'TrackChangePatch', 'TrackContent', 'TrackContentNumeric',
+    'TrackContentAttachment', 'TrackContentDrawOrder', 'TrackContentPhysicsReset', 'TrackContentSequence',
+    'TrackContentWarp', 'TrackContentMeshDeform', 'TrackContentSourceDeform', 'TrackData',
+    'TrackSharing', 'ConstraintChannel',
 ]
