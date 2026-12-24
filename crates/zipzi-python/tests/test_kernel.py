@@ -2490,6 +2490,25 @@ class Lifecycle(AnimationCases, ObservationCases):
                             write(0.5, None, keys[1]))
                 track, = draft.query(replace(tracks_query, kind=v.MotionTrackKind.ATTACHMENT)).records(v.MotionTrackSummary)
                 self.assertEqual((track.clip, track.target_id, track.key_count), (clip, slot.id, 3))
+                data_query = v.QueryMotionTrackData(clip=clip, tracks=(track.id,), offset=0, limit=2)
+                page = draft.query(data_query)
+                part, = page.records(v.TrackData)
+                self.assertEqual([k.id for k in part.content.keys], keys[:2])
+                self.assertIsNone(part.content.keys[1].placeholder_id)
+                self.assertEqual(page.value["next_offset"], 2)
+                tail = draft.query(replace(data_query, offset=2))
+                last, = tail.records(v.TrackData)
+                self.assertEqual([k.id for k in last.content.keys], keys[2:])
+                self.assertIsNone(tail.value["next_offset"])
+            for invalid, code in [
+                (replace(data_query, tracks=(track.id, track.id)), "DUPLICATE_ID"),
+                (replace(data_query, tracks=(track.id, str(uuid4()))), "MISSING_MOTION_TRACK"),
+                (replace(data_query, limit=0), "RESOURCE_LIMIT"),
+                (replace(data_query, limit=257), "RESOURCE_LIMIT"),
+            ]:
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    session.query(invalid)
+                self.assertEqual(failure.exception.code, code)
             with self.assertRaises(zipzi.SdkFailure) as stale:
                 session.query(tracks_query, source=before.source)
             self.assertEqual(stale.exception.code, 'STALE_SOURCE')

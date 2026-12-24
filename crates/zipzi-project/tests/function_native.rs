@@ -357,6 +357,25 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     doc["motion_properties"][happy]["track_properties"][&b.call.id]["key_aliases"] =
         json!(&aliases);
     let linked = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let usage = linked
+        .document
+        .motion_source(happy)
+        .unwrap()
+        .tracks
+        .get(&b.call.id)
+        .unwrap();
+    let local = keys(happy);
+    for (index, pair) in local.windows(2).enumerate() {
+        let page = usage.data_page(index, 1).unwrap();
+        let zipzi_core::document::TrackContent::Numeric {
+            initial, segments, ..
+        } = page.content
+        else {
+            panic!("expected numeric track")
+        };
+        assert_eq!(initial.id, pair[0]);
+        assert_eq!(segments[0].end.id, pair[1]);
+    }
     let mut editor = linked.document.editor_state().clone();
     editor
         .objects

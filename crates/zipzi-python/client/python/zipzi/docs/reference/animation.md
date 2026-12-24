@@ -1102,6 +1102,22 @@ def tracks(self) -> Tracks:
 
 Related: [zipzi.animation.Tracks](animation.md#zipzi-animation-tracks)
 
+<a id="zipzi-animation-motion-track_data"></a>
+
+### zipzi.animation.Motion.track_data
+
+```python
+def track_data(self, tracks: Iterable[Track]) -> tuple[v.TrackData, ...]:
+    ...
+```
+
+Read direct tracks in request order, including bindings and raw intervals.
+
+Each track must belong to this motion and source. Numeric pages share
+one boundary key, which appears only once in the assembled result.
+
+Related: [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.TrackData](values-motion.md#zipzi-values-trackdata)
+
 <a id="zipzi-animation-motion-applications"></a>
 
 ### zipzi.animation.Motion.applications
@@ -1779,6 +1795,19 @@ Read keys by ID. Native time is in seconds. [Workflow](../animation.md)
 | `key_count` | `int` |
 
 Related: [zipzi.animation.Motion](animation.md#zipzi-animation-motion), [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind), [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
+
+<a id="zipzi-animation-track-data"></a>
+
+### zipzi.animation.Track.data
+
+```python
+def data(self) -> v.TrackData:
+    ...
+```
+
+Read the complete binding and original key intervals at this source.
+
+Related: [zipzi.values.TrackData](values-motion.md#zipzi-values-trackdata)
 
 <a id="zipzi-animation-track-keys"></a>
 

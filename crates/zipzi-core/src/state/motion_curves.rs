@@ -64,8 +64,8 @@ impl TrackUse {
         self.key_aliases.get(key).map_or(key, String::as_str)
     }
 
-    fn from_track(
-        mut track: MotionTrack,
+    fn from_data(
+        mut track: TrackData,
         private_owner: Option<&str>,
         previous: Option<&Self>,
     ) -> Self {
@@ -76,40 +76,35 @@ impl TrackUse {
                 .iter()
                 .map(|(key, alias)| (alias.as_str(), key))
                 .collect();
-            map_keys(&mut track, |id| {
+            map_keys(&mut track.content, |id| {
                 if let Some(key) = by_alias.get(id.as_str()) {
                     key_aliases.insert((*key).clone(), std::mem::replace(id, (*key).clone()));
                 }
             });
         }
-        let target = Target::from_motion(track.target);
-        let call = previous.map(|p| p.call.clone()).unwrap_or_else(|| Call {
-            id: track.id.clone(),
-            function_id: match private_owner {
-                Some(id) => format!("curve/{id}/{}", track.id),
-                None => format!("curve/{}", track.id),
-            },
-            arguments: BTreeMap::from([("t".into(), "time".into())]),
-            weights: None,
-        });
-        let definition = match previous {
-            Some(p)
-                if p.standard_curve().initial == track.initial
-                    && (Arc::ptr_eq(&p.standard_curve().segments, &track.segments)
-                        || p.standard_curve().segments == track.segments) =>
-            {
-                p.definition.clone()
+        let target = track.binding.into();
+        let call = previous.map(|p| p.call.clone()).unwrap_or_else(|| {
+            let kind = if matches!(track.content, TrackContent::Numeric { .. }) {
+                "curve"
+            } else {
+                "timeline"
+            };
+            Call {
+                id: track.id.clone(),
+                function_id: match private_owner {
+                    Some(owner) => format!("{kind}/{owner}/{}", track.id),
+                    None => format!("{kind}/{}", track.id),
+                },
+                arguments: BTreeMap::from([(Timeline::INPUT.into(), "time".into())]),
+                weights: None,
             }
-            _ => Arc::new(FunctionDef::Curve(Curve {
-                sampling: zipzi_contract::function::CurveSampling::Standard,
-                signature: previous.and_then(|u| u.standard_curve().signature),
-                input_id: previous
-                    .map_or_else(|| "t".into(), |u| u.standard_curve().input_id.clone()),
-                output_id: previous
-                    .map_or_else(|| "value".into(), |u| u.standard_curve().output_id.clone()),
-                initial: track.initial,
-                segments: track.segments,
-            })),
+        });
+        let body = track
+            .content
+            .into_definition(previous.and_then(Self::curve));
+        let definition = match previous {
+            Some(old) if *old.definition == body => old.definition.clone(),
+            _ => Arc::new(body),
         };
         Self {
             call,
@@ -127,39 +122,68 @@ impl TrackUse {
         }
     }
 
-    fn project(&self) -> MotionTrack {
-        // Draft curves are projected before admission. Preserve even invalid
-        // property keys so that channel validation can report the track ID.
-        let target = match &self.application.target {
-            Target::Property { key, .. } => MotionTrackTarget::Property { key: key.clone() },
-            Target::ModelEffect { runtime_id } => MotionTrackTarget::Model {
-                runtime_id: runtime_id.clone(),
-            },
-            t => t.motion_channel().expect("continuous channel"),
-        };
-        let mut track = MotionTrack {
+    /// Return the editable payload with call-local key identities. Event
+    /// streams live outside the direct track collection.
+    pub fn data(&self) -> Option<TrackData> {
+        self.data_page(0, usize::MAX)
+    }
+
+    pub fn data_page(&self, offset: usize, limit: usize) -> Option<TrackData> {
+        let mut track = TrackData {
             id: self.application.id.clone(),
-            target,
-            initial: self.standard_curve().initial.clone(),
-            segments: self.standard_curve().segments.clone(),
+            binding: self.application.target.clone().try_into().ok()?,
+            content: TrackContent::from_page(&self.definition, offset, limit)?,
             fade_in: self.fade_in,
             fade_out: self.fade_out,
             extensions: self.extensions.clone(),
         };
         if !self.key_aliases.is_empty() {
-            map_keys(&mut track, |id| {
+            map_keys(&mut track.content, |id| {
                 if let Some(alias) = self.key_aliases.get(id) {
                     id.clone_from(alias);
                 }
             });
         }
-        track
+        Some(track)
+    }
+
+    fn project(&self) -> MotionTrack {
+        let data = self.data().expect("direct track");
+        let TrackContent::Numeric {
+            initial, segments, ..
+        } = data.content
+        else {
+            unreachable!("numeric projection")
+        };
+        // Draft projections preserve invalid target keys until admission.
+        let target = match data.binding {
+            TrackBinding::Property { key, .. } => MotionTrackTarget::Property { key },
+            TrackBinding::Model { runtime_id } => MotionTrackTarget::Model { runtime_id },
+            binding => Target::from(binding)
+                .motion_channel()
+                .expect("continuous channel"),
+        };
+        MotionTrack {
+            id: data.id,
+            target,
+            initial,
+            segments,
+            fade_in: data.fade_in,
+            fade_out: data.fade_out,
+            extensions: data.extensions,
+        }
     }
 }
 
-fn map_keys(track: &mut MotionTrack, mut visit: impl FnMut(&mut String)) {
-    visit(&mut track.initial.id);
-    for segment in Arc::make_mut(&mut track.segments) {
+fn map_keys(content: &mut TrackContent, mut visit: impl FnMut(&mut String)) {
+    let TrackContent::Numeric {
+        initial, segments, ..
+    } = content
+    else {
+        unreachable!("only numeric tracks support aliases")
+    };
+    visit(&mut initial.id);
+    for segment in Arc::make_mut(segments) {
         visit(&mut segment.end.id);
     }
 }
@@ -167,6 +191,7 @@ fn map_keys(track: &mut MotionTrack, mut visit: impl FnMut(&mut String)) {
 #[derive(Debug, Default)]
 pub struct MotionTracks {
     pub(super) uses: Vec<Arc<TrackUse>>,
+    index: OnceLock<HashMap<String, usize>>,
     projection: OnceLock<SharedVec<MotionTrack>>,
     pub(super) channels: OnceLock<Arc<SkeletalChannels>>,
 }
@@ -185,7 +210,13 @@ impl MotionTracks {
         self.iter().filter(|u| u.is_standard())
     }
     pub fn get(&self, id: &str) -> Option<&TrackUse> {
-        self.iter().find(|u| u.application.id == id)
+        let index = self.index.get_or_init(|| {
+            self.iter()
+                .enumerate()
+                .map(|(i, u)| (u.application.id.clone(), i))
+                .collect()
+        });
+        self.uses.get(*index.get(id)?).map(Arc::as_ref)
     }
 
     pub(super) fn project(&self) -> SharedVec<MotionTrack> {
@@ -208,7 +239,7 @@ impl MotionTracks {
                 .get(track.id.as_str())
                 .copied()
                 .filter(|u| u.is_standard());
-            let next = TrackUse::from_track(track, private_owner, prior.map(Arc::as_ref));
+            let next = TrackUse::from_data(track.into(), private_owner, prior.map(Arc::as_ref));
             match prior {
                 Some(old) if **old == next => old.clone(),
                 _ => Arc::new(next),
@@ -225,16 +256,13 @@ impl MotionTracks {
         let mut added = Vec::new();
         if !reuse_channels {
             for track in channels.iter().flat_map(|s| s.tracks()) {
-                let mut usage = TrackUse::from_channel(track, private_owner);
-                if let Some(old) = by_id
-                    .get(usage.call.id.as_str())
-                    .copied()
-                    .filter(|u| !u.is_standard())
-                {
-                    usage.call.function_id.clone_from(&old.call.function_id);
-                    if old.definition == usage.definition {
-                        usage.definition = old.definition.clone();
-                    }
+                let old = by_id.get(track.id()).copied().filter(|u| !u.is_standard());
+                let usage = TrackUse::from_data(
+                    track.try_into().expect("validated channel"),
+                    private_owner,
+                    old.map(Arc::as_ref),
+                );
+                if let Some(old) = old {
                     let next = if **old == usage {
                         old.clone()
                     } else {

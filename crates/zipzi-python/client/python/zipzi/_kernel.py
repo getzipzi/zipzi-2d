@@ -400,6 +400,7 @@ class Session:
             | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
+            | v.QueryMotionTrackData
             | v.QueryCollection
         ),
         *,
@@ -953,6 +954,7 @@ class Draft:
             | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
+            | v.QueryMotionTrackData
             | v.QueryCollection
         ),
     ) -> Snapshot[r.Collection]: ...

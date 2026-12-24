@@ -573,6 +573,7 @@ pub struct Export {
 /// Determines how intervals, equal times and the domain before the first key are sampled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub enum CurveSampling {
     Standard,
     Spine,

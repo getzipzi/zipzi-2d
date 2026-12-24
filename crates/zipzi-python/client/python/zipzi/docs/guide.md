@@ -57,6 +57,24 @@ for motion in summary.motions:
         print([(call.path, call.definition) for call in motion.calls])
 ```
 
+Use `track.keys` to inspect key times and values. For the original intervals
+and binding, call `track.data()` or `motion.track_data(motion.tracks)`.
+The latter reads multiple direct tracks in request order. A numeric
+`v.TrackData` has `content.initial`, `content.sampling` and
+`content.segments`. Each segment carries the right endpoint, the outgoing
+curve of the preceding key and its frame step. A Bézier segment retains
+both controls in clip-local seconds and channel units. Key IDs are local
+to each track, even for shared definitions.
+
+At the command level, `v.QueryMotionTrackData` takes a clip ID, a tuple of
+unique direct track IDs, an offset and a limit from 1 to 256. Start at zero
+and use the returned `next_offset` until it is `None`. Each interval consumes
+one position, as does each discrete key, single-key curve or allocated empty
+track. Consecutive numeric pages share a boundary key. Pass the first
+response's source on every subsequent request. Restart the read if the
+published version or Draft sequence changes. The high-level methods handle
+pagination and check the repeated boundary.
+
 For a `v.MotionTrackKind.WARP` track, `track.target_id` identifies the deformer.
 Each `key.record` in `track.keys` is a `v.WarpKey`. Read its row-major
 `offsets` in local units and its optional `bezier` controller. For example,

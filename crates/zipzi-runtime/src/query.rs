@@ -621,6 +621,17 @@ pub(crate) fn read(
             limit,
             &mut remaining,
         )?,
+        Query::MotionTrackData {
+            clip,
+            tracks,
+            offset,
+            limit,
+        } => {
+            let source = s
+                .motion_source(&clip)
+                .ok_or_else(|| error("MISSING_MOTION", &clip))?;
+            motion::track_data(&source.tracks, &tracks, offset, limit, &mut remaining)?
+        }
         Query::MotionKeys {
             clip,
             track,

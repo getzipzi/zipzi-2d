@@ -445,6 +445,12 @@ class Track(Ref):
     channel: v.Channel | None
     key_count: int
 
+    @steps
+    def data(self) -> Steps[v.TrackData]:
+        """Read the complete binding and original key intervals at this source."""
+        records = yield lambda: self.motion.track_data((self,))
+        return records[0]
+
     @property
     @steps
     def keys(self) -> Steps[Keys[Key]]:
@@ -460,6 +466,41 @@ class Track(Ref):
             ),
             fps,
         )
+
+
+def _assemble_tracks(
+    tracks: tuple[Track, ...], rows: tuple[WireMap, ...]
+) -> tuple[v.TrackData, ...]:
+    result = []
+    index = 0
+    for track in tracks:
+        if index == len(rows) or rows[index]["value"]["id"] != track.id:
+            raise SdkFailure("INVALID_RESPONSE", "Missing motion track")
+        first = rows[index]["value"]
+        content = first["content"]
+        numeric = content["kind"] == "numeric"
+        field = "segments" if numeric else "keys"
+        items = list(content[field])
+        index += 1
+        while index < len(rows) and rows[index]["value"]["id"] == track.id:
+            part = rows[index]["value"]["content"]
+            if part["kind"] != content["kind"] or (
+                numeric and (
+                    part["sampling"] != content["sampling"]
+                    or not items or part["initial"] != items[-1]["end"]
+                )
+            ):
+                raise SdkFailure("INVALID_RESPONSE", "Discontinuous motion track")
+            items.extend(part[field])
+            index += 1
+        if len(items) + int(numeric) != track.key_count:
+            raise SdkFailure("INVALID_RESPONSE", "Incomplete motion track")
+        result.append(v.TrackData.from_wire(
+            {**first, "content": {**content, field: tuple(items)}}
+        ))
+    if index != len(rows):
+        raise SdkFailure("INVALID_RESPONSE", "Unexpected motion track")
+    return tuple(result)
 
 
 class Tracks(Items[Track]):
@@ -502,6 +543,26 @@ class Motion(Named):
                 for t in records
             )
         )
+
+    @steps
+    def track_data(self, tracks: Iterable[Track]) -> Steps[tuple[v.TrackData, ...]]:
+        """Read direct tracks in request order, including bindings and raw intervals.
+
+        Each track must belong to this motion and source. Numeric pages share
+        one boundary key, which appears only once in the assembled result.
+        """
+        selected = tuple(tracks)
+        if any(t.motion != self for t in selected):
+            raise ValueError("Choose tracks of this motion at the same source")
+        ids = tuple(t.id for t in selected)
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate track")
+        if not ids:
+            return ()
+        rows = yield lambda: self._model._pages(
+            v.QueryMotionTrackData, clip=self.id, tracks=ids, limit=256
+        )
+        return _assemble_tracks(selected, rows)
 
     @property
     def applications(self) -> Items[Application]:
@@ -579,9 +640,8 @@ class Model:
         return snapshot.value
 
     @steps
-    def _pages(self, query: Any, **filters: Any) -> Steps[tuple[WireMap, ...]]:
+    def _pages(self, query: Any, *, limit: int = 32, **filters: Any) -> Steps[tuple[WireMap, ...]]:
         offset: int | None = 0
-        limit = 32
         rows: list[WireMap] = []
         while offset is not None:
             try:

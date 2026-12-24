@@ -5856,6 +5856,38 @@
       "transparent": false,
       "tuple": false
     },
+    "Contribution": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::property::Contribution",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "absolute",
+          "rust_name": "Absolute"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "offset",
+          "rust_name": "Offset"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "factor",
+          "rust_name": "Factor"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "selection",
+          "rust_name": "Selection"
+        }
+      ]
+    },
     "ControlDomain": {
       "doc": "Numerical inputs to selection and evaluation, independent of host metadata.",
       "fields": [
@@ -6193,6 +6225,27 @@
       "name": "zipzi_contract::document::CursorPreviewBinding",
       "transparent": false,
       "tuple": false
+    },
+    "CurveSampling": {
+      "content": null,
+      "doc": "Determines how intervals, equal times and the domain before the first key are sampled.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::CurveSampling",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "standard",
+          "rust_name": "Standard"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "spine",
+          "rust_name": "Spine"
+        }
+      ]
     },
     "DeformKey": {
       "fields": [
@@ -26673,6 +26726,53 @@
           "rust_name": "MotionTracks"
         },
         {
+          "doc": "Read complete bindings and key payloads of direct tracks in request order.\nOffset and limit count intervals for numeric tracks and keys otherwise.\nEmpty tracks and single-key curves occupy one unit. Consecutive numeric\npages repeat the boundary key. Pin the same source throughout.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "tracks",
+              "rust_name": "tracks",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "motion_track_data",
+          "rust_name": "MotionTrackData"
+        },
+        {
           "doc": "Page authored keys of one track in time order. Both optional bounds are inclusive\nclip-local seconds. Offset counts only matching keys. Reuse the original source.",
           "fields": [
             {
@@ -35735,6 +35835,395 @@
       "transparent": false,
       "tuple": false
     },
+    "TrackBinding": {
+      "content": null,
+      "doc": "An application target available to direct motion tracks.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::document::track_data::TrackBinding",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "unspecified",
+          "rust_name": "Unspecified"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "runtime_id",
+              "rust_name": "runtime_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "model",
+          "rust_name": "Model"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "category",
+              "rust_name": "category",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "runtime_id",
+              "rust_name": "runtime_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "unresolved",
+          "rust_name": "Unresolved"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "ref",
+                "name": "PropertyKey"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "contribution",
+              "rust_name": "contribution",
+              "shape": {
+                "kind": "ref",
+                "name": "Contribution"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "property",
+          "rust_name": "Property"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "draw_order",
+          "rust_name": "DrawOrder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "constraint",
+              "rust_name": "constraint",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "physics_reset",
+          "rust_name": "PhysicsReset"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "attachment",
+              "rust_name": "attachment",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "source_deform",
+          "rust_name": "SourceDeform"
+        }
+      ]
+    },
+    "TrackContent": {
+      "content": null,
+      "doc": "Ordered key payload. Numeric intervals include their endpoint and the\nsettings governing the interval from the preceding key.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::document::track_data::TrackContent",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "sampling",
+              "rust_name": "sampling",
+              "shape": {
+                "kind": "ref",
+                "name": "CurveSampling"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "initial",
+              "rust_name": "initial",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionKey"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "segments",
+              "rust_name": "segments",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "ref",
+                    "name": "MotionSegment"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "numeric",
+          "rust_name": "Numeric"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "AttachmentKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "attachment",
+          "rust_name": "Attachment"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "DrawOrderKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "draw_order",
+          "rust_name": "DrawOrder"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "PhysicsResetKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "physics_reset",
+          "rust_name": "PhysicsReset"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "SequenceKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "sequence",
+          "rust_name": "Sequence"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "WarpKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "warp",
+          "rust_name": "Warp"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "DeformKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_deform",
+          "rust_name": "MeshDeform"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "keys",
+              "rust_name": "keys",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "DeformKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "source_deform",
+          "rust_name": "SourceDeform"
+        }
+      ]
+    },
+    "TrackData": {
+      "doc": "One direct application in execution order. All key IDs are local to this\nuse, including when multiple tracks share their underlying definition.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "id",
+          "rust_name": "id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "binding",
+          "rust_name": "binding",
+          "shape": {
+            "kind": "ref",
+            "name": "TrackBinding"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "content",
+          "rust_name": "content",
+          "shape": {
+            "kind": "ref",
+            "name": "TrackContent"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "fade_in",
+          "rust_name": "fade_in",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "fade_out",
+          "rust_name": "fade_out",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "extensions",
+          "rust_name": "extensions",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "json"
+            }
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::document::track_data::TrackData",
+      "transparent": false,
+      "tuple": false
+    },
     "Transform": {
       "doc": "Document deformation transform with independent organization and deformation parents.",
       "fields": [
@@ -36988,6 +37477,10 @@
       "kind": "ref",
       "name": "RenderReceipt"
     },
+    "TrackData": {
+      "kind": "ref",
+      "name": "TrackData"
+    },
     "WarpGridPreviewMetrics": {
       "kind": "ref",
       "name": "WarpGridPreviewMetrics"
@@ -37137,6 +37630,13 @@
       ],
       [
         "MotionKeys",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionTrackData",
         {
           "name": "Collection",
           "shape": "named"

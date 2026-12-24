@@ -197,6 +197,16 @@ pub enum Query {
         offset: usize,
         limit: usize,
     },
+    /// Read complete bindings and key payloads of direct tracks in request order.
+    /// Offset and limit count intervals for numeric tracks and keys otherwise.
+    /// Empty tracks and single-key curves occupy one unit. Consecutive numeric
+    /// pages repeat the boundary key. Pin the same source throughout.
+    MotionTrackData {
+        clip: String,
+        tracks: Vec<String>,
+        offset: usize,
+        limit: usize,
+    },
     /// Page authored keys of one track in time order. Both optional bounds are inclusive
     /// clip-local seconds. Offset counts only matching keys. Reuse the original source.
     MotionKeys {
@@ -345,6 +355,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),
+        ("MotionTrackData", Named("Collection")),
         ("MeshPlacement", Named("MeshPlacement")),
         ("MeshRemeshSource", Named("MeshRemeshSource")),
         ("ParameterRuntimeId", Null),

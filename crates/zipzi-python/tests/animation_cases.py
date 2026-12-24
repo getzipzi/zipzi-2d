@@ -175,6 +175,51 @@ def listen(session):
 
 
 class AnimationCases:
+    def test_animation_track_data(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            head = model.bones["Head"]
+            edit = model.edit()
+            parameter = edit.create_parameters(v.ParameterCreateSpec(
+                runtime_id="Mix", name="Mix", minimum=0, maximum=1, default_value=0,
+            ))["Mix"]
+            shot = edit.motion("Dense", fps=30, end_frame=300)
+            dense = shot.parameter(parameter, {i: i % 2 for i in range(261)})
+            bone = shot.bone(model.bones["Head"], v.BoneChannel.ROTATION, {0: 5})
+            with session.draft("Dense") as draft:
+                edit.apply(draft)
+            motion = session.model.motions.by_id(shot.id)
+            tracks = motion.tracks
+            a, b = tracks.by_id(dense.id), tracks.by_id(bone.id)
+            with patch.object(session, "query", wraps=session.query) as query:
+                one, many = motion.track_data((b, a))
+                self.assertEqual([c.args[0].offset for c in query.call_args_list], [0, 256])
+            self.assertEqual(one.content.sampling, v.CurveSampling.SPINE)
+            self.assertEqual(one.content.initial.value, 5)
+            self.assertEqual(one.content.segments, ())
+            self.assertEqual(many.content.sampling, v.CurveSampling.STANDARD)
+            self.assertEqual(many, a.data())
+            self.assertEqual(
+                [many.content.initial.id, *(s.end.id for s in many.content.segments)],
+                [k.id for k in a.keys],
+            )
+            self.assertEqual(motion.track_data(()), ())
+            with self.assertRaises(ValueError):
+                motion.track_data((a, a))
+            with session.draft() as draft:
+                start = v.QueryMotionTrackData(clip=shot.id, tracks=(a.id,), offset=0, limit=1)
+                page = draft.query(start)
+                first, = page.records(v.TrackData)
+                self.assertEqual(first.content.segments, many.content.segments[:1])
+                draft.apply(v.CommandMotionCurve(clip=shot.id, edit=v.MotionCurveEditWriteBoneKey(
+                    bone=head.id, channel=v.BoneChannel.ROTATION,
+                    track_id=b.id, key_id=str(uuid4()), time=1, value=10,
+                )))
+                with self.assertRaisesRegex(zipzi.SdkFailure, "STALE_SOURCE"):
+                    session.query(start, source=page.source)
+                draft.cancel()
+
     def test_animation_warp_keys(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()
@@ -203,6 +248,7 @@ class AnimationCases:
             self.assertEqual((lattice.id, lattice.target_id), (track, warp))
             record = lattice.keys.at_frame(15).record
             self.assertIsInstance(record, v.WarpKey)
+            self.assertEqual(lattice.data().content.keys, (record,))
             self.assertEqual(record.id, key)
             self.assertEqual(len(record.offsets), (record.rows + 1) * (record.columns + 1))
 

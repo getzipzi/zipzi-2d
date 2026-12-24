@@ -29,6 +29,8 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ChannelSlotDarkRed](values-motion.md#zipzi-values-channelslotdarkred)
 - [zipzi.values.ChannelSlotDarkGreen](values-motion.md#zipzi-values-channelslotdarkgreen)
 - [zipzi.values.ChannelSlotDarkBlue](values-motion.md#zipzi-values-channelslotdarkblue)
+- [zipzi.values.Contribution](values-motion.md#zipzi-values-contribution)
+- [zipzi.values.CurveSampling](values-motion.md#zipzi-values-curvesampling)
 - [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
 - [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
 - [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset)
@@ -153,6 +155,24 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.SkeletalKeyTrackSequenceKey](values-motion.md#zipzi-values-skeletalkeytracksequencekey)
 - [zipzi.values.SkeletalKeyTrackWarpKey](values-motion.md#zipzi-values-skeletalkeytrackwarpkey)
 - [zipzi.values.SkeletalMotion](values-motion.md#zipzi-values-skeletalmotion)
+- [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+- [zipzi.values.TrackBindingUnspecified](values-motion.md#zipzi-values-trackbindingunspecified)
+- [zipzi.values.TrackBindingModel](values-motion.md#zipzi-values-trackbindingmodel)
+- [zipzi.values.TrackBindingUnresolved](values-motion.md#zipzi-values-trackbindingunresolved)
+- [zipzi.values.TrackBindingProperty](values-motion.md#zipzi-values-trackbindingproperty)
+- [zipzi.values.TrackBindingDrawOrder](values-motion.md#zipzi-values-trackbindingdraworder)
+- [zipzi.values.TrackBindingPhysicsReset](values-motion.md#zipzi-values-trackbindingphysicsreset)
+- [zipzi.values.TrackBindingSourceDeform](values-motion.md#zipzi-values-trackbindingsourcedeform)
+- [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+- [zipzi.values.TrackContentNumeric](values-motion.md#zipzi-values-trackcontentnumeric)
+- [zipzi.values.TrackContentAttachment](values-motion.md#zipzi-values-trackcontentattachment)
+- [zipzi.values.TrackContentDrawOrder](values-motion.md#zipzi-values-trackcontentdraworder)
+- [zipzi.values.TrackContentPhysicsReset](values-motion.md#zipzi-values-trackcontentphysicsreset)
+- [zipzi.values.TrackContentSequence](values-motion.md#zipzi-values-trackcontentsequence)
+- [zipzi.values.TrackContentWarp](values-motion.md#zipzi-values-trackcontentwarp)
+- [zipzi.values.TrackContentMeshDeform](values-motion.md#zipzi-values-trackcontentmeshdeform)
+- [zipzi.values.TrackContentSourceDeform](values-motion.md#zipzi-values-trackcontentsourcedeform)
+- [zipzi.values.TrackData](values-motion.md#zipzi-values-trackdata)
 
 <a id="zipzi-values-animationissue"></a>
 
@@ -485,6 +505,38 @@ class ChannelSlotDarkBlue(Channel)
 SlotDarkBlue variant of Channel.
 
 Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-contribution"></a>
+
+## zipzi.values.Contribution
+
+```python
+class Contribution(StrEnum)
+```
+
+Contribution choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ABSOLUTE` | `'absolute'` |  |
+| `OFFSET` | `'offset'` |  |
+| `FACTOR` | `'factor'` |  |
+| `SELECTION` | `'selection'` |  |
+
+<a id="zipzi-values-curvesampling"></a>
+
+## zipzi.values.CurveSampling
+
+```python
+class CurveSampling(StrEnum)
+```
+
+Determines how intervals, equal times and the domain before the first key are sampled.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `STANDARD` | `'standard'` |  |
+| `SPINE` | `'spine'` |  |
 
 <a id="zipzi-values-deformkey"></a>
 
@@ -2651,6 +2703,289 @@ of imported clips even after changing their display name.
 | `channels` | `SkeletalChannels` | Required |  |
 
 Related: [zipzi.values.SkeletalChannels](values-motion.md#zipzi-values-skeletalchannels)
+
+<a id="zipzi-values-trackbinding"></a>
+
+## zipzi.values.TrackBinding
+
+```python
+class TrackBinding(Value)
+```
+
+An application target available to direct motion tracks.
+
+Variants: [TrackBindingUnspecified](values-motion.md#zipzi-values-trackbindingunspecified), [TrackBindingModel](values-motion.md#zipzi-values-trackbindingmodel), [TrackBindingUnresolved](values-motion.md#zipzi-values-trackbindingunresolved), [TrackBindingProperty](values-motion.md#zipzi-values-trackbindingproperty), [TrackBindingDrawOrder](values-motion.md#zipzi-values-trackbindingdraworder), [TrackBindingPhysicsReset](values-motion.md#zipzi-values-trackbindingphysicsreset), [TrackBindingSourceDeform](values-motion.md#zipzi-values-trackbindingsourcedeform)
+
+<a id="zipzi-values-trackbindingunspecified"></a>
+
+## zipzi.values.TrackBindingUnspecified
+
+```python
+class TrackBindingUnspecified(TrackBinding)
+```
+
+Unspecified variant of TrackBinding.
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingmodel"></a>
+
+## zipzi.values.TrackBindingModel
+
+```python
+class TrackBindingModel(TrackBinding)
+```
+
+Model variant of TrackBinding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `runtime_id` | `str` | Required |  |
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingunresolved"></a>
+
+## zipzi.values.TrackBindingUnresolved
+
+```python
+class TrackBindingUnresolved(TrackBinding)
+```
+
+Unresolved variant of TrackBinding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `category` | `str` | Required |  |
+| `runtime_id` | `str` | Required |  |
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingproperty"></a>
+
+## zipzi.values.TrackBindingProperty
+
+```python
+class TrackBindingProperty(TrackBinding)
+```
+
+Property variant of TrackBinding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `key` | `common.PropertyKey` | Required |  |
+| `contribution` | `Contribution` | Required |  |
+
+Related: [zipzi.values.Contribution](values-motion.md#zipzi-values-contribution), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingdraworder"></a>
+
+## zipzi.values.TrackBindingDrawOrder
+
+```python
+class TrackBindingDrawOrder(TrackBinding)
+```
+
+DrawOrder variant of TrackBinding.
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingphysicsreset"></a>
+
+## zipzi.values.TrackBindingPhysicsReset
+
+```python
+class TrackBindingPhysicsReset(TrackBinding)
+```
+
+PhysicsReset variant of TrackBinding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackbindingsourcedeform"></a>
+
+## zipzi.values.TrackBindingSourceDeform
+
+```python
+class TrackBindingSourceDeform(TrackBinding)
+```
+
+SourceDeform variant of TrackBinding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `attachment` | `str` | Required |  |
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding)
+
+<a id="zipzi-values-trackcontent"></a>
+
+## zipzi.values.TrackContent
+
+```python
+class TrackContent(Value)
+```
+
+Ordered key payload. Numeric intervals include their endpoint and the
+settings governing the interval from the preceding key.
+
+Variants: [TrackContentNumeric](values-motion.md#zipzi-values-trackcontentnumeric), [TrackContentAttachment](values-motion.md#zipzi-values-trackcontentattachment), [TrackContentDrawOrder](values-motion.md#zipzi-values-trackcontentdraworder), [TrackContentPhysicsReset](values-motion.md#zipzi-values-trackcontentphysicsreset), [TrackContentSequence](values-motion.md#zipzi-values-trackcontentsequence), [TrackContentWarp](values-motion.md#zipzi-values-trackcontentwarp), [TrackContentMeshDeform](values-motion.md#zipzi-values-trackcontentmeshdeform), [TrackContentSourceDeform](values-motion.md#zipzi-values-trackcontentsourcedeform)
+
+<a id="zipzi-values-trackcontentnumeric"></a>
+
+## zipzi.values.TrackContentNumeric
+
+```python
+class TrackContentNumeric(TrackContent)
+```
+
+Numeric variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `sampling` | `CurveSampling` | Required |  |
+| `initial` | `MotionKey` | Required |  |
+| `segments` | `tuple[MotionSegment, ...]` | Required |  |
+
+Related: [zipzi.values.CurveSampling](values-motion.md#zipzi-values-curvesampling), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentattachment"></a>
+
+## zipzi.values.TrackContentAttachment
+
+```python
+class TrackContentAttachment(TrackContent)
+```
+
+Attachment variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[AttachmentKey, ...]` | Required |  |
+
+Related: [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentdraworder"></a>
+
+## zipzi.values.TrackContentDrawOrder
+
+```python
+class TrackContentDrawOrder(TrackContent)
+```
+
+DrawOrder variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[DrawOrderKey, ...]` | Required |  |
+
+Related: [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentphysicsreset"></a>
+
+## zipzi.values.TrackContentPhysicsReset
+
+```python
+class TrackContentPhysicsReset(TrackContent)
+```
+
+PhysicsReset variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[PhysicsResetKey, ...]` | Required |  |
+
+Related: [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentsequence"></a>
+
+## zipzi.values.TrackContentSequence
+
+```python
+class TrackContentSequence(TrackContent)
+```
+
+Sequence variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[SequenceKey, ...]` | Required |  |
+
+Related: [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentwarp"></a>
+
+## zipzi.values.TrackContentWarp
+
+```python
+class TrackContentWarp(TrackContent)
+```
+
+Warp variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[scene.WarpKey, ...]` | Required |  |
+
+Related: [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent), [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
+
+<a id="zipzi-values-trackcontentmeshdeform"></a>
+
+## zipzi.values.TrackContentMeshDeform
+
+```python
+class TrackContentMeshDeform(TrackContent)
+```
+
+MeshDeform variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[DeformKey, ...]` | Required |  |
+
+Related: [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackcontentsourcedeform"></a>
+
+## zipzi.values.TrackContentSourceDeform
+
+```python
+class TrackContentSourceDeform(TrackContent)
+```
+
+SourceDeform variant of TrackContent.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `keys` | `tuple[DeformKey, ...]` | Required |  |
+
+Related: [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+
+<a id="zipzi-values-trackdata"></a>
+
+## zipzi.values.TrackData
+
+```python
+class TrackData(Value)
+```
+
+One direct application in execution order. All key IDs are local to this
+use, including when multiple tracks share their underlying definition.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `binding` | `TrackBinding` | Required |  |
+| `content` | `TrackContent` | Required |  |
+| `fade_in` | `float \| None` | `null` (`None`) |  |
+| `fade_out` | `float \| None` | `null` (`None`) |  |
+| `extensions` | `Mapping[str, object]` | Required |  |
+
+Related: [zipzi.values.TrackBinding](values-motion.md#zipzi-values-trackbinding), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
 
 ## Earlier import paths
 

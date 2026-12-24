@@ -122,6 +122,52 @@ pub(super) fn tracks(
         .map(|track| QueryRecord::Track(&clip.id, track))
 }
 
+/// The cursor is over payload units, not records. Bindings and local IDs
+/// are resolved from the same immutable source for every record in the page.
+pub(super) fn track_data(
+    tracks: &zipzi_core::state::MotionTracks,
+    ids: &[String],
+    offset: usize,
+    limit: usize,
+    remaining: &mut usize,
+) -> Result<Value, Status> {
+    if !(1..=256).contains(&limit) {
+        return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut skip = offset;
+    let mut left = limit;
+    let mut records = Vec::new();
+    let mut next_offset = None;
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(error("DUPLICATE_ID", id));
+        }
+        let usage = tracks
+            .get(id)
+            .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+        let units = TrackContent::page_units(&usage.definition)
+            .ok_or_else(|| error("INVALID_MOTION_TRACK", id))?;
+        if skip >= units {
+            skip -= units;
+            continue;
+        }
+        let take = left.min(units - skip);
+        if take > 0 {
+            let data = usage
+                .data_page(skip, take)
+                .ok_or_else(|| error("INVALID_MOTION_TRACK", id))?;
+            records.push(json!({"address":{"kind":ObjectKind::MotionTrack,"id":id},"value":bounded(&data,remaining)?}));
+            left -= take;
+        }
+        if take < units - skip {
+            next_offset = Some(offset + limit);
+        }
+        skip = 0;
+    }
+    Ok(json!({"records":records,"next_offset":next_offset}))
+}
+
 pub(super) fn keys(
     track: MotionTrackView<'_>,
     start: Option<f32>,

@@ -14,6 +14,8 @@ include!("document/motion.rs");
 mod motion_metadata;
 pub use motion_metadata::MotionMetadata;
 mod motion_tracks;
+mod track_data;
+pub use track_data::{TrackBinding, TrackContent, TrackData};
 mod spine_interval;
 pub use motion_tracks::{MotionKeyView, MotionTrackView};
 include!("document/display_info.rs");

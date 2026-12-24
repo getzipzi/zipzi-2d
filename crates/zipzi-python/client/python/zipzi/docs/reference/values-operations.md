@@ -96,6 +96,7 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources)
 - [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries)
 - [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks)
+- [zipzi.values.QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata)
 - [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
 - [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource)
@@ -1252,7 +1253,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog), [QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition), [QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances), [QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance), [QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations), [QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall), [QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections), [QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan), [QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples), [QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols), [QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders), [QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties), [QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog), [QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition), [QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances), [QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance), [QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations), [QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall), [QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections), [QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan), [QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples), [QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols), [QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders), [QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties), [QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1579,6 +1580,28 @@ QueryMotionKeys reads direct keys. Inspect nested calls separately. [Workflow](.
 | `limit` | `int` | Required |  |
 
 Related: [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotiontrackdata"></a>
+
+## zipzi.values.QueryMotionTrackData
+
+```python
+class QueryMotionTrackData(Query)
+```
+
+Read complete bindings and key payloads of direct tracks in request order.
+Offset and limit count intervals for numeric tracks and keys otherwise.
+Empty tracks and single-key curves occupy one unit. Consecutive numeric
+pages repeat the boundary key. Pin the same source throughout.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `tracks` | `tuple[str, ...]` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 
 <a id="zipzi-values-querymotionkeys"></a>
 
