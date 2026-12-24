@@ -163,11 +163,35 @@ impl Model<'_> {
         {
             return Ok(());
         }
-        if self.get_motion(&clip.id) == Some(clip) {
+        let old = self.get_motion(&clip.id);
+        if old == Some(clip) {
             return Ok(());
         }
         self.motion_unlocked(&clip.id)?;
-        if let Some(old) = self.get_motion(&clip.id) {
+        // Check both sides so deleting a track, rebinding it or adding the
+        // first key to a new clip cannot bypass the target's write lock.
+        let before = old.and_then(|old| old.skeletal.as_ref());
+        let skeletal_changed = before != clip.skeletal.as_ref();
+        if skeletal_changed {
+            let mut protected: BTreeMap<_, _> = before
+                .into_iter()
+                .flat_map(|rig| rig.channels.tracks())
+                .filter_map(|t| {
+                    motion_target_lock(self.editor_state(), t).map(|id| (t.id(), (t, id)))
+                })
+                .collect();
+            for track in clip.skeletal.iter().flat_map(|rig| rig.channels.tracks()) {
+                if let Some(id) = motion_target_lock(self.editor_state(), track) {
+                    if protected.remove(track.id()) != Some((track, id)) {
+                        return Err(Status::error("OBJECT_LOCKED", id));
+                    }
+                }
+            }
+            if let Some((_, id)) = protected.into_values().next() {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+        }
+        if let Some(old) = old {
             let order: std::collections::HashMap<_, _> = clip
                 .display_track_ids()
                 .into_iter()
@@ -214,7 +238,7 @@ impl Model<'_> {
                     return Err(Status::error("OBJECT_LOCKED", &e.id));
                 }
             }
-            if old.skeletal != clip.skeletal {
+            if skeletal_changed {
                 if let Some(previous) = &old.skeletal {
                     self.validate_skeletal_motion_unlocked(
                         &previous.channels,

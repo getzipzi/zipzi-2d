@@ -11,13 +11,9 @@ fn id(n: u32) -> String {
 }
 
 fn fixture(source_range: bool) -> AuthoringSession {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(&id(1), (ModelSetup::default()).into()).unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
+    let mut builder = zipzi_core::state::DocumentState::new(&id(1), (ModelSetup::default()).into())
+        .unwrap()
+        .builder();
     let mut clip: MotionClipView = serde_json::from_value(serde_json::json!({
         "id": id(2), "name": "Motion", "duration": 1., "fps": 30.,
         "looping": false, "restricted_beziers": true, "fade_in": null, "fade_out": null,
@@ -39,9 +35,11 @@ fn fixture(source_range: bool) -> AuthoringSession {
         });
         clip.tracks[0].initial.time = -0.5;
     }
-    sdk.edit("fixture", |edit| edit.create_motion(clip))
-        .unwrap();
-    sdk
+    // Simulate a motion3 import with its retained source range and rounded tail.
+    builder.create_authored_motion(clip).unwrap();
+    AuthoringSession::new(
+        zipzi_sdk::Snapshot::new(builder.freeze().unwrap().state, Default::default()).unwrap(),
+    )
 }
 
 fn patch(duration: f32, fps: f32, fade_in: Option<f32>) -> PropertyPatch {

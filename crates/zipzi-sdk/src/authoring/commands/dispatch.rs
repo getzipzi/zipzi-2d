@@ -285,13 +285,11 @@ impl Commands<'_> {
                 }
                 Command::CreateMotion { value } => {
                     let view = zipzi_core::state::project_motion(value)?;
-                    Self::check_track_content(&this.builder, &view)?;
                     this.create_motion(view)?;
                     None
                 }
                 Command::PutMotion { value } => {
                     let view = zipzi_core::state::project_motion(value)?;
-                    Self::check_track_content(&this.builder, &view)?;
                     this.replace_motion(view)?;
                     None
                 }

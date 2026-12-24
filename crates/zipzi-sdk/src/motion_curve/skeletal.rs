@@ -263,9 +263,6 @@ fn write_bone_key_in_clip(
     if document.bone(bone).is_none() {
         return Err(error("MISSING_BONE", bone));
     }
-    if value.is_some_and(|value| !value.is_finite()) {
-        return Err(error("INVALID_MOTION_VALUE", bone));
-    }
     write_scalar_key(
         clip,
         document,
@@ -296,9 +293,6 @@ impl CurveWorkspace {
             let slot = document.slot(id).ok_or_else(|| error("MISSING_SLOT", id))?;
             if document.editor_state().get(id).locked {
                 return Err(error("OBJECT_LOCKED", id));
-            }
-            if value.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
-                return Err(error("INVALID_MOTION_VALUE", id));
             }
             write_scalar_key(
                 clip,
@@ -415,9 +409,7 @@ fn write_scalar_key(
         .find(|track| track.target == owner && track.channel == target)
     else {
         let value = value.unwrap_or(neutral);
-        if matches!(target, Channel::Constraint(c) if !c.accepts_key_value(value)) {
-            return Err(error("INVALID_MOTION_VALUE", new_key));
-        }
+        admission::scalar_value(target, new_key, value)?;
         channels.scalars.push(ScalarTrack {
             id: new_track.into(),
             initial_key_id: new_key.into(),
@@ -511,10 +503,6 @@ fn insert_bone_key(
     } else {
         zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral)
     };
-    if sample_only && matches!(track.channel, Channel::Constraint(c) if !c.accepts_key_value(value))
-    {
-        return Err(error("INVALID_MOTION_VALUE", id));
-    }
     let sample = MotionPoint { time, value };
     let point = if sample_only && is_slot_color(track.channel) {
         MotionPoint {
@@ -524,6 +512,9 @@ fn insert_bone_key(
     } else {
         sample
     };
+    if sample_only {
+        admission::scalar_value(track.channel, id, point.value)?;
+    }
     let segments = Arc::make_mut(&mut curve.segments);
     if time < curve.initial.time {
         // The original contribution jumps from neutral at its first key.
@@ -690,19 +681,14 @@ pub(super) fn move_track(
         .iter_mut()
         .find(|track| track.id == track_id)
     {
-        if let Channel::Constraint(channel) = track.channel {
-            for (id, point) in edits {
-                if !channel.accepts_key_value(point.value) {
-                    return Err(error("INVALID_MOTION_VALUE", id));
-                }
-            }
+        if let Some(id) = zipzi_core::document::motion_target_lock(
+            state,
+            zipzi_core::document::MotionTrackView::Scalar(track),
+        ) {
+            return Err(error("OBJECT_LOCKED", id));
         }
-        if is_slot_color(track.channel) {
-            for (id, point) in edits {
-                if !(0.0..=1.0).contains(&point.value) {
-                    return Err(error("INVALID_MOTION_VALUE", id));
-                }
-            }
+        for (id, point) in edits {
+            admission::scalar_value(track.channel, id, point.value)?;
         }
         let original = track.curve.clone();
         let mut start_id = track.initial_key_id.as_str();

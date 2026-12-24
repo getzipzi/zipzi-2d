@@ -92,6 +92,20 @@ fn session() -> AuthoringSession {
     s
 }
 
+// Imported data can include source times, values and channels that an
+// authoring command cannot introduce. Load it before starting the session.
+fn imported_motion(s: &AuthoringSession, clip: MotionClipView) -> AuthoringSession {
+    let mut builder = s.snapshot().document().builder();
+    builder.replace_motion(clip).unwrap();
+    AuthoringSession::new(
+        zipzi_sdk::Snapshot::new(
+            builder.freeze().unwrap().state,
+            s.snapshot().resources().clone(),
+        )
+        .unwrap(),
+    )
+}
+
 fn candidate(s: &AuthoringSession) -> CurveWorkspace {
     CurveWorkspace::new(
         &s.snapshot().document().builder(),
@@ -779,7 +793,16 @@ fn edited_times_and_values_are_bounded_without_quantizing_imported_tail() {
     Arc::make_mut(&mut clip.tracks[0].segments)[3]
         .end_mut()
         .value = 4.;
-    s.edit("Imported tail", |e| e.replace_motion(clip)).unwrap();
+    let error = s
+        .edit("Author tail", |e| e.replace_motion(clip.clone()))
+        .unwrap_err();
+    assert_eq!(error.code, "INVALID_MOTION_KEY_TIME");
+    let mut s = imported_motion(&s, clip.clone());
+    // Shifting the tail's index by deleting an earlier key must still
+    // recognize the unmodified imported endpoint by ID.
+    Arc::make_mut(&mut clip.tracks[0].segments).remove(1);
+    s.edit("Preserve tail", |e| e.replace_motion(clip)).unwrap();
+    s.undo(s.version()).unwrap();
     let mut c = candidate(&s);
     c.move_keys(
         &s.snapshot().document().builder(),
@@ -889,7 +912,11 @@ fn opaque_and_unknown_targets_are_read_only_in_curve_candidates() {
     clip.tracks[0].target = MotionTrackTarget::Model {
         runtime_id: "Future".into(),
     };
-    s.edit("Unknown", |e| e.replace_motion(clip)).unwrap();
+    let error = s
+        .edit("Unknown", |e| e.replace_motion(clip.clone()))
+        .unwrap_err();
+    assert_eq!(error.code, "READ_ONLY_MOTION_TRACK");
+    let mut s = imported_motion(&s, clip);
     let mut c = candidate(&s);
     assert_eq!(
         c.move_keys(
@@ -1081,11 +1108,7 @@ fn captured_clip(s: &AuthoringSession, workspace: &CurveWorkspace) -> zipzi_sdk:
 #[test]
 fn function_mix_allows_key_edits_and_diagnoses_lossy_flat_export() {
     use zipzi_core::{function::MixMode::*, state::PropertyHost::*};
-    for (mode, value, neutral) in [
-        (Additive, -0.5, 0.),
-        (Multiply, 1.5, 1.),
-        (Override, 0.5, 0.),
-    ] {
+    for (mode, value, neutral) in [(Additive, -3., 0.), (Multiply, 5., 1.), (Override, 0.5, 0.)] {
         let mut s = session();
         s.edit("Mix", |e| e.set_function_mix(Motion(&id(3)), Some(mode)))
             .unwrap();

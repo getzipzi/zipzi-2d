@@ -126,9 +126,8 @@ pub(super) fn fixture(
         }
         tracks.push(MotionTrack {
             id: id(50),
-            target: MotionTrackTarget::Unresolved {
-                category: "Parameter".into(),
-                runtime_id: "Missing".into(),
+            target: MotionTrackTarget::Property {
+                key: StateProperty::ModelOpacity,
             },
             initial: MotionKey {
                 id: id(51),
@@ -178,6 +177,13 @@ pub(super) fn fixture(
             opaque_source_ids: None,
             opaque_source_content_hash: None,
             skeletal: None,
+        })?;
+        edit.edit_motion(zipzi_core::document::MotionEdit::SetTrackTarget {
+            id: id(50),
+            target: MotionTrackTarget::Unresolved {
+                category: "Parameter".into(),
+                runtime_id: "Missing".into(),
+            },
         })
     })?;
     let receipt = crate::support::save_fixture(&mut s, &temp.path().join("fixture.zipzi"))?;

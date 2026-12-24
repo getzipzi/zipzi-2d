@@ -5,6 +5,7 @@ use crate::function::{Application, Call, Curve, Export, Target};
 use crate::function::{FunctionDef, Timeline};
 use crate::skeleton::SkeletalChannels;
 use crate::SharedVec;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -374,27 +375,48 @@ impl MotionSource {
 impl DocumentBuilder {
     /// Resolve sharing against this draft, including links made earlier in the batch.
     pub fn shared_motion_tracks(&mut self, id: &str) -> Result<BTreeSet<String>, Status> {
-        if !self.content.has_linked_curves {
+        if !self.content.has_linked_curves
+            && self.content.function_wiring.roots.is_empty()
+            && self.content.unprojected_calls().next().is_none()
+        {
             return Ok(BTreeSet::new());
         }
         let motion = self.motion_source_for_edit(id)?;
-        let mut seen = BTreeSet::new();
-        let mut shared = BTreeSet::new();
-        for usage in self
+        // Any other call to the leaf is a reader. A call to the enclosing
+        // motion still edits the same source and doesn't create a second track.
+        let mut shared: HashSet<_> = self
             .content
-            .motions
-            .ordered()
-            .filter_map(FunctionRecord::source)
-            .flat_map(|s| s.tracks.iter())
-        {
-            if !seen.insert(&usage.call.function_id) {
-                shared.insert(&usage.call.function_id);
+            .unprojected_calls()
+            .map(|call| &call.function_id)
+            .collect();
+        if self.content.has_linked_curves {
+            let mut seen = HashSet::new();
+            for usage in self
+                .content
+                .motions
+                .ordered()
+                .filter_map(FunctionRecord::source)
+                .flat_map(|s| s.tracks.iter())
+            {
+                if !seen.insert(&usage.call.function_id) {
+                    shared.insert(&usage.call.function_id);
+                }
             }
         }
+        let outputs: HashSet<_> = self
+            .content
+            .function_wiring
+            .roots
+            .get(id)
+            .into_iter()
+            .flat_map(|root| root.output_sources())
+            .collect();
         Ok(motion
             .tracks
             .iter()
-            .filter(|u| shared.contains(&u.call.function_id))
+            .filter(|u| {
+                shared.contains(&u.call.function_id) || outputs.contains(u.call.id.as_str())
+            })
             .map(|u| u.call.id.clone())
             .collect())
     }
@@ -645,14 +667,18 @@ impl DocumentBuilder {
                     .collect();
                 this.content.has_linked_curves = true;
             } else {
-                if !this
+                // Splitting the definition leaves all consumers of this call
+                // attached to its result. Such a split cannot isolate the edit.
+                if this
                     .content
-                    .motions
-                    .ordered()
-                    .filter_map(FunctionRecord::source)
-                    .flat_map(|m| m.tracks.standard())
-                    .any(|u| u.call.id != track && u.call.function_id == target.call.function_id)
+                    .function_wiring
+                    .roots
+                    .get(clip)
+                    .is_some_and(|root| root.output_sources().any(|id| id == track))
                 {
+                    return Err(Status::error("SHARED_FUNCTION_SOURCE", track));
+                }
+                if !this.shared_motion_tracks(clip)?.contains(track) {
                     return Ok(());
                 }
                 // Materialize the local identity space without changing any selection.

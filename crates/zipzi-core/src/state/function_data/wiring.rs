@@ -34,6 +34,21 @@ pub(in crate::state) struct RootWiring {
     pub applications: BTreeMap<usize, Application>,
 }
 
+impl RootWiring {
+    /// An additional export, argument or weight can read a direct call's
+    /// result without adding a second call to the underlying definition.
+    pub(in crate::state) fn output_sources(&self) -> impl Iterator<Item = &str> {
+        let arguments = self.calls.values().flat_map(|c| c.arguments.values());
+        let weights = self.applications.values().filter_map(Application::weight);
+        self.outputs.values().map(|o| o.call_id.as_str()).chain(
+            arguments.chain(weights).filter_map(|arg| match arg {
+                Argument::Output { call_id, .. } => Some(call_id.as_str()),
+                _ => None,
+            }),
+        )
+    }
+}
+
 fn extract<T>(all: &mut Vec<T>, is_extra: impl Fn(&T) -> bool) -> BTreeMap<usize, T> {
     let mut extra = BTreeMap::new();
     for (i, v) in std::mem::take(all).into_iter().enumerate() {

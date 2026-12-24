@@ -111,12 +111,27 @@ pub(super) fn scalar_interval_edit(
 ) -> Result<(), Status> {
     let (start_id, start) = track.keys().nth(index).unwrap();
     let segment = &track.curve.segments[index];
-    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
-        return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
+    if let Some(id) =
+        zipzi_core::document::motion_target_lock(editor, MotionTrackView::Scalar(track))
+    {
+        return Err(error("OBJECT_LOCKED", id));
     }
     if let Some(reason) = motion_interval_locked(editor, clip, &track.id, start_id, &segment.key_id)
     {
         return Err(reason);
+    }
+    check_scalar_interpolation(track, start_id, start, segment, interpolation)
+}
+
+pub(super) fn check_scalar_interpolation(
+    track: &ScalarTrack,
+    start_id: &str,
+    start: MotionPoint,
+    segment: &ScalarSegment,
+    interpolation: Option<MotionInterpolation>,
+) -> Result<(), Status> {
+    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
+        return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
     }
     let capabilities = MotionIntervalCapabilities::scalar(track.channel, start, segment);
     if capabilities == MotionIntervalCapabilities::ReadOnly {

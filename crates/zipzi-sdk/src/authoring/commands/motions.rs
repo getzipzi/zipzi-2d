@@ -3,32 +3,13 @@ use zipzi_core::document::MotionClipView;
 impl Commands<'_> {
     pub fn create_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.run(|this| {
-            if clip
-                .skeletal
-                .as_ref()
-                .is_some_and(|s| !s.channels.sequences.is_empty())
-            {
-                return Err(Status::error("READ_ONLY_SEQUENCE", &clip.id));
-            }
+            crate::motion_curve::check_track_content(this.builder, &clip)?;
             this.builder.create_authored_motion(clip)
         })
     }
     pub fn replace_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.run(|this| {
-            let previous = this
-                .builder
-                .motion(&clip.id)
-                .and_then(|old| old.skeletal.as_ref())
-                .map(|s| &s.channels.sequences)
-                .filter(|tracks| !tracks.is_empty());
-            let next = clip
-                .skeletal
-                .as_ref()
-                .map(|s| &s.channels.sequences)
-                .filter(|tracks| !tracks.is_empty());
-            if previous != next {
-                return Err(Status::error("READ_ONLY_SEQUENCE", &clip.id));
-            }
+            crate::motion_curve::check_track_content(this.builder, &clip)?;
             this.builder.replace_authored_motion(clip)
         })
     }
@@ -173,6 +154,7 @@ impl Commands<'_> {
         edits: &[crate::MotionCurveEdit],
     ) -> Result<bool, Status> {
         use crate::MotionCurveEdit as E;
+        use zipzi_core::skeleton::Channel;
         if !edits.iter().all(Self::can_group_curve)
             || !self.builder.shared_motion_tracks(id)?.is_empty()
         {
@@ -184,34 +166,71 @@ impl Commands<'_> {
         let editor = self.builder.editor_state();
         if editor.get(id).locked
             || (!editor.objects.is_empty()
-                && clip.child_ids().any(|child| editor.get(child).locked))
+                && (clip.child_ids().any(|child| editor.get(child).locked)
+                    || clip.grouped_tracks().any(|track| {
+                        zipzi_core::document::motion_target_lock(editor, track).is_some()
+                    })))
         {
             return Ok(true);
         }
-        let mut added = std::collections::HashSet::new();
-        let mut tracks = std::collections::HashSet::new();
+        // Reflection accepts stepped intervals only. A later interpolation
+        // can erase an invalid intermediate curve before final validation.
+        let reflections: HashSet<_> = clip
+            .tracks
+            .iter()
+            .filter(|t| t.target.property().is_some_and(|key| key.is_reflection()))
+            .map(|t| t.id.as_str())
+            .collect();
+        let mut added = HashSet::new();
+        let mut tracks = HashMap::new();
         for edit in edits {
-            let key = match edit {
-                E::InsertKey { id, .. } => id,
+            let (key, write) = match edit {
+                E::Interpolation { keys, .. } | E::EasingPreset { keys, .. }
+                    if !reflections.is_empty()
+                        && keys
+                            .iter()
+                            .any(|k| reflections.contains(k.track_id.as_str())) =>
+                {
+                    return Ok(true);
+                }
+                E::InsertKey { id, .. } => (id, None),
                 E::WriteBoneKey {
-                    track_id, key_id, ..
-                }
-                | E::WriteConstraintKey {
-                    track_id, key_id, ..
-                }
-                | E::WriteSlotColorKey {
-                    track_id, key_id, ..
-                } => {
-                    if tracks.insert(track_id)
-                        && (uuid::Uuid::parse_str(track_id).is_err() || added.contains(track_id))
-                    {
-                        return Ok(true);
-                    }
-                    key_id
-                }
+                    track_id,
+                    key_id,
+                    bone,
+                    channel,
+                    ..
+                } => (key_id, Some((track_id, (bone, Channel::Bone(*channel))))),
+                E::WriteConstraintKey {
+                    track_id,
+                    key_id,
+                    constraint,
+                    channel,
+                    ..
+                } => (
+                    key_id,
+                    Some((track_id, (constraint, Channel::Constraint(*channel)))),
+                ),
+                E::WriteSlotColorKey {
+                    track_id,
+                    key_id,
+                    slot,
+                    channel,
+                    ..
+                } => (key_id, Some((track_id, (slot, channel.into_channel())))),
                 _ => continue,
             };
-            if !added.insert(key) || tracks.contains(key) || uuid::Uuid::parse_str(key).is_err() {
+            if let Some((id, binding)) = write {
+                match tracks.insert(id, binding) {
+                    Some(previous) if previous != binding => return Ok(true),
+                    None if uuid::Uuid::parse_str(id).is_err() || added.contains(id) => {
+                        return Ok(true)
+                    }
+                    _ => {}
+                }
+            }
+            if !added.insert(key) || tracks.contains_key(key) || uuid::Uuid::parse_str(key).is_err()
+            {
                 return Ok(true);
             }
         }
@@ -219,6 +238,18 @@ impl Commands<'_> {
             let occupied = self.builder.identity_lookup();
             if added.into_iter().any(|key| occupied(key)) {
                 return Ok(true);
+            }
+            // Repeated writes to the same channel can reuse its existing track
+            // ID. Any other occupied ID must fail at the command that used it.
+            if !tracks.is_empty() {
+                for t in clip.skeletal.iter().flat_map(|s| &s.channels.scalars) {
+                    if tracks.get(&t.id) == Some(&(&t.target, t.channel)) {
+                        tracks.remove(&t.id);
+                    }
+                }
+                if tracks.keys().any(|id| occupied(id)) {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

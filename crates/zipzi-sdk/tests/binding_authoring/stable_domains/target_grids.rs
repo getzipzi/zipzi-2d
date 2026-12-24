@@ -2,28 +2,19 @@ use super::*;
 use zipzi_core::BindingAxisEditing;
 use zipzi_core::WarpBezierEvaluation;
 
-fn rejected_insertion(
-    session: &AuthoringSession,
-    owner: &str,
-    axis: &str,
-    sample: String,
-    code: &str,
-) {
+fn rejected_operation(session: &AuthoringSession, owner: &str, operation: O, code: &str) {
     let version = session.version();
     let history = session.history_state();
     let before = session.snapshot().document().function_data().unwrap();
-    let error = crate::support::binding(
+    let Err(error) = crate::support::binding(
         session,
         E::Grid(G::Edit {
             owner: owner.into(),
-            operation: O::InsertSample {
-                axis_id: axis.into(),
-                id: sample,
-                value: 0.5,
-            },
+            operation,
         }),
-    )
-    .unwrap_err();
+    ) else {
+        panic!("expected grid edit to fail with {code}");
+    };
     assert_eq!(error.code.as_str(), code);
     assert_eq!(session.version(), version);
     assert_eq!(session.history_state(), history);
@@ -33,8 +24,7 @@ fn rejected_insertion(
     );
 }
 
-#[test]
-fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
+fn warp_grid() -> (AuthoringSession, String, String, String) {
     let mut s = base();
     let t = id(1620);
     let b = id(1621);
@@ -78,26 +68,125 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
     );
     let binding = s.snapshot().document().scene_binding(&b).unwrap();
     let axis = binding.axes[0].id.clone();
-    let mut f = match &binding.track {
-        SceneTrack::Warp { keyforms, .. } => keyforms[1].clone(),
-        _ => panic!(),
+    (s, t, b, axis)
+}
+
+fn warp_rows<'a>(doc: &'a zipzi_core::state::DocumentState, owner: &str) -> &'a [WarpKeyform] {
+    let Some(zipzi_core::state::SceneFunction::Warp(warp)) = doc.scene_function(owner) else {
+        panic!("expected a Warp source");
     };
-    for controller in [
-        None,
-        Some(f.bezier.as_ref().unwrap().resized(WarpBezierGrid {
-            rows: 2,
-            columns: 2,
-        })),
-    ] {
-        let mut other = f.clone();
-        other.bezier = controller;
-        s.edit("mismatched controller", |e| {
-            e.set_scene_keyform(&b, SceneKeyform::Warp(other))
-        })
-        .unwrap();
-        rejected_insertion(&s, &b, &axis, id(1622), "BEZIER_NOT_REPRESENTABLE");
-        s.undo(s.version()).unwrap();
+    &warp.definition.table.rows
+}
+
+fn warp_points(s: &AuthoringSession, target: &str, value: f32) -> Vec<Vec2> {
+    frame(s, value, 0.)
+        .deformers
+        .into_iter()
+        .find(|d| d.id == target)
+        .unwrap()
+        .points
+}
+
+#[test]
+fn warp_grid_mixed_controllers_insert_evaluated_lattice_but_reject_lossy_reduction() {
+    let (mut s, t, b, axis) = warp_grid();
+    let mut end = warp_rows(s.snapshot().document(), &b)[1].clone();
+    end.bezier = None;
+    end.appearance.opacity = 0.5;
+    for p in &mut end.positions {
+        p.x += 0.5;
     }
+    s.edit("lattice endpoint", |e| {
+        e.set_scene_keyform(&b, SceneKeyform::Warp(end))
+    })
+    .unwrap();
+    rejected_operation(
+        &s,
+        &b,
+        O::RemoveAxis {
+            axis_id: axis.clone(),
+            reduction: Some(R::Resample(0.5)),
+            keep_pending: false,
+        },
+        "BEZIER_NOT_REPRESENTABLE",
+    );
+
+    let before = s.snapshot().document().clone();
+    let endpoints = warp_rows(&before, &b);
+    let expected = [
+        (id(1622), 0.5, 0.75, warp_points(&s, &t, 0.5)),
+        (id(1623), 0.75, 0.625, warp_points(&s, &t, 0.75)),
+    ];
+    let insertion = |n, value| zipzi_core::document::GridInsertion {
+        axis_id: axis.clone(),
+        sample: BindingSample { id: id(n), value },
+    };
+    for (count, operation) in [
+        (
+            1,
+            O::InsertSample {
+                axis_id: axis.clone(),
+                id: id(1622),
+                value: 0.5,
+            },
+        ),
+        (
+            2,
+            O::InsertSamples {
+                samples: vec![insertion(1622, 0.5), insertion(1623, 0.75)],
+            },
+        ),
+    ] {
+        op(&mut s, &b, operation);
+        let after = s.snapshot().document();
+        let rows = warp_rows(after, &b);
+        assert_eq!(rows.len(), 2 + count);
+        assert_eq!(rows[0], endpoints[0]);
+        assert_eq!(rows[count + 1], endpoints[1]);
+        for (row, (sample, value, opacity, points)) in rows[1..=count].iter().zip(&expected) {
+            assert_eq!(row.samples, std::slice::from_ref(sample));
+            assert_eq!(&row.positions, points);
+            assert_eq!(row.appearance.opacity, *opacity);
+            assert!(row.bezier.is_none());
+            assert_eq!(&warp_points(&s, &t, *value), points);
+        }
+        assert_eq!(roundtrip(&s).scene_function(&b), after.scene_function(&b));
+        s.undo(s.version()).unwrap();
+        assert_eq!(
+            s.snapshot().document().scene_function(&b),
+            before.scene_function(&b)
+        );
+    }
+}
+
+#[test]
+fn warp_grid_rejects_incompatible_controller_topologies() {
+    let (mut s, _, b, axis) = warp_grid();
+    let mut end = warp_rows(s.snapshot().document(), &b)[1].clone();
+    end.bezier = Some(end.bezier.as_ref().unwrap().resized(WarpBezierGrid {
+        rows: 2,
+        columns: 2,
+    }));
+    s.edit("mismatched controller", |e| {
+        e.set_scene_keyform(&b, SceneKeyform::Warp(end))
+    })
+    .unwrap();
+    rejected_operation(
+        &s,
+        &b,
+        O::InsertSample {
+            axis_id: axis,
+            id: id(1622),
+            value: 0.5,
+        },
+        "BEZIER_NOT_REPRESENTABLE",
+    );
+}
+
+#[test]
+fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
+    let (mut s, t, b, axis) = warp_grid();
+    let mut f = warp_rows(s.snapshot().document(), &b)[1].clone();
     for p in &mut f.positions {
         p.x += 0.4;
     }
@@ -111,12 +200,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         e.set_scene_keyform(&b, SceneKeyform::Warp(f))
     })
     .unwrap();
-    let expected = frame(&s, 0.3, 0.)
-        .deformers
-        .into_iter()
-        .find(|d| d.id == t)
-        .unwrap()
-        .points;
+    let expected = warp_points(&s, &t, 0.3);
     op(
         &mut s,
         &b,
@@ -149,12 +233,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         s.snapshot().document().scene_function(&b),
         inserted.scene_function(&b)
     );
-    let actual = frame(&s, 0.3, 0.)
-        .deformers
-        .into_iter()
-        .find(|d| d.id == t)
-        .unwrap()
-        .points;
+    let actual = warp_points(&s, &t, 0.3);
     for (a, b) in actual.iter().zip(&expected) {
         assert!((a.x - b.x).abs() < 1e-6);
     }
@@ -273,17 +352,14 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
         e.replace_editor_state(flags)
     })
     .unwrap();
-    rejected_insertion(&s, &b, &primary, id(1633), "OBJECT_LOCKED");
+    let insert = O::InsertSample {
+        axis_id: primary.clone(),
+        id: id(1633),
+        value: 0.5,
+    };
+    rejected_operation(&s, &b, insert.clone(), "OBJECT_LOCKED");
     s.undo(s.version()).unwrap();
-    op(
-        &mut s,
-        &b,
-        O::InsertSample {
-            axis_id: primary.clone(),
-            id: id(1633),
-            value: 0.5,
-        },
-    );
+    op(&mut s, &b, insert);
     let after = s.snapshot().document().clone();
     let grid = after.part_grid(&b).unwrap();
     assert_eq!(grid.call, original.call);

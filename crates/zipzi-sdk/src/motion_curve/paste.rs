@@ -55,6 +55,7 @@ impl CurveWorkspace {
             };
             let mut previous: Option<MotionKey> = None;
             let mut intervals = BTreeMap::new();
+            let mix = motion_mix(doc, clip);
             for captured in captured {
                 let key = MotionKey {
                     id: captured.id,
@@ -62,7 +63,7 @@ impl CurveWorkspace {
                     value: captured.point.value,
                 };
                 time_in_clip(clip, key.time)?;
-                value_in_track(doc, &track, key.value)?;
+                value_in_track(doc, mix, &track, key.value)?;
                 if let Some(prev) = &previous {
                     validate_motion_interval_times(prev.time, key.time)?;
                 }

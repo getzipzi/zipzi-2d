@@ -1,9 +1,9 @@
 use super::*;
+use crate::motion_curve::check_track_content;
 use zipzi_contract::{
     document::{MotionCurve, TrackContent},
     kernel_commands::{MotionCurveEdit as E, TrackChange as C, TrackSharing},
 };
-use zipzi_core::state::DocumentBuilder;
 
 fn cost(content: &TrackContent) -> usize {
     use TrackContent::*;
@@ -149,81 +149,8 @@ impl Commands<'_> {
                 }
             }
             self.builder
-                .install_motion_tracks(draft, Self::check_track_content)?;
+                .install_motion_tracks(draft, check_track_content)?;
         }
         control.check()
-    }
-}
-
-impl Commands<'_> {
-    /// Imported data can contain sampled or nonmonotone intervals. Preserve
-    /// them unchanged, but never introduce one through a full-content write.
-    pub(super) fn check_track_content(
-        builder: &DocumentBuilder,
-        clip: &zipzi_core::document::MotionClipView,
-    ) -> Result<(), Status> {
-        use zipzi_core::skeleton::{Channel, SlotColorChannel};
-        let before = builder.motion(&clip.id).and_then(|c| c.skeletal.as_ref());
-        let sequences = |rig: Option<&zipzi_core::skeleton::SkeletalMotion>| {
-            rig.is_some_and(|r| !r.channels.sequences.is_empty())
-        };
-        if (sequences(before) || sequences(clip.skeletal.as_ref()))
-            && before.map(|s| &s.channels.sequences)
-                != clip.skeletal.as_ref().map(|s| &s.channels.sequences)
-        {
-            return Err(Status::error("READ_ONLY_SEQUENCE", &clip.id));
-        }
-        let Some(rig) = &clip.skeletal else {
-            return Ok(());
-        };
-        let old: std::collections::HashMap<_, _> = before
-            .into_iter()
-            .flat_map(|s| s.channels.scalars.iter())
-            .map(|t| (&t.id, t))
-            .collect();
-        for track in &rig.channels.scalars {
-            let previous = old
-                .get(&track.id)
-                .copied()
-                .filter(|t| t.target == track.target && t.channel == track.channel);
-            if previous == Some(track) {
-                continue;
-            }
-            let color = SlotColorChannel::from_channel(track.channel).is_some();
-            if color && builder.editor_state().get(&track.target).locked {
-                return Err(Status::error("OBJECT_LOCKED", &track.target));
-            }
-            for (key, point) in track.keys() {
-                if !point.value.is_finite()
-                    || (color && !(0.0..=1.0).contains(&point.value))
-                    || matches!(track.channel,Channel::Constraint(c) if !c.accepts_key_value(point.value))
-                {
-                    return Err(Status::error("INVALID_MOTION_VALUE", key));
-                }
-            }
-            for (i, ((start_id, start), segment)) in
-                track.keys().zip(track.curve.segments.iter()).enumerate()
-            {
-                let prior = previous.and_then(|t| t.curve.segments.get(i).zip(t.keys().nth(i)));
-                if prior == Some((segment, (start_id, start))) {
-                    continue;
-                }
-                if start.time >= segment.end.time {
-                    return Err(Status::error("MOTION_KEY_COLLISION", &segment.key_id));
-                }
-                if !segment.interior.is_empty()
-                    || (color && (segment.stepped || segment.has_samples()))
-                    || matches!(track.channel,Channel::Constraint(c) if segment.has_samples() || c.is_discrete() && !segment.stepped)
-                {
-                    return Err(Status::error("UNSUPPORTED_TRACK_INTERPOLATION", &track.id));
-                }
-                if segment.spine_bezier.is_some()
-                    && !crate::motion_curve::bone_bezier_time_editable(start.time, segment)
-                {
-                    return Err(Status::error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
-                }
-            }
-        }
-        Ok(())
     }
 }

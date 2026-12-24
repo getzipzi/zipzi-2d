@@ -1150,9 +1150,9 @@ class Edit(_Graph):
         self._check(key, Key)
         t = key.track
         if isinstance(t.curve_target, v.MotionTrackTargetProperty) and isinstance(t.curve_target.key, v.PropertyKeyParameter):
-            parameters = yield lambda: self._model.parameters
-            p = parameters.by_id(t.curve_target.key.parameter)
-            value = _range(value, p.minimum, p.maximum)
+            # The draft's mix mode determines whether this is an absolute
+            # value, signed offset or ratio. Rust validates the active domain.
+            value = f32(value)
         elif t.kind == v.MotionTrackKind.SCALAR and not make_independent:
             value = (f32(value) if isinstance(t.channel, (v.ChannelBone, v.ChannelConstraint))
                      else _range(value, 0, 1))

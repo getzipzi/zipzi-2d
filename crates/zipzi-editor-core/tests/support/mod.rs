@@ -680,10 +680,7 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
         runtime_id: "EyeBlink".into(),
     };
     clip.tracks[0].id = Uuid::new_v4().to_string();
-    clip.tracks[0].target = MotionTrackTarget::Unresolved {
-        category: "Parameter".into(),
-        runtime_id: "MissingParam".into(),
-    };
+    let missing = clip.tracks[0].id.clone();
     clip.tracks.push(unsupported);
     for track in &mut clip.tracks {
         track.initial.id = Uuid::new_v4().to_string();
@@ -693,6 +690,13 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
     }
     publish_fixture(&mut session, "Diagnostic resources", |edit| {
         edit.create_motion(clip)?;
+        edit.edit_motion(zipzi_core::document::MotionEdit::SetTrackTarget {
+            id: missing,
+            target: MotionTrackTarget::Unresolved {
+                category: "Parameter".into(),
+                runtime_id: "MissingParam".into(),
+            },
+        })?;
         edit.create_expression(ExpressionAsset {
             id: Uuid::new_v4().to_string(),
             name: "Unavailable".into(),

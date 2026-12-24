@@ -1,5 +1,7 @@
 //! Value-only curve algorithms. Commands install the resulting clip through Builder.
 //! No source registry, Session, history or publication state is retained here.
+mod admission;
+pub(crate) use admission::check_track_content;
 mod intervals;
 mod mesh_deform;
 mod paste;
@@ -113,8 +115,13 @@ fn key_time_in_range(value: f32, end: f32) -> Result<(), Status> {
     }
 }
 
+fn motion_mix(document: &DocumentBuilder, clip: &MotionClipView) -> zipzi_core::function::MixMode {
+    document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&clip.id))
+}
+
 fn value_in_track(
     document: &DocumentBuilder,
+    mix: zipzi_core::function::MixMode,
     track: &MotionTrack,
     value: f32,
 ) -> Result<(), Status> {
@@ -128,7 +135,12 @@ fn value_in_track(
             let parameter = document
                 .parameter(parameter_id)
                 .ok_or_else(|| error("MISSING_PARAMETER", parameter_id))?;
-            (parameter.minimum, parameter.maximum)
+            mix.parameter_domain(
+                parameter.minimum,
+                parameter.maximum,
+                parameter.default_value,
+            )
+            .0
         }
         MotionTrackTarget::Property { key } => match key.motion_contribution() {
             Some(zipzi_core::function::Contribution::Offset) => (-f32::MAX, f32::MAX),
@@ -425,6 +437,7 @@ impl CurveWorkspace {
             }
         }
         let restricted = clip.restricted_beziers;
+        let mix = motion_mix(document, clip);
         for (id, points) in by_track {
             if !clip.tracks.iter().any(|track| track.id == *id) {
                 let skeletal = clip
@@ -447,7 +460,7 @@ impl CurveWorkspace {
                     .get(key_id)
                     .ok_or_else(|| error("MISSING_MOTION_KEY", key_id))?;
                 if point.value != key.value {
-                    value_in_track(document, track, point.value)?;
+                    value_in_track(document, mix, track, point.value)?;
                 }
             }
             let position = |key: &MotionKey| {
@@ -549,9 +562,10 @@ impl CurveWorkspace {
             time_in_clip(clip, time)?;
             let restricted = clip.restricted_beziers;
             let fps = clip.fps;
+            let mix = motion_mix(document, clip);
             let track = track_mut(clip, track_id)?;
             if let Some(value) = value {
-                value_in_track(document, track, value)?;
+                value_in_track(document, mix, track, value)?;
             }
             if let Some(existing) = track.keys().find(|k| k.time == time) {
                 return Err(collision(track_id, &existing.id, key_id));

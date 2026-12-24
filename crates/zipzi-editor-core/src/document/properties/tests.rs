@@ -135,9 +135,10 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
 
     let mut draft = doc.session.begin_draft("Timeline track target", None)?;
     draft.apply(|edit| {
-        let mut clip = edit.read_document()?.motion(&motion.id).unwrap().clone();
-        clip.tracks[0].target = MotionTrackTarget::Unspecified;
-        Ok(edit.replace_motion(clip)?)
+        Ok(edit.edit_motion(MotionEdit::SetTrackTarget {
+            id: track.id.clone(),
+            target: MotionTrackTarget::Unspecified,
+        })?)
     })?;
     doc.commit_timeline_draft(&mut draft)?;
     assert!(doc.object_index().outgoing(&track).any(|relation| {

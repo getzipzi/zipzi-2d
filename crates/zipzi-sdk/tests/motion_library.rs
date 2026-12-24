@@ -257,6 +257,9 @@ fn bezier_track_transfer_rejects_a_different_runtime_mode_atomically() {
         },
     );
     let mut clip = s.snapshot().document().motion(&id(10)).cloned().unwrap();
+    clip.tracks[0].target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::ModelOpacity,
+    };
     clip.tracks[0].segments = std::sync::Arc::new(vec![MotionSegment::new(
         MotionKey {
             id: id(32),

@@ -441,7 +441,21 @@ impl DocumentBuilder {
                 this.replace_linked_motions([clip])
             } else {
                 normalize_motion(&mut clip)?;
-                this.replace_motion_record(clip)
+                // A preceding graph edit (e.g. splitting off an indirect
+                // reader) can change a call without changing its projected
+                // keys. Publishing against the base would undo that split.
+                let draft = this.content.motions.source_at(&clip.id).filter(|source| {
+                    this.base
+                        .motion_source(&clip.id)
+                        .is_none_or(|base| !std::ptr::eq(base, source.as_ref()))
+                });
+                this.replace_motion_record(clip)?;
+                if let Some(source) = draft {
+                    this.content
+                        .motions
+                        .publish(&source.id, Some(source.clone()));
+                }
+                Ok(())
             }
         })
     }

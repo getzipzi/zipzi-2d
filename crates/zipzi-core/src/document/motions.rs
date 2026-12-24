@@ -1,4 +1,4 @@
-use crate::document::{EditorState, MotionCurve, MotionKey, MotionSegment};
+use crate::document::{EditorState, MotionCurve, MotionKey, MotionSegment, MotionTrackView};
 use crate::types::Status;
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
@@ -24,6 +24,19 @@ pub fn validate_motion_interval_times(start: f32, end: f32) -> Result<(), Status
         ));
     }
     Ok(())
+}
+
+/// Slot and constraint writes also require the target itself to be unlocked.
+pub fn motion_target_lock<'a>(state: &EditorState, track: MotionTrackView<'a>) -> Option<&'a str> {
+    let target = match track {
+        MotionTrackView::Scalar(t) if !matches!(t.channel, crate::skeleton::Channel::Bone(_)) => {
+            &t.target
+        }
+        MotionTrackView::Attachment(t) => &t.slot,
+        MotionTrackView::PhysicsReset(id, _) => id,
+        _ => return None,
+    };
+    state.get(target).locked.then_some(target)
 }
 
 /// Resolve the lock that prevents editing a particular outgoing interval.

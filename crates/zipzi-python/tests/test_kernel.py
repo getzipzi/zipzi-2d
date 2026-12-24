@@ -21,6 +21,7 @@ if native := os.environ.get('ZIPZI_KERNEL_NATIVE'):
 sys.path.append(str(Path(__file__).resolve().parent))
 from observation_cases import ObservationCases
 from animation_cases import AnimationCases
+from motion_track_cases import MotionTrackCases
 
 import zipzi
 from zipzi import values as v
@@ -317,7 +318,7 @@ class Values(unittest.TestCase):
         with self.assertRaises(TypeError): v.Version(session=str(uuid4()),generation=True,revision=0)
 
 
-class Lifecycle(AnimationCases, ObservationCases):
+class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
     def test_channel_setup_and_blob_reads(self):
         channel = v.ConstraintChannel.BEND_POSITIVE
         constraint = v.RigConstraint(id="aim", name="Aim", target="root", bones=("arm",),
@@ -2812,11 +2813,19 @@ class Lifecycle(AnimationCases, ObservationCases):
                 v.ObjectAddress(kind=v.ObjectKind.MOTION, id=sample_clip),))).records(v.MotionClip)
             clip_id = str(uuid4())
             tracks = tuple(replace(motion.tracks[0], id=str(uuid4()),
-                binding=v.TrackBindingUnresolved(category="Parameter", runtime_id="missing"),
                 content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=())) for _ in range(2))
             with session.draft() as draft:
                 draft.apply(v.CommandCreateMotion(value=replace(motion, id=clip_id, name="Imported motion",
                                                                 track_order=(), tracks=tracks)))
+                draft.apply(*(v.CommandMotion(edit=v.MotionEditSetTrackTarget(
+                    id=t.id, target=v.MotionTrackTargetUnresolved(category="Parameter", runtime_id="missing"),
+                )) for t in tracks))
+            self.assert_rejected(session, 'READ_ONLY_MOTION_TRACK', v.CommandMotionTracks(
+                clip=clip_id, sharing=v.TrackSharing.REJECT, changes=(v.TrackChangeReplaceContent(
+                    track=tracks[0].id, content=replace(tracks[0].content,
+                        initial=replace(tracks[0].content.initial, value=0.5)),
+                ),),
+            ))
             first = session.query(v.QueryAnimationDiagnostics(offset=0, limit=1)).value
             last = session.query(v.QueryAnimationDiagnostics(offset=first['next_offset'], limit=1)).value
             static = {row['object_id']: v.AnimationIssue.from_wire(row) for row in (*first['issues'], *last['issues'])}

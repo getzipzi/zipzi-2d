@@ -37,6 +37,24 @@ fn generated_binding(id: &str, body: &FunctionDef) -> bool {
 }
 
 impl Content {
+    /// Calls outside the direct authoring records, including dormant composites.
+    /// The compiled program may still describe the document before this draft.
+    pub(in crate::state) fn unprojected_calls(&self) -> impl Iterator<Item = &Call> {
+        self.function_wiring
+            .roots
+            .values()
+            .flat_map(|root| root.calls.values())
+            .chain(
+                self.function_library
+                    .values()
+                    .filter_map(|body| match body.as_ref() {
+                        FunctionDef::Composite(root) => Some(&root.calls),
+                        _ => None,
+                    })
+                    .flatten(),
+            )
+    }
+
     // Direct bindings have already been split out of the library, including
     // shared mesh tables. Check the remaining callers even in dormant graphs.
     fn collect_unused_bindings(&mut self) {
@@ -52,17 +70,8 @@ impl Content {
         for id in self.function_wiring.catalog.keys() {
             unused.remove(id);
         }
-        for root in self.function_wiring.roots.values() {
-            for call in root.calls.values() {
-                unused.remove(&call.function_id);
-            }
-        }
-        for body in self.function_library.values() {
-            if let FunctionDef::Composite(root) = body.as_ref() {
-                for call in &root.calls {
-                    unused.remove(&call.function_id);
-                }
-            }
+        for call in self.unprojected_calls() {
+            unused.remove(&call.function_id);
         }
         if !unused.is_empty() {
             let library = Arc::make_mut(&mut self.function_library);
