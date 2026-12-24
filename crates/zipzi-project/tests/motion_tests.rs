@@ -173,7 +173,7 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     assert_ne!(root, EXPRESSION);
     assert!(program.instances().contains_key(EXPRESSION));
     assert!(program.instances()[root].applications.is_empty());
-    assert_eq!(source.curves.iter().len(), 2);
+    assert_eq!(source.tracks.iter().len(), 2);
     assert_eq!(Some(source), state.expression_motion_source(EXPRESSION));
     assert!(!upgraded
         .expression_payload(EXPRESSION)

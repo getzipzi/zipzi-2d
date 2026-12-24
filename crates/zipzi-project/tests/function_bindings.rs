@@ -643,7 +643,7 @@ fn v48_motion_entries_reopen_with_the_same_time_domain_and_registration_links() 
     assert_eq!(source.fps(), 24.);
     assert!(source.looping());
     assert_eq!(source.fade_out, Some(0.2));
-    assert_eq!(source.curves, original.curves);
+    assert_eq!(source.tracks, original.tracks);
     assert_eq!(Some(source), edited.motion_source(clip_id));
     assert_eq!(reopened.motion(clip_id), Some(&clip));
     for registration in reopened.motion_registrations() {

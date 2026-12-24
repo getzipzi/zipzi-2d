@@ -12,7 +12,7 @@ const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
 fn add_calls(base: &DocumentState) -> DocumentState {
     let source = base.motion_source(HAPPY).unwrap();
     let target = source
-        .curves
+        .tracks
         .iter()
         .next()
         .unwrap()

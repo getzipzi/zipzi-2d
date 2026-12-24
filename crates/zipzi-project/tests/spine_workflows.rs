@@ -737,7 +737,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
     let original_channels = &original.skeletal.as_ref().unwrap().channels;
     let copied_channels = &copied.skeletal.as_ref().unwrap().channels;
     let instance = after.motion_source(&copy).unwrap();
-    let timelines = &instance.skeletal.as_ref().unwrap().timelines;
+    let timelines = &instance.tracks;
     assert_eq!(
         timelines
             .iter()

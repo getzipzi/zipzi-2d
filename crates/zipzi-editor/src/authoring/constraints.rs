@@ -105,11 +105,11 @@ pub(crate) fn constraint_menu(
         let Some(source) = model.motion_source(id) else {
             continue;
         };
-        if source.skeletal.is_none() && model.function_applications(id).next().is_none() {
+        if source.skeletal_binding.is_none() && model.function_applications(id).next().is_none() {
             continue;
         }
         let motion = ObjectRef::new(ObjectKind::Motion, id);
-        let name = if source.curves.iter().next().is_some()
+        let name = if source.tracks.standard().next().is_some()
             || model
                 .function_applications(id)
                 .any(|a| a.target.control_id().is_some())

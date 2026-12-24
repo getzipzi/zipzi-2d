@@ -141,8 +141,8 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
     graph.instances.insert(ACTOR.into(), actor);
 
     let clip = baseline.motion_source(&baseline.motion_order()[0]).unwrap();
-    let track = clip.curves.iter().next().unwrap();
-    let curve = FunctionDef::Curve((*track.definition).clone());
+    let track = clip.tracks.iter().next().unwrap();
+    let curve = (*track.definition).clone();
     graph.functions.insert("blink".into(), curve.clone());
     graph.functions.insert("unused".into(), curve);
     let mut motion_instances = Vec::new();

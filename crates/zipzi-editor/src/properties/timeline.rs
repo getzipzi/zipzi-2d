@@ -167,7 +167,7 @@ impl TimelineTarget {
             }];
             for id in state.motion_order() {
                 let motion = state.motion_source(id)?;
-                for (index, usage) in motion.curves.iter().enumerate() {
+                for (index, usage) in motion.tracks.standard().enumerate() {
                     if usage.call.id != key.track_id {
                         choices.push(Choice {
                             value: usage.call.id.clone(),
@@ -1014,12 +1014,12 @@ pub(crate) fn details(target: &InspectorTarget, editor: &Editor) -> Vec<DetailRo
             if state.motion_curve_peer(&key.track_id).is_some()
                 && let Some(usage) = state
                     .motion_source(&projection.clip_id)
-                    .and_then(|motion| motion.curves.get(&key.track_id))
+                    .and_then(|motion| motion.tracks.get(&key.track_id))
             {
                 let mut affected = Vec::new();
                 for id in state.motion_order() {
                     let motion = state.motion_source(id).unwrap();
-                    for (index, other) in motion.curves.iter().enumerate() {
+                    for (index, other) in motion.tracks.standard().enumerate() {
                         if other.call.function_id == usage.call.function_id {
                             affected.push(format!("{} · #{}", motion.name, index + 1));
                         }

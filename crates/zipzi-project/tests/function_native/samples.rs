@@ -17,7 +17,7 @@ fn v53_source_identity_and_key_aliases() {
         let doc = base.document;
         let source = doc.motion_source(idle).unwrap();
         assert_eq!(
-            source.curves.iter().next().unwrap().call.function_id,
+            source.tracks.iter().next().unwrap().call.function_id,
             definition
         );
         let track = &doc.motion(idle).unwrap().tracks[0];
@@ -38,7 +38,7 @@ fn v53_source_identity_and_key_aliases() {
             assert_eq!(
                 doc.motion_source(happy)
                     .unwrap()
-                    .curves
+                    .tracks
                     .iter()
                     .next()
                     .unwrap()

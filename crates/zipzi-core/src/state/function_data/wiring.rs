@@ -443,20 +443,16 @@ impl DocumentState {
             || a.driver != b.driver
             || a.meta_extensions != b.meta_extensions
             || a.event_stream != b.event_stream
-            || a.curves != b.curves
-        {
-            return false;
-        }
-        let Some((before, after)) = a.skeletal.as_ref().zip(b.skeletal.as_ref()) else {
-            return false;
-        };
-        if before.binding_name != after.binding_name
-            || before.timelines.iter().len() != after.timelines.iter().len()
+            || a.skeletal_binding != b.skeletal_binding
+            || a.tracks.iter().len() != b.tracks.iter().len()
         {
             return false;
         }
         let mut changes = BTreeMap::new();
-        for (old, new) in before.timelines.iter().zip(after.timelines.iter()) {
+        for (old, new) in a.tracks.iter().zip(b.tracks.iter()) {
+            if (old.is_standard() || new.is_standard()) && old != new {
+                return false;
+            }
             if old.call != new.call || old.application != new.application {
                 return false;
             }
@@ -505,50 +501,32 @@ impl DocumentState {
             || a.driver != b.driver
             || a.meta_extensions != b.meta_extensions
             || a.event_stream != b.event_stream
-            || a.curves.iter().len() != b.curves.iter().len()
+            || a.tracks.iter().len() != b.tracks.iter().len()
         {
             return None;
         }
         let mut changes = BTreeMap::new();
-        for (old, new) in a.curves.iter().zip(b.curves.iter()) {
-            if old.call != new.call
-                || old.application != new.application
-                || old.key_aliases != new.key_aliases
-            {
+        if a.skeletal_binding != b.skeletal_binding {
+            return None;
+        }
+        for (old, new) in a.tracks.iter().zip(b.tracks.iter()) {
+            if old.key_aliases != new.key_aliases {
+                return None;
+            }
+            if old.call != new.call || old.application != new.application {
                 return None;
             }
             if !Arc::ptr_eq(&old.definition, &new.definition) && old.definition != new.definition {
-                changes.insert(
-                    new.call.function_id.clone(),
-                    FunctionDef::Curve((*new.definition).clone()),
-                );
-            }
-        }
-        match (&a.skeletal, &b.skeletal) {
-            (None, None) => {}
-            (Some(before), Some(after))
-                if before.timelines.iter().len() == after.timelines.iter().len() =>
-            {
-                for (old, new) in before.timelines.iter().zip(after.timelines.iter()) {
-                    if old.call != new.call || old.application != new.application {
-                        return None;
-                    }
-                    if !Arc::ptr_eq(&old.definition, &new.definition)
-                        && old.definition != new.definition
-                    {
-                        // Mesh offsets are checked against one target in the
-                        // private path only. Shared targets need scene validation.
-                        if matches!(
-                            &*new.definition,
-                            FunctionDef::Timeline(Timeline::MeshDeform(_))
-                        ) {
-                            return None;
-                        }
-                        changes.insert(new.call.function_id.clone(), (*new.definition).clone());
-                    }
+                // Mesh offsets are checked against one target in the
+                // private path only. Shared targets need scene validation.
+                if matches!(
+                    &*new.definition,
+                    FunctionDef::Timeline(Timeline::MeshDeform(_))
+                ) {
+                    return None;
                 }
+                changes.insert(new.call.function_id.clone(), (*new.definition).clone());
             }
-            _ => return None,
         }
         if !changes.is_empty() {
             let next = program.with_numeric_edits(changes)?;

@@ -182,14 +182,14 @@ impl Model<'_> {
             if removed.contains_key(&object(DeletionKind::Motion, id)) {
                 continue;
             }
-            for usage in curves.iter() {
+            for usage in curves.standard() {
                 control.checkpoint()?;
                 let keys: Vec<_> = usage
                     .keys()
                     .filter(|key| selected.contains(usage.local_key(key)))
                     .collect();
                 if keys.is_empty()
-                    || keys.len() == usage.definition.segments.len() + 1
+                    || keys.len() == usage.standard_curve().segments.len() + 1
                     || removed.contains_key(&object(DeletionKind::MotionTrack, &usage.call.id))
                 {
                     continue;
@@ -207,11 +207,11 @@ impl Model<'_> {
             let Some(curves) = self.motion_curves(id) else {
                 continue;
             };
-            for usage in curves.iter() {
+            for usage in curves.standard() {
                 let Some(keys) = by_function.get(&usage.call.function_id) else {
                     continue;
                 };
-                if keys.len() == usage.definition.segments.len() + 1 {
+                if keys.len() == usage.standard_curve().segments.len() + 1 {
                     // Inconsistent partial selections on different calls must
                     // never turn into an implicit removal of every track.
                     return Err(Status::error("DELETION_EMPTY_TRACK", &usage.call.id));

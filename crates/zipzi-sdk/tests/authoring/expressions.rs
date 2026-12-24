@@ -589,13 +589,13 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
     let original = doc.expression_motion_source(&id(3)).unwrap();
     let copied = doc.expression_motion_source(copied_id).unwrap();
     assert!(doc.motion_source(copied_id).is_none());
-    let branch = copied.curves.get(&copy.tracks[0].id).unwrap();
+    let branch = copied.tracks.get(&copy.tracks[0].id).unwrap();
     assert_ne!(
         branch.call.function_id,
-        original.curves.get(track_id).unwrap().call.function_id
+        original.tracks.get(track_id).unwrap().call.function_id
     );
-    assert_eq!(branch.definition.initial, copy.tracks[0].initial);
-    let curves = copied.curves.clone();
+    assert_eq!(branch.curve().unwrap().initial, copy.tracks[0].initial);
+    let curves = copied.tracks.clone();
     let mut renamed = doc.expression(copied_id).unwrap().clone();
     renamed.name = "Renamed".into();
     edit(&mut s, |c| c.replace_expression(renamed));
@@ -605,7 +605,7 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
             .document()
             .expression_motion_source(copied_id)
             .unwrap();
-        assert!(std::sync::Arc::ptr_eq(&current.curves, &curves));
+        assert!(std::sync::Arc::ptr_eq(&current.tracks, &curves));
     };
     retained(&s);
     s.undo(s.version()).unwrap();

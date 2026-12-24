@@ -977,13 +977,7 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
         assert_eq!(Some(clip), state.motion(&motion_id));
         let scalar = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
         let source = reopened.motion_source(&motion_id).unwrap();
-        let usage = source
-            .skeletal
-            .as_ref()
-            .unwrap()
-            .timelines
-            .get(&scalar.id)
-            .unwrap();
+        let usage = source.tracks.get(&scalar.id).unwrap();
         let zipzi_core::function::FunctionDef::Curve(definition) = usage.definition.as_ref() else {
             panic!("expected a numeric curve")
         };

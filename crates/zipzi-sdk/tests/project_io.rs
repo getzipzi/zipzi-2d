@@ -494,7 +494,7 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
     let original = doc
         .motion_source(happy)
         .unwrap()
-        .curves
+        .tracks
         .get(&other)
         .unwrap()
         .call

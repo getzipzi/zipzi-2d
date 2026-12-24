@@ -853,15 +853,9 @@ pub(super) fn motion_outputs(
 ) -> String {
     let source = model.motion_source(id).unwrap();
     source
-        .curves
+        .tracks
         .iter()
         .map(|u| &u.application)
-        .chain(
-            source
-                .skeletal
-                .iter()
-                .flat_map(|s| s.timelines.iter().map(|u| &u.application)),
-        )
         .chain(model.function_applications(id))
         .filter_map(|app| match &app.target {
             t if let Some(input_id) = t.control_id() => {

@@ -200,7 +200,7 @@ fn v48_expression_track_ids_are_local_to_the_private_scene() {
         .map(|id| {
             &doc.expression_motion_source(id)
                 .unwrap()
-                .curves
+                .tracks
                 .iter()
                 .next()
                 .unwrap()

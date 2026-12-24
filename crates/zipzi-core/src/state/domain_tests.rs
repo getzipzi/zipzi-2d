@@ -1203,10 +1203,10 @@ fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations(
     );
     assert_eq!(after.state.motion(&id(30)), Some(&changed));
     assert_eq!(first.fps, 30.);
-    assert!(Arc::ptr_eq(&source.curves, &current.curves));
-    let curve = source.curves.get(&id(31)).unwrap();
+    assert!(Arc::ptr_eq(&source.tracks, &current.tracks));
+    let curve = source.tracks.get(&id(31)).unwrap();
     assert!(Arc::ptr_eq(
-        &curve.definition.segments,
+        &curve.standard_curve().segments,
         &first.tracks[0].segments
     ));
     assert_eq!(
@@ -1229,7 +1229,7 @@ fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_
     };
     clip.push_curve_track(second);
     let state = DocumentState::from_owned(input).unwrap();
-    let before = &state.motion_source(&id(30)).unwrap().curves;
+    let before = &state.motion_source(&id(30)).unwrap().tracks;
     let first = before.get(&id(31)).unwrap();
     let second = before.get(&id(71)).unwrap();
     assert_ne!(first.call.function_id, second.call.function_id);
@@ -1240,15 +1240,15 @@ fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_
     let mut draft = state.builder();
     draft.replace_motion(edited.clone()).unwrap();
     let after = draft.freeze().unwrap().state;
-    let current = &after.motion_source(&id(30)).unwrap().curves;
+    let current = &after.motion_source(&id(30)).unwrap().tracks;
     assert_eq!(current.iter().next().unwrap().call, first.call);
     assert_eq!(
-        current.get(&id(31)).unwrap().definition.segments[0]
+        current.get(&id(31)).unwrap().standard_curve().segments[0]
             .end
             .value,
         0.25
     );
-    assert_eq!(first.definition.segments[0].end.value, 1.0);
+    assert_eq!(first.standard_curve().segments[0].end.value, 1.0);
     assert!(Arc::ptr_eq(
         &current.get(&id(71)).unwrap().definition,
         &second.definition
@@ -1275,7 +1275,7 @@ fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits(
     clip.events.push(earlier);
     let state = DocumentState::from_owned(input).unwrap();
     let source = state.motion_source(&id(30)).unwrap();
-    let timelines = &source.skeletal.as_ref().unwrap().timelines;
+    let timelines = &source.tracks;
     assert!(
         matches!(&*timelines.get(&id(74)).unwrap().definition,crate::function::FunctionDef::Timeline(Timeline::DrawOrder(keys)) if keys.is_empty())
     );
@@ -1296,11 +1296,7 @@ fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits(
     draft.replace_motion(clip.clone()).unwrap();
     let edited = draft.freeze().unwrap().state;
     let after = edited.motion_source(&id(30)).unwrap();
-    assert!(Arc::ptr_eq(
-        timelines,
-        &after.skeletal.as_ref().unwrap().timelines
-    ));
-    assert!(Arc::ptr_eq(&source.curves, &after.curves));
+    assert!(Arc::ptr_eq(&source.tracks, &after.tracks));
     assert_ne!(source.events()[0].value, after.events()[0].value);
     assert_eq!(edited.motion(&id(30)), Some(&clip));
 }
@@ -1322,7 +1318,7 @@ fn complete_function_data_uses_stable_inputs_and_no_domain_cache() {
     assert_eq!(data.motion_instances, state.motion_order());
     let source = state.motion_source(&id(30)).unwrap();
     let motion = &data.function_graph.instances[&source.id];
-    assert_eq!(motion.applications.len(), source.curves.iter().len() + 1);
+    assert_eq!(motion.applications.len(), source.tracks.iter().len() + 1);
     assert_eq!(
         motion.applications.last(),
         Some(&source.event_stream.as_ref().unwrap().application)
@@ -1351,13 +1347,12 @@ fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
     let curve = state
         .motion_source(&id(30))
         .unwrap()
-        .curves
+        .tracks
         .get(&id(31))
         .unwrap();
-    data.function_graph.functions.insert(
-        "unused".into(),
-        crate::function::FunctionDef::Curve((*curve.definition).clone()),
-    );
+    data.function_graph
+        .functions
+        .insert("unused".into(), (*curve.definition).clone());
     let restored = DocumentState::from_function_data(static_scene(), data.clone()).unwrap();
     assert_eq!(restored.function_data().unwrap(), data);
     assert_eq!(restored.motion(&id(30)), state.motion(&id(30)));

@@ -182,14 +182,14 @@ impl MotionRuntime {
             .ok_or_else(|| AnimationError::MissingMotion(id.into()))?;
         let slot = self.curves.bind(id, || {
             Ok::<_, AnimationError>(
-                clip.curves
-                    .iter()
+                clip.tracks
+                    .standard()
                     .map(|track| {
                         (
                             track.application.id.clone(),
                             CompiledCurve::compile(
-                                track.definition.initial.point(),
-                                &track.definition.segments,
+                                track.curve().unwrap().initial.point(),
+                                &track.curve().unwrap().segments,
                                 clip.fps(),
                             ),
                         )
@@ -364,9 +364,9 @@ impl MotionRuntime {
                         });
                     }
                 }
-                if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
+                if apply_skeletal_resets && source.skeletal_binding.is_some() {
                     sample.reset(
-                        &skeletal.timelines.channels().physics_resets,
+                        &source.tracks.channels().physics_resets,
                         &mut self.springs,
                         |track| {
                             if let Some(t) = trace.as_deref_mut() {

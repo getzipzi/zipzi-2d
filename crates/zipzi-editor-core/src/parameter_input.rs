@@ -68,7 +68,7 @@ impl ParameterBatch {
                 ..
             } = &command
             {
-                let curve = motion.curves.get(track).context("Missing motion curve")?;
+                let curve = motion.tracks.get(track).context("Missing motion curve")?;
                 if let Some(previous) = curves.insert(&curve.call.function_id, *value) {
                     ensure!(
                         previous == *value,

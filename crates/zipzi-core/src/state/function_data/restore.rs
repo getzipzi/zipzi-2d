@@ -241,8 +241,8 @@ impl FunctionData {
             let previous = definitions.len();
             let source = self.take_motion(&id, &mut definitions, false)?;
             builder.content.has_linked_curves |= definitions.len() - previous
-                < source.curves.iter().len()
-                || source.curves.iter().any(|u| !u.key_aliases.is_empty());
+                < source.tracks.standard().count()
+                || source.tracks.iter().any(|u| !u.key_aliases.is_empty());
             install!(builder, motions, Motion, id, source);
         }
         for asset in std::mem::take(&mut self.expressions) {
@@ -445,7 +445,7 @@ impl FunctionData {
     fn take_motion(
         &mut self,
         id: &str,
-        definitions: &mut BTreeMap<String, Arc<Curve>>,
+        definitions: &mut BTreeMap<String, Arc<FunctionDef>>,
         private: bool,
     ) -> Result<MotionSource, Status> {
         let graph = &mut self.function_graph;
@@ -462,8 +462,8 @@ impl FunctionData {
         if !matches!(driver, Driver::Clock { .. }) {
             return Err(invalid(id));
         }
-        let mut curves = MotionCurves::default();
-        let mut timelines = MotionTimelines::default();
+        let mut curves = MotionTracks::default();
+
         let mut event_stream = None;
         for call in std::mem::take(&mut root.calls) {
             let application = root.application(&call)?;
@@ -476,14 +476,18 @@ impl FunctionData {
                         return Err(invalid(&application.id));
                     }
                     let definition = graph.functions.remove(&call.function_id).unwrap();
-                    timelines.uses.push(TimelineUse {
+                    curves.uses.push(Arc::new(TrackUse {
                         call,
                         application,
                         definition: Arc::new(definition),
-                    });
+                        key_aliases: Default::default(),
+                        fade_in: None,
+                        fade_out: None,
+                        extensions: Default::default(),
+                    }));
                     continue;
                 }
-                if !timelines.uses.is_empty() || event_stream.is_some() {
+                if event_stream.is_some() {
                     return Err(invalid(&application.id));
                 }
                 let definition = if let Some(curve) = definitions.get(&call.function_id) {
@@ -498,10 +502,10 @@ impl FunctionData {
                     };
                     definitions
                         .entry(call.function_id.clone())
-                        .or_insert_with(|| Arc::new(curve))
+                        .or_insert_with(|| Arc::new(FunctionDef::Curve(curve)))
                         .clone()
                 };
-                let usage = MotionCurveUse {
+                let usage = TrackUse {
                     call,
                     application,
                     definition,
@@ -519,17 +523,21 @@ impl FunctionData {
                 {
                     return Err(invalid(&usage.application.id));
                 }
-                curves.uses.push(usage);
+                curves.uses.push(Arc::new(usage));
                 continue;
             }
             match graph.functions.remove(&call.function_id) {
                 Some(definition @ FunctionDef::Timeline(Timeline::Events(_)))
                     if event_stream.is_none() =>
                 {
-                    event_stream = Some(TimelineUse {
+                    event_stream = Some(TrackUse {
                         call,
                         application,
                         definition: Arc::new(definition),
+                        key_aliases: Default::default(),
+                        fade_in: None,
+                        fade_out: None,
+                        extensions: Default::default(),
                     });
                 }
                 _ => return Err(invalid(&application.id)),
@@ -537,7 +545,7 @@ impl FunctionData {
         }
         if root.applications.len() != 0
             || !props.track_properties.is_empty()
-            || (!timelines.uses.is_empty() && props.skeletal_binding.is_none())
+            || (curves.iter().any(|u| !u.is_standard()) && props.skeletal_binding.is_none())
         {
             return Err(invalid(id));
         }
@@ -550,12 +558,9 @@ impl FunctionData {
             track_order: props.track_order,
             fade_in: props.fade_in,
             fade_out: props.fade_out,
-            curves: Arc::new(curves),
+            tracks: Arc::new(curves),
             event_stream,
-            skeletal: props.skeletal_binding.map(|binding_name| SkeletalSource {
-                binding_name,
-                timelines: Arc::new(timelines),
-            }),
+            skeletal_binding: props.skeletal_binding,
             extensions: props.extensions,
             meta_extensions: props.meta_extensions,
             opaque_source_ids: props.opaque_source_ids,

@@ -283,14 +283,12 @@ fields! {
     MotionEvent => [id, value, extensions, skeletal];
     crate::function::Input => [id, name];
     crate::function::Curve => [input_id,output_id,initial,segments];
-    MotionCurveUse => [call,application,definition,key_aliases,extensions];
-    MotionCurves => [uses];
-    TimelineUse => [call,application,definition];
-    MotionTimelines => [uses];
-    SkeletalSource => [binding_name,timelines];
+    TrackUse => [call,application,definition,key_aliases,extensions];
+    MotionTracks => [uses];
+
     MotionSource => [
-        id, function_id, time, name, track_order, curves, event_stream, extensions, meta_extensions,
-        opaque_source_ids, opaque_source_content_hash, skeletal,
+        id, function_id, time, name, track_order, tracks, event_stream, extensions, meta_extensions,
+        opaque_source_ids, opaque_source_content_hash, skeletal_binding,
     ];
     MotionClip => [
         id,

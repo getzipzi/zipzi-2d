@@ -1,15 +1,17 @@
-//! Continuous tracks keep execution order independently of timeline display
-//! order. A use owns channel and fade metadata. Its curve owns the keys.
+//! Direct tracks keep execution order independently of timeline display order.
+//! A use owns the binding and fade metadata. Its definition owns the keys.
 use super::*;
 use crate::function::{Application, Call, Curve, Export, Target};
+use crate::function::{FunctionDef, Timeline};
+use crate::skeleton::SkeletalChannels;
 use crate::SharedVec;
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct MotionCurveUse {
+pub struct TrackUse {
     pub call: Call,
     pub application: Application,
-    pub definition: Arc<Curve>,
+    pub definition: Arc<FunctionDef>,
     /// The timeline and editor address keys globally. Aliases give each
     /// additional call local, lockable IDs without copying the stored curve.
     pub key_aliases: BTreeMap<String, String>,
@@ -18,18 +20,44 @@ pub struct MotionCurveUse {
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
-impl MotionCurveUse {
+impl TrackUse {
+    pub fn is_standard(&self) -> bool {
+        matches!(self.definition.as_ref(), FunctionDef::Curve(c) if !c.is_spine())
+    }
+
+    pub fn curve(&self) -> Option<&Curve> {
+        match self.definition.as_ref() {
+            FunctionDef::Curve(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn standard_curve(&self) -> &Curve {
+        match self.definition.as_ref() {
+            FunctionDef::Curve(c) if !c.is_spine() => c,
+            _ => unreachable!("standard curve use"),
+        }
+    }
+
     pub fn export(&self) -> Export {
         Export {
             id: self.application.output_id.clone(),
             call_id: self.call.id.clone(),
-            output_id: self.definition.output_id.clone(),
+            output_id: match self.definition.as_ref() {
+                FunctionDef::Curve(c) => c.output_id.clone(),
+                FunctionDef::Timeline(_) => Timeline::OUTPUT.into(),
+                _ => unreachable!("validated motion track"),
+            },
         }
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.definition.initial.id.as_str())
-            .chain(self.definition.segments.iter().map(|s| s.end.id.as_str()))
+        std::iter::once(self.standard_curve().initial.id.as_str()).chain(
+            self.standard_curve()
+                .segments
+                .iter()
+                .map(|s| s.end.id.as_str()),
+        )
     }
 
     pub(super) fn local_key<'a>(&'a self, key: &'a str) -> &'a str {
@@ -66,21 +94,22 @@ impl MotionCurveUse {
         });
         let definition = match previous {
             Some(p)
-                if p.definition.initial == track.initial
-                    && (Arc::ptr_eq(&p.definition.segments, &track.segments)
-                        || p.definition.segments == track.segments) =>
+                if p.standard_curve().initial == track.initial
+                    && (Arc::ptr_eq(&p.standard_curve().segments, &track.segments)
+                        || p.standard_curve().segments == track.segments) =>
             {
                 p.definition.clone()
             }
-            _ => Arc::new(Curve {
+            _ => Arc::new(FunctionDef::Curve(Curve {
                 sampling: zipzi_contract::function::CurveSampling::Standard,
-                signature: previous.and_then(|u| u.definition.signature),
-                input_id: previous.map_or_else(|| "t".into(), |u| u.definition.input_id.clone()),
+                signature: previous.and_then(|u| u.standard_curve().signature),
+                input_id: previous
+                    .map_or_else(|| "t".into(), |u| u.standard_curve().input_id.clone()),
                 output_id: previous
-                    .map_or_else(|| "value".into(), |u| u.definition.output_id.clone()),
+                    .map_or_else(|| "value".into(), |u| u.standard_curve().output_id.clone()),
                 initial: track.initial,
                 segments: track.segments,
-            }),
+            })),
         };
         Self {
             call,
@@ -111,8 +140,8 @@ impl MotionCurveUse {
         let mut track = MotionTrack {
             id: self.application.id.clone(),
             target,
-            initial: self.definition.initial.clone(),
-            segments: self.definition.segments.clone(),
+            initial: self.standard_curve().initial.clone(),
+            segments: self.standard_curve().segments.clone(),
             fade_in: self.fade_in,
             fade_out: self.fade_out,
             extensions: self.extensions.clone(),
@@ -136,73 +165,135 @@ fn map_keys(track: &mut MotionTrack, mut visit: impl FnMut(&mut String)) {
 }
 
 #[derive(Debug, Default)]
-pub struct MotionCurves {
-    pub(super) uses: Vec<MotionCurveUse>,
+pub struct MotionTracks {
+    pub(super) uses: Vec<Arc<TrackUse>>,
     projection: OnceLock<SharedVec<MotionTrack>>,
+    pub(super) channels: OnceLock<Arc<SkeletalChannels>>,
 }
-impl PartialEq for MotionCurves {
+impl PartialEq for MotionTracks {
     fn eq(&self, other: &Self) -> bool {
         self.uses == other.uses
     }
 }
 
-impl MotionCurves {
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &MotionCurveUse> {
-        self.uses.iter()
+impl MotionTracks {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &TrackUse> + Clone {
+        self.uses.iter().map(Arc::as_ref)
     }
 
-    pub fn get(&self, id: &str) -> Option<&MotionCurveUse> {
-        self.uses.iter().find(|u| u.application.id == id)
+    pub fn standard(&self) -> impl Iterator<Item = &TrackUse> {
+        self.iter().filter(|u| u.is_standard())
+    }
+    pub fn get(&self, id: &str) -> Option<&TrackUse> {
+        self.iter().find(|u| u.application.id == id)
     }
 
     pub(super) fn project(&self) -> SharedVec<MotionTrack> {
         self.projection
-            .get_or_init(|| self.iter().map(MotionCurveUse::project).collect())
+            .get_or_init(|| self.standard().map(TrackUse::project).collect())
             .clone()
     }
 
     pub(super) fn from_tracks(
         tracks: SharedVec<MotionTrack>,
+        channels: Option<Arc<SkeletalChannels>>,
         private_owner: Option<&str>,
-        previous: Option<Arc<Self>>,
+        previous: Option<&Self>,
     ) -> Arc<Self> {
-        // Fade and registration edits keep the entire shared block. A point
-        // edit may detach the track list and just one segment allocation.
-        if let Some(old) = &previous {
-            if old
-                .projection
-                .get()
-                .is_some_and(|v| std::ptr::eq(&**v, &*tracks))
-            {
-                return old.clone();
+        let old = previous.into_iter().flat_map(|s| s.uses.iter());
+        let by_id: HashMap<_, _> = old.clone().map(|u| (u.call.id.as_str(), u)).collect();
+        let surviving: std::collections::HashSet<_> = tracks.iter().map(|t| t.id.clone()).collect();
+        let mut standard = tracks.into_iter().map(|track| {
+            let prior = by_id
+                .get(track.id.as_str())
+                .copied()
+                .filter(|u| u.is_standard());
+            let next = TrackUse::from_track(track, private_owner, prior.map(Arc::as_ref));
+            match prior {
+                Some(old) if **old == next => old.clone(),
+                _ => Arc::new(next),
+            }
+        });
+        let reuse_channels = previous
+            .and_then(|s| s.channels.get())
+            .zip(channels.as_ref())
+            .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        // Projected channel maps have no execution order. Keep surviving
+        // calls in their slots and append new tracks in projection order.
+        let mut uses = Vec::with_capacity(by_id.len().max(standard.len()));
+        let mut pending = BTreeMap::new();
+        let mut added = Vec::new();
+        if !reuse_channels {
+            for track in channels.iter().flat_map(|s| s.tracks()) {
+                let mut usage = TrackUse::from_channel(track, private_owner);
+                if let Some(old) = by_id
+                    .get(usage.call.id.as_str())
+                    .copied()
+                    .filter(|u| !u.is_standard())
+                {
+                    usage.call.function_id.clone_from(&old.call.function_id);
+                    if old.definition == usage.definition {
+                        usage.definition = old.definition.clone();
+                    }
+                    let next = if **old == usage {
+                        old.clone()
+                    } else {
+                        Arc::new(usage)
+                    };
+                    if let Some(duplicate) = pending.insert(old.call.id.as_str(), next) {
+                        added.push(duplicate);
+                    }
+                } else {
+                    added.push(Arc::new(usage));
+                }
             }
         }
-        let by_id: HashMap<_, _> = previous
-            .iter()
-            .flat_map(|set| set.iter())
-            .map(|u| (u.application.id.as_str(), u))
-            .collect();
-        let uses = tracks
-            .into_iter()
-            .map(|track| {
-                let old = by_id.get(track.id.as_str()).copied();
-                MotionCurveUse::from_track(track, private_owner, old)
-            })
-            .collect();
-        Arc::new(Self {
+        for u in old {
+            if u.is_standard() {
+                if surviving.contains(u.call.id.as_str()) {
+                    if let Some(next) = standard.next() {
+                        uses.push(next);
+                    }
+                }
+            } else if reuse_channels {
+                uses.push(u.clone());
+            } else if let Some(next) = pending.remove(u.call.id.as_str()) {
+                uses.push(next);
+            }
+        }
+        uses.extend(standard);
+        uses.extend(added);
+        let result = Self {
             uses,
-            projection: OnceLock::new(),
-        })
+            ..Default::default()
+        };
+        if reuse_channels {
+            result.channels.set(channels.unwrap()).unwrap();
+        }
+        Arc::new(result)
+    }
+
+    pub(super) fn unchanged(
+        &self,
+        tracks: &SharedVec<MotionTrack>,
+        channels: Option<&Arc<SkeletalChannels>>,
+    ) -> bool {
+        self.projection
+            .get()
+            .is_some_and(|v| std::ptr::eq(&**v, &**tracks))
+            && channels.is_none_or(|c| self.channels.get().is_some_and(|old| Arc::ptr_eq(old, c)))
     }
 }
 
-impl MotionCurveUse {
+impl TrackUse {
     /// Preserve every surviving local key, including when keys are reordered.
     /// A new key already has an ID in the edited call. Other calls allocate one.
-    fn follow(&mut self, curve: Arc<Curve>) {
+    fn follow(&mut self, curve: Arc<FunctionDef>) {
+        let FunctionDef::Curve(body) = curve.as_ref() else {
+            unreachable!("linked curve")
+        };
         let old: BTreeSet<_> = self.keys().collect();
-        let keys =
-            std::iter::once(&curve.initial.id).chain(curve.segments.iter().map(|s| &s.end.id));
+        let keys = std::iter::once(&body.initial.id).chain(body.segments.iter().map(|s| &s.end.id));
         self.key_aliases = keys
             .filter_map(|id| {
                 let alias = if old.contains(id.as_str()) {
@@ -218,21 +309,21 @@ impl MotionCurveUse {
 }
 
 impl MotionSource {
-    fn update_curves(&mut self, changed: &BTreeMap<String, Arc<Curve>>) {
+    fn update_curves(&mut self, changed: &BTreeMap<String, Arc<FunctionDef>>) {
         if self
-            .curves
+            .tracks
             .iter()
             .any(|u| changed.contains_key(&u.call.function_id))
         {
-            let mut uses = self.curves.uses.clone();
+            let mut uses = self.tracks.uses.clone();
             for usage in &mut uses {
                 if let Some(curve) = changed.get(&usage.call.function_id) {
-                    usage.follow(curve.clone());
+                    Arc::make_mut(usage).follow(curve.clone());
                 }
             }
-            self.curves = Arc::new(MotionCurves {
+            self.tracks = Arc::new(MotionTracks {
                 uses,
-                projection: OnceLock::new(),
+                ..Default::default()
             });
         }
     }
@@ -296,8 +387,9 @@ impl DocumentBuilder {
             motions::normalize_motion(&mut clip)?;
             let old = self.motion_source_for_edit(&clip.id)?;
             let next = clip.into_source(Some(old.clone()));
-            for usage in next.curves.iter() {
-                let Some(before) = old.curves.get(&usage.call.id) else {
+            for usage in next.tracks.standard() {
+                let Some(before) = old.tracks.get(&usage.call.id).filter(|u| u.is_standard())
+                else {
                     continue;
                 };
                 if !Arc::ptr_eq(&usage.definition, &before.definition) {
@@ -324,7 +416,7 @@ impl DocumentBuilder {
                         .and_then(FunctionRecord::source)
                         .or_else(|| self.base.motion_source(id))
                         .is_some_and(|m| {
-                            m.curves
+                            m.tracks
                                 .iter()
                                 .any(|u| changed.contains_key(&u.call.function_id))
                         })
@@ -355,7 +447,7 @@ impl DocumentState {
             .motions
             .ordered()
             .filter_map(FunctionRecord::source)
-            .flat_map(|m| m.curves.iter())
+            .flat_map(|m| m.tracks.standard())
             .any(|u| !seen.insert(&u.call.function_id))
     }
 
@@ -377,7 +469,7 @@ impl DocumentState {
                 .motions
                 .ordered()
                 .filter_map(FunctionRecord::source)
-                .flat_map(|m| m.curves.iter())
+                .flat_map(|m| m.tracks.standard())
         };
         let source = users()
             .find(|u| u.call.id == track)
@@ -399,9 +491,9 @@ impl DocumentBuilder {
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
         let motion = self.motion_source_for_edit(&id)?;
         let index = motion
-            .curves
+            .tracks
             .iter()
-            .position(|u| u.call.id == track)
+            .position(|u| u.call.id == track && u.is_standard())
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
         Ok((motion, index))
     }
@@ -411,7 +503,7 @@ impl DocumentBuilder {
     pub(super) fn moved_curves(
         &mut self,
         edit: &MotionEdit,
-    ) -> Result<Option<(String, Vec<MotionCurveUse>)>, Status> {
+    ) -> Result<Option<(String, Vec<Arc<TrackUse>>)>, Status> {
         let MotionEdit::MoveTracks {
             ids,
             destination,
@@ -425,7 +517,7 @@ impl DocumentBuilder {
         for id in ids {
             let (source, i) = self.locate_curve(id)?;
             if source.id != *destination {
-                uses.push(source.curves.uses[i].clone());
+                uses.push(source.tracks.uses[i].clone());
             }
         }
         Ok((!uses.is_empty()).then(|| (destination.clone(), uses)))
@@ -434,10 +526,10 @@ impl DocumentBuilder {
     pub(super) fn restore_moved_curves(
         &mut self,
         id: &str,
-        moved: Vec<MotionCurveUse>,
+        moved: Vec<Arc<TrackUse>>,
     ) -> Result<(), Status> {
         let mut motion = (*self.motion_source_for_edit(id)?).clone();
-        let mut uses = motion.curves.uses.clone();
+        let mut uses = motion.tracks.uses.clone();
         for usage in moved {
             let target = uses
                 .iter_mut()
@@ -445,9 +537,9 @@ impl DocumentBuilder {
                 .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", &usage.call.id))?;
             *target = usage;
         }
-        motion.curves = Arc::new(MotionCurves {
+        motion.tracks = Arc::new(MotionTracks {
             uses,
-            projection: OnceLock::new(),
+            ..Default::default()
         });
         self.install_motion_source(motion)
     }
@@ -466,15 +558,15 @@ impl DocumentBuilder {
             if this.motion(clip).unwrap().has_extensions() {
                 return Err(Status::error("OPAQUE_EDIT_REQUIRES_IMPORT", clip));
             }
-            let mut uses = motion.curves.uses.clone();
-            let target = &mut uses[index];
+            let mut uses = motion.tracks.uses.clone();
+            let target = Arc::make_mut(&mut uses[index]);
             let local = target.project();
             if let Some(source_track) = source_track {
                 let (source, i) = this.locate_curve(source_track)?;
                 if this.motion(&source.id).unwrap().has_extensions() {
                     return Err(Status::error("OPAQUE_EDIT_REQUIRES_IMPORT", &source.id));
                 }
-                let from = &source.curves.uses[i];
+                let from = &source.tracks.uses[i];
                 if from.call.function_id == target.call.function_id {
                     return Ok(());
                 }
@@ -495,28 +587,28 @@ impl DocumentBuilder {
                     .motions
                     .ordered()
                     .filter_map(FunctionRecord::source)
-                    .flat_map(|m| m.curves.iter())
+                    .flat_map(|m| m.tracks.standard())
                     .any(|u| u.call.id != track && u.call.function_id == target.call.function_id)
                 {
                     return Ok(());
                 }
                 // Materialize the local identity space without changing any selection.
                 target.call.function_id = format!("curve/{}", uuid::Uuid::new_v4());
-                target.definition = Arc::new(Curve {
+                target.definition = Arc::new(FunctionDef::Curve(Curve {
                     sampling: zipzi_contract::function::CurveSampling::Standard,
-                    signature: target.definition.signature,
-                    input_id: target.definition.input_id.clone(),
-                    output_id: target.definition.output_id.clone(),
+                    signature: target.standard_curve().signature,
+                    input_id: target.standard_curve().input_id.clone(),
+                    output_id: target.standard_curve().output_id.clone(),
                     initial: local.initial,
                     segments: local.segments,
-                });
+                }));
                 target.key_aliases.clear();
             }
             this.content.model().motion_unlocked(track)?;
             let mut result = (*motion).clone();
-            result.curves = Arc::new(MotionCurves {
+            result.tracks = Arc::new(MotionTracks {
                 uses,
-                projection: OnceLock::new(),
+                ..Default::default()
             });
             this.install_motion_source(result)
         })

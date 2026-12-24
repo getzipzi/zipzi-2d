@@ -82,7 +82,7 @@ impl Model<'_> {
             Arc::new(lookup)
         })
     }
-    pub(crate) fn motion_curves(&self, clip: &str) -> Option<&crate::state::MotionCurves> {
+    pub(crate) fn motion_curves(&self, clip: &str) -> Option<&crate::state::MotionTracks> {
         let RecordView::Projected(motions, _) = &self.content.motions else {
             return None;
         };
@@ -90,14 +90,14 @@ impl Model<'_> {
         else {
             return None;
         };
-        Some(&source.curves)
+        Some(&source.tracks)
     }
 
     /// Positions within one immutable definition identify the same key across
     /// calls. Its public key UUID belongs to the individual track.
     fn curve_key_slot(&self, id: &str) -> Option<(&str, usize)> {
         let (clip, slot, key) = self.motion_lookup().keys.get(id)?;
-        let usage = self.motion_curves(clip)?.iter().nth(*slot)?;
+        let usage = self.motion_curves(clip)?.standard().nth(*slot)?;
         Some((&usage.call.function_id, *key))
     }
 

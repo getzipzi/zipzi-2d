@@ -270,8 +270,8 @@ fn blink_separates_shape_edits_from_motion_keys() -> anyhow::Result<()> {
         let key = track.keys().nth(1).unwrap();
         let state = editor.document().unwrap().skeletal_document();
         let source = state.motion_source(&clip).unwrap();
-        let usage = source.curves.get(&track.id).unwrap();
-        assert_eq!(&usage.definition.segments[0].end, key);
+        let usage = source.tracks.get(&track.id).unwrap();
+        assert_eq!(&usage.curve().unwrap().segments[0].end, key);
         (
             track.id.clone(),
             key.id.clone(),

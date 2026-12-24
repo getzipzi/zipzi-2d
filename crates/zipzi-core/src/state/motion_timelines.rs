@@ -1,32 +1,14 @@
-//! Track order follows SkeletalChannels::tracks. IDs on empty tracks are
+//! Project direct uses into sampling channels. IDs on empty tracks are
 //! significant. In particular an allocated draw-order track may have no keys.
 use super::*;
 use crate::function::{
-    Application, Call, Contribution, Curve, CurveSampling, Export, FunctionDef, PropertyKey,
-    StepTarget, Target, Timeline, TimelineTarget,
+    Application, Call, Contribution, Curve, CurveSampling, FunctionDef, PropertyKey, StepTarget,
+    Target, Timeline, TimelineTarget,
 };
-use crate::skeleton::{
-    AttachmentTrack, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
-};
+use crate::skeleton::{AttachmentTrack, ScalarTrack, SkeletalChannels, SkeletalKeyTrack};
 use crate::SharedVec;
-use std::sync::OnceLock;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct TimelineUse {
-    pub call: Call,
-    pub application: Application,
-    pub definition: Arc<FunctionDef>,
-}
-
-impl TimelineUse {
-    pub fn export(&self) -> Export {
-        Export {
-            id: self.application.output_id.clone(),
-            call_id: self.call.id.clone(),
-            output_id: Timeline::OUTPUT.into(),
-        }
-    }
-
+impl TrackUse {
     fn new(id: &str, function_id: String, target: Target, definition: FunctionDef) -> Self {
         Self {
             call: Call {
@@ -42,6 +24,10 @@ impl TimelineUse {
                 target,
             },
             definition: Arc::new(definition),
+            key_aliases: Default::default(),
+            fade_in: None,
+            fade_out: None,
+            extensions: Default::default(),
         }
     }
 
@@ -68,7 +54,7 @@ impl TimelineUse {
         })
     }
 
-    fn from_track(track: MotionTrackView<'_>, private_owner: Option<&str>) -> Self {
+    pub(super) fn from_channel(track: MotionTrackView<'_>, private_owner: Option<&str>) -> Self {
         use MotionTrackView as V;
         use Timeline as T;
         use TimelineTarget as A;
@@ -319,31 +305,11 @@ pub(crate) fn apply_timeline(
     Ok(())
 }
 
-#[derive(Debug, Default)]
-pub struct MotionTimelines {
-    pub(super) uses: Vec<TimelineUse>,
-    projection: OnceLock<Arc<SkeletalChannels>>,
-}
-
-impl PartialEq for MotionTimelines {
-    fn eq(&self, other: &Self) -> bool {
-        self.uses == other.uses
-    }
-}
-
-impl MotionTimelines {
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &TimelineUse> {
-        self.uses.iter()
-    }
-
-    pub fn get(&self, id: &str) -> Option<&TimelineUse> {
-        self.uses.iter().find(|t| t.application.id == id)
-    }
-
+impl MotionTracks {
     pub fn channels(&self) -> &Arc<SkeletalChannels> {
-        self.projection.get_or_init(|| {
+        self.channels.get_or_init(|| {
             let mut channels = SkeletalChannels::default();
-            for usage in self.iter() {
+            for usage in self.iter().filter(|u| !u.is_standard()) {
                 let app = &usage.application;
                 match usage.definition.as_ref() {
                     FunctionDef::Curve(c) => {
@@ -358,67 +324,5 @@ impl MotionTimelines {
             }
             Arc::new(channels)
         })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SkeletalSource {
-    pub binding_name: String,
-    pub timelines: Arc<MotionTimelines>,
-}
-
-impl SkeletalSource {
-    pub(super) fn from_motion(
-        value: SkeletalMotion,
-        private_owner: Option<&str>,
-        previous: Option<&Self>,
-    ) -> Self {
-        let SkeletalMotion {
-            binding_name,
-            channels,
-        } = value;
-        let timelines = match previous {
-            Some(old)
-                if old
-                    .timelines
-                    .projection
-                    .get()
-                    .is_some_and(|p| Arc::ptr_eq(p, &channels)) =>
-            {
-                old.timelines.clone()
-            }
-            _ => {
-                let old: HashMap<_, _> = previous
-                    .into_iter()
-                    .flat_map(|s| s.timelines.iter())
-                    .map(|u| (u.call.id.as_str(), &u.call.function_id))
-                    .collect();
-                let uses = channels
-                    .tracks()
-                    .map(|track| {
-                        let mut usage = TimelineUse::from_track(track, private_owner);
-                        if let Some(id) = old.get(usage.call.id.as_str()) {
-                            usage.call.function_id.clone_from(id);
-                        }
-                        usage
-                    })
-                    .collect();
-                Arc::new(MotionTimelines {
-                    uses,
-                    projection: OnceLock::new(),
-                })
-            }
-        };
-        Self {
-            binding_name,
-            timelines,
-        }
-    }
-
-    pub(super) fn project(&self) -> SkeletalMotion {
-        SkeletalMotion {
-            binding_name: self.binding_name.clone(),
-            channels: self.timelines.channels().clone(),
-        }
     }
 }

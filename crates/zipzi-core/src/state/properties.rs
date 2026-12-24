@@ -202,10 +202,7 @@ impl DocumentState {
         };
         self.function_applications(owner).for_each(&mut record);
         if let Some(m) = self.motion_source(owner).filter(|_| axis.is_none()) {
-            for track in m.curves.iter() {
-                record(&track.application);
-            }
-            for track in m.skeletal.iter().flat_map(|s| s.timelines.iter()) {
+            for track in m.tracks.iter() {
                 record(&track.application);
             }
         }

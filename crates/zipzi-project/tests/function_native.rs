@@ -32,6 +32,48 @@ fn upgrade(doc: &DocumentState, resources: &ResourceView) -> Vec<u8> {
 }
 
 #[test]
+fn mixed_track_execution_order_survives_key_edits_and_reopen() {
+    let bytes = include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi");
+    let mut wire = project_json(bytes);
+    let motion = "54000000-0000-4000-8000-000000000003";
+    let graph = &mut wire["document"]["function_graph"];
+    let root = &mut graph["functions"][format!("motion/{motion}")];
+    for key in ["calls", "outputs"] {
+        root[key].as_array_mut().unwrap().swap(0, 1);
+    }
+    graph["instances"][motion]["applications"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let loaded = load_native_with_resources(&replace_project_json(bytes, &wire)).unwrap();
+    let source = loaded.document.motion_source(motion).unwrap();
+    let order = |s: &zipzi_core::state::MotionSource| {
+        s.tracks
+            .iter()
+            .map(|u| u.call.id.clone())
+            .collect::<Vec<_>>()
+    };
+    let expected = order(source);
+    assert_eq!(expected[0], "54000000-0000-4000-8000-000000000008");
+    let mut clip = loaded.document.motion(motion).unwrap().clone();
+    clip.tracks[0].initial.value = 0.6;
+    let edited = prepare(&loaded.document, |b| b.replace_motion(clip));
+    assert_eq!(order(edited.motion_source(motion).unwrap()), expected);
+    let saved = native_bytes_with_resources(&edited, &loaded.resources);
+    let reopened = load_native_with_resources(&saved).unwrap();
+    assert_eq!(
+        order(reopened.document.motion_source(motion).unwrap()),
+        expected
+    );
+    assert_eq!(
+        reopened.document.motion(motion).unwrap().tracks[0]
+            .initial
+            .value,
+        0.6
+    );
+}
+
+#[test]
 fn current_motion_graph_requires_sampling_and_explicit_track_membership() {
     let bytes = include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi");
     let wire = project_json(bytes);
@@ -161,7 +203,7 @@ fn graph_only_key_edit_preserves_unreferenced_definitions_and_has_no_legacy_fall
     let mut wire = project_json(&bytes);
     let clip_id = &base.document.motion_order()[0];
     let source = base.document.motion_source(clip_id).unwrap();
-    let usage = source.curves.iter().next().unwrap();
+    let usage = source.tracks.iter().next().unwrap();
     let id = &usage.call.function_id;
     let functions = &mut wire["document"]["function_graph"]["functions"];
     functions["detached"] = functions[id].clone();
@@ -286,14 +328,14 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     let a = state
         .motion_source(idle)
         .unwrap()
-        .curves
+        .tracks
         .iter()
         .next()
         .unwrap();
     let b = state
         .motion_source(happy)
         .unwrap()
-        .curves
+        .tracks
         .iter()
         .next()
         .unwrap();
@@ -318,7 +360,7 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     let mut editor = linked.document.editor_state().clone();
     editor
         .objects
-        .entry(a.definition.initial.id.clone())
+        .entry(a.curve().unwrap().initial.id.clone())
         .or_default()
         .locked = true;
     let mut draft = linked.document.builder();
@@ -345,14 +387,14 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     let left = reloaded
         .motion_source(idle)
         .unwrap()
-        .curves
+        .tracks
         .iter()
         .next()
         .unwrap();
     let right = reloaded
         .motion_source(happy)
         .unwrap()
-        .curves
+        .tracks
         .iter()
         .next()
         .unwrap();

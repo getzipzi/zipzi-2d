@@ -133,12 +133,10 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         discrete: vec![],
     };
     let mut controls = vec![];
-    let native = source
-        .skeletal
+    for a in source
+        .tracks
         .iter()
-        .flat_map(|s| s.timelines.iter().map(|t| &t.application));
-    for a in native
-        .chain(source.curves.iter().map(|c| &c.application))
+        .map(|u| &u.application)
         .chain(model.function_applications(id))
     {
         if let Some(zipzi_core::function::StepTarget::Attachment { slot: target }) =
@@ -333,11 +331,7 @@ impl ParameterTimeline {
                     _ => None,
                 };
                 let mut tracks = vec![];
-                let usage = model
-                    .motion_source(id)?
-                    .skeletal
-                    .iter()
-                    .flat_map(|s| s.timelines.iter());
+                let usage = model.motion_source(id)?.tracks.iter();
                 for u in usage {
                     let Some((target, channel)) = u.application.bone_channel() else {
                         continue;

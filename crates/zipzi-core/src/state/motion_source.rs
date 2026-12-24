@@ -15,9 +15,9 @@ pub struct MotionSource {
     pub fade_out: Option<f32>,
     pub name: String,
     pub track_order: Vec<String>,
-    pub curves: Arc<MotionCurves>,
-    pub event_stream: Option<TimelineUse>,
-    pub skeletal: Option<SkeletalSource>,
+    pub tracks: Arc<MotionTracks>,
+    pub event_stream: Option<TrackUse>,
+    pub skeletal_binding: Option<String>,
     pub extensions: BTreeMap<String, serde_json::Value>,
     pub meta_extensions: MotionMetadata,
     pub opaque_source_ids: Option<BTreeMap<String, String>>,
@@ -71,7 +71,7 @@ impl MotionSource {
                 .as_ref()
                 .map(|p| p.function_id.clone())
                 .unwrap_or_else(|| format!("motion/{}", clip.id)),
-            event_stream: TimelineUse::events(
+            event_stream: TrackUse::events(
                 &clip.id,
                 clip.events,
                 previous.as_ref().and_then(|s| s.event_stream.as_ref()),
@@ -95,18 +95,24 @@ impl MotionSource {
             fade_out: clip.fade_out,
             name: clip.name,
             track_order: clip.track_order,
-            curves: MotionCurves::from_tracks(
-                clip.tracks,
-                private_owner,
-                previous.as_ref().map(|p| p.curves.clone()),
-            ),
-            skeletal: clip.skeletal.map(|s| {
-                SkeletalSource::from_motion(
-                    s,
-                    private_owner,
-                    previous.as_ref().and_then(|p| p.skeletal.as_ref()),
-                )
-            }),
+            tracks: {
+                let channels = clip.skeletal.as_ref().map(|s| &s.channels);
+                match previous.as_ref() {
+                    Some(old)
+                        if old.skeletal_binding.is_some() == channels.is_some()
+                            && old.tracks.unchanged(&clip.tracks, channels) =>
+                    {
+                        old.tracks.clone()
+                    }
+                    _ => MotionTracks::from_tracks(
+                        clip.tracks,
+                        channels.cloned(),
+                        private_owner,
+                        previous.as_ref().map(|p| p.tracks.as_ref()),
+                    ),
+                }
+            },
+            skeletal_binding: clip.skeletal.map(|s| s.binding_name),
             extensions: clip.extensions,
             meta_extensions: clip.meta_extensions,
             opaque_source_ids: clip.opaque_source_ids,
@@ -142,9 +148,14 @@ impl FunctionPayload for MotionClip {
             fade_out: source.fade_out,
             name: source.name.clone(),
             track_order: source.track_order.clone(),
-            tracks: source.curves.project(),
+            tracks: source.tracks.project(),
             events: source.event_keys().cloned().unwrap_or_default(),
-            skeletal: source.skeletal.as_ref().map(SkeletalSource::project),
+            skeletal: source.skeletal_binding.clone().map(|binding_name| {
+                crate::skeleton::SkeletalMotion {
+                    binding_name,
+                    channels: source.tracks.channels().clone(),
+                }
+            }),
             extensions: source.extensions.clone(),
             meta_extensions: source.meta_extensions.clone(),
             opaque_source_ids: source.opaque_source_ids.clone(),

@@ -108,11 +108,7 @@ impl Content {
                         if old.is_none() {
                             attached.insert(source.function_id.as_str());
                         }
-                        if old.is_none_or(|old| !Arc::ptr_eq(&old.curves, &source.curves)) {
-                            attached
-                                .extend(source.curves.iter().map(|u| u.call.function_id.as_str()));
-                        }
-                        attached.extend(timelines(source).map(|u| u.call.function_id.as_str()));
+                        attached.extend(motion_leaves(source).map(|u| u.call.function_id.as_str()));
                     }
                     if let Some(old) = old {
                         retain_motion(&mut removed, old, new);
@@ -218,7 +214,7 @@ impl Content {
         }
         if !removed.is_empty() && self.has_linked_curves {
             for motion in self.motions.ordered().filter_map(FunctionRecord::source) {
-                for usage in motion.curves.iter() {
+                for usage in motion.tracks.iter() {
                     removed.remove(&usage.call.function_id);
                 }
             }
@@ -235,12 +231,8 @@ impl Content {
     }
 }
 
-fn timelines(source: &MotionSource) -> impl Iterator<Item = &TimelineUse> {
-    source
-        .skeletal
-        .iter()
-        .flat_map(|s| s.timelines.iter())
-        .chain(&source.event_stream)
+fn motion_leaves(source: &MotionSource) -> impl Iterator<Item = &TrackUse> {
+    source.tracks.iter().chain(&source.event_stream)
 }
 
 fn retain_motion(
@@ -251,50 +243,23 @@ fn retain_motion(
     if new.is_none() {
         let mut root = Composite::default();
         root.inputs.push(old.time.clone());
-        for curve in old.curves.iter() {
-            root.calls.push(curve.call.clone());
-            root.outputs.push(curve.export());
-        }
-        for timeline in timelines(old) {
+        for timeline in motion_leaves(old) {
             root.calls.push(timeline.call.clone());
             root.outputs.push(timeline.export());
         }
         removed.insert(old.function_id.clone(), FunctionDef::Composite(root));
     }
     if !new.is_some_and(|n| {
-        Arc::ptr_eq(&n.curves, &old.curves)
-            || n.curves
-                .iter()
-                .map(|c| &c.call.function_id)
-                .eq(old.curves.iter().map(|c| &c.call.function_id))
+        motion_leaves(n)
+            .map(|t| &t.call.function_id)
+            .eq(motion_leaves(old).map(|t| &t.call.function_id))
     }) {
         let kept: BTreeSet<_> = new
             .into_iter()
-            .flat_map(|n| n.curves.iter())
-            .map(|u| &u.call.function_id)
-            .collect();
-        for u in old
-            .curves
-            .iter()
-            .filter(|u| !kept.contains(&u.call.function_id))
-        {
-            removed.insert(
-                u.call.function_id.clone(),
-                FunctionDef::Curve((*u.definition).clone()),
-            );
-        }
-    }
-    if !new.is_some_and(|n| {
-        timelines(n)
-            .map(|t| &t.call.function_id)
-            .eq(timelines(old).map(|t| &t.call.function_id))
-    }) {
-        let kept: BTreeSet<_> = new
-            .into_iter()
-            .flat_map(timelines)
+            .flat_map(motion_leaves)
             .map(|t| &t.call.function_id)
             .collect();
-        for usage in timelines(old).filter(|t| !kept.contains(&t.call.function_id)) {
+        for usage in motion_leaves(old).filter(|t| !kept.contains(&t.call.function_id)) {
             removed.insert(usage.call.function_id.clone(), (*usage.definition).clone());
         }
     }

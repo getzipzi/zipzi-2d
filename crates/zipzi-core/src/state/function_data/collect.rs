@@ -57,13 +57,8 @@ impl<'a> Root<'a> {
         Ok(())
     }
 
-    fn timelines(&mut self, source: &MotionSource) -> Result<(), Status> {
-        for usage in source
-            .skeletal
-            .iter()
-            .flat_map(|s| s.timelines.iter())
-            .chain(&source.event_stream)
-        {
+    fn events(&mut self, source: &MotionSource) -> Result<(), Status> {
+        if let Some(usage) = &source.event_stream {
             self.output(
                 &usage.call,
                 (*usage.definition).clone(),
@@ -105,7 +100,7 @@ pub(crate) fn slider_program(
     let mut graph = FunctionGraph::default();
     let mut root = Root::new(&mut graph, &source.function_id);
     root.input(&source.time, &source.driver);
-    for usage in source.curves.iter() {
+    for usage in source.tracks.iter() {
         // Controls are never consumed by a slider. A projection cannot
         // distinguish a control-only clip from one with nested bone tracks.
         // The complete program still rejects control-only targets.
@@ -114,12 +109,12 @@ pub(crate) fn slider_program(
         }
         root.output(
             &usage.call,
-            FunctionDef::Curve((*usage.definition).clone()),
+            (*usage.definition).clone(),
             usage.export(),
             &usage.application,
         )?;
     }
-    root.timelines(&source)?;
+    root.events(&source)?;
     root.finish(&source.id)?;
     crate::function::bind_slider_calls(
         &mut graph,
@@ -139,10 +134,10 @@ impl FunctionData {
         let mut root = Root::new(&mut self.function_graph, &source.function_id);
         root.input(&source.time, &source.driver);
         let mut track_properties = BTreeMap::new();
-        for usage in source.curves.iter() {
+        for usage in source.tracks.iter() {
             root.output(
                 &usage.call,
-                FunctionDef::Curve((*usage.definition).clone()),
+                (*usage.definition).clone(),
                 usage.export(),
                 &usage.application,
             )?;
@@ -156,10 +151,7 @@ impl FunctionData {
                 },
             );
         }
-        for usage in source.skeletal.iter().flat_map(|s| s.timelines.iter()) {
-            track_properties.insert(usage.application.id.clone(), TrackProperties::default());
-        }
-        root.timelines(source)?;
+        root.events(source)?;
         root.finish(&source.id)?;
         self.motion_properties.insert(
             source.id.clone(),
@@ -169,7 +161,7 @@ impl FunctionData {
                 fade_out: source.fade_out,
                 track_order: source.track_order.clone(),
                 track_properties,
-                skeletal_binding: source.skeletal.as_ref().map(|s| s.binding_name.clone()),
+                skeletal_binding: source.skeletal_binding.clone(),
                 extensions: source.extensions.clone(),
                 meta_extensions: source.meta_extensions.clone(),
                 opaque_source_ids: source.opaque_source_ids.clone(),
@@ -295,7 +287,7 @@ impl DocumentState {
             let source = self.expression_motion_source(id);
             if let Some(instance) = source {
                 // Private definitions must remain independently restorable.
-                for usage in instance.curves.iter() {
+                for usage in instance.tracks.iter() {
                     if data
                         .function_graph
                         .functions
