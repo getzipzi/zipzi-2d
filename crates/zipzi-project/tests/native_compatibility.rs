@@ -924,6 +924,18 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
     let motion_id = actor.document.motion_order()[0].clone();
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
     let current = legacy_wire::v48(&bytes);
+    // The released flat record must not accept fields of the Function layout.
+    for version in [47, 48] {
+        let mut mixed = current.clone();
+        mixed["format_version"] = json!(version);
+        mixed["document"]["motions"][0]["tracks"][0]["sampling"] = json!("spine");
+        assert_eq!(
+            load_native(&replace_project_json(&bytes, &mixed))
+                .unwrap_err()
+                .code,
+            "INVALID_PROJECT"
+        );
+    }
     let pointer = "/document/motions/0/tracks/0/curve/segments/0";
     let controls = json!([{"time":2.,"value":0.},{"time":-1.,"value":10.}]);
     assert_eq!(current.pointer(pointer).unwrap()["spine_bezier"], controls);

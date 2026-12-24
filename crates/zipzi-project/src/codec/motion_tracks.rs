@@ -7,8 +7,8 @@ use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
     document::{ExpressionAsset, MotionClip, MotionEvent, MotionMetadata},
     skeleton::{
-        AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
-        SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+        AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve,
+        ScalarTrack, SequenceKey, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
     },
     SharedVec, Status,
 };
@@ -37,11 +37,48 @@ pub(super) struct MotionWire {
     binding_name: Option<String>,
 }
 
+/// v47 and v48 stored the first key ID beside the channel and the
+/// remaining IDs on segment records. Keep this spelling at the file boundary.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScalarWire {
+    id: String,
+    initial_key_id: String,
+    target: String,
+    channel: Channel,
+    curve: ScalarCurve,
+}
+
+impl From<ScalarWire> for ScalarTrack {
+    fn from(wire: ScalarWire) -> Self {
+        Self {
+            id: wire.id,
+            initial_key_id: wire.initial_key_id,
+            target: wire.target,
+            channel: wire.channel,
+            curve: wire.curve,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&ScalarTrack> for ScalarWire {
+    fn from(track: &ScalarTrack) -> Self {
+        Self {
+            id: track.id.clone(),
+            initial_key_id: track.initial_key_id.clone(),
+            target: track.target.clone(),
+            channel: track.channel,
+            curve: track.curve.clone(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum TrackWire {
     Curve(super::legacy_motion::Curve),
-    Scalar(ScalarTrack),
+    Scalar(ScalarWire),
     Attachment(AttachmentTrack),
     DrawOrder(SkeletalKeyTrack<DrawOrderKey>),
     PhysicsReset(TargetTrack<PhysicsResetKey>),
@@ -91,7 +128,7 @@ impl From<&MotionClip> for MotionWire {
             .all_tracks()
             .map(|track| match track {
                 MotionTrackView::Curve(t) => TrackWire::Curve(t.clone().into()),
-                MotionTrackView::Scalar(t) => TrackWire::Scalar(t.clone()),
+                MotionTrackView::Scalar(t) => TrackWire::Scalar(t.into()),
                 MotionTrackView::Attachment(t) => TrackWire::Attachment(t.clone()),
                 MotionTrackView::DrawOrder(t) => TrackWire::DrawOrder(t.clone()),
                 MotionTrackView::PhysicsReset(id, t) => {
@@ -140,7 +177,7 @@ impl TryFrom<MotionWire> for MotionClip {
             }
             match track {
                 TrackWire::Curve(t) => curves.push(zipzi_core::document::MotionTrack::from(t)),
-                TrackWire::Scalar(t) => channels.scalars.push(t),
+                TrackWire::Scalar(t) => channels.scalars.push(t.into()),
                 TrackWire::Attachment(t) => channels.attachments.push(t),
                 TrackWire::DrawOrder(t) => {
                     if t.id.is_empty() || !channels.draw_order.id.is_empty() {
