@@ -7,6 +7,7 @@ and how to interpret their output. Historical results are kept in
 | Guide | Use it for |
 | --- | --- |
 | [Authoring workflow comparison](#authoring-workflow-comparison) | Paired SDK history, project I/O, latency and process memory |
+| [Motion track authoring](../../docs/plans/motion-track-authoring.md#基准和验收) | Python Local motion creation, Bézier edits and replay of complete clips |
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
 | [Standalone GPUI comparison](gpui-standalone/README.md) | Compare Kit and GPUI backends with five display-paced macOS workloads |
