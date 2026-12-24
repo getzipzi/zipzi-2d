@@ -87,13 +87,38 @@ impl Map {
             ..p
         }
     }
-    fn project(self, c: &NumericCurve) -> ProjectedCurve {
+    fn project(
+        self,
+        c: &NumericCurve,
+        compiled: &zipzi_core::curve::CompiledCurve,
+        restricted: bool,
+    ) -> ProjectedCurve {
         let reverse = self.s0 > self.s1;
         let mut keys = vec![self.point(c.initial)];
         let mut segments = vec![];
         let mut start = c.initial;
-        for s in c.segments.iter() {
-            let mut samples = s.samples(start).map(|p| self.point(p)).collect::<Vec<_>>();
+        for (index, s) in c.segments.iter().enumerate() {
+            let mut samples = if s.continuous() {
+                (1..64)
+                    .filter_map(|i| {
+                        let time = start.time + (s.end.time - start.time) * (i as f32 / 64.);
+                        if time <= start.time || time >= s.end.time {
+                            return None;
+                        }
+                        Some(self.point(MotionPoint {
+                            time,
+                            value: compiled.sample(time, restricted)?,
+                        }))
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                compiled
+                    .polyline(index)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|&p| self.point(p))
+                    .collect()
+            };
             let mut handles = s.handles().map(|v| v.map(|p| self.point(p)));
             if reverse {
                 samples.reverse();
@@ -347,20 +372,22 @@ impl ParameterTimeline {
                         continue;
                     };
                     let curve = &definition.channel_curve().ok()?;
+                    let restricted = model.motion(id)?.restricted_beziers;
+                    let compiled = zipzi_core::curve::CompiledCurve::compile(
+                        curve.initial,
+                        &curve.segments,
+                        1.,
+                    )
+                    .with_before_first(definition.before_first);
                     tracks.push(MappedBoneTrack {
                         track: u.call.id.clone(),
                         bone: target.to_owned(),
                         name: model.bone(target)?.name.clone(),
                         channel,
-                        value: zipzi_core::curve::CompiledCurve::compile(
-                            curve.initial,
-                            &curve.segments,
-                            1.,
-                        )
-                        .with_before_first(definition.before_first)
-                        .sample(seconds, model.motion(id)?.restricted_beziers)
-                        .unwrap_or_else(|| channel.neutral()),
-                        projection: inverse.map(|m| m.project(curve)),
+                        value: compiled
+                            .sample(seconds, restricted)
+                            .unwrap_or_else(|| channel.neutral()),
+                        projection: inverse.map(|m| m.project(curve, &compiled, restricted)),
                     });
                 }
                 Some(MappedMotion {
@@ -413,7 +440,11 @@ mod tests {
             s0: 2.,
             s1: 0.,
         };
-        let p = map.project(&curve);
+        let p = map.project(
+            &curve,
+            &zipzi_core::curve::CompiledCurve::compile(curve.initial, &curve.segments, 1.),
+            false,
+        );
         assert_eq!(
             p.keys,
             vec![point(-30., 8.), point(0., 2.), point(30., -2.)]

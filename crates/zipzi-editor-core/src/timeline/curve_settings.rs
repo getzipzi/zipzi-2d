@@ -46,6 +46,8 @@ pub struct TimelineCurveSettings {
     pub restricted_conversion_locked: bool,
     pub capabilities: MotionIntervalCapabilities,
     pub sampled: bool,
+    /// Selecting Bézier would switch at least one sampled interval to continuous evaluation.
+    pub converts_samples: bool,
 }
 impl TimelineCurveSettings {
     pub fn enabled(&self) -> bool {
@@ -146,6 +148,8 @@ impl TimelineProjection {
             disabled,
             capabilities,
             sampled,
+            converts_samples: capabilities.supports_interpolation(MotionInterpolation::Bezier)
+                && intervals.iter().any(|key| key.outgoing_sampled),
             restricted_conversion_locked: self.restricted_beziers
                 && self
                     .tracks

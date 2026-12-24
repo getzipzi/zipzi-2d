@@ -37,9 +37,9 @@ impl TimelineKey {
             value: self.value,
         };
         self.interval_capabilities = MotionIntervalCapabilities::scalar(channel, start, segment);
-        let bezier = matches!(channel, Channel::Bone(_)) && segment.handles().is_some();
-        self.outgoing_sampled = !segment.stepped() && !bezier && segment.has_samples();
-        self.outgoing = if bezier {
+        self.outgoing_sampled =
+            !segment.stepped() && !segment.continuous() && segment.has_samples();
+        self.outgoing = if segment.continuous() {
             Some(MotionInterpolation::Bezier)
         } else if self.outgoing_sampled {
             None

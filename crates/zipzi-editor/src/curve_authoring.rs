@@ -70,6 +70,9 @@ pub(crate) fn settings_hint(settings: &TimelineCurveSettings) -> String {
     if settings.sampled {
         hint.push_str(&format!(" · {}", t!("timeline.sampled_curve")));
     }
+    if settings.converts_samples {
+        hint.push_str(&format!(" · {}", t!("timeline.convert_sampled")));
+    }
     if settings.constant()
         && matches!(
             settings.frame_step,

@@ -1692,3 +1692,54 @@ fn anchored_bone_uses_surface_base_for_keys_and_projects_weight_lines() -> anyho
     assert_eq!(overlay.warp_frame_lines.len(), 16);
     Ok(())
 }
+
+#[test]
+fn imported_handles_warn_before_conversion_and_undo_restores_the_polyline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bone.json");
+    std::fs::write(
+        &path,
+        r#"{"skeleton":{"spine":"4.3.26","images":"."},
+        "bones":[{"name":"root"}],"animations":{"move":{"bones":{"root":{"translatex":[
+        {"curve":[0.33333334,0,0.6666667,100]},{"time":1,"value":100},{"time":2,"value":100}]}}}}}"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let motion = document.motion_resources()[0].selection.clone();
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(document, motion)?;
+    let original = editor.timeline_projection().unwrap();
+    let track = original.tracks.values().next().unwrap();
+    let first = &track.keys[0].reference;
+    let second = &track.keys[1].reference;
+    let controls = original.display_handles(second).unwrap();
+    let settings = original.curve_settings([first], false);
+    assert!(settings.sampled && settings.converts_samples);
+    let mixed = original.curve_settings([first, second], false);
+    assert!(mixed.converts_samples && !mixed.sampled);
+    assert_eq!(mixed.interpolation, TimelineMixed::Mixed);
+    let sample = |p: &TimelineProjection| p.raw_value(&track.channel, Some(&first.track_id), 0.25);
+    assert!((sample(&original)? - 16.).abs() < 1e-4);
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Interpolation {
+            keys: vec![first.clone()],
+            kind: MotionInterpolation::Bezier,
+        },
+    )?;
+    let converted = editor.timeline_projection().unwrap();
+    assert!(!converted.curve_settings([first], false).converts_samples);
+    assert!((sample(&converted)? - 15.625).abs() < 1e-4);
+    let after = converted.display_handles(second).unwrap();
+    assert_eq!(
+        [controls.control1, controls.control2],
+        [after.control1, after.control2]
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        sample(&editor.timeline_projection().unwrap())?,
+        sample(&original)?
+    );
+    Ok(())
+}
