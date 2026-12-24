@@ -752,9 +752,9 @@ Save the motion, track and key IDs before reopening. [Workflow](../diagnostics.m
 | `time` | `float` |
 | `frame` | `float` |
 | `track` | `Track` |
-| `record` | `v.MotionKey \| v.AttachmentKey \| v.SequenceKey \| v.DrawOrderKey \| v.PhysicsResetKey \| v.DeformKey` |
+| `record` | `v.MotionKey \| v.AttachmentKey \| v.SequenceKey \| v.DrawOrderKey \| v.PhysicsResetKey \| v.WarpKey \| v.DeformKey` |
 
-Related: [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey), [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
+Related: [zipzi.animation.Track](animation.md#zipzi-animation-track), [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey), [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey), [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey), [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 
 <a id="zipzi-animation-key-sequence"></a>
 

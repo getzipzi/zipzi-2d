@@ -384,7 +384,7 @@ class Key(Timed):
     """A direct key. Use sequence for image tracks, placeholder_id for slots and value for curves."""
 
     track: Track
-    record: v.MotionKey | v.AttachmentKey | v.SequenceKey | v.DrawOrderKey | v.PhysicsResetKey | v.DeformKey
+    record: v.MotionKey | v.AttachmentKey | v.SequenceKey | v.DrawOrderKey | v.PhysicsResetKey | v.WarpKey | v.DeformKey
 
     @property
     def sequence(self) -> v.SequenceKey:
@@ -430,6 +430,7 @@ _KINDS = {
     v.MotionTrackKind.DRAW_ORDER: v.DrawOrderKey,
     v.MotionTrackKind.PHYSICS_RESET: v.PhysicsResetKey,
     v.MotionTrackKind.SEQUENCE: v.SequenceKey,
+    v.MotionTrackKind.WARP: v.WarpKey,
     v.MotionTrackKind.MESH_DEFORM: v.DeformKey,
     v.MotionTrackKind.SOURCE_DEFORM: v.DeformKey,
 }

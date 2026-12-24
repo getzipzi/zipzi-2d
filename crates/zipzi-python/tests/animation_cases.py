@@ -175,6 +175,37 @@ def listen(session):
 
 
 class AnimationCases:
+    def test_animation_warp_keys(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            part, warp, clip, track, key = (str(uuid4()) for _ in range(5))
+            with session.draft("Warp motion") as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part, name="Actor", runtime_id=part, parent_id="",
+                        enabled=True, draw_order=0,
+                    )),
+                    v.CommandScene(edit=v.SceneEditCreate(
+                        id=warp, name="Warp", part_id=part,
+                        object=v.SceneCreateWarp(bounds=(0, 0, 1, 1)),
+                    )),
+                    v.CommandCreateMotion(value=v.MotionClip(
+                        id=clip, name="Wave", duration=1, fps=30, looping=False,
+                        restricted_beziers=False, track_order=(), tracks=(), events=(),
+                        extensions={}, meta_extensions={},
+                    )),
+                    v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteWarpKey(
+                        deformer=warp, track_id=track, key_id=key, time=0.5,
+                    )),
+                )
+            motion = session.model.motions.by_id(clip)
+            lattice, = motion.tracks.filter(kind=v.MotionTrackKind.WARP)
+            self.assertEqual((lattice.id, lattice.target_id), (track, warp))
+            record = lattice.keys.at_frame(15).record
+            self.assertIsInstance(record, v.WarpKey)
+            self.assertEqual(record.id, key)
+            self.assertEqual(len(record.offsets), (record.rows + 1) * (record.columns + 1))
+
     def test_animation_inventory(self):
         with self.factory() as runtime:
             s = runtime.sessions.create()

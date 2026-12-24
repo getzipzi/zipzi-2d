@@ -57,6 +57,12 @@ for motion in summary.motions:
         print([(call.path, call.definition) for call in motion.calls])
 ```
 
+For a `v.MotionTrackKind.WARP` track, `track.target_id` identifies the deformer.
+Each `key.record` in `track.keys` is a `v.WarpKey`. Read its row-major
+`offsets` in local units and its optional `bezier` controller. For example,
+`track.keys.at_frame(15).record` returns the lattice authored at frame 15
+when that key exists.
+
 Zero direct tracks can mean nested calls. Check their applications before
 choosing a source. For ambiguous names use `model.bones.match("*")`, then
 `model.bones.by_id(id)`. After STALE_SOURCE restart from a fresh model.
