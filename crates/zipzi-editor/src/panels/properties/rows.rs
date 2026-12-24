@@ -4,7 +4,6 @@ use super::*;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Row {
     MapDiscrete(String),
-    Sequence(String, Option<zipzi_editor_core::TimelineKeyRef>),
     Driver(ObjectRef, String),
     TextureAction {
         object: ObjectRef,
@@ -171,13 +170,9 @@ impl PropertiesPanel {
         let mut rows = Vec::new();
         if target.context == zipzi_editor_core::EditingContext::Modeling
             && target.timeline().is_none()
-            && (view.model().slot(&inspected.id).is_some()
-                || view.model().mesh_sequence(&inspected.id).is_some())
+            && view.model().slot(&inspected.id).is_some()
         {
             rows.push(Row::MapDiscrete(inspected.id.clone()));
-        }
-        if let Some(row) = super::sequence::row(target, view.model()) {
-            rows.push(row);
         }
         if target.motion_object() && role == R::Deformer {
             let drivers = index

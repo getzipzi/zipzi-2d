@@ -314,44 +314,6 @@ class Values(unittest.TestCase):
 
 
 class Lifecycle(AnimationCases, ObservationCases):
-    def test_documented_frame_animation(self):
-        from contextlib import redirect_stdout
-        from io import StringIO
-        from zipzi.docs.recipes import compare_motion
-
-        with self.factory() as runtime, redirect_stdout(StringIO()):
-            scope = {'__name__': 'installed_examples'}
-            for name in ('create-sequence', 'inspect-sequence', 'reorder-sequence',
-                         'drive-sequence', 'run-sequence'):
-                exec(installed_example('frame-animation.md', name), scope)
-            scope['run'](runtime)
-            session = runtime.sessions.create()
-            mesh, _ = scope['create_sequence'](session)
-            scope['session'] = session
-            exec(installed_example('animation.md', 'discover-switches'), scope)
-            self.assertEqual(scope['switches'], [])
-            self.assertEqual({(motion.name, source.id) for motion, _, source in scope['sequences']},
-                             {('Flash', mesh), ('Blink', mesh)})
-            # Replacing only the image keeps the frame index and all vertices unchanged.
-            model = session.model
-            target = model.meshes.by_id(mesh)
-            red, blue = target.record().sequence.frames
-            edit = model.edit()
-            edit.sequence(target, images=[
-                v.MeshSequenceFrameExisting(index=0, replacement=blue),
-                v.MeshSequenceFrameExisting(index=1),
-            ])
-            with session.draft() as draft:
-                edit.apply(draft)
-                diff = compare_motion(model.motions["Flash"], draft.model.motions["Flash"], (0,))
-                self.assertEqual(diff.path, ("sequences", mesh, "image_asset_id"))
-                self.assertEqual((diff.left, diff.right), (red.asset, blue.asset))
-                draft.cancel()
-        for path in ('animation.Edit.sequence', 'animation.MotionBuilder.sequence',
-                     'animation.Key.sequence', 'animation.SequencePose', 'values.SequenceKey'):
-            self.assertIn('frame-animation.md', zipzi.describe(path).format())
-        self.assertIn('Seconds per image', zipzi.describe('values.SequenceKey').documentation)
-
     def test_documented_animation_authoring(self):
         from contextlib import redirect_stdout
         from io import StringIO
@@ -1487,7 +1449,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             table = mesh.sequence
             for change in (None, replace(table, frames=table.frames[::-1]), replace(table, setup=1)):
                 with (
-                    self.assertRaisesRegex(zipzi.SdkFailure, 'MESH_SEQUENCE_REQUIRES_EDIT'),
+                    self.assertRaisesRegex(zipzi.SdkFailure, 'READ_ONLY_SEQUENCE'),
                     session.draft() as draft,
                 ):
                     draft.apply(v.CommandPutMesh(value=replace(mesh, sequence=change)))
@@ -1495,53 +1457,6 @@ class Lifecycle(AnimationCases, ObservationCases):
             with session.draft() as draft:
                 draft.apply(v.CommandPutMesh(value=replace(mesh, name='Renamed')))
             self.assertEqual(session.model.meshes['Renamed'].record().sequence, table)
-
-    def test_mesh_sequence_edit_and_stable_key(self):
-        fixture = ROOT / 'fixtures/spine_compat/dating/sequence.json'
-        with self.factory() as runtime:
-            session = runtime.sessions.create()
-            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
-                job.wait()
-
-            def motion():
-                records = session.query(v.QueryCollection(
-                    kind=v.ObjectKind.MOTION, offset=0, limit=16)).records(v.MotionClip)
-                return next(record for record in records if record.name == 'seq')
-
-            source = motion()
-            (mesh, before), = source.skeletal.channels.sequences.items()
-            change = v.CommandEditMeshSequence(mesh=mesh, edit=v.MeshSequenceEdit(
-                frames=tuple(v.MeshSequenceFrameExisting(index=i) for i in (1, 0))))
-            key = v.SequenceKey(time=0.25, mode=v.SequenceMode.HOLD, index=1, delay=0)
-            with session.draft('Reverse image sequence and add a key') as draft:
-                draft.apply(change, v.CommandMotionCurve(clip=source.id,
-                    edit=v.MotionCurveEditWriteSequenceKey(mesh=mesh, key=key)))
-            track = motion().skeletal.channels.sequences[mesh]
-            self.assertEqual(track.id, before.id)
-            self.assertEqual([k.index for k in track.keys], [1, 1, 1, 1])
-            self.assertEqual(track.keys[2], before.keys[1])
-            with session.draft('Update a frame in place') as draft:
-                draft.apply(v.CommandMotionCurve(clip=source.id,
-                    edit=v.MotionCurveEditWriteSequenceKey(mesh=mesh, key=replace(key, index=0))))
-            updated = motion().skeletal.channels.sequences[mesh]
-            self.assertEqual(updated.keys[1], replace(track.keys[1], index=0))
-            session.undo()
-            self.assertEqual(motion().skeletal.channels.sequences[mesh], track)
-            session.undo()
-            self.assertEqual(motion(), source)
-            model = session.model
-            clip = model.motions.by_id(source.id)
-            frame, = clip.at(0.5 * source.fps).sample()
-            state = frame.sequences[mesh]
-            self.assertEqual(state.frame, 1)
-            self.assertFalse(state.setup)
-            self.assertTrue(state.image_asset_id)
-            trace, = clip.at(0.5 * source.fps).explain(model.meshes.by_id(mesh))
-            self.assertEqual(trace.result, state)
-            self.assertEqual(next(c.discrete['key'] for c in trace.contributions if c.discrete), before.keys[1].id)
-            muted, = clip.at(0.5 * source.fps).exclude(clip.tracks.by_id(before.id)).sample()
-            self.assertTrue(muted.sequences[mesh].setup)
-            self.assertEqual(muted.sequences[mesh].frame, 0)
 
     def test_skeletal_constraint_authoring_and_key_identity(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
@@ -3884,55 +3799,6 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(session.info()['history']['undo_steps'],0)
             self.assertEqual(session.query(query(id)).value['records'][0]['value']['name'],'p')
 
-
-    def test_independent_sequence_samples_and_exports_without_a_rig(self):
-        from zipzi.docs import recipes
-        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
-            session = runtime.sessions.create()
-            mesh, red, blue, clip = (str(uuid4()) for _ in range(4))
-            xy = (v.Vec2(x=0, y=0), v.Vec2(x=1, y=0), v.Vec2(x=0, y=1))
-            with session.draft('Sprite') as draft:
-                for asset, color in ((red, (255, 0, 0, 255)), (blue, (0, 0, 255, 255))):
-                    draft.apply(v.CommandCreateAsset(id=asset, name=asset),
-                                v.CommandReplaceImage(id=asset, input=v.ImageInputRgba(
-                                    width=1, height=1, bytes=color)))
-                draft.apply(
-                    v.CommandCreateMesh(spec=v.MeshCreateSpec(id=mesh, name='Triangle', texture_asset_id=red,
-                        geometry=v.MeshGeometry(vertex_ids=(1, 2, 3), positions=xy, uvs=xy, triangles=((1, 2, 3),)))),
-                    v.CommandEditMeshSequence(mesh=mesh, edit=v.MeshSequenceEdit(
-                        frames=tuple(v.MeshSequenceFrameImage(asset=a) for a in (red, blue)))),
-                    v.CommandMotion(edit=v.MotionEditCreate(id=clip, name='Blink',
-                        registration_id=str(uuid4()), destination=v.MotionContainerRoot())),
-                )
-                for time, index in ((0., 0), (0.25, 1), (1., 0)):
-                    draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteSequenceKey(
-                        mesh=mesh, key=v.SequenceKey(time=time, mode=v.SequenceMode.HOLD, index=index, delay=0))))
-            def records(kind, record):
-                return session.query(v.QueryCollection(kind=kind, offset=0, limit=8)).records(record)
-            motion, = records(v.ObjectKind.MOTION, v.MotionClip)
-            triangle, = records(v.ObjectKind.MESH, v.Mesh)
-            self.assertEqual([f.asset for f in triangle.sequence.frames], [red, blue])
-            self.assertFalse(records(v.ObjectKind.SLOT, v.Slot))
-            blink = session.model.motions.by_id(clip)
-            for time, asset in ((0.25, blue), (0., red), (0.5, blue)):
-                frame, = blink.at(time * motion.fps).sample()
-                self.assertEqual(frame.sequences[mesh].image_asset_id, asset)
-            if {'render_plan_v1', 'render_frames_v1'} <= set(runtime.capabilities()):
-                directory = Path(folder).resolve()
-                settings = v.RenderSettings(fps=v.RenderRate(num=30, den=1),
-                    range=v.RenderRangeAuthorFrames(start=0, end=16),
-                    size=v.RenderSizePixels(width=64, height=64),
-                    framing=v.RenderFramingFixedRoi(rect=(-0.5, -0.5, 1.5, 1.5)))
-                recipes.render_clip(session, clip, directory / 'frames', settings,
-                                    v.RenderOutputFrames(), source=session.source)
-                frames = sorted((directory / 'frames').glob('*.png'))
-                self.assertEqual(len(frames), 16)
-                self.assertNotEqual(frames[0].read_bytes(), frames[-1].read_bytes())
-                if 'render_movie_v1' in runtime.capabilities():
-                    movie = v.RenderOutputMovie(codec=v.RenderCodec.H264, quality=v.RenderQuality.STANDARD,
-                                               background=(32, 32, 32))
-                    recipes.render_clip(session, clip, directory / 'sprite.mp4', settings, movie, source=session.source)
-                    self.assertEqual((directory / 'sprite.mp4').read_bytes()[4:8], b'ftyp')
 
     def test_write_mesh_deform_key_without_a_rig(self):
         with self.factory() as runtime:

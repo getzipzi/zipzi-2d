@@ -28,10 +28,10 @@ impl Commands<'_> {
             if previous.is_some_and(|mesh| mesh.parent_id != value.parent_id) {
                 this.unlocked(value.parent())?;
             }
-            if previous.is_some_and(|mesh| mesh.sequence != value.sequence) {
+            if previous.and_then(|mesh| mesh.sequence.as_ref()) != value.sequence.as_ref() {
                 return Err(Status::error(
-                    "MESH_SEQUENCE_REQUIRES_EDIT",
-                    "Use EditMeshSequence to change a mesh's frame table",
+                    "READ_ONLY_SEQUENCE",
+                    "Imported mesh frame tables are read-only",
                 ));
             }
             if value.meshing.is_none() && previous.is_some_and(|mesh| mesh.meshing.is_some()) {

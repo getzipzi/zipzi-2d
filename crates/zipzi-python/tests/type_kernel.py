@@ -55,11 +55,6 @@ def animation(session: zipzi.Session) -> None:
     shot = edit.motion('Test', fps=30, end_frame=90)
     assert_type(shot.parameter(model.parameters['X'], {0: 1}), a.TrackRef)
     mesh = model.meshes['Eye']
-    edit.sequence(mesh, images=['red', 'blue'], setup=0)
-    assert_type(shot.sequence(mesh, {0: a.hold(0), 6: a.loop(fps=12)}), a.TrackRef)
     key = motion.tracks.by_id('eye').keys.at_frame(0)
     assert_type(key.sequence, v.SequenceKey)
-    assert_type(edit.set_sequence_key(key, index=1), None)
     assert_type(motion.presets.for_sequence(mesh), a.Application)
-    assert_type(edit.drive_sequence(motion, mesh, at='blink', parameter=model.parameters['X'],
-                                    frames={0: 0, 1: 6}), a.ApplicationRef)

@@ -6,7 +6,7 @@ checks run on CPU. The final section saves the project and writes the outputs
 the host supports.
 
 For `shot.parameter()`, see [easing with sparse keys](functions.md#ease-a-parameter-track).
-For an image flipbook, start with [mesh sequences](frame-animation.md).
+For an image flipbook, start with [slot attachments](frame-animation.md).
 
 ## Find a blink
 
@@ -40,7 +40,7 @@ for motion in model.motions:
                 print(key.id, key.frame, key.placeholder_id, frame.slots[slot.id])
 ```
 
-If `sequences` contains the blink, [inspect its images and keys](frame-animation.md#inspect-and-edit-an-existing-sequence).
+If `sequences` contains the blink, [inspect its images and keys](frame-animation.md#inspect-an-imported-sequence).
 One playback key can generate many image changes. Sample between keys too.
 If both lists are empty, check [functions and parameter tracks](functions.md).
 When none exist, verify available artwork or controls before creating a blink.

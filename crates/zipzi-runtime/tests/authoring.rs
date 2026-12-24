@@ -798,7 +798,7 @@ fn baseline_preview_retains_the_last_valid_candidate_and_transfers_all_shapes() 
 }
 
 #[test]
-fn patch_mesh_updates_metadata_without_touching_geometry_or_sequence() {
+fn patch_mesh_updates_metadata_without_touching_geometry() {
     let mut rt = Runtime::default();
     let client = rt.register_client().unwrap();
     let session = rt
@@ -831,38 +831,7 @@ fn patch_mesh_updates_metadata_without_touching_geometry_or_sequence() {
                         bytes: vec![255, 0, 0, 255],
                     },
                 },
-                Command::CreateAsset {
-                    id: id(23),
-                    name: "tex2".into(),
-                },
-                Command::ReplaceImage {
-                    id: id(23),
-                    input: zipzi_contract::kernel_commands::ImageInput::Rgba {
-                        width: 1,
-                        height: 1,
-                        bytes: vec![0, 0, 255, 255],
-                    },
-                },
                 mesh(quad()),
-                Command::EditMeshSequence {
-                    mesh: id(2),
-                    edit: zipzi_sdk::MeshSequenceEdit {
-                        frames: vec![
-                            zipzi_sdk::MeshSequenceFrame::Image {
-                                asset: id(22),
-                                uvs: None,
-                                positions: None,
-                            },
-                            zipzi_sdk::MeshSequenceFrame::Image {
-                                asset: id(23),
-                                uvs: None,
-                                positions: None,
-                            },
-                        ],
-                        setup: Some(0),
-                        redirects: Vec::new(),
-                    },
-                },
             ],
         )
         .unwrap();
@@ -896,7 +865,6 @@ fn patch_mesh_updates_metadata_without_touching_geometry_or_sequence() {
     assert!(patched.inverted_mask);
     assert_eq!(patched.texture_repeat, Some(false));
     assert_eq!(patched.vertex_ids, vec![0, 1, 2, 3]);
-    assert_eq!(patched.sequence.as_ref().unwrap().frames.len(), 2);
 
     let draft2 = rt.begin_draft(client, published.version).unwrap();
     let err = rt

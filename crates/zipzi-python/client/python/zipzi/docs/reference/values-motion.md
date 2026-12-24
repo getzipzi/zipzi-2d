@@ -49,7 +49,6 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys)
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
-- [zipzi.values.MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey)
 - [zipzi.values.MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder)
 - [zipzi.values.MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment)
 - [zipzi.values.MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey)
@@ -735,7 +734,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSequenceKey](values-motion.md#zipzi-values-motioncurveeditwritesequencekey), [MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteWarpKey](values-motion.md#zipzi-values-motioncurveeditwritewarpkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteDrawOrder](values-motion.md#zipzi-values-motioncurveeditwritedraworder), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteWarpKey](values-motion.md#zipzi-values-motioncurveeditwritewarpkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset), [MotionCurveEditShare](values-motion.md#zipzi-values-motioncurveeditshare), [MotionCurveEditMakeIndependent](values-motion.md#zipzi-values-motioncurveeditmakeindependent)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -815,28 +814,6 @@ a track or key. A key already at this time keeps its identity.
 | `value` | `float \| None` | `null` (`None`) | Additive offset, or a multiplier on scale channels. None samples the current contribution. |
 
 Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
-
-<a id="zipzi-values-motioncurveeditwritesequencekey"></a>
-
-## zipzi.values.MotionCurveEditWriteSequenceKey
-
-```python
-class MotionCurveEditWriteSequenceKey(MotionCurveEdit)
-```
-
-Write a playback key on a mesh sequence. Existing track and key IDs
-at this time are preserved. Empty key IDs are allocated on creation.
-Requires mesh_sequences_v1. A linked mesh writes to its shared timeline.
-
-Use clip-local seconds for key times. [Workflow](../frame-animation.md)
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `mesh` | `str` | Required | Mesh ID. Both the selected mesh and its timeline source need a frame table. |
-| `track_id` | `str \| None` | `null` (`None`) | Optional stable track ID used only when creating a track. |
-| `key` | `SequenceKey` | Required | Playback mode, offset and timing in clip-local seconds. |
-
-Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
 
 <a id="zipzi-values-motioncurveeditwritedraworder"></a>
 
@@ -2477,7 +2454,7 @@ Native time and delay are seconds. [Workflow](../frame-animation.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `id` | `str` | `""` | Stable key ID. Leave empty when inserting through WriteSequenceKey. |
+| `id` | `str` | `""` | Stable key ID. |
 | `time` | `float` | Required | Absolute clip-local seconds. Divide an author frame by the motion FPS. |
 | `mode` | `SequenceMode` | Required | Playback within this key's interval, independent of motion looping. |
 | `index` | `int` | Required | Zero-based frame for Hold. Other modes start this many steps into playback. |

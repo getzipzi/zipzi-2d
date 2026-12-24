@@ -27,7 +27,6 @@ pub(crate) struct TimelineClipboard {
     clip_id: String,
     anchor: f64,
     tracks: Vec<CopiedTrack>,
-    sequences: Vec<(String, String, zipzi_core::skeleton::SequenceKey)>,
     mapping: Option<(String, zipzi_core::function::CurveSignature, Vec<CopiedKey>)>,
     events: Vec<MotionEvent>,
 }
@@ -87,24 +86,10 @@ impl TimelineClipboard {
                 });
             }
         }
-        let mut sequences = Vec::new();
-        if let Some(motion) = &clip.skeletal {
-            for (mesh, track) in &motion.channels.sequences {
-                for key in &track.keys {
-                    let reference = TimelineKeyRef {
-                        clip_id: clip.id.clone(),
-                        track_id: track.id.clone(),
-                        key_id: key.id.clone(),
-                    };
-                    if selection.contains(&reference) {
-                        anchor = anchor.min(f64::from(key.time));
-                        sequences.push((mesh.clone(), track.id.clone(), key.clone()));
-                        found += 1;
-                    }
-                }
-            }
-        }
-        ensure!(found == selection.len(), "Selection contains missing keys");
+        ensure!(
+            found == selection.len(),
+            "Selection contains missing or unsupported keys"
+        );
         let events: Vec<_> = clip
             .events
             .iter()
@@ -125,7 +110,6 @@ impl TimelineClipboard {
             mapping: None,
             anchor,
             tracks,
-            sequences,
         })
     }
 
@@ -142,34 +126,12 @@ impl TimelineClipboard {
             "Cross-document and cross-clip paste are unavailable"
         );
         ensure!(
-            target.is_none() || self.tracks.len() == 1 && self.sequences.is_empty(),
+            target.is_none() || self.tracks.len() == 1,
             "Multiple copied tracks paste to their original targets"
         );
         let mut edits = Vec::new();
         let anchor = f64::from(timeline_time(time, projection.fps, snap)?);
         let mut selected = Vec::new();
-        for (mesh, track, original) in &self.sequences {
-            let mut key = original.clone();
-            key.time = (f64::from(key.time) + anchor - self.anchor) as f32;
-            ensure!(
-                !projection
-                    .tracks
-                    .get(track)
-                    .is_some_and(|t| t.keys.iter().any(|k| k.time as f32 == key.time)),
-                "Sequence key collision"
-            );
-            key.id = uuid::Uuid::new_v4().to_string();
-            selected.push(TimelineKeyRef {
-                clip_id: self.clip_id.clone(),
-                track_id: track.clone(),
-                key_id: key.id.clone(),
-            });
-            edits.push(MotionCurveEdit::WriteSequenceKey {
-                mesh: mesh.clone(),
-                track_id: Some(track.clone()),
-                key,
-            });
-        }
         for copied in &self.tracks {
             let channel_id = target.map_or(&copied.channel, |target| &target.channel);
             let channel = projection
@@ -269,7 +231,7 @@ impl crate::Editor {
     pub fn timeline_clipboard_can_retarget(&self) -> bool {
         self.active_session()
             .and_then(|session| session.animation.timeline.clipboard.as_ref())
-            .is_some_and(|clipboard| clipboard.tracks.len() == 1 && clipboard.sequences.is_empty())
+            .is_some_and(|clipboard| clipboard.tracks.len() == 1)
     }
 
     pub(crate) fn scalar_key_context(&self) -> Option<(String, f32)> {
@@ -348,7 +310,6 @@ impl crate::Editor {
             anchor: f64::from(keys[0].key.time),
             mapping: Some((selection.source, signature, keys)),
             tracks: vec![],
-            sequences: vec![],
             events: vec![],
         });
         Ok(count)
@@ -385,7 +346,6 @@ impl crate::Editor {
         let clipboard =
             TimelineClipboard::capture(document, &clip, &state.view.keys, &state.view.events)?;
         let count = clipboard.events.len()
-            + clipboard.sequences.len()
             + clipboard
                 .tracks
                 .iter()

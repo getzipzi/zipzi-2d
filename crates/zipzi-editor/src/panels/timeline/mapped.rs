@@ -411,24 +411,13 @@ impl MappingDialog {
                             .discrete
                             .iter()
                             .filter(|d| source.presets.contains(&d.preset))
-                            .map(|d| {
-                                if d.sequence {
-                                    values
-                                        .sequences
-                                        .get(&d.target)
-                                        .map_or_else(|| "—".into(), |f| format!("#{f}"))
-                                } else {
-                                    match values.slots.get(&d.target) {
-                                        None => "—".into(),
-                                        Some(None) => "∅".into(),
-                                        Some(Some(id)) => model
-                                            .slot(&d.target)
-                                            .and_then(|s| {
-                                                s.placeholders.iter().find(|p| p.id == *id)
-                                            })
-                                            .map_or_else(|| id.clone(), |p| p.name.clone()),
-                                    }
-                                }
+                            .map(|d| match values.slots.get(&d.target) {
+                                None => "—".into(),
+                                Some(None) => "∅".into(),
+                                Some(Some(id)) => model
+                                    .slot(&d.target)
+                                    .and_then(|s| s.placeholders.iter().find(|p| p.id == *id))
+                                    .map_or_else(|| id.clone(), |p| p.name.clone()),
                             })
                             .collect::<Vec<_>>()
                             .join(" · ");
@@ -496,11 +485,7 @@ impl Render for MappingDialog {
             let preset = self.source.discrete.iter().find(|d| d.preset == *id);
             let mut label = label.clone();
             if let Some(d) = preset {
-                let kind = if d.sequence {
-                    t!("sequence.title")
-                } else {
-                    t!("skeletal.slot")
-                };
+                let kind = t!("skeletal.slot");
                 label = format!("{label} · {kind}");
                 if let Some(old) = &d.caller {
                     label.push_str(&format!(" ← {old}"));
@@ -583,9 +568,7 @@ pub(crate) fn property_menu(host: WeakEntity<EditorView>, object: &str) -> AnyEl
                 return menu;
             };
             let model = doc.skeletal_document();
-            let target = model
-                .sequence_source(&object)
-                .map_or(object.as_str(), |p| p.0);
+            let target = object.as_str();
             let revision = model.content_id();
             let choices = MotionMapping::for_property(&model, target);
             for id in model.parameter_order() {

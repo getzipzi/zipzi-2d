@@ -192,7 +192,9 @@ fn nested_motion_and_slider_use_target_length_and_respect_skin_after_reopen() ->
     let mut changed = doc.builder();
     let mut images = doc.mesh_sequence(&member).unwrap().clone();
     images.frames.push(images.frames[1].clone());
-    changed.set_mesh_sequence(&member, Some(images))?;
+    let mut imported_mesh = doc.mesh(&member).unwrap().clone();
+    imported_mesh.sequence = Some(images);
+    changed.replace_mesh(imported_mesh)?;
     let three = changed.freeze()?.state;
     assert_eq!((sample_at(doc, 0.625), sample_at(&three, 0.625)), (0, 2));
     assert_eq!(
@@ -240,11 +242,15 @@ fn nested_motion_and_slider_use_target_length_and_respect_skin_after_reopen() ->
     Ok(())
 }
 
-use zipzi_contract::authoring::{MeshSequenceEdit, MeshSequenceFrame, MeshSequenceRedirect};
-use zipzi_sdk::{AuthoringSession, MotionCurveEdit, MotionKeyRef, Snapshot};
+use zipzi_sdk::{AuthoringSession, MotionCurveEdit, Snapshot};
 
 fn session() -> (AuthoringSession, String, String) {
-    let imported = actor();
+    imported_session(actor())
+}
+
+fn imported_session(
+    imported: zipzi_project::ImportedProject,
+) -> (AuthoringSession, String, String) {
     let clip = imported.document.skeletal_motion_by_name("seq").unwrap();
     let mesh = clip
         .skeletal
@@ -264,253 +270,31 @@ fn session() -> (AuthoringSession, String, String) {
     )
 }
 
-fn reorder(indices: &[usize]) -> MeshSequenceEdit {
-    MeshSequenceEdit {
-        frames: indices
-            .iter()
-            .map(|&index| MeshSequenceFrame::Existing {
-                index,
-                replacement: None,
-            })
-            .collect(),
-        setup: None,
-        redirects: vec![],
-    }
-}
-
-fn write(mesh: &str, time: f32, index: usize) -> MotionCurveEdit {
-    MotionCurveEdit::WriteSequenceKey {
-        mesh: mesh.to_owned(),
-        track_id: None,
-        key: SequenceKey {
-            id: String::new(),
-            time,
-            index,
-            mode: SequenceMode::Hold,
-            delay: 0.,
-        },
-    }
-}
-
-#[test]
-fn reorder_and_delete_follow_hold_references_without_changing_playback_phase() -> Result<(), Status>
-{
-    let (mut s, id, mesh) = session();
-    let hide = s
-        .snapshot()
-        .document()
-        .skeletal_motion_by_name("hide")
-        .unwrap()
-        .id
-        .clone();
-    s.edit("add a second reader", |c| {
-        c.edit_motion_curve(&hide, write(&mesh, 0., 1))
-    })?;
-    let before = s.snapshot().clone();
-    let read = |snap: &Snapshot, clip: &str| {
-        snap.document()
-            .motion(clip)
-            .unwrap()
-            .skeletal
-            .as_ref()
-            .unwrap()
-            .channels
-            .sequences[&mesh]
-            .clone()
-    };
-    let original = read(&before, &id);
-    s.edit("reverse", |c| c.edit_mesh_sequence(&mesh, reorder(&[1, 0])))?;
-    let table = s.snapshot().document().mesh_sequence(&mesh).unwrap();
-    assert_eq!(table.setup, 1);
-    assert_eq!(
-        table.frames[1],
-        before.document().mesh_sequence(&mesh).unwrap().frames[0]
-    );
-    let mut expected = original.clone();
-    expected.keys[0].index = 1;
-    expected.keys[2].index = 1;
-    assert_eq!(read(s.snapshot(), &id), expected);
-    assert_eq!(read(s.snapshot(), &hide).keys[0].index, 0);
-    s.undo(s.version())?;
-    assert_eq!(read(s.snapshot(), &id), original);
-    s.redo(s.version())?;
-    let version = s.version();
-    for (edit, code) in [
-        (reorder(&[1]), "SEQUENCE_FRAME_IN_USE"),
-        (reorder(&[0]), "SEQUENCE_SETUP_IN_USE"),
-        (reorder(&[]), "SEQUENCE_IN_USE"),
-        (reorder(&[0, 0]), "INVALID_SEQUENCE_FRAME"),
-    ] {
-        let err = s
-            .edit("reject", |c| c.edit_mesh_sequence(&mesh, edit))
-            .err()
-            .unwrap();
-        assert_eq!(err.code, code);
-        assert_eq!(s.version(), version);
-        assert_eq!(read(s.snapshot(), &id), expected);
-    }
-    let mut remove = reorder(&[1]);
-    remove.redirects.push(MeshSequenceRedirect {
-        previous: 0,
-        destination: 0,
-    });
-    s.edit("replace removed frame", |c| {
-        c.edit_mesh_sequence(&mesh, remove)
-    })?;
-    assert_eq!(read(s.snapshot(), &hide).keys[0].index, 0);
-    assert_eq!(read(s.snapshot(), &id), original);
-    let copy = super::support::roundtrip(s.snapshot());
-    assert_eq!(read(&copy, &id), original);
-    assert_eq!(
-        copy.document().mesh_sequence(&mesh).unwrap().frames.len(),
-        1
-    );
-    Ok(())
-}
-
-#[test]
-fn write_update_and_clear_preserve_ids_and_reject_a_static_target() -> Result<(), Status> {
-    let (mut s, id, mesh) = session();
-    let static_id = s
-        .snapshot()
-        .document()
-        .rig()
-        .unwrap()
-        .members()
-        .find(|m| {
-            s.snapshot()
-                .document()
-                .mesh_sequence(m.target_id())
-                .is_none()
-        })
-        .unwrap()
-        .target_id()
-        .to_owned();
-    let mut clip = s.snapshot().document().motion(&id).unwrap().clone();
-    let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
-    let t = channels.sequences.remove(&mesh).unwrap();
-    channels.sequences.insert(static_id.clone(), t);
-    assert_eq!(
-        s.edit("invalid", |c| c.replace_motion(clip))
-            .err()
-            .unwrap()
-            .code,
-        "MISSING_MESH_SEQUENCE"
-    );
-    assert_eq!(
-        s.edit("invalid", |c| c
-            .edit_motion_curve(&id, write(&mesh, 0.1, 2)))
-            .err()
-            .unwrap()
-            .code,
-        "INVALID_SEQUENCE_KEY"
-    );
-    let asset = s.snapshot().document().mesh_sequence(&mesh).unwrap().frames[0]
-        .asset
-        .clone();
-    let frame = MeshSequenceFrame::Image {
-        asset,
-        uvs: None,
-        positions: None,
-    };
-    let mut edit = reorder(&[]);
-    edit.frames = vec![frame.clone(), frame];
-    s.edit("create", |c| {
-        c.edit_mesh_sequence(&static_id, edit)?;
-        c.edit_motion_curve(&id, write(&static_id, 0.25, 0))
-    })?;
-    let read = |s: &AuthoringSession| {
-        s.snapshot()
-            .document()
-            .motion(&id)
-            .unwrap()
-            .skeletal
-            .as_ref()
-            .unwrap()
-            .channels
-            .sequences[&static_id]
-            .clone()
-    };
-    let mut first = read(&s);
-    assert!(!first.id.is_empty() && !first.keys[0].id.is_empty());
-    s.edit("overwrite", |c| {
-        c.edit_motion_curve(&id, write(&static_id, 0.25, 1))
-    })?;
-    first.keys[0].index = 1;
-    assert_eq!(first, read(&s));
-    s.edit("clear", |c| {
-        c.edit_motion_curve(
-            &id,
-            MotionCurveEdit::DeleteKeys(vec![MotionKeyRef {
-                track_id: first.id.clone(),
-                key_id: first.keys[0].id.clone(),
-            }]),
-        )?;
-        c.edit_mesh_sequence(&static_id, reorder(&[]))
-    })?;
-    assert!(s.snapshot().document().mesh_sequence(&static_id).is_none());
-    s.undo(s.version())?;
-    assert_eq!(read(&s), first);
-    Ok(())
-}
-
-#[test]
-fn cancelled_or_locked_frame_edits_leave_the_published_snapshot_untouched() -> Result<(), Status> {
-    let (mut session, id, mesh) = session();
-    let version = session.version();
-    let doc = session.snapshot().document();
-    let mut locks = doc.editor_state().clone();
-    let key = &doc
-        .motion(&id)
-        .unwrap()
-        .skeletal
-        .as_ref()
-        .unwrap()
-        .channels
-        .sequences[&mesh]
-        .keys[0];
-    locks.objects.entry(key.id.clone()).or_default().locked = true;
-    let mut draft = session.begin_draft();
-    draft.batch(draft.source(), |c| {
-        c.edit_mesh_sequence(&mesh, reorder(&[1, 0]))
-    })?;
-    drop(draft);
-    assert_eq!(session.version(), version);
-    let error = session
-        .edit("blocked reorder", |c| {
-            c.replace_editor_state(locks)?;
-            c.edit_mesh_sequence(&mesh, reorder(&[1, 0]))
-        })
-        .err()
-        .unwrap();
-    assert_eq!(error.code, "OBJECT_LOCKED");
-    let mut invalid = write(&mesh, 0.1, 0);
-    if let MotionCurveEdit::WriteSequenceKey { key, .. } = &mut invalid {
-        key.mode = SequenceMode::Loop;
-    }
-    assert_eq!(
-        session
-            .edit("bad delay", |c| c.edit_motion_curve(&id, invalid))
-            .err()
-            .unwrap()
-            .code,
-        "INVALID_SEQUENCE_KEY"
-    );
-    assert_eq!(session.version(), version);
-    Ok(())
-}
-
 #[test]
 fn nested_discrete_writes_override_direct_tracks_only_when_executed() -> Result<(), Status> {
     use zipzi_animation::{MotionEditingPreview, Participation};
     use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
 
-    let (mut session, seq, mesh) = session();
+    // Supply both image tracks through a Spine import. New switches use slots.
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat/dating");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sequence.json");
+    for file in ["tile.png", "sequence.atlas"] {
+        std::fs::copy(root.join(file), dir.path().join(file)).unwrap();
+    }
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("sequence.json")).unwrap()).unwrap();
+    data["animations"]["hide"]["attachments"] = serde_json::json!({
+        "default": {"sprite": {"tile": {"sequence": [{"index": 0}]}}}
+    });
+    std::fs::write(&path, data.to_string()).unwrap();
+    let imported = ProjectImporter::default().import_spine(&path).unwrap();
+    let (mut session, seq, mesh) = imported_session(imported);
     let doc = session.snapshot().document();
     let parent = doc.skeletal_motion_by_name("hide").unwrap().id.clone();
     let slot = doc.slot_member(&mesh).unwrap().0.id.clone();
     session.edit("overlapping discrete tracks", |c| {
-        c.edit_motion_curve(&parent, write(&mesh, 0., 0))?;
         c.edit_motion_curve(
             &seq,
             MotionCurveEdit::WriteSlotAttachment {
@@ -826,70 +610,6 @@ fn character_discrete_outputs_apply_before_skin_motion_and_slider() -> Result<()
 }
 
 #[test]
-fn blink_holds_are_sparse_and_motion_only_overrides_after_its_first_key() -> Result<(), Status> {
-    let (mut session, id, mesh) = session();
-    let original = session.snapshot().document();
-    let overlay = original.skeletal_motion_by_name("hide").unwrap().id.clone();
-    let mut table = reorder(&[0, 1]);
-    table.setup = Some(2);
-    table.frames.push(MeshSequenceFrame::Image {
-        asset: original.mesh_sequence(&mesh).unwrap().frames[0]
-            .asset
-            .clone(),
-        uvs: None,
-        positions: None,
-    });
-    let mut blink = original.motion(&id).unwrap().clone();
-    let keys = &mut std::sync::Arc::make_mut(&mut blink.skeletal.as_mut().unwrap().channels)
-        .sequences
-        .get_mut(&mesh)
-        .unwrap()
-        .keys;
-    for (k, (time, index)) in keys.iter_mut().zip([(0., 0), (0.25, 1), (0.75, 2)]) {
-        k.time = time;
-        k.index = index;
-        k.mode = SequenceMode::Hold;
-        k.delay = 0.;
-    }
-    session.edit("create blink", |c| {
-        c.edit_mesh_sequence(&mesh, table)?;
-        c.replace_motion(blink)?;
-        c.edit_motion_curve(&overlay, write(&mesh, 0.4, 0))
-    })?;
-    let doc = map_discrete(session.snapshot().document(), &[&id])?;
-    let mut eval = zipzi_core::FrameEvaluator::default();
-    let mut frame = zipzi_core::DrawableFrame::default();
-    let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
-    let mut sample = |x: f32, motion: RigPoseInput| {
-        let status = eval.evaluate_rig_with_pose(
-            &doc,
-            &[(PHASE.into(), x)].into(),
-            motion,
-            &mut frame,
-            &mut pose,
-        );
-        assert!(status.is_ok(), "{status:?}");
-        pose.sequences[&mesh]
-    };
-    for (x, expected) in [
-        (0., 0),
-        (0.249, 0),
-        (0.25, 1),
-        (0.749, 1),
-        (0.75, 2),
-        (1., 2),
-        (0.5, 1),
-    ] {
-        assert_eq!(sample(x, Default::default()), expected);
-    }
-    let clip = SkeletalClip::bind_motion(&doc, &overlay)?;
-    assert_eq!(sample(0.5, clip.sample(0.399)?.pose(None)), 1);
-    assert_eq!(sample(0.5, clip.sample(0.4)?.pose(None)), 0);
-    assert_eq!(sample(0.5, Default::default()), 1);
-    Ok(())
-}
-
-#[test]
 fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Result<(), Status> {
     let (mut session, seq, mesh) = session();
     let slot = session
@@ -980,245 +700,6 @@ fn one_call_writes_two_discrete_properties_and_disconnects_independently() -> Re
 }
 
 #[test]
-fn ordinary_mesh_sequence_without_rig_survives_edit_preview_and_two_saves() -> Result<(), Status> {
-    use super::id;
-    use zipzi_core::{
-        document::{MotionContainer, MotionEdit},
-        Vec2,
-    };
-    let mut session = super::session();
-    let store = ResourceStore::default();
-    super::image(&mut session, &store, [255, 0, 0, 255]);
-    let mesh = id(3);
-    let motion = id(10);
-    let full = session.snapshot().document().mesh(&mesh).unwrap().clone();
-    let moved: Vec<_> = full
-        .base_positions
-        .iter()
-        .map(|v| Vec2::new(v.x + 3., v.y - 1.))
-        .collect();
-    let alternate: Vec<_> = full.uvs.iter().map(|v| Vec2::new(v.x * 0.5, v.y)).collect();
-    session.edit("Sprite", |c| {
-        c.create_empty_asset(id(5), "Blue".into())?;
-        c.replace_image(
-            &id(5),
-            store.prepare_rgba(1, 1, std::sync::Arc::from([0, 0, 255, 255]))?,
-        )?;
-        c.edit_mesh_sequence(
-            &mesh,
-            MeshSequenceEdit {
-                frames: vec![
-                    MeshSequenceFrame::Image {
-                        asset: id(4),
-                        uvs: None,
-                        positions: None,
-                    },
-                    MeshSequenceFrame::Image {
-                        asset: id(5),
-                        uvs: Some(alternate.clone()),
-                        positions: Some(moved.clone()),
-                    },
-                ],
-                setup: Some(1),
-                redirects: vec![],
-            },
-        )?;
-        c.edit_motion(MotionEdit::Create {
-            id: motion.clone(),
-            name: "Blink".into(),
-            registration_id: id(11),
-            destination: MotionContainer::Root,
-        })?;
-        c.edit_motion(MotionEdit::Create {
-            id: id(12),
-            name: "Empty".into(),
-            registration_id: id(13),
-            destination: MotionContainer::Root,
-        })?;
-        c.edit_motion_curves(
-            &motion,
-            vec![
-                write(&mesh, 0., 0),
-                write(&mesh, 0.5, 1),
-                write(&mesh, 1., 0),
-            ],
-        )
-    })?;
-    let original = session.snapshot().clone();
-    let doc = original.document();
-    assert!(doc.rig().is_none());
-    assert!(zipzi_core::cubism::model_blockers(doc)
-        .iter()
-        .any(|issue| issue.object == mesh && issue.code == "MESH_SEQUENCE_NOT_REPRESENTABLE"));
-    // Pasting the Mesh alone shares the images. A selected image is cloned
-    // and only that frame is redirected to the new asset.
-    for selected in [vec![mesh.clone()], vec![mesh.clone(), id(5)]] {
-        let clipboard = doc.capture_objects(&selected)?;
-        let mut b = doc.builder();
-        let outcome =
-            b.paste_objects(&clipboard, &Default::default(), &Default::default(), "Copy")?;
-        let copy = b.freeze()?.state;
-        let duplicate = copy.mesh_sequence(&outcome.copied_ids[&mesh]).unwrap();
-        let mut expected = doc.mesh_sequence(&mesh).unwrap().clone();
-        if selected.len() > 1 {
-            expected.frames[1].asset = outcome.copied_ids[&id(5)].clone();
-        }
-        assert_eq!(duplicate, &expected);
-    }
-    let mut preview = zipzi_animation::MotionEditingPreview::for_clip(doc, &motion, None)?;
-    for (t, n) in [(0., 0), (0.5, 1), (0.25, 0)] {
-        preview.sample_elapsed(&motion, t).unwrap();
-        let (frame, pose) = preview.evaluate_drawables_with_pose().unwrap();
-        assert_eq!(pose.sequences[&mesh], n);
-        let d = &frame.drawables[0];
-        assert_eq!(d.texture_asset_id, id(4 + n as u32));
-        assert_eq!(d.uvs.as_ref(), if n == 1 { &alternate } else { &full.uvs });
-        assert_eq!(
-            &d.positions,
-            if n == 1 { &moved } else { &full.base_positions }
-        );
-    }
-    let mut frame = zipzi_core::DrawableFrame::default();
-    let mut eval = zipzi_core::FrameEvaluator::default();
-    eval.evaluate(doc, &Default::default(), &mut frame)
-        .into_result()?;
-    assert_eq!(frame.drawables[0].positions, moved);
-    let mut current = Snapshot::new(map_discrete(doc, &[&motion])?, original.resources().clone())?;
-    for _ in 0..2 {
-        current = super::support::roundtrip(&current);
-        let doc = current.document();
-        assert!(doc.rig().is_none());
-        assert_eq!(
-            doc.mesh_sequence(&mesh),
-            original.document().mesh_sequence(&mesh)
-        );
-        // Before the empty clip writes anything the Character selects frame 0,
-        // even though the Mesh setup is frame 1.
-        let deform =
-            zipzi_animation::MeshDeformPose::sample(doc, doc.motion(&id(12)).unwrap(), &mesh, 0.)?;
-        assert_eq!(
-            deform.get(full.vertex_ids[0], None).unwrap().base,
-            full.base_positions[0]
-        );
-        for (x, asset) in [(0., 4), (0.5, 5), (0.25, 4)] {
-            eval.evaluate(doc, &[(PHASE.into(), x)].into(), &mut frame)
-                .into_result()?;
-            assert_eq!(frame.drawables[0].texture_asset_id, id(asset));
-        }
-    }
-    assert!(session
-        .edit("Remove live page", |c| c.delete_asset(&id(5), None))
-        .is_err());
-    session.edit("Replace page", |c| {
-        c.delete_asset(&id(5), Some(id(4).into()))
-    })?;
-    assert_eq!(
-        session
-            .snapshot()
-            .document()
-            .mesh_sequence(&mesh)
-            .unwrap()
-            .frames[1]
-            .asset,
-        id(4)
-    );
-    Ok(())
-}
-
-#[test]
-fn eight_frames_at_twelve_fps_match_with_and_without_slot_and_after_transfer() -> Result<(), Status>
-{
-    use super::id;
-    use zipzi_core::document::{MotionContainer, MotionEdit};
-    let store = ResourceStore::default();
-    let mut bare = super::session();
-    super::image(&mut bare, &store, [250, 0, 0, 255]);
-    let (slotted, _, sprite) = session();
-    let clip = id(80);
-    for (mut s, mesh) in [(bare, id(3)), (slotted, sprite)] {
-        let doc = s.snapshot().document();
-        let slot = doc
-            .slot_for_mesh(&mesh)
-            .map(|s| (s.id.clone(), s.bone_id.clone()));
-        let mut edit = reorder(if slot.is_some() { &[0, 1] } else { &[] });
-        edit.setup = Some(0);
-        s.edit("Loop", |c| {
-            for n in edit.frames.len()..8 {
-                let asset = id(100 + n as u32);
-                c.create_empty_asset(asset.clone(), format!("flame{n}"))?;
-                c.replace_image(
-                    &asset,
-                    store.prepare_rgba(1, 1, std::sync::Arc::from([n as u8, 0, 0, 255]))?,
-                )?;
-                edit.frames.push(MeshSequenceFrame::Image {
-                    asset,
-                    uvs: None,
-                    positions: None,
-                });
-            }
-            c.edit_mesh_sequence(&mesh, edit)?;
-            c.edit_motion(MotionEdit::Create {
-                id: clip.clone(),
-                name: "Flame".into(),
-                registration_id: id(81),
-                destination: MotionContainer::Root,
-            })?;
-            let mut key = write(&mesh, 0., 0);
-            if let MotionCurveEdit::WriteSequenceKey { key, .. } = &mut key {
-                key.mode = SequenceMode::Loop;
-                key.delay = 1. / 12.;
-            }
-            c.edit_motion_curves(&clip, vec![key, write(&mesh, 1., 0)])
-        })?;
-        let original = s.snapshot().clone();
-        let table = original.document().mesh_sequence(&mesh).unwrap();
-        let track = |d: &DocumentState| {
-            d.motion(&clip)
-                .unwrap()
-                .skeletal
-                .as_ref()
-                .unwrap()
-                .channels
-                .sequences[&mesh]
-                .clone()
-        };
-        let check = |d: &DocumentState| {
-            assert_eq!(track(d), track(original.document()));
-            assert_eq!(d.mesh_sequence(&mesh), Some(table));
-            let mut preview =
-                zipzi_animation::MotionEditingPreview::for_clip(d, &clip, None).unwrap();
-            for (n, i) in [(0, 0), (1, 1), (7, 7), (8, 0), (7, 7), (7, 7), (0, 0)] {
-                preview.sample_elapsed(&clip, n as f32 / 12.).unwrap();
-                let (frame, pose) = preview.evaluate_drawables_with_pose().unwrap();
-                let draw = frame.drawables.iter().find(|d| d.id == mesh).unwrap();
-                assert_eq!(pose.sequences[&mesh], i);
-                assert_eq!(draw.texture_asset_id, table.frames[i].asset);
-                assert_eq!(
-                    d.asset_order()[draw.texture_slot as usize],
-                    draw.texture_asset_id
-                );
-                assert_eq!(draw.uvs.as_ref(), &table.frames[i].uvs);
-            }
-        };
-        check(original.document());
-        if let Some((slot, bone)) = slot {
-            for target in [&bone, &slot] {
-                s.edit("Move", |c| {
-                    c.set_mesh_attachment(&mesh, target, Default::default())
-                })?;
-                let copy = super::support::roundtrip(s.snapshot());
-                assert_eq!(
-                    copy.document().slot_member(&mesh).is_some(),
-                    target == &slot
-                );
-                check(copy.document());
-            }
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Result<(), Status> {
     use StepTarget as T;
     use StepValue as V;
@@ -1277,7 +758,6 @@ fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Resu
                     placeholder_id: Some(slot.placeholders[0].id.clone()),
                 },
             ),
-            key("phase", 0., sequence.clone(), V::Sequence { frame: 1 }),
             key("priority", 0., order.clone(), V::Order { value: 9 }),
         ])
     })?;
@@ -1298,7 +778,7 @@ fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Resu
                 placeholder_id: Some("missing".into()),
             },
         ),
-        key("phase", 0., sequence, V::Sequence { frame: 999 }),
+        key("phase", 0., sequence, V::Sequence { frame: 1 }),
         key(
             "member",
             0.,
@@ -1354,8 +834,8 @@ fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Resu
     let first = keys[0].id.clone();
     assert_eq!(read(doc, -1.).0, true);
     assert_eq!(read(doc, -0.5).0, false);
-    assert_eq!(read(doc, 0.), (false, Some(1), 9));
-    assert_eq!(read(doc, 0.5), (true, Some(1), 9));
+    assert_eq!(read(doc, 0.), (false, None, 9));
+    assert_eq!(read(doc, 0.5), (true, None, 9));
     let model = saved.compile_playback()?;
     let mut actor = model.instance();
     for x in [-1., -0.5, 0., 0.5, -1.] {
@@ -1415,7 +895,29 @@ fn parameter_steps_are_sparse_and_motion_priority_edits_preserve_peers() -> Resu
     assert_eq!(key.id, first);
     assert_eq!(key.values[&peer], -5);
     assert!(!key.values.contains_key(&slot.id));
-    session.edit("Reorder", |c| c.edit_mesh_sequence(&mesh, reorder(&[1, 0])))?;
-    assert_eq!(read(session.snapshot().document(), 0.5).1, Some(0));
     Ok(())
+}
+
+#[test]
+fn imported_frames_cannot_be_authored_through_whole_record_writes() {
+    let (mut session, clip, mesh) = session();
+    let snapshot = session.snapshot();
+    let doc = snapshot.document();
+    let mut image = doc.mesh(&mesh).unwrap().clone();
+    let mut motion = doc.motion(&clip).unwrap().clone();
+    let version = session.version();
+    image.id = uuid::Uuid::new_v4().to_string();
+    let error = session
+        .edit("Copy frames", |c| c.create_mesh(image))
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "READ_ONLY_SEQUENCE");
+    let channels = &mut motion.skeletal.as_mut().unwrap().channels;
+    std::sync::Arc::make_mut(channels).sequences.clear();
+    let error = session
+        .edit("Drop frames", |c| c.replace_motion(motion))
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "READ_ONLY_SEQUENCE");
+    assert_eq!(session.version(), version);
 }

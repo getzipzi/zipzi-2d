@@ -67,10 +67,6 @@ impl Commands<'_> {
                     this.set_bone_properties(bone, display)?;
                     None
                 }
-                Command::EditMeshSequence { mesh, edit } => {
-                    this.edit_mesh_sequence(&mesh, edit)?;
-                    None
-                }
                 Command::Rig { edit } => {
                     this.edit_rig(edit)?;
                     None

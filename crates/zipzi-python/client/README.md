@@ -10,6 +10,6 @@ Use `zipzi.connect()` to attach to a model open in a compatible [Editor](https:/
 
 [Install and run your first script](python/zipzi/docs/getting-started.md) · [Bundled guides and API reference](python/zipzi/README.md)
 
-[Create a mesh image sequence and a parameter-driven blink](python/zipzi/docs/frame-animation.md)
+[Animate slot attachments and inspect imported sequences](python/zipzi/docs/frame-animation.md)
 
 [MIT license](LICENSE-MIT) · [Third-party notices](THIRD_PARTY_NOTICES.md)

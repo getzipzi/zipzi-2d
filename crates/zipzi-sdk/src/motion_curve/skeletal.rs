@@ -190,51 +190,6 @@ impl CurveWorkspace {
             Ok(())
         })
     }
-    pub(crate) fn write_sequence_key(
-        &mut self,
-        document: &DocumentBuilder,
-        mesh: &str,
-        track_id: Option<String>,
-        mut key: zipzi_core::skeleton::SequenceKey,
-    ) -> Result<(), Status> {
-        use zipzi_core::skeleton::SkeletalKeyTrack;
-        self.apply(document, |clip| {
-            time_in_clip(clip, key.time)?;
-            let (source, _) = document.sequence_source(mesh)?;
-            document.authoring_unlocked(source)?;
-            document.authoring_unlocked(mesh)?;
-            let track = authored_channels(document, &clip.id, &mut clip.skeletal)
-                .sequences
-                .entry(source.to_owned())
-                .or_insert_with(|| SkeletalKeyTrack {
-                    id: track_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-                    keys: Default::default(),
-                });
-            let i = track.keys.partition_point(|k| k.time < key.time);
-            if track
-                .keys
-                .get(i + 1)
-                .is_some_and(|other| other.time == key.time)
-            {
-                return Err(collision(
-                    &track.id,
-                    &track.keys[i].id,
-                    &track.keys[i + 1].id,
-                ));
-            }
-            if let Some(current) = track.keys.get_mut(i).filter(|k| k.time == key.time) {
-                key.id.clone_from(&current.id);
-                *current = key;
-            } else {
-                if key.id.is_empty() {
-                    key.id = uuid::Uuid::new_v4().to_string();
-                }
-                track.keys.insert(i, key);
-            }
-            document.validate_sequence_edits(clip)
-        })
-    }
-
     pub(crate) fn write_slot_attachment(
         &mut self,
         document: &DocumentBuilder,

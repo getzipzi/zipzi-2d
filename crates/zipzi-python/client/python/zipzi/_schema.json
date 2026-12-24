@@ -3722,7 +3722,7 @@
           "rust_name": "CreateMeshUnder"
         },
         {
-          "doc": "Replace mesh properties while preserving its frame table. Use EditMeshSequence\nto change the table or setup frame.",
+          "doc": "Replace mesh properties while preserving imported frame data.",
           "fields": [
             {
               "doc": "",
@@ -3765,33 +3765,6 @@
           "form": "record",
           "name": "patch_mesh",
           "rust_name": "PatchMesh"
-        },
-        {
-          "doc": "Edit the mesh image sequence and remap authored Hold keys atomically.\nRequires mesh_sequences_v1. Applies to independent meshes and slot members.",
-          "fields": [
-            {
-              "doc": "",
-              "name": "mesh",
-              "rust_name": "mesh",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "edit",
-              "rust_name": "edit",
-              "shape": {
-                "kind": "ref",
-                "name": "MeshSequenceEdit"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "edit_mesh_sequence",
-          "rust_name": "EditMeshSequence"
         },
         {
           "doc": "Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.\nA weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.\nA mesh in a slot keeps its membership and skin mappings.",
@@ -14844,173 +14817,6 @@
       "transparent": false,
       "tuple": false
     },
-    "MeshSequenceEdit": {
-      "doc": "Replace a mesh's ordered frames in one edit. Previous indices always refer\nto the original table, even when the same image occurs more than once.",
-      "fields": [
-        {
-          "doc": "Empty removes the sequence once all readers have been disconnected.",
-          "name": "frames",
-          "rust_name": "frames",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "MeshSequenceFrame"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "New zero-based setup index. Omit to follow the old frame, or start at zero.",
-          "name": "setup",
-          "rust_name": "setup",
-          "shape": {
-            "item": {
-              "kind": "usize"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": [],
-          "doc": "Redirect references to removed frames. Other surviving Hold keys follow their frame.",
-          "name": "redirects",
-          "rust_name": "redirects",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "MeshSequenceRedirect"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::authoring::MeshSequenceEdit",
-      "transparent": false,
-      "tuple": false
-    },
-    "MeshSequenceFrame": {
-      "content": null,
-      "doc": "How to build one frame in the new table.",
-      "kind": "serde_enum",
-      "name": "zipzi_contract::authoring::MeshSequenceFrame",
-      "tag": "kind",
-      "variants": [
-        {
-          "doc": "Keep a frame and its identity. An optional replacement retains its readers.",
-          "fields": [
-            {
-              "doc": "",
-              "name": "index",
-              "rust_name": "index",
-              "shape": {
-                "kind": "usize"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "replacement",
-              "rust_name": "replacement",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "SequenceFrame"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "existing",
-          "rust_name": "Existing"
-        },
-        {
-          "doc": "Insert an image. Omitted UVs use the mesh's current base UVs.",
-          "fields": [
-            {
-              "doc": "",
-              "name": "asset",
-              "rust_name": "asset",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "uvs",
-              "rust_name": "uvs",
-              "shape": {
-                "item": {
-                  "item": {
-                    "kind": "ref",
-                    "name": "Vec2"
-                  },
-                  "kind": "sequence"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "",
-              "name": "positions",
-              "rust_name": "positions",
-              "shape": {
-                "item": {
-                  "item": {
-                    "kind": "ref",
-                    "name": "Vec2"
-                  },
-                  "kind": "sequence"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "image",
-          "rust_name": "Image"
-        }
-      ]
-    },
-    "MeshSequenceRedirect": {
-      "doc": "Explicit destination for Setup and Hold references to one removed frame.",
-      "fields": [
-        {
-          "doc": "",
-          "name": "previous",
-          "rust_name": "previous",
-          "shape": {
-            "kind": "usize"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "destination",
-          "rust_name": "destination",
-          "shape": {
-            "kind": "usize"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::authoring::MeshSequenceRedirect",
-      "transparent": false,
-      "tuple": false
-    },
     "MeshSkinInfluence": {
       "doc": "Identifies a bone contribution so deformation keys can address it within a vertex.",
       "fields": [
@@ -15970,46 +15776,6 @@
           "form": "record",
           "name": "write_bone_key",
           "rust_name": "WriteBoneKey"
-        },
-        {
-          "doc": "Write a playback key on a mesh sequence. Existing track and key IDs\nat this time are preserved. Empty key IDs are allocated on creation.\nRequires mesh_sequences_v1. A linked mesh writes to its shared timeline.",
-          "fields": [
-            {
-              "doc": "Mesh ID. Both the selected mesh and its timeline source need a frame table.",
-              "name": "mesh",
-              "rust_name": "mesh",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "default": null,
-              "doc": "Optional stable track ID used only when creating a track.",
-              "name": "track_id",
-              "rust_name": "track_id",
-              "shape": {
-                "item": {
-                  "kind": "string"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            },
-            {
-              "doc": "Playback mode, offset and timing in clip-local seconds.",
-              "name": "key",
-              "rust_name": "key",
-              "shape": {
-                "kind": "ref",
-                "name": "SequenceKey"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "write_sequence_key",
-          "rust_name": "WriteSequenceKey"
         },
         {
           "doc": "Change one slot or independent mesh in the shared order key.\nNew keys copy the preceding record. None clears just this priority.",
@@ -26343,7 +26109,7 @@
           "rust_name": "Summary"
         },
         {
-          "doc": "Page mesh metadata in document order without serializing geometry or skinning.\nEach value contains id, name, part_id, texture_asset_id, draw_order, enabled,\nand optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.\nHosts with mesh_sequences_v1 include sequence_frame_count (zero for static meshes)\nand timeline_source (linked source mesh ID, null for an independent timeline).",
+          "doc": "Page mesh metadata in document order without serializing geometry or skinning.\nEach value contains id, name, part_id, texture_asset_id, draw_order, enabled,\nand optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.\nIncludes sequence_frame_count (zero for static meshes)\nand timeline_source (linked source mesh ID, null for an independent timeline).",
           "fields": [
             {
               "doc": "",
@@ -34082,7 +33848,7 @@
       "fields": [
         {
           "default": "",
-          "doc": "Stable key ID. Leave empty when inserting through WriteSequenceKey.",
+          "doc": "Stable key ID.",
           "name": "id",
           "rust_name": "id",
           "shape": {

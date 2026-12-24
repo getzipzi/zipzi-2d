@@ -643,18 +643,16 @@ fn rigid_sequence_preserves_parameter_shape_delta() {
             .map(|p| Vec2::new(p.x + x, p.y))
             .collect::<Vec<_>>()
     };
-    doc.set_mesh_sequence(
-        &id(3),
-        Some(AttachmentSequence {
-            setup: 0,
-            frames: vec![SequenceFrame {
-                asset: id(4),
-                uvs: mesh.uvs.clone(),
-                positions: Some(shifted(10.)),
-            }],
-        }),
-    )
-    .unwrap();
+    let mut imported = doc.mesh(&id(3)).unwrap().clone();
+    imported.sequence = Some(AttachmentSequence {
+        setup: 0,
+        frames: vec![SequenceFrame {
+            asset: id(4),
+            uvs: mesh.uvs.clone(),
+            positions: Some(shifted(10.)),
+        }],
+    });
+    doc.replace_mesh(imported).unwrap();
     doc.create_parameter(Parameter {
         id: id(13),
         runtime_id: "ParamY".into(),

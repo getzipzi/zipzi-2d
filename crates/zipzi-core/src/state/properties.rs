@@ -316,16 +316,6 @@ impl DocumentState {
                     None,
                 );
             }
-            if self.sequence_source(mesh).is_ok_and(|(id, _)| id == mesh) {
-                push(
-                    K::Selection {
-                        member: T::Sequence { mesh: mesh.clone() },
-                    },
-                    None,
-                    Selection,
-                    None,
-                );
-            }
         }
         for id in self.transform_order() {
             if self.transform(id).is_some_and(|t| t.warp().is_some()) {

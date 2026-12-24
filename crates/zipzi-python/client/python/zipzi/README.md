@@ -4,7 +4,7 @@
 | --- | --- |
 | [Open an existing project](docs/getting-started.md#inspect-an-existing-project) | [Inventory](docs/guide.md#inventory-an-unfamiliar-project) motions, controls, bones and slots |
 | [Find or rebuild a blink](docs/animation.md#find-a-blink) | Check slot switches, image tracks and the resolved skin |
-| [Animate images on a mesh](docs/frame-animation.md) | Create a 12 FPS loop, edit a blink and drive it from a parameter |
+| [Animate slot attachments](docs/frame-animation.md) | Switch images with keys or parameters |
 | [Turn a head and delay the hair](docs/functions.md) | Compare a direct local key with a shared weight |
 | [Ease a parameter track](docs/functions.md#ease-a-parameter-track) | Keep the authored peaks and shape the intervals with a preset or Bézier handles |
 | [Reuse part of a motion](docs/functions.md#retime-one-occurrence) | Apply chosen presets and inspect both clocks |

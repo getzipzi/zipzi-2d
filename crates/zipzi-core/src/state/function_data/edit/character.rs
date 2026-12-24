@@ -11,6 +11,9 @@ impl GraphEditor<'_> {
         coordinate: f32,
         value: StepValue,
     ) -> Result<(), Status> {
+        if let StepTarget::Sequence { mesh } = &property {
+            return Err(Status::error("READ_ONLY_SEQUENCE", mesh));
+        }
         let key = StepKey {
             id: id(),
             coordinate,

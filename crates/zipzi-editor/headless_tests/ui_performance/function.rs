@@ -5736,7 +5736,7 @@ fn weight_grid_selection_change_invalidates_non_mesh_preview(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
+fn slot_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
     use zipzi_core::function::{CHARACTER_INSTANCE, StepTarget};
     use zipzi_editor_core::ObjectKind;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -5751,9 +5751,9 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
         .suggested_selection[0]
         .id
         .clone();
-    let seq = doc
+    let hide = doc
         .skeletal_document()
-        .skeletal_motion_by_name("seq")
+        .skeletal_motion_by_name("hide")
         .unwrap()
         .id
         .clone();
@@ -5774,9 +5774,9 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
             w.click("track-add-motion", cx);
             w.render_frame(cx);
             w.click("track-search", cx);
-            w.input("seq", cx);
+            w.input("hide", cx);
             w.render_frame(cx);
-            w.click(format!("map-{seq}-false"), cx);
+            w.click(format!("map-{hide}-false"), cx);
             w.render_frame(cx);
             assert!(w.find("function-add-surface").visible());
             w.click(("map-output", 0usize), cx);
@@ -5790,7 +5790,7 @@ fn sequence_mapping_preview_cancel_apply_and_undo(cx: &mut TestAppContext) {
             assert_eq!(
                 doc.skeletal_document()
                     .function_applications(CHARACTER_INSTANCE)
-                    .any(|a| matches!(a.target.selection(), Some(StepTarget::Sequence { .. }))),
+                    .any(|a| matches!(a.target.selection(), Some(StepTarget::Attachment { .. }))),
                 apply
             );
             if !apply {

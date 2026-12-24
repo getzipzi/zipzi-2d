@@ -61,7 +61,9 @@ pub(crate) fn unpack_selected_images(
             frame.uvs = uvs;
         }
         if let Some(edited) = edited {
-            builder.set_mesh_sequence(id, Some(edited))?;
+            let mut cropped = builder.mesh(id).unwrap().clone();
+            cropped.sequence = Some(edited);
+            builder.replace_mesh(cropped)?;
         }
     }
     for id in unpacked_pages.difference(&retained_pages) {

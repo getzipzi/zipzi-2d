@@ -30,7 +30,6 @@ pub struct MotionMapping {
 pub struct DiscretePreset {
     pub preset: String,
     pub target: String,
-    pub sequence: bool,
     pub available: bool,
     pub existing: Option<String>,
     pub caller: Option<String>,
@@ -142,25 +141,12 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
         .chain(source.curves.iter().map(|c| &c.application))
         .chain(model.function_applications(id))
     {
-        let discrete = match a.target.selection() {
-            Some(zipzi_core::function::StepTarget::Sequence { mesh: attachment }) => Some((
-                attachment,
-                true,
-                model
-                    .mesh(attachment)
-                    .map(|m| m.name.as_str())
-                    .unwrap_or(attachment),
-                matches!(model.sequence_source(attachment), Ok((src,_)) if src==attachment),
-            )),
-            Some(zipzi_core::function::StepTarget::Attachment { slot }) => Some((
-                slot,
-                false,
-                model.slot(slot).map(|s| s.name.as_str()).unwrap_or(slot),
-                model.slot(slot).is_some(),
-            )),
-            _ => None,
-        };
-        if let Some((target, sequence, name, available)) = discrete {
+        if let Some(zipzi_core::function::StepTarget::Attachment { slot: target }) =
+            a.target.selection()
+        {
+            let slot = model.slot(target);
+            let name = slot.map(|s| s.name.as_str()).unwrap_or(target);
+            let available = slot.is_some();
             let existing = model
                 .function_applications(CHARACTER_INSTANCE)
                 .find(|app| app.target == a.target);
@@ -177,7 +163,6 @@ fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
             result.discrete.push(DiscretePreset {
                 preset: a.id.clone(),
                 target: target.clone(),
-                sequence,
                 available,
                 existing: existing.map(|app| app.id.clone()),
                 caller,

@@ -223,8 +223,6 @@ class Mesh(Named):
     @property
     def sequence_source_id(self) -> str:
         """Playback address for this mesh, shared by linked members even across skins."""
-        if self.sequence_frame_count is None:
-            raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
         return self.summary.get("timeline_source") or self.id
 
     @steps

@@ -117,18 +117,10 @@ impl FunctionEditor {
                     })
                     .into_any_element()
             }
-            (_, V::Order { .. } | V::Sequence { .. }) => {
-                let (text, is_frame) = match value {
-                    V::Order { value } => (value.to_string(), false),
-                    V::Sequence { frame } => (frame.to_string(), true),
-                    _ => unreachable!(),
-                };
+            (_, V::Order { value }) => {
+                let text = value.to_string();
                 button
-                    .label(display(if is_frame {
-                        format!("#{text}")
-                    } else {
-                        text.clone()
-                    }))
+                    .label(display(text.clone()))
                     .on_click(move |_, w, cx| {
                         let edit = edit.clone();
                         confirm(
@@ -140,14 +132,8 @@ impl FunctionEditor {
                             move |s| {
                                 let mut edit = edit.clone();
                                 if let E::SetStep { value, .. } = &mut edit {
-                                    *value = if is_frame {
-                                        V::Sequence {
-                                            frame: s.trim().parse()?,
-                                        }
-                                    } else {
-                                        V::Order {
-                                            value: s.trim().parse()?,
-                                        }
+                                    *value = V::Order {
+                                        value: s.trim().parse()?,
                                     };
                                 }
                                 Ok(edit)

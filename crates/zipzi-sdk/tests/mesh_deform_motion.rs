@@ -463,28 +463,26 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
         }],
     })
     .unwrap();
-    b.set_mesh_sequence(
-        &mesh.id,
-        Some(AttachmentSequence {
-            setup: 0,
-            frames: [Some(mesh.base_positions.clone()), None]
-                .into_iter()
-                .map(|positions| SequenceFrame {
-                    asset: id(4),
-                    uvs: if positions.is_some() {
-                        mesh.uvs
-                            .iter()
-                            .map(|uv| Vec2::new(uv.x * 0.5, uv.y * 0.5))
-                            .collect()
-                    } else {
-                        mesh.uvs.clone()
-                    },
-                    positions,
-                })
-                .collect(),
-        }),
-    )
-    .unwrap();
+    let mut imported = b.mesh(&mesh.id).unwrap().clone();
+    imported.sequence = Some(AttachmentSequence {
+        setup: 0,
+        frames: [Some(mesh.base_positions.clone()), None]
+            .into_iter()
+            .map(|positions| SequenceFrame {
+                asset: id(4),
+                uvs: if positions.is_some() {
+                    mesh.uvs
+                        .iter()
+                        .map(|uv| Vec2::new(uv.x * 0.5, uv.y * 0.5))
+                        .collect()
+                } else {
+                    mesh.uvs.clone()
+                },
+                positions,
+            })
+            .collect(),
+    });
+    b.replace_mesh(imported).unwrap();
     AuthoringSession::new(
         zipzi_sdk::Snapshot::new(b.freeze().unwrap().state, snapshot.resources().clone()).unwrap(),
     )

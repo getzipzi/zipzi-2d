@@ -1,7 +1,7 @@
 """Compile scoped authoring intent to a single atomic Draft batch."""
 
 from __future__ import annotations
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from uuid import uuid4
@@ -345,45 +345,6 @@ class FunctionBuilder(_Graph):
         self._exports = {k: s.unit for k, s in outputs.items()}
 
 
-@dataclass(frozen=True, kw_only=True)
-class SequenceStep:
-    """Image playback starting at one author frame. Use a zero-based index for
-    HOLD or an offset in playback steps for the other six modes. fps is the
-    image rate, independent of the motion FPS. Omit it for HOLD.
-    """
-
-    mode: v.SequenceMode
-    index: int = 0
-    fps: float | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.mode, v.SequenceMode):
-            raise TypeError("Expected a SequenceMode")
-        if type(self.index) is not int or self.index < 0:
-            raise ValueError("Expected a nonnegative integer index")
-        if self.mode == v.SequenceMode.HOLD:
-            if self.fps is not None:
-                raise ValueError("Omit fps for HOLD")
-        elif self.fps is None or f32(self.fps) <= 0 or seconds(1, self.fps) <= 0:
-            raise ValueError("Expected positive playback fps")
-
-    def _key(self, time: float) -> v.SequenceKey:
-        return v.SequenceKey(
-            time=time, mode=self.mode, index=self.index,
-            delay=0 if self.fps is None else seconds(1, self.fps),
-        )
-
-
-def hold(index: int) -> SequenceStep:
-    """Hold this zero-based image index until the next sequence key."""
-    return SequenceStep(mode=v.SequenceMode.HOLD, index=index)
-
-
-def loop(*, fps: float, index: int = 0) -> SequenceStep:
-    """Cycle images at the given rate from a playback offset, within the motion."""
-    return SequenceStep(mode=v.SequenceMode.LOOP, index=index, fps=fps)
-
-
 def _reusable_motion(source: Motion) -> Steps[Definition]:
     root = yield lambda: source._model._root(source.id)
     functions = yield lambda: source._model.functions
@@ -524,25 +485,6 @@ class MotionBuilder:
         self._reserve(("bone", bone.id, channel.value))
         self._extra.extend(commands)
         return TrackRef(self.id, id)
-
-    def sequence(self, mesh: Mesh, keys: Mapping[float, SequenceStep]) -> TrackRef:
-        """Write hold or playback steps by author frame. Linked members share a track."""
-        self._edit._check(mesh, Mesh)
-        track = _id()
-        commands: list[v.Command] = []
-        for time, step in self._times(keys):
-            if not isinstance(step, SequenceStep):
-                raise TypeError("Expected a SequenceStep, e.g. hold(0) or loop(fps=12)")
-            commands.append(v.CommandMotionCurve(
-                clip=self.id,
-                edit=v.MotionCurveEditWriteSequenceKey(
-                    mesh=mesh.id, track_id=track, key=step._key(time)
-                ),
-            ))
-        self._reserve(("sequence", mesh.sequence_source_id))
-        self._extra.extend(commands)
-        self._edit._uses_sequences = True
-        return TrackRef(self.id, track)
 
     def draw_order(self, member: Mesh | Slot, keys: Mapping[float, int | None]) -> None:
         """Set one member at each frame. None clears it while preserving the others."""
@@ -736,8 +678,6 @@ class MotionCall:
             if p not in self._presets:
                 raise ValueError(f"Invalid source preset {p.id}")
         shot._reserve(*map(_target, presets))
-        if any(p.sequence_mesh_id is not None for p in presets):
-            shot._edit._uses_sequences = True
         owner = "motion/" + shot.id
         curve = _id()
         shot._extra.append(
@@ -794,8 +734,6 @@ class Edit(_Graph):
         self._graph: list[v.FunctionEdit] = []
         self._definitions: list[FunctionBuilder] = []
         self._motions: dict[str, MotionBuilder] = {}
-        self._tables: dict[str, v.CommandEditMeshSequence] = {}
-        self._uses_sequences = False
         self._uses_steps = False
         self._uses_mesh_properties = False
 
@@ -863,43 +801,6 @@ class Edit(_Graph):
         )
         return MappingProxyType(result)
 
-    def sequence(
-        self,
-        mesh: Mesh,
-        *,
-        images: Sequence[str | v.MeshSequenceFrame],
-        setup: int | None = None,
-        redirects: Mapping[int, int] | None = None,
-    ) -> None:
-        """Set the ordered image asset IDs for a mesh before any key writes.
-
-        Use MeshSequenceFrameExisting to retain previous frame identities.
-        redirects maps removed indices to new indices for setup and Hold keys.
-        An empty list removes an unused table. Stage one table per mesh per Edit.
-        """
-        self._check(mesh, Mesh)
-        if mesh.id in self._tables:
-            raise ValueError(f"Duplicate sequence table for {mesh.id}")
-        if isinstance(images, (str, bytes)) or not isinstance(images, Sequence):
-            raise TypeError("Supply an ordered sequence of image assets or frames")
-        frames = tuple(
-            v.MeshSequenceFrameImage(asset=_name(x)) if isinstance(x, str) else x
-            for x in images
-        )
-        if setup is not None and not 0 <= setup < len(frames):
-            raise ValueError("Setup must select a frame in the new table")
-        self._tables[mesh.id] = v.CommandEditMeshSequence(
-            mesh=mesh.id,
-            edit=v.MeshSequenceEdit(
-                frames=frames, setup=setup,
-                redirects=tuple(
-                    v.MeshSequenceRedirect(previous=i, destination=j)
-                    for i, j in (redirects or {}).items()
-                ),
-            ),
-        )
-        self._uses_sequences = True
-
     def define(self, name: str, *, inputs: Mapping[str, v.Domain]) -> FunctionBuilder:
         self._open()
         fn = FunctionBuilder(self, name, inputs)
@@ -951,15 +852,6 @@ class Edit(_Graph):
         return self._step_track(axis, v.StepTargetAttachment(slot=slot.id), {
             x: v.StepValueAttachment(placeholder_id=self._placeholder(slot.id, p))
             for x, p in keys.items()
-        })
-
-    def sequence_frames(
-        self, mesh: Mesh, axis: Parameter | ParameterRef, keys: Mapping[float, int]
-    ) -> ApplicationRef:
-        """Select zero-based frames directly on the shared sequence source."""
-        self._check(mesh, Mesh)
-        return self._step_track(axis, v.StepTargetSequence(mesh=mesh.sequence_source_id), {
-            x: v.StepValueSequence(frame=i) for x, i in keys.items()
         })
 
     def draw_order(
@@ -1082,61 +974,6 @@ class Edit(_Graph):
             )
         )
         return ApplicationRef(self.id, id)
-
-    @steps
-    def drive_sequence(
-        self,
-        motion: Motion,
-        mesh: Mesh,
-        *,
-        at: str,
-        parameter: Parameter | ParameterRef,
-        frames: Mapping[float, float],
-    ) -> Steps[ApplicationRef]:
-        """Map parameter coordinates to author frames of one existing sequence.
-
-        Creates a Character call named at and routes only the chosen preset.
-        No player is required. Motion and Slider writes may override it.
-        """
-        self._check(motion, Motion)
-        self._check(mesh, Mesh)
-        self._parameter(parameter)
-        if _name(at) in self._calls:
-            raise ValueError(f"Duplicate call {at}")
-        presets = yield lambda: motion.presets
-        preset = presets.for_sequence(mesh)
-        fn = yield from _reusable_motion(motion)
-        clock = _id()
-        end = author_frame(motion.duration, motion.fps)
-        points = [
-            v.FunctionEditScalarKey(
-                owner=self.id, call=clock, axis=parameter.id, unit=v.Unit.SECONDS,
-                coordinate=_range(x, parameter.minimum, parameter.maximum),
-                value=seconds(_range(y, 0, end), motion.fps),
-            )
-            for x, y in _points(frames)
-        ]
-        call = v.FunctionEditAddCall(
-            owner=self.id, id=at, function=fn.id,
-            arguments=(v.FunctionArgument(
-                port="time", value=v.FunctionValueOutput(call=clock, output="value")
-            ),),
-        )
-        route = v.FunctionEditApplyPreset(
-            owner=self.id, call=at, source_instance=motion.id, presets=(preset.id,)
-        )
-        self._graph.extend((*points, call, route))
-        self._calls.add(at)
-        self._uses_sequences = True
-        return ApplicationRef(self.id, f"{at}/{preset.id}")
-
-    def disconnect_sequence(self, application: Application) -> None:
-        """Remove one Character sequence application, retaining its call and motion."""
-        self._check(application, Application)
-        if application.instance_id != self.id or application.sequence_mesh_id is None:
-            raise ValueError("Choose a Character sequence application")
-        self._graph.append(v.FunctionEditRemoveDiscrete(id=application.id))
-        self._uses_sequences = True
 
     def set_weight(self, application: Application, weight: Signal | float) -> None:
         """Change only this existing character application's weight."""
@@ -1269,37 +1106,6 @@ class Edit(_Graph):
         )
 
     @steps
-    def set_sequence_key(
-        self, key: Key, *, index: int | None = None, step: SequenceStep | None = None
-    ) -> Steps[None]:
-        """Update one unshared key in place. Supply index to preserve timing and mode,
-        or step to replace playback settings. Indices refer to the staged frame table.
-        """
-        self._check(key, Key)
-        track = key.track
-        if track.kind != v.MotionTrackKind.SEQUENCE or track.target_id is None:
-            raise ValueError("Choose a sequence key")
-        if (index is None) == (step is None):
-            raise ValueError("Choose exactly one of index or step")
-        if step is not None:
-            if not isinstance(step, SequenceStep):
-                raise TypeError("Expected a SequenceStep")
-            value = replace(step._key(key.time), id=key.id)
-        else:
-            assert index is not None
-            value = replace(key.sequence, index=index)
-        yield lambda: self._direct(key, False)
-        keys = yield lambda: track.keys
-        self._move(key, keys, track.motion, track.id, None)
-        self._changes.append(v.CommandMotionCurve(
-            clip=track.motion.id,
-            edit=v.MotionCurveEditWriteSequenceKey(
-                mesh=track.target_id, track_id=track.id, key=value
-            ),
-        ))
-        self._uses_sequences = True
-
-    @steps
     def set_attachment(self, key: Key, placeholder: Placeholder | None) -> Steps[None]:
         """Replace an existing unique switch without inserting a new key."""
         self._check(key, Key)
@@ -1388,8 +1194,6 @@ class Edit(_Graph):
             raise SdkFailure("UNSUPPORTED_OPERATION", "parameter_steps")
         if self._uses_mesh_properties and "mesh_property_keys" not in caps:
             raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_property_keys")
-        if self._uses_sequences and "mesh_sequences_v1" not in caps:
-            raise SdkFailure("UNSUPPORTED_OPERATION", "mesh_sequences_v1")
         if self._graph or any(m._calls for m in self._motions.values()):
             required = {"function_values", "function_inspection"}
             if any(isinstance(e, v.FunctionEditApplyBone) for e in self._graph):
@@ -1416,7 +1220,6 @@ class Edit(_Graph):
         commands: list[v.Command] = [
             v.CommandCreateParameter(spec=s) for s in self._parameters.values()
         ]
-        commands.extend(self._tables.values())
         if self._graph:
             commands.append(v.CommandFunction(edits=tuple(self._graph)))
         if self._motions:

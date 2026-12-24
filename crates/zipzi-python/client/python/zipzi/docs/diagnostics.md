@@ -80,7 +80,7 @@ visible drawables. Parameter metadata can grow while pixels stay identical.
 
 ## Sequence problems
 
-Start with [a two-image trial](frame-animation.md#inspect-and-edit-an-existing-sequence).
+Start with [an imported sequence](frame-animation.md#inspect-an-imported-sequence).
 Read `frame.sequences[mesh.id]` for the final index and image asset. A mesh
 can have a sequence state while hidden. Check `frame.slots[slot.id].mesh_id`
 for a slot member and request `sample(drawables=True)` for visible geometry.
@@ -95,13 +95,9 @@ Use `recipes.sample_parameters` to isolate Character from the player.
 
 | Symptom or error | Check |
 | --- | --- |
-| UNSUPPORTED_OPERATION | Check `mesh_sequences_v1` for image tracks, `clip_selection_v1` for filtering and `clip_trace_v1` for tracing. Older full samples may omit sequences. |
-| MESH_SEQUENCE_REQUIRES_EDIT | Keep the table unchanged in PutMesh. Use `edit.sequence` or CommandEditMeshSequence. |
-| MISSING_MESH_SEQUENCE | Verify the target and its shared timeline source both have tables before writing keys. |
+| UNSUPPORTED_OPERATION | Check `clip_selection_v1` for filtering and `clip_trace_v1` for tracing. Older full samples may omit sequences. |
+| READ_ONLY_SEQUENCE | Preserve the imported table in PutMesh. Use slot attachments for new animation. |
 | INVALID_SEQUENCE_KEY | Check the Hold index against the source count and use positive seconds per image for playback. |
-| SEQUENCE_SETUP_IN_USE or SEQUENCE_FRAME_IN_USE | Retain the old frame or redirect its old index to a valid new index. |
-| SEQUENCE_IN_USE or SEQUENCE_SOURCE_IN_USE | Remove readers or detach linked tables before clearing the source. |
-| SHARED_SEQUENCE_CONFLICT | Inspect all targets of the shared key before reordering frames. Separate conflicting readers first. |
 | OBJECT_LOCKED | Check the mesh, slot, track and affected keys before retrying in a new Draft. |
 
 ## The host rejected a request

@@ -13,7 +13,6 @@ pub(crate) mod physics;
 mod rich_controls;
 mod rows;
 mod selection;
-mod sequence;
 mod slot_skin;
 mod table;
 mod texture;
@@ -424,7 +423,6 @@ impl PropertiesPanel {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
             Row::MapDiscrete(_) => Some("map-discrete".into()),
-            Row::Sequence(..) => Some("mesh-sequence".into()),
             Row::Navigation => Some("property-navigation".into()),
             Row::Constraint(row) => Some(row.key().into()),
             Row::Rig(row) => Some(row.id().into()),
@@ -531,7 +529,6 @@ impl PropertiesPanel {
             Row::MapDiscrete(id) => {
                 crate::panels::timeline::mapped::property_menu(self.owner.clone(), id)
             }
-            Row::Sequence(mesh, key) => self.sequence_button(mesh, key.clone(), cx),
             Row::Rig(row) => self.slot_skin_row(row, window, cx),
             Row::WarpGrid => self.warp_density_fields(false, window, cx),
             Row::WarpBezierGrid => self.warp_density_fields(true, window, cx),

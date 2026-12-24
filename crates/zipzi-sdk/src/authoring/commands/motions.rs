@@ -1,25 +1,34 @@
 use super::*;
 use zipzi_core::document::MotionClip;
 impl Commands<'_> {
-    /// Install or reorder a mesh's image table before writing sequence keys.
-    /// Use retained frames and redirects to preserve setup and Hold references.
-    pub fn edit_mesh_sequence(
-        &mut self,
-        mesh: &str,
-        edit: zipzi_contract::authoring::MeshSequenceEdit,
-    ) -> Result<(), Status> {
-        self.run(|this| this.builder.edit_mesh_sequence(mesh, edit))
-    }
-
     pub fn create_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
         self.run(|this| {
-            this.builder.validate_sequence_edits(&clip)?;
+            if clip
+                .skeletal
+                .as_ref()
+                .is_some_and(|s| !s.channels.sequences.is_empty())
+            {
+                return Err(Status::error("READ_ONLY_SEQUENCE", &clip.id));
+            }
             this.builder.create_authored_motion(clip)
         })
     }
     pub fn replace_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
         self.run(|this| {
-            this.builder.validate_sequence_edits(&clip)?;
+            let previous = this
+                .builder
+                .motion(&clip.id)
+                .and_then(|old| old.skeletal.as_ref())
+                .map(|s| &s.channels.sequences)
+                .filter(|tracks| !tracks.is_empty());
+            let next = clip
+                .skeletal
+                .as_ref()
+                .map(|s| &s.channels.sequences)
+                .filter(|tracks| !tracks.is_empty());
+            if previous != next {
+                return Err(Status::error("READ_ONLY_SEQUENCE", &clip.id));
+            }
             this.builder.replace_authored_motion(clip)
         })
     }
@@ -251,11 +260,6 @@ impl Commands<'_> {
                     &key_id,
                     time,
                 )?,
-                E::WriteSequenceKey {
-                    mesh,
-                    track_id,
-                    key,
-                } => workspace.write_sequence_key(document, &mesh, track_id, key)?,
                 E::WriteDrawOrder {
                     member,
                     time,

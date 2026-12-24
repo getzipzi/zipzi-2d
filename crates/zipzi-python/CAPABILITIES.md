@@ -68,12 +68,6 @@ and time-ranged key records. `slot_attachment_keys` supports local selection and
 deletion in a Draft. `clip_samples` exposes clip-local frame and second sampling
 on CPU and on hosts advertising `gpu_observation`. [Slot animation](client/python/zipzi/docs/rig.md#read-and-edit-slot-animation)
 
-`mesh_sequences_v1` covers mesh frame tables, playback key writes, Character
-sequence routing and removal, mesh summary counts and linked sources, and
-sampled sequence states. Check it before native sequence commands. Older
-hosts can advertise clip sampling, filtering and tracing without sequence support.
-[Author and inspect image sequences](client/python/zipzi/docs/frame-animation.md)
-
 `clip_selection_v1` filters direct parameter, bone, slot and supported sequence tracks or independent
 call occurrences in Clip samples and observations. `clip_trace_v1` records
 executed writes, clock coordinates and parameter reads in Clip samples.

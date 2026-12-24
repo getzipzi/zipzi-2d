@@ -24,7 +24,7 @@ pub(crate) fn step_label(model: &DocumentState, property: &T) -> Option<String> 
         T::Attachment { slot } => (&model.slot(slot)?.name, "Attachment"),
         T::SlotOrder { slot } => (&model.slot(slot)?.name, "Draw Order"),
         T::MeshOrder { mesh } => (&model.mesh(mesh)?.name, "Draw Order"),
-        T::Sequence { mesh } => (&model.mesh(mesh)?.name, "Sequence"),
+        T::Sequence { .. } => return None,
     };
     Some(format!("{name} · {field}"))
 }
@@ -39,9 +39,7 @@ pub(super) fn setup(model: &DocumentState, property: &T) -> Option<V> {
         T::MeshOrder { mesh } => V::Order {
             value: model.mesh(mesh)?.draw_order.unwrap_or_default().round() as i32,
         },
-        T::Sequence { mesh } => V::Sequence {
-            frame: model.mesh_sequence(mesh)?.setup,
-        },
+        T::Sequence { .. } => return None,
     })
 }
 

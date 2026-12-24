@@ -153,17 +153,15 @@ impl Commands<'_> {
                 for (i, old) in original.frames.iter().enumerate() {
                     if old.asset == asset && old.uvs != mesh.uvs {
                         control.check()?;
-                        let sequence = changed.get_or_insert_with(|| {
-                            this.builder
-                                .mesh_sequence(id)
-                                .expect("transferred mesh sequence")
-                                .clone()
+                        let transferred = changed.get_or_insert_with(|| {
+                            this.builder.mesh(id).expect("transferred mesh").clone()
                         });
-                        padded.remap_uvs(&mut sequence.frames[i].uvs)?;
+                        let frames = &mut transferred.sequence.as_mut().unwrap().frames;
+                        padded.remap_uvs(&mut frames[i].uvs)?;
                     }
                 }
-                if let Some(sequence) = changed {
-                    this.builder.set_mesh_sequence(id, Some(sequence))?;
+                if let Some(transferred) = changed {
+                    this.builder.replace_mesh(transferred)?;
                 }
             }
             control.check()?;

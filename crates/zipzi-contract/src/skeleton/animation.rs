@@ -819,7 +819,7 @@ pub enum SequenceMode {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SequenceKey {
-    /// Stable key ID. Leave empty when inserting through WriteSequenceKey.
+    /// Stable key ID.
     #[serde(default)]
     pub id: String,
     /// Absolute clip-local seconds. Divide an author frame by the motion FPS.

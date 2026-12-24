@@ -288,7 +288,6 @@ class Pose:
     _motion: Motion
     _frames: tuple[float, ...]
     _selection: v.ClipSelection | None = None
-    _sequence_filter: bool = False
 
     def only(self, *items: Track | Occurrence) -> Pose:
         """Keep just the listed direct tracks or call paths. Empty means editing baseline."""
@@ -332,10 +331,6 @@ class Pose:
         return replace(
             self,
             _selection=v.ClipSelection(mode=mode, items=tuple(selected)),
-            _sequence_filter=any(
-                isinstance(x, Track) and x.kind == v.MotionTrackKind.SEQUENCE
-                for x in items
-            ),
         )
 
     @steps
@@ -349,7 +344,6 @@ class Pose:
         return (
             yield from self._collect(
                 bones, None, lambda stamp, row: _trace(stamp, target, row), target.id,
-                sequence_trace=isinstance(target, Mesh),
             )
         )
 
@@ -427,8 +421,6 @@ class Pose:
         view: v.ObservationView | None,
         convert: Callable[[Stamp, Any], T],
         target: str | None = None,
-        *,
-        sequence_trace: bool = False,
     ) -> Steps[tuple[T, ...]]:
         model = self._motion._model
         required = [
@@ -440,8 +432,6 @@ class Pose:
             )
             if arg is not None
         ]
-        if sequence_trace or self._sequence_filter:
-            required.append("mesh_sequences_v1")
         if required:
             caps = yield model._session.runtime.capabilities
             for cap in required:
