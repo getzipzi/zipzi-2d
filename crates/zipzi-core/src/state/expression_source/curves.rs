@@ -244,6 +244,7 @@ impl DocumentBuilder {
             .last()
             .map(|last| last.end.time)
             .map(|duration| Curve {
+                sampling: zipzi_contract::function::CurveSampling::Standard,
                 signature: Some(CurveSignature {
                     domain: Domain::Seconds {
                         duration,

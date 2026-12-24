@@ -44,6 +44,23 @@ only constructs test inputs.
 
 The `function_graph` stores definitions and instances. The character exposes
 controls as inputs. Motion instances connect clocks to curves and timelines.
+Every numeric curve definition has a required `sampling` field. Both
+`standard` and `spine` use an `initial` key and `segments` with complete
+`end` keys. Each key carries its ID, time and value. A standard curve can
+also declare a standalone mapping signature. Spine curves consume seconds,
+contribute nothing before the first key and preserve tied keys in source
+order. They use continuous frame timing and linear, stepped, Bézier or
+sampled intervals. A sampled interval preserves its ordered `interior`
+points and `stepped` flag. A Bézier interval stores the controls alone.
+
+Each motion's required `track_properties` map identifies direct track uses
+by application ID, even if a track has no local metadata. It holds key
+aliases, fades and extensions independently of the shared definitions.
+Nested calls, time mappings and event streams are outside this map.
+An optional `skeletal_binding` retains a named binding even without keys.
+Earlier development layouts with `curve_properties` or scalar timelines
+are unsupported.
+
 Call arguments reference parent inputs, typed constants or local outputs.
 The catalog stores reusable composite names, output labels and suggested
 targets. A binding owns its generated leaf under `mesh/`, `scene/`, `weights/`,

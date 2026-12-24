@@ -2,7 +2,7 @@
 //! chooses outputs and owns all clocks, event cursors, fades and mixing.
 //! A call evaluates once per occurrence. Only immutable curves are shared.
 use super::*;
-use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
+use crate::curve::{sample_motion_curve, CompiledCurve};
 use crate::evaluation::function_grid::GridScratch;
 use crate::evaluation::table::{sample_port, TableAxes};
 use std::sync::Arc;
@@ -134,6 +134,9 @@ impl FunctionProgram {
             };
             for call in &c.calls {
                 if let FunctionDef::Curve(curve) = &graph.functions[&call.function_id] {
+                    if curve.is_spine() {
+                        continue;
+                    }
                     let (fps, _) = timing(c, call, curve);
                     curves
                         .entry(call.function_id.clone())
@@ -330,7 +333,14 @@ impl FunctionProgram {
         for (id, body) in changes {
             match (self.definition(&id)?, &body) {
                 (FunctionDef::Curve(old), FunctionDef::Curve(c))
-                    if old.signature == c.signature
+                    if old.is_spine()
+                        && c.is_spine()
+                        && old.input_id == c.input_id
+                        && old.output_id == c.output_id
+                        && old.signature == c.signature => {}
+                (FunctionDef::Curve(old), FunctionDef::Curve(c))
+                    if old.sampling == c.sampling
+                        && old.signature == c.signature
                         && old.input_id == c.input_id
                         && old.output_id == c.output_id =>
                 {
@@ -342,10 +352,6 @@ impl FunctionProgram {
                         ));
                     }
                 }
-                (
-                    FunctionDef::Timeline(Timeline::Scalar { .. }),
-                    FunctionDef::Timeline(Timeline::Scalar { .. }),
-                ) => {}
                 (
                     FunctionDef::Timeline(Timeline::MeshDeform(_)),
                     FunctionDef::Timeline(t @ Timeline::MeshDeform(_)),
@@ -864,6 +870,19 @@ impl FunctionProgram {
             }
             FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(&input)),
             FunctionDef::Constant(c) => scalar(c.unit, c.value),
+            FunctionDef::Curve(curve) if curve.is_spine() => {
+                match zipzi_eval::curve::sample_scalar(
+                    curve.initial.point(),
+                    &curve.segments,
+                    input(&curve.input_id),
+                ) {
+                    Some(value) => scalar(
+                        self.units.get(source).copied().unwrap_or(Unit::Control),
+                        value,
+                    ),
+                    None => Ok(SampleValue::Inactive),
+                }
+            }
             FunctionDef::Curve(curve) => {
                 let (fps, restricted) = timing(c, call, curve);
                 let v = sample_motion_curve(
@@ -877,13 +896,6 @@ impl FunctionProgram {
                 let seconds = input(Timeline::INPUT);
                 match body {
                     Timeline::Events(_) | Timeline::PhysicsReset(_) => Ok(SampleValue::Inactive),
-                    Timeline::Scalar { curve, .. } if seconds < curve.initial.time => {
-                        Ok(SampleValue::Inactive)
-                    }
-                    Timeline::Scalar { curve, .. } => scalar(
-                        self.units.get(source).copied().unwrap_or(Unit::Control),
-                        sample_scalar_curve(curve, seconds, 0.),
-                    ),
                     _ => Ok(SampleValue::Timeline { seconds }),
                 }
             }

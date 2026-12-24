@@ -38,6 +38,7 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
     let defs = &upgraded["document"]["function_graph"]["functions"];
     let call = &defs[format!("motion/{MOTION}")]["calls"][0];
     let after = &defs[call["function_id"].as_str().unwrap()];
+    assert_eq!(after["sampling"], "standard");
     assert_eq!(before["id"], call["id"]);
     assert_eq!(before["initial"], after["initial"]);
     let old_segments = before["segments"].as_array().unwrap();
@@ -983,18 +984,39 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
             .timelines
             .get(&scalar.id)
             .unwrap();
-        let zipzi_core::function::Timeline::Scalar {
-            initial_key_id,
-            curve,
-        } = usage.definition.as_ref()
-        else {
-            panic!("scalar timeline")
+        let zipzi_core::function::FunctionDef::Curve(definition) = usage.definition.as_ref() else {
+            panic!("expected a numeric curve")
         };
-        assert_eq!(initial_key_id, &scalar.initial_key_id);
-        assert!(std::sync::Arc::ptr_eq(
-            &curve.segments,
-            &scalar.curve.segments
-        ));
+        assert!(definition.is_spine());
+        let json = project_json(&saved);
+        let graph = &json["document"]["function_graph"];
+        let record = &graph["functions"][&usage.call.function_id];
+        assert_eq!(record["kind"], "curve");
+        assert_eq!(record["sampling"], "spine");
+        assert!(record.get("scalar").is_none());
+        assert_eq!(record["initial"]["id"], scalar.initial_key_id);
+        let stored = &record["segments"][0];
+        assert_eq!(stored["end"]["id"], scalar.curve.segments[0].key_id);
+        let rule = &stored["curve"];
+        if has_handles {
+            assert_eq!(rule["kind"], "bezier");
+            assert_eq!(rule["control1"], controls[0]);
+            assert_eq!(rule["control2"], controls[1]);
+            assert!(rule.get("interior").is_none());
+        } else {
+            assert_eq!(rule["kind"], "sampled");
+            assert_eq!(
+                serde_json::from_value::<Vec<MotionPoint>>(rule["interior"].clone()).unwrap(),
+                points
+            );
+        }
+        assert_eq!(definition.initial.id, scalar.initial_key_id);
+        assert_eq!(
+            definition.segments[0].end.id,
+            scalar.curve.segments[0].key_id
+        );
+        assert_eq!(definition.scalar_playback().unwrap(), scalar.curve);
+        let curve = &scalar.curve;
         let interval = &curve.segments[0];
         assert_eq!(interval.spine_bezier.is_some(), has_handles);
         assert_eq!(interval.samples(curve.initial).collect::<Vec<_>>(), points);

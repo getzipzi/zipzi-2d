@@ -154,6 +154,13 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
     if !curve.initial.time.is_finite() || !curve.initial.value.is_finite() {
         return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
     }
+    if curve.is_spine() {
+        let scalar = curve
+            .scalar_playback()
+            .map_err(|_| Status::error("INVALID_SKELETAL_CLIP", id))?;
+        crate::skeleton::animation::curve_duration(&scalar)?;
+        return Ok(());
+    }
     motions::validate_curve_segments(&curve.initial, &curve.segments, end, restricted, || {
         id.to_owned()
     })
@@ -564,7 +571,7 @@ fn link<'a>(
                     domain.map_or(Unit::Seconds, Domain::unit),
                     domain,
                 )?;
-                if curve.signature.is_none() && active {
+                if !curve.is_spine() && curve.signature.is_none() && active {
                     let timing = direct(call, &curve.input_id)
                         .or_else(|| c.inputs.iter().find(|p| p.domain.unit() == Unit::Seconds));
                     let Some(Domain::Seconds {
@@ -1274,6 +1281,16 @@ impl<'a> FunctionPlan<'a> {
                         events = true;
                         BoundOutput::Timeline(body)
                     }
+                    (FunctionDef::Curve(curve), channel) if curve.is_spine() => {
+                        let target = if nested_outputs.contains(&app.output_id) {
+                            timelines.push(Default::default());
+                            timelines.last_mut().unwrap()
+                        } else {
+                            channels.get_or_insert_with(Default::default)
+                        };
+                        crate::state::apply_spine_curve(target, &app.id, channel, curve)?;
+                        BoundOutput::Computed
+                    }
                     (FunctionDef::Timeline(body), channel) => {
                         // Independent calls may intentionally write the same target.
                         // Validate each such application separately. The host applies
@@ -1603,16 +1620,6 @@ fn validate_timeline(body: &Timeline) -> Result<(), Status> {
         }};
     }
     match body {
-        Timeline::Scalar {
-            initial_key_id,
-            curve,
-        } => {
-            unique(
-                std::iter::once(initial_key_id.as_str())
-                    .chain(curve.segments.iter().map(|s| s.key_id.as_str())),
-            )?;
-            crate::skeleton::animation::curve_duration(curve)?;
-        }
         Timeline::Attachment(keys) => check_keys!(keys),
         Timeline::PhysicsReset(keys) => check_keys!(keys),
         Timeline::Sequence(keys) => check_keys!(keys),

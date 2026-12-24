@@ -104,15 +104,17 @@ fn sparse_input_does_not_turn_into_a_zero_or_disable_a_sibling() {
     let mut g = smile();
     g.functions.insert(
         "track".into(),
-        FunctionDef::Timeline(Timeline::Scalar {
-            initial_key_id: "first".into(),
-            curve: crate::skeleton::ScalarCurve {
-                initial: crate::document::MotionPoint {
-                    time: 1.,
-                    value: 0.6,
-                },
-                segments: Default::default(),
+        FunctionDef::Curve(Curve {
+            sampling: CurveSampling::Spine,
+            input_id: "t".into(),
+            output_id: "value".into(),
+            signature: None,
+            initial: crate::document::MotionKey {
+                id: "first".into(),
+                time: 1.,
+                value: 0.6,
             },
+            segments: Default::default(),
         }),
     );
     let root = edit(&mut g, "smile");

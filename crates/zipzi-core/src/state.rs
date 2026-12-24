@@ -80,7 +80,7 @@ mod motion_curves;
 pub use motion_curves::{MotionCurveUse, MotionCurves};
 mod motion_source;
 mod motion_timelines;
-pub(crate) use motion_timelines::apply_timeline;
+pub(crate) use motion_timelines::{apply_spine_curve, apply_timeline};
 pub use motion_timelines::{MotionTimelines, SkeletalSource, TimelineUse};
 mod motions;
 pub use motion_source::MotionSource;

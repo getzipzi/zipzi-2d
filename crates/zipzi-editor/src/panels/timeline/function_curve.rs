@@ -238,12 +238,16 @@ fn settings_at(
 #[derive(Clone, Copy)]
 pub(super) enum CurveSource<'a> {
     Local(&'a Curve),
-    Skeletal(&'a str, &'a zipzi_core::skeleton::ScalarCurve),
+    Skeletal(&'a Curve),
 }
 
 impl<'a> From<&'a Curve> for CurveSource<'a> {
     fn from(curve: &'a Curve) -> Self {
-        Self::Local(curve)
+        if curve.is_spine() {
+            Self::Skeletal(curve)
+        } else {
+            Self::Local(curve)
+        }
     }
 }
 
@@ -262,10 +266,7 @@ pub(super) fn key_at(curve: &Curve, at: f32) -> Option<&MotionKey> {
 impl CurveSource<'_> {
     pub(super) fn has_key(self, at: f32) -> bool {
         match self {
-            Self::Local(c) => key_at(c, at).is_some(),
-            Self::Skeletal(_, c) => {
-                c.initial.time == at || c.segments.iter().any(|s| s.end.time == at)
-            }
+            Self::Local(c) | Self::Skeletal(c) => key_at(c, at).is_some(),
         }
     }
     fn targets(self) -> Vec<PointTarget> {
@@ -275,12 +276,9 @@ impl CurveSource<'_> {
             handle: None,
         };
         match self {
-            Self::Local(c) => std::iter::once(&c.initial)
+            Self::Local(c) | Self::Skeletal(c) => std::iter::once(&c.initial)
                 .chain(c.segments.iter().map(|s| &s.end))
                 .map(|k| target(&k.id, k.point()))
-                .collect(),
-            Self::Skeletal(first, c) => std::iter::once(target(first, c.initial))
-                .chain(c.segments.iter().map(|s| target(&s.key_id, s.end)))
                 .collect(),
         }
     }
@@ -496,9 +494,9 @@ impl FunctionEditor {
                         }
                     }
                 }
-                CurveSource::Skeletal(_, c) if f64::from(c.initial.time) <= range.1 => {
+                CurveSource::Skeletal(c) if f64::from(c.initial.time) <= range.1 => {
                     sampled = drawing::bone_curve_points(
-                        c,
+                        &c.scalar_playback().expect("validated Spine curve"),
                         c.initial.value,
                         range.0.max(c.initial.time.into()),
                         range.1,

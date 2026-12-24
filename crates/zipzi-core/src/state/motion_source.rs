@@ -27,7 +27,9 @@ pub struct MotionSource {
 impl MotionSource {
     fn event_keys(&self) -> Option<&SharedVec<MotionEvent>> {
         self.event_stream.as_ref().map(|usage| {
-            let crate::function::Timeline::Events(events) = usage.definition.as_ref() else {
+            let crate::function::FunctionDef::Timeline(crate::function::Timeline::Events(events)) =
+                usage.definition.as_ref()
+            else {
                 unreachable!("validated event stream")
             };
             events

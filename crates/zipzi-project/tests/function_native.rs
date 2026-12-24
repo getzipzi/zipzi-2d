@@ -32,6 +32,71 @@ fn upgrade(doc: &DocumentState, resources: &ResourceView) -> Vec<u8> {
 }
 
 #[test]
+fn current_motion_graph_requires_sampling_and_explicit_track_membership() {
+    let bytes = include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi");
+    let wire = project_json(bytes);
+    let motion = "54000000-0000-4000-8000-000000000003";
+    let lid = "54000000-0000-4000-8000-000000000008";
+    let doc = &wire["document"];
+    let root = &doc["function_graph"]["functions"][format!("motion/{motion}")];
+    let call = root["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == lid)
+        .unwrap();
+    let leaf = call["function_id"].as_str().unwrap();
+    assert_eq!(
+        doc["function_graph"]["functions"][leaf]["sampling"],
+        "spine"
+    );
+    assert_eq!(
+        doc["motion_properties"][motion]["track_properties"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(load_native_with_resources(bytes).is_ok());
+    for case in [
+        "missing_rule",
+        "old_layout",
+        "invalid_step",
+        "dangling_track",
+        "missing_table",
+    ] {
+        let mut changed = wire.clone();
+        let doc = &mut changed["document"];
+        let curve = &mut doc["function_graph"]["functions"][leaf];
+        match case {
+            "missing_rule" => {
+                curve.as_object_mut().unwrap().remove("sampling");
+            }
+            "old_layout" => {
+                doc["motion_properties"][motion]["curve_properties"] = json!({});
+            }
+            "invalid_step" => {
+                curve["segments"][0]["frame_step"] = json!({"kind":"every_frames","frames":2});
+            }
+            "dangling_track" => {
+                doc["motion_properties"][motion]["track_properties"]["unknown"] = json!({});
+            }
+            "missing_table" => {
+                doc["motion_properties"][motion]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("track_properties");
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            load_native_with_resources(&replace_project_json(bytes, &changed)).is_err(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
     for source in [
         V22,
@@ -247,7 +312,7 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     };
     let aliases: std::collections::BTreeMap<_, _> =
         keys(idle).into_iter().zip(keys(happy)).collect();
-    doc["motion_properties"][happy]["curve_properties"][&b.call.id]["key_aliases"] =
+    doc["motion_properties"][happy]["track_properties"][&b.call.id]["key_aliases"] =
         json!(&aliases);
     let linked = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
     let mut editor = linked.document.editor_state().clone();

@@ -419,10 +419,10 @@ fields! {
     ];
     function_data::Expression => [fields, source_instance];
     function_data::MotionProperties => [
-        name, track_order, curve_properties, skeletal_binding, extensions, meta_extensions,
+        name, track_order, track_properties, skeletal_binding, extensions, meta_extensions,
         opaque_source_ids, opaque_source_content_hash
     ];
-    function_data::CurveProperties => [key_aliases, extensions];
+    function_data::TrackProperties => [key_aliases, extensions];
     function_data::StaticGlue => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs];
     function_data::StaticOffscreen => [id, runtime_id, name, masks];
 }
@@ -1245,13 +1245,6 @@ impl Retained for crate::function::Timeline {
     fn retained(&self, cost: &mut Footprint) {
         use crate::function::Timeline::*;
         match self {
-            Scalar {
-                initial_key_id,
-                curve,
-            } => {
-                initial_key_id.retained(cost);
-                curve.retained(cost);
-            }
             Attachment(keys) => keys.retained(cost),
             DrawOrder(keys) => keys.retained(cost),
             PhysicsReset(keys) => keys.retained(cost),

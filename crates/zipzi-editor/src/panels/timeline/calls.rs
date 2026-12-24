@@ -1608,7 +1608,6 @@ struct SourceKey {
     value: f32,
 }
 fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
-    use zipzi_core::function::Timeline;
     let Some(instance) = &lane.address.view.instance else {
         return vec![];
     };
@@ -1643,16 +1642,6 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
                     let t = sample.arguments[&c.input_id];
                     let k = function_curve::key_at(c, t)?;
                     (k.id.clone(), t, k.value)
-                }
-                FunctionDef::Timeline(Timeline::Scalar {
-                    initial_key_id,
-                    curve,
-                }) => {
-                    let t = sample.arguments[Timeline::INPUT];
-                    let (id, k) = std::iter::once((initial_key_id, curve.initial))
-                        .chain(curve.segments.iter().map(|s| (&s.key_id, s.end)))
-                        .find(|(_, k)| k.time == t)?;
-                    (id.clone(), t, k.value)
                 }
                 _ => return None,
             };

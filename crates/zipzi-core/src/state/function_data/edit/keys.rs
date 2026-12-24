@@ -215,6 +215,7 @@ impl GraphEditor<'_> {
 
 pub(super) fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> Curve {
     Curve {
+        sampling: zipzi_contract::function::CurveSampling::Standard,
         signature: Some(CurveSignature { domain, output }),
         input_id: "x".into(),
         output_id: "value".into(),
@@ -268,26 +269,6 @@ pub(super) fn key(
 ) -> Result<(), Status> {
     if !time.is_finite() || !value.is_finite() {
         return Err(Status::error("INVALID_FUNCTION_COORDINATE", source));
-    }
-    if let Some(FunctionDef::Timeline(Timeline::Scalar {
-        initial_key_id,
-        curve,
-    })) = graph.functions.get_mut(source)
-    {
-        let key = existing.ok_or_else(|| Status::error("FUNCTION_SOURCE_REQUIRED", source))?;
-        let point = if initial_key_id == key {
-            &mut curve.initial
-        } else {
-            &mut Arc::make_mut(&mut curve.segments)
-                .iter_mut()
-                .find(|s| s.key_id == key)
-                .ok_or_else(|| Status::error("MISSING_FUNCTION_KEY", key))?
-                .end
-        };
-        writes.record(source, key, time, value)?;
-        point.value = value;
-        point.time = time;
-        return Ok(());
     }
     let edge = if existing.is_none() && switch_source(graph, source) {
         MotionCurve::Stepped {}

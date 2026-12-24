@@ -47,7 +47,7 @@ pub struct MotionProperties {
     pub fade_in: Option<f32>,
     pub fade_out: Option<f32>,
     pub track_order: Vec<String>,
-    pub curve_properties: BTreeMap<String, CurveProperties>,
+    pub track_properties: BTreeMap<String, TrackProperties>,
     pub skeletal_binding: Option<String>,
     pub extensions: BTreeMap<String, Value>,
     pub meta_extensions: MotionMetadata,
@@ -55,9 +55,9 @@ pub struct MotionProperties {
     pub opaque_source_content_hash: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CurveProperties {
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrackProperties {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub key_aliases: BTreeMap<String, String>,
     pub fade_in: Option<f32>,

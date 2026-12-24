@@ -570,9 +570,18 @@ pub struct Export {
     pub output_id: String,
 }
 
+/// Determines how intervals, equal times and the domain before the first key are sampled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurveSampling {
+    Standard,
+    Spine,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Curve {
+    pub sampling: CurveSampling,
     /// Host-authored motion tracks derive timing from the containing motion.
     /// Standalone mappings own their input domain and output unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -581,6 +590,28 @@ pub struct Curve {
     pub output_id: String,
     pub initial: MotionKey,
     pub segments: std::sync::Arc<Vec<MotionSegment>>,
+}
+
+impl Curve {
+    pub fn is_spine(&self) -> bool {
+        self.sampling == CurveSampling::Spine
+    }
+
+    /// Convert to the pre-existing scalar playback representation at compilation.
+    pub fn scalar_playback(&self) -> Result<crate::skeleton::ScalarCurve, &'static str> {
+        if !self.is_spine() || self.signature.is_some() {
+            return Err("Expected a Spine curve in local seconds");
+        }
+        let segments = self
+            .segments
+            .iter()
+            .map(crate::skeleton::ScalarSegment::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(crate::skeleton::ScalarCurve {
+            initial: self.initial.point(),
+            segments: segments.into(),
+        })
+    }
 }
 
 /// Cell coordinates are stable sample IDs in active axis order.

@@ -241,16 +241,8 @@ impl FunctionEditor {
             use function_curve::CurveSource;
             let scalar = match def {
                 FunctionDef::Curve(c) => {
-                    Some((CurveSource::Local(c), c.initial.value, c.input_id.as_str()))
+                    Some((CurveSource::from(c), c.initial.value, c.input_id.as_str()))
                 }
-                FunctionDef::Timeline(zipzi_core::function::Timeline::Scalar {
-                    initial_key_id,
-                    curve,
-                }) => Some((
-                    CurveSource::Skeletal(initial_key_id, curve),
-                    curve.initial.value,
-                    zipzi_core::function::Timeline::INPUT,
-                )),
                 _ => None,
             };
             let at = address;

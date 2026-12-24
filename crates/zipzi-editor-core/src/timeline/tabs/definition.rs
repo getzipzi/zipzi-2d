@@ -247,9 +247,12 @@ impl Editor {
             let Some(FunctionDef::Composite(root)) = program.definition(&view.root) else {
                 anyhow::bail!("Missing caller")
             };
-            let mut outputs=Vec::new();
-            for export in &root.outputs{
-                if program.output_path(&view.root,&export.id)?.starts_with(&view.path){
+            let mut outputs = Vec::new();
+            for export in &root.outputs {
+                if program
+                    .output_path(&view.root, &export.id)?
+                    .starts_with(&view.path)
+                {
                     outputs.push(export.id.as_str());
                 }
             }
@@ -281,13 +284,11 @@ impl Editor {
             .iter()
             .find(|c| c.id == call)
             .ok_or_else(|| anyhow!("Missing source"))?;
-        use zipzi_core::function::Timeline;
         let def = program
             .definition(&edge.function_id)
             .ok_or_else(|| anyhow!("Missing source"))?;
         let input = match def {
             FunctionDef::Curve(curve) => curve.input_id.as_str(),
-            FunctionDef::Timeline(Timeline::Scalar { .. }) => Timeline::INPUT,
             _ => anyhow::bail!("Open the source function"),
         };
         let axis = edge
@@ -321,17 +322,6 @@ impl Editor {
                     );
                 }
             },
-            FunctionDef::Timeline(Timeline::Scalar {
-                initial_key_id,
-                curve,
-            }) => {
-                return replace(
-                    std::iter::once((initial_key_id, curve.initial))
-                        .chain(curve.segments.iter().map(|s| (&s.key_id, s.end)))
-                        .find(|(_, key)| key.time == coordinate)
-                        .map(|(id, _)| id.as_str()),
-                );
-            }
             _ => unreachable!(),
         };
         Ok(FunctionEdit::ScalarKey {

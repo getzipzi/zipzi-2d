@@ -58,9 +58,33 @@ const FUNCTION_VEC2_TRANSIENT_SLOT_ALLOWANCE: usize = 96;
 const FREEZE_FIXED_ALLOWANCE: usize = 16 << 10;
 
 pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -> usize {
+    // While freezing, the authored Function segments coexist with the
+    // channel projection and validation copies used for Spine playback.
+    // Charge only these definitions, once per ID (not once per caller).
+    use zipzi_core::{document::MotionCurve, function::FunctionDef, skeleton::ScalarSegment};
+    let mut projections = 0usize;
+    if let Some((data, _)) = &document.functions {
+        for def in data.function_graph.functions.values() {
+            let FunctionDef::Curve(curve) = def else {
+                continue;
+            };
+            if curve.is_spine() {
+                for seg in curve.segments.iter() {
+                    projections = projections
+                        .saturating_add(std::mem::size_of::<ScalarSegment>())
+                        .saturating_add(seg.end.id.len());
+                    if let MotionCurve::Sampled { interior, .. } = &seg.curve {
+                        projections =
+                            projections.saturating_add(std::mem::size_of_val(interior.as_slice()));
+                    }
+                }
+            }
+        }
+    }
     document
         .model
         .estimated_bytes(document.functions.as_ref())
+        .saturating_add(projections)
         .saturating_mul(3)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
 }
@@ -105,7 +129,6 @@ enum Shape {
     DeltaItem,
     TableOutputs,
     TableColumn,
-    TimelineScalar,
     Motions,
     Motion,
     Tracks,
@@ -164,8 +187,7 @@ impl Shape {
             (TableColumn, b"values") => TableMatrix,
             (TableItem, b"x" | b"y" | b"vertex_id") => Scalar,
             (TableItem, b"offset") => Vec2,
-            (Definition, b"scalar") => TimelineScalar,
-            (TimelineScalar, b"curve") => ScalarCurve,
+            (Curve, b"interior") => ScalarPoints,
             (Document, b"animation_assets") => AnimationAssets,
             (Document | AnimationAssets, b"motions") => Motions,
             (Motion, b"tracks") => Tracks,
@@ -195,7 +217,7 @@ impl Shape {
             | (Track, b"id" | b"fade_in" | b"fade_out")
             | (Target, b"kind" | b"runtime_id" | b"parameter_id" | b"part_id" | b"category")
             | (Key, b"id" | b"time" | b"value")
-            | (Curve, b"kind" | b"preset")
+            | (Curve, b"kind" | b"preset" | b"stepped")
             | (ScalarSegment, b"key_id" | b"stepped")
             | (Point, b"time" | b"value")
             | (FrameStep, b"kind" | b"frames") => Scalar,
@@ -306,7 +328,6 @@ impl Scope {
                     | Shape::DeltaItem
                     | Shape::TableOutputs
                     | Shape::TableColumn
-                    | Shape::TimelineScalar
             )
         {
             return Self {

@@ -295,10 +295,7 @@ fn retain_motion(
             .map(|t| &t.call.function_id)
             .collect();
         for usage in timelines(old).filter(|t| !kept.contains(&t.call.function_id)) {
-            removed.insert(
-                usage.call.function_id.clone(),
-                FunctionDef::Timeline((*usage.definition).clone()),
-            );
+            removed.insert(usage.call.function_id.clone(), (*usage.definition).clone());
         }
     }
 }

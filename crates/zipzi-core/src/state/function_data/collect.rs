@@ -66,7 +66,7 @@ impl<'a> Root<'a> {
         {
             self.output(
                 &usage.call,
-                FunctionDef::Timeline((*usage.definition).clone()),
+                (*usage.definition).clone(),
                 usage.export(),
                 &usage.application,
             )?;
@@ -138,7 +138,7 @@ impl FunctionData {
     fn add_motion(&mut self, source: &MotionSource) -> Result<(), Status> {
         let mut root = Root::new(&mut self.function_graph, &source.function_id);
         root.input(&source.time, &source.driver);
-        let mut curve_properties = BTreeMap::new();
+        let mut track_properties = BTreeMap::new();
         for usage in source.curves.iter() {
             root.output(
                 &usage.call,
@@ -146,15 +146,18 @@ impl FunctionData {
                 usage.export(),
                 &usage.application,
             )?;
-            curve_properties.insert(
+            track_properties.insert(
                 usage.application.id.clone(),
-                CurveProperties {
+                TrackProperties {
                     key_aliases: usage.key_aliases.clone(),
                     fade_in: usage.fade_in,
                     fade_out: usage.fade_out,
                     extensions: usage.extensions.clone(),
                 },
             );
+        }
+        for usage in source.skeletal.iter().flat_map(|s| s.timelines.iter()) {
+            track_properties.insert(usage.application.id.clone(), TrackProperties::default());
         }
         root.timelines(source)?;
         root.finish(&source.id)?;
@@ -165,7 +168,7 @@ impl FunctionData {
                 fade_in: source.fade_in,
                 fade_out: source.fade_out,
                 track_order: source.track_order.clone(),
-                curve_properties,
+                track_properties,
                 skeletal_binding: source.skeletal.as_ref().map(|s| s.binding_name.clone()),
                 extensions: source.extensions.clone(),
                 meta_extensions: source.meta_extensions.clone(),

@@ -61,6 +61,7 @@ impl ExpressionSource {
                         let id = format!("curve/{}/{}/{}", link.id.len(), link.id, port);
                         let leaf = format!("{root}/{id}");
                         let curve = Curve {
+                            sampling: zipzi_contract::function::CurveSampling::Standard,
                             signature: Some(CurveSignature {
                                 domain: Domain::Seconds {
                                     duration,

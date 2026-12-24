@@ -96,8 +96,8 @@ impl FunctionWiring {
                             )
                         )
                     } else {
-                        !props.is_some_and(|p| p.curve_properties.contains_key(&call.id))
-                            && !matches!(body, Some(FunctionDef::Timeline(_)))
+                        !props.is_some_and(|p| p.track_properties.contains_key(&call.id))
+                            && !matches!(body, Some(FunctionDef::Timeline(Timeline::Events(_))))
                     }
                 })
                 .map(|call| call.id.clone())
@@ -467,10 +467,7 @@ impl DocumentState {
             if program.caller_count(leaf) != 1 || self.content.function_library.contains_key(leaf) {
                 return false;
             }
-            changes.insert(
-                leaf.clone(),
-                FunctionDef::Timeline((*new.definition).clone()),
-            );
+            changes.insert(leaf.clone(), (*new.definition).clone());
         }
         let next = if changes.is_empty() {
             program.clone()
@@ -541,13 +538,13 @@ impl DocumentState {
                     {
                         // Mesh offsets are checked against one target in the
                         // private path only. Shared targets need scene validation.
-                        if matches!(&*new.definition, Timeline::MeshDeform(_)) {
+                        if matches!(
+                            &*new.definition,
+                            FunctionDef::Timeline(Timeline::MeshDeform(_))
+                        ) {
                             return None;
                         }
-                        changes.insert(
-                            new.call.function_id.clone(),
-                            FunctionDef::Timeline((*new.definition).clone()),
-                        );
+                        changes.insert(new.call.function_id.clone(), (*new.definition).clone());
                     }
                 }
             }

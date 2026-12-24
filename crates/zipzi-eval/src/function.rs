@@ -232,6 +232,10 @@ impl<'a> Lower<'a> {
                 (Operator::Pass, vec![src])
             }
             FunctionDef::Constant(c) => (Operator::Pass, vec![Source::Constant(c.value)]),
+            FunctionDef::Curve(c) if c.is_spine() => (
+                Operator::Timeline(c.scalar_playback().map_err(|_| missing(&call.id))?),
+                vec![argument(self, &c.input_id)?],
+            ),
             FunctionDef::Curve(c) => {
                 let (fps, restricted) = timing(s.body, call, c);
                 (
@@ -244,10 +248,6 @@ impl<'a> Lower<'a> {
                     vec![argument(self, &c.input_id)?],
                 )
             }
-            FunctionDef::Timeline(Timeline::Scalar { curve, .. }) => (
-                Operator::Timeline(curve.clone()),
-                vec![argument(self, Timeline::INPUT)?],
-            ),
             def @ FunctionDef::Steps(_) => {
                 self.tracks.insert(id.clone(), def);
                 (Operator::Pass, vec![argument(self, StepTrack::INPUT)?])

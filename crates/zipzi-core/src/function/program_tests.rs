@@ -30,6 +30,7 @@ fn curve(domain: Domain, output: Unit, values: &[(f32, f32)]) -> FunctionDef {
             value,
         });
     FunctionDef::Curve(Curve {
+        sampling: zipzi_contract::function::CurveSampling::Standard,
         input_id: "x".into(),
         output_id: "y".into(),
         initial: keys.next().unwrap(),
@@ -737,15 +738,17 @@ fn inactive_composite_preserves_the_unconverted_argument_prefix() {
     );
     g.functions.insert(
         "later".into(),
-        FunctionDef::Timeline(Timeline::Scalar {
-            initial_key_id: "first".into(),
-            curve: crate::skeleton::ScalarCurve {
-                initial: crate::document::MotionPoint {
-                    time: 1.,
-                    value: 0.5,
-                },
-                segments: Default::default(),
+        FunctionDef::Curve(Curve {
+            sampling: CurveSampling::Spine,
+            input_id: "t".into(),
+            output_id: "value".into(),
+            signature: None,
+            initial: crate::document::MotionKey {
+                id: "first".into(),
+                time: 1.,
+                value: 0.5,
             },
+            segments: Default::default(),
         }),
     );
     g.functions.insert(

@@ -2,8 +2,8 @@
 //! significant. In particular an allocated draw-order track may have no keys.
 use super::*;
 use crate::function::{
-    Application, Call, Contribution, Export, PropertyKey, StepTarget, Target, Timeline,
-    TimelineTarget,
+    Application, Call, Contribution, Curve, CurveSampling, Export, FunctionDef, PropertyKey,
+    StepTarget, Target, Timeline, TimelineTarget,
 };
 use crate::skeleton::{
     AttachmentTrack, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 pub struct TimelineUse {
     pub call: Call,
     pub application: Application,
-    pub definition: Arc<Timeline>,
+    pub definition: Arc<FunctionDef>,
 }
 
 impl TimelineUse {
@@ -27,7 +27,7 @@ impl TimelineUse {
         }
     }
 
-    fn new(id: &str, function_id: String, target: Target, definition: Timeline) -> Self {
+    fn new(id: &str, function_id: String, target: Target, definition: FunctionDef) -> Self {
         Self {
             call: Call {
                 id: id.into(),
@@ -53,7 +53,7 @@ impl TimelineUse {
         (!events.is_empty()).then(|| {
             if let Some(old) = previous {
                 return Self {
-                    definition: Arc::new(Timeline::Events(events)),
+                    definition: Arc::new(FunctionDef::Timeline(Timeline::Events(events))),
                     ..old.clone()
                 };
             }
@@ -63,7 +63,7 @@ impl TimelineUse {
                 Target::Timeline {
                     channel: TimelineTarget::Events,
                 },
-                Timeline::Events(events),
+                FunctionDef::Timeline(Timeline::Events(events)),
             )
         })
     }
@@ -73,13 +73,34 @@ impl TimelineUse {
         use Timeline as T;
         use TimelineTarget as A;
         let (target, body) = match track {
-            V::Scalar(t) => (
-                Target::skeletal(t.target.clone(), t.channel),
-                T::Scalar {
-                    initial_key_id: t.initial_key_id.clone(),
-                    curve: t.curve.clone(),
-                },
-            ),
+            V::Scalar(t) => {
+                let target = Target::skeletal(t.target.clone(), t.channel);
+                let definition = Curve {
+                    sampling: CurveSampling::Spine,
+                    input_id: Timeline::INPUT.into(),
+                    output_id: Timeline::OUTPUT.into(),
+                    signature: None,
+                    initial: MotionKey {
+                        id: t.initial_key_id.clone(),
+                        time: t.curve.initial.time,
+                        value: t.curve.initial.value,
+                    },
+                    segments: t
+                        .curve
+                        .segments
+                        .iter()
+                        .cloned()
+                        .map(|s| MotionSegment::try_from(s).expect("validated scalar interval"))
+                        .collect::<Vec<_>>()
+                        .into(),
+                };
+                let id = &t.id;
+                let function_id = match private_owner {
+                    Some(owner) => format!("curve/{owner}/{id}"),
+                    None => format!("curve/{id}"),
+                };
+                return Self::new(id, function_id, target, FunctionDef::Curve(definition));
+            }
             V::Attachment(t) => (
                 Target::Property {
                     key: PropertyKey::Selection {
@@ -144,12 +165,33 @@ impl TimelineUse {
             Some(id) => format!("timeline/{id}/{}", track.id()),
             None => format!("timeline/{}", track.id()),
         };
-        Self::new(track.id(), function_id, target, body)
+        Self::new(track.id(), function_id, target, FunctionDef::Timeline(body))
     }
 }
 
 /// Build the read-only sampling view with the same key arrays. Also used to
 /// check application types and prevent two calls overwriting one map entry.
+pub(crate) fn apply_spine_curve(
+    channels: &mut SkeletalChannels,
+    id: &str,
+    target: &Target,
+    curve: &Curve,
+) -> Result<(), Status> {
+    let (target, channel) = target
+        .skeletal_channel()
+        .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
+    channels.scalars.push(ScalarTrack {
+        id: id.into(),
+        initial_key_id: curve.initial.id.clone(),
+        target: target.clone(),
+        channel,
+        curve: curve
+            .scalar_playback()
+            .map_err(|_| Status::error("INVALID_SKELETAL_CLIP", id))?,
+    });
+    Ok(())
+}
+
 pub(crate) fn apply_timeline(
     channels: &mut SkeletalChannels,
     id: &str,
@@ -159,25 +201,6 @@ pub(crate) fn apply_timeline(
     use Timeline as T;
     use TimelineTarget as A;
     let duplicate = match (target, body) {
-        (
-            target,
-            T::Scalar {
-                initial_key_id,
-                curve,
-            },
-        ) => {
-            let (target, channel) = target
-                .skeletal_channel()
-                .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
-            channels.scalars.push(ScalarTrack {
-                id: id.into(),
-                initial_key_id: initial_key_id.clone(),
-                target: target.clone(),
-                channel,
-                curve: curve.clone(),
-            });
-            false
-        }
         (
             Target::Property {
                 key:
@@ -321,12 +344,16 @@ impl MotionTimelines {
         self.projection.get_or_init(|| {
             let mut channels = SkeletalChannels::default();
             for usage in self.iter() {
-                apply_timeline(
-                    &mut channels,
-                    &usage.application.id,
-                    &usage.application.target,
-                    &usage.definition,
-                )
+                let app = &usage.application;
+                match usage.definition.as_ref() {
+                    FunctionDef::Curve(c) => {
+                        apply_spine_curve(&mut channels, &app.id, &app.target, c)
+                    }
+                    FunctionDef::Timeline(t) => {
+                        apply_timeline(&mut channels, &app.id, &app.target, t)
+                    }
+                    _ => unreachable!("validated motion track"),
+                }
                 .expect("validated timeline");
             }
             Arc::new(channels)

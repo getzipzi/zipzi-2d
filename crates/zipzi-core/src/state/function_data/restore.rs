@@ -467,7 +467,22 @@ impl FunctionData {
         let mut event_stream = None;
         for call in std::mem::take(&mut root.calls) {
             let application = root.application(&call)?;
-            if let Some(track) = props.curve_properties.remove(&application.id) {
+            if let Some(track) = props.track_properties.remove(&application.id) {
+                let body = graph.functions.get(&call.function_id);
+                if matches!(body, Some(FunctionDef::Curve(c)) if c.is_spine())
+                    || matches!(body, Some(FunctionDef::Timeline(t)) if !matches!(t, Timeline::Events(_)))
+                {
+                    if track != TrackProperties::default() || event_stream.is_some() {
+                        return Err(invalid(&application.id));
+                    }
+                    let definition = graph.functions.remove(&call.function_id).unwrap();
+                    timelines.uses.push(TimelineUse {
+                        call,
+                        application,
+                        definition: Arc::new(definition),
+                    });
+                    continue;
+                }
                 if !timelines.uses.is_empty() || event_stream.is_some() {
                     return Err(invalid(&application.id));
                 }
@@ -508,24 +523,20 @@ impl FunctionData {
                 continue;
             }
             match graph.functions.remove(&call.function_id) {
-                Some(FunctionDef::Timeline(body)) if event_stream.is_none() => {
-                    let is_events = matches!(body, Timeline::Events(_));
-                    let usage = TimelineUse {
+                Some(definition @ FunctionDef::Timeline(Timeline::Events(_)))
+                    if event_stream.is_none() =>
+                {
+                    event_stream = Some(TimelineUse {
                         call,
                         application,
-                        definition: Arc::new(body),
-                    };
-                    if is_events {
-                        event_stream = Some(usage);
-                    } else {
-                        timelines.uses.push(usage);
-                    }
+                        definition: Arc::new(definition),
+                    });
                 }
                 _ => return Err(invalid(&application.id)),
             }
         }
         if root.applications.len() != 0
-            || !props.curve_properties.is_empty()
+            || !props.track_properties.is_empty()
             || (!timelines.uses.is_empty() && props.skeletal_binding.is_none())
         {
             return Err(invalid(id));

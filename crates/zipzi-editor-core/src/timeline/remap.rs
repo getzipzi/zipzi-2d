@@ -7,7 +7,7 @@ use zipzi_core::{
     document::{MotionCurve, MotionPoint},
     function::{
         Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
-        FunctionValue, Timeline, Unit,
+        FunctionValue, Unit,
     },
     skeleton::{BoneChannel, ScalarCurve},
     state::DocumentState,
@@ -349,9 +349,10 @@ impl ParameterTimeline {
                     {
                         continue;
                     }
-                    let Timeline::Scalar { curve, .. } = u.definition.as_ref() else {
+                    let FunctionDef::Curve(definition) = u.definition.as_ref() else {
                         continue;
                     };
+                    let curve = &definition.scalar_playback().ok()?;
                     tracks.push(MappedBoneTrack {
                         track: u.call.id.clone(),
                         bone: target.to_owned(),

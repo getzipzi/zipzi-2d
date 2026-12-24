@@ -1277,7 +1277,7 @@ fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits(
     let source = state.motion_source(&id(30)).unwrap();
     let timelines = &source.skeletal.as_ref().unwrap().timelines;
     assert!(
-        matches!(&*timelines.get(&id(74)).unwrap().definition,Timeline::DrawOrder(keys) if keys.is_empty())
+        matches!(&*timelines.get(&id(74)).unwrap().definition,crate::function::FunctionDef::Timeline(Timeline::DrawOrder(keys)) if keys.is_empty())
     );
     assert_eq!(
         source
