@@ -128,7 +128,8 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
     }
 }
 
-/// A skeletal timeline gets its scalar unit from the application target.
+/// Resolve every application of an unsigned motion curve to its defining
+/// leaf. A forwarded port has the same unit as a direct application.
 pub(super) fn timeline_units<'a>(
     graph: &'a FunctionGraph,
     schedules: &HashMap<String, Schedule>,
@@ -149,7 +150,7 @@ pub(super) fn timeline_units<'a>(
             }
             if matches!(
                 graph.functions.get(id),
-                Some(FunctionDef::Curve(curve)) if curve.signature.is_none() && app.target.skeletal_channel().is_some()
+                Some(FunctionDef::Curve(curve)) if curve.signature.is_none() && !matches!(app.target, Target::Unspecified | Target::Unresolved { .. })
             ) && units
                 .insert(id, unit)
                 .is_some_and(|previous| previous != unit)

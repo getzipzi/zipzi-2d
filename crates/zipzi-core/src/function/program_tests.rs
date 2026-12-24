@@ -1073,3 +1073,63 @@ fn function_mix_follows_value_links_but_never_picks_a_joint_axis() {
     p.apply_controls(&mut args).unwrap();
     assert_eq!(args["x"], 0.75);
 }
+
+#[test]
+fn nested_motion_output_rejects_incompatible_units_in_either_order() {
+    use crate::skeleton::{BoneChannel, Channel};
+    for reverse in [false, true] {
+        let mut g = graph();
+        let FunctionDef::Curve(c) = g.functions.get_mut("lid").unwrap() else {
+            unreachable!()
+        };
+        c.signature = None;
+        let bone = Target::skeletal("root".into(), Channel::Bone(BoneChannel::Rotation));
+        let opacity = Target::Property {
+            key: PropertyKey::ModelOpacity,
+            contribution: Contribution::Absolute,
+        };
+        for (name, root, target) in [("a", "Blink", bone.clone()), ("z", "Performance", opacity)] {
+            let id = if reverse {
+                if name == "a" {
+                    "z"
+                } else {
+                    "a"
+                }
+            } else {
+                name
+            };
+            g.instances.insert(
+                id.into(),
+                Instance {
+                    function_id: root.into(),
+                    mix_modes: Default::default(),
+                    drivers: [("x".into(), Driver::Clock { looping: false })].into(),
+                    applications: vec![Application {
+                        id: id.into(),
+                        weight: None,
+                        output_id: "lid".into(),
+                        target,
+                    }],
+                },
+            );
+        }
+        assert_eq!(
+            FunctionProgram::compile(Arc::new(g.clone()))
+                .err()
+                .unwrap()
+                .code,
+            "INCOMPATIBLE_FUNCTION_TARGET"
+        );
+        for inst in g.instances.values_mut() {
+            inst.applications[0].target = bone.clone();
+        }
+        let result = compile(g).sample("Performance", &x(1.)).unwrap();
+        assert!(matches!(
+            result["lid"].value,
+            SampleValue::Scalar {
+                unit: Unit::Degrees,
+                ..
+            }
+        ));
+    }
+}
