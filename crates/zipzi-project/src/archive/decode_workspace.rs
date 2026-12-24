@@ -63,11 +63,25 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
     // Charge only these definitions, once per ID (not once per caller).
     use zipzi_core::{document::MotionCurve, function::FunctionDef, skeleton::ScalarSegment};
     let mut projections = 0usize;
+    // Historical layouts still carry their keys in the decoded motion list.
+    // Each indexed key stores a track position and a key offset. Allow for
+    // hash table slack during growth.
+    let position_bytes = 2 * std::mem::size_of::<(usize, usize)>();
+    let mut key_positions = document
+        .model
+        .motions
+        .iter()
+        .flat_map(|clip| clip.grouped_tracks())
+        .fold(0usize, |bytes, t| {
+            bytes.saturating_add(t.keys().len().saturating_mul(position_bytes))
+        });
     if let Some((data, _)) = &document.functions {
         for def in data.function_graph.functions.values() {
             let FunctionDef::Curve(curve) = def else {
                 continue;
             };
+            key_positions = key_positions
+                .saturating_add((curve.segments.len() + 1).saturating_mul(position_bytes));
             if curve.is_spine() {
                 for seg in curve.segments.iter() {
                     projections = projections
@@ -86,6 +100,7 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
         .estimated_bytes(document.functions.as_ref())
         .saturating_add(projections)
         .saturating_mul(3)
+        .saturating_add(key_positions)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
 }
 
