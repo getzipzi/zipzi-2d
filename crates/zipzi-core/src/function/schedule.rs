@@ -149,7 +149,7 @@ pub(super) fn timeline_units<'a>(
             }
             if matches!(
                 graph.functions.get(id),
-                Some(FunctionDef::Curve(curve)) if curve.is_spine()
+                Some(FunctionDef::Curve(curve)) if curve.signature.is_none() && app.target.skeletal_channel().is_some()
             ) && units
                 .insert(id, unit)
                 .is_some_and(|previous| previous != unit)

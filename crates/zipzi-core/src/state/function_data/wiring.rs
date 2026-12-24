@@ -465,7 +465,7 @@ impl DocumentState {
         }
         let mut changes = BTreeMap::new();
         for (old, new) in a.tracks.iter().zip(b.tracks.iter()) {
-            if (old.is_standard() || new.is_standard()) && old != new {
+            if (old.is_motion_channel() || new.is_motion_channel()) && old != new {
                 return false;
             }
             if old.call != new.call || old.application != new.application {

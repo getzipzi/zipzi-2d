@@ -189,7 +189,7 @@ impl Model<'_> {
                     .filter(|key| selected.contains(usage.local_key(key)))
                     .collect();
                 if keys.is_empty()
-                    || keys.len() == usage.standard_curve().segments.len() + 1
+                    || keys.len() == usage.motion_channel_curve().segments.len() + 1
                     || removed.contains_key(&object(DeletionKind::MotionTrack, &usage.call.id))
                 {
                     continue;
@@ -211,7 +211,7 @@ impl Model<'_> {
                 let Some(keys) = by_function.get(&usage.call.function_id) else {
                     continue;
                 };
-                if keys.len() == usage.standard_curve().segments.len() + 1 {
+                if keys.len() == usage.motion_channel_curve().segments.len() + 1 {
                     // Inconsistent partial selections on different calls must
                     // never turn into an implicit removal of every track.
                     return Err(Status::error("DELETION_EMPTY_TRACK", &usage.call.id));

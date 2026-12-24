@@ -255,6 +255,7 @@ fn curve_interpolation(curve: &MotionCurve) -> MotionInterpolation {
         MotionCurve::Bezier { .. } => MotionInterpolation::Bezier,
         MotionCurve::Stepped {} => MotionInterpolation::Stepped,
         MotionCurve::InverseStepped {} => MotionInterpolation::InverseStepped,
+        MotionCurve::UniformCubic { .. } => MotionInterpolation::Bezier,
         MotionCurve::Sampled { stepped: true, .. } => MotionInterpolation::Stepped,
         MotionCurve::Sampled { stepped: false, .. } => MotionInterpolation::Linear,
     }

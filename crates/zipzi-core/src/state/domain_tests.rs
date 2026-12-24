@@ -1207,7 +1207,7 @@ fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations(
     assert!(Arc::ptr_eq(&source.tracks, &current.tracks));
     let curve = source.tracks.get(&id(31)).unwrap();
     assert!(Arc::ptr_eq(
-        &curve.standard_curve().segments,
+        &curve.motion_channel_curve().segments,
         &first.tracks[0].segments
     ));
     assert_eq!(
@@ -1244,12 +1244,16 @@ fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_
     let current = &after.motion_source(&id(30)).unwrap().tracks;
     assert_eq!(current.iter().next().unwrap().call, first.call);
     assert_eq!(
-        current.get(&id(31)).unwrap().standard_curve().segments[0]
+        current
+            .get(&id(31))
+            .unwrap()
+            .motion_channel_curve()
+            .segments[0]
             .end
             .value,
         0.25
     );
-    assert_eq!(first.standard_curve().segments[0].end.value, 1.0);
+    assert_eq!(first.motion_channel_curve().segments[0].end.value, 1.0);
     assert!(Arc::ptr_eq(
         &current.get(&id(71)).unwrap().definition,
         &second.definition

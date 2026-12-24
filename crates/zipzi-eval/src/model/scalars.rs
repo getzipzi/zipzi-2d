@@ -98,9 +98,17 @@ impl ScalarPlan {
                 {
                     return Err(invalid(&t.id));
                 }
-                let interior = seg.samples(start).count();
+                let interior = if seg.continuous {
+                    0
+                } else if seg.spine_bezier.is_some() {
+                    9
+                } else {
+                    seg.interior.len()
+                };
                 if seg
-                    .samples(start)
+                    .interior
+                    .iter()
+                    .chain(seg.spine_bezier.iter().flatten())
                     .any(|p| !p.time.is_finite() || !p.value.is_finite())
                 {
                     return Err(invalid(&t.id));

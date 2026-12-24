@@ -55,6 +55,7 @@ fn identical_handles_preserve_distinct_ordinary_and_spine_samples() {
             key_id: "end".into(),
             end,
             stepped: false,
+            continuous: false,
             spine_bezier: Some([control1, control2]),
             interior: vec![],
         }]
@@ -84,6 +85,7 @@ fn skeletal_sampling_keeps_baseline_tied_keys_and_source_edge_order() {
                 key_id: "same-time".into(),
                 end: point(1., 4.),
                 stepped: false,
+                continuous: false,
                 spine_bezier: None,
                 interior: vec![],
             },
@@ -91,6 +93,7 @@ fn skeletal_sampling_keeps_baseline_tied_keys_and_source_edge_order() {
                 key_id: "end".into(),
                 end: point(2., 12.),
                 stepped: false,
+                continuous: false,
                 spine_bezier: None,
                 interior: vec![point(1.75, 10.), point(1.25, 0.)],
             },
@@ -161,4 +164,45 @@ fn dense_curve_sampling_cost() {
     times.remove(0);
     times.sort();
     eprintln!("288000 samples median {:?}", times[3]);
+}
+
+#[test]
+fn adjacent_cubics_keep_their_own_math_under_either_activation_policy() {
+    use zipzi_contract::{
+        document::{MotionCurve, MotionKey},
+        function::BeforeFirst,
+    };
+    let key = |x: f32| MotionKey {
+        id: x.to_string(),
+        time: x,
+        value: x,
+    };
+    let segments = [
+        MotionSegment::new(
+            key(1.),
+            MotionCurve::Bezier {
+                control1: point(1. / 3., 0.),
+                control2: point(2. / 3., 1.),
+                preset: None,
+            },
+        ),
+        MotionSegment::new(
+            key(2.),
+            MotionCurve::UniformCubic {
+                control1: point(4. / 3., 1.),
+                control2: point(5. / 3., 2.),
+            },
+        ),
+    ];
+    let base = CompiledCurve::compile(point(0., 0.), &segments, 30.);
+    for rule in [BeforeFirst::Evaluate, BeforeFirst::Inactive] {
+        let curve = base.clone().with_before_first(rule);
+        assert_eq!(
+            curve.sample(-0.1, false),
+            (rule == BeforeFirst::Evaluate).then_some(0.)
+        );
+        for (time, want) in [(0.25, 0.15625), (1., 1.), (1.25, 1.16), (2.5, 2.)] {
+            assert!((curve.sample(time, false).unwrap() - want).abs() < 1e-6);
+        }
+    }
 }

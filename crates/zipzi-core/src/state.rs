@@ -80,7 +80,7 @@ mod motion_curves;
 pub use motion_curves::{MotionTrackDraft, MotionTracks, TrackUse};
 mod motion_source;
 mod motion_timelines;
-pub(crate) use motion_timelines::{apply_spine_curve, apply_timeline};
+pub(crate) use motion_timelines::{apply_timeline, bind_channel_curve};
 
 mod motions;
 pub use motion_source::{authoring_motion, project_motion, MotionSource};

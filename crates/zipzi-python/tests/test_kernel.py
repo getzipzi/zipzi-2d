@@ -2813,7 +2813,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 v.ObjectAddress(kind=v.ObjectKind.MOTION, id=sample_clip),))).records(v.MotionClip)
             clip_id = str(uuid4())
             tracks = tuple(replace(motion.tracks[0], id=str(uuid4()),
-                content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=())) for _ in range(2))
+                content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=())) for _ in range(2))
             with session.draft() as draft:
                 draft.apply(v.CommandCreateMotion(value=replace(motion, id=clip_id, name="Imported motion",
                                                                 track_order=(), tracks=tracks)))
@@ -2848,7 +2848,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 looping=False, restricted_beziers=True, track_order=(track,),
                 tracks=(v.TrackData(
                     id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
-                    content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=key, time=0, value=0.5), segments=()), extensions={},
+                    content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=key, time=0, value=0.5), segments=()), extensions={},
                 ),), events=(), extensions={'VendorLayout': {'row': 2}}, meta_extensions={},
             )
             value = v.ExpressionAsset(
@@ -2897,7 +2897,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 restricted_beziers=True, track_order=(track,), events=(), extensions={},
                 tracks=(v.TrackData(
                     id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
-                    content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=start, time=-0.25, value=0),
+                    content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=start, time=-0.25, value=0),
                     segments=(v.MotionSegment(
                         end=v.MotionKey(id=end, time=1.5, value=1), curve=v.MotionCurveLinear(),
                         frame_step=v.MotionFrameStepOff(),

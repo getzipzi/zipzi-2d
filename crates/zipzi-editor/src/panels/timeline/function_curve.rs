@@ -140,7 +140,7 @@ fn settings_at(
         Some(MotionCurve::InverseStepped {}) => Kind::InverseStepped,
         Some(MotionCurve::Bezier { .. }) => Kind::Bezier,
         Some(MotionCurve::AutoSmooth {}) => Kind::AutoSmooth,
-        Some(MotionCurve::Sampled { .. }) => return None,
+        Some(MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }) => return None,
         None => Kind::Linear,
     };
     let available = current || (address.at > time && next.is_some());
@@ -243,7 +243,14 @@ pub(super) enum CurveSource<'a> {
 
 impl<'a> From<&'a Curve> for CurveSource<'a> {
     fn from(curve: &'a Curve) -> Self {
-        if curve.is_spine() {
+        if curve.signature.is_none()
+            && curve.segments.iter().any(|s| {
+                matches!(
+                    s.curve,
+                    MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }
+                )
+            })
+        {
             Self::Skeletal(curve)
         } else {
             Self::Local(curve)
@@ -496,7 +503,7 @@ impl FunctionEditor {
                 }
                 CurveSource::Skeletal(c) if f64::from(c.initial.time) <= range.1 => {
                     sampled = drawing::bone_curve_points(
-                        &c.scalar_playback().expect("validated Spine curve"),
+                        &c.channel_curve().expect("validated Spine curve"),
                         c.initial.value,
                         range.0.max(c.initial.time.into()),
                         range.1,

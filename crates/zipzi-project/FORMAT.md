@@ -44,14 +44,15 @@ only constructs test inputs.
 
 The `function_graph` stores definitions and instances. The character exposes
 controls as inputs. Motion instances connect clocks to curves and timelines.
-Every numeric curve definition has a required `sampling` field. Both
-`standard` and `spine` use an `initial` key and `segments` with complete
-`end` keys. Each key carries its ID, time and value. A standard curve can
-also declare a standalone mapping signature. Spine curves consume seconds,
-contribute nothing before the first key and preserve tied keys in source
-order. They use continuous frame timing and linear, stepped, Bézier or
-sampled intervals. A sampled interval preserves its ordered `interior`
-points and `stepped` flag. A Bézier interval stores the controls alone.
+Every numeric curve definition has a required `before_first` field.
+`evaluate` uses the first interval and `inactive` contributes nothing before
+the first key. An `initial` key and each segment's `end` key carry an ID,
+time and value. Standalone mappings include an explicit signature.
+`bezier` stores controls for a continuous cubic. `uniform_cubic` stores two
+controls for ten equal parameter steps. Its nine interior points are derived
+at preparation. A `sampled` interval stores ordered `interior` points and
+a `stepped` flag. Imported time reversals inside an interval and tied keys
+retain their original order. No curve-level `sampling` field is accepted.
 
 Each motion's required `track_properties` map identifies direct track uses
 by application ID, even if a track has no local metadata. It holds key

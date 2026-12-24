@@ -589,6 +589,7 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
                 key_id: zero_id.clone(),
                 end,
                 stepped: false,
+                continuous: false,
                 spine_bezier: Some([end, end]),
                 interior: vec![],
             });

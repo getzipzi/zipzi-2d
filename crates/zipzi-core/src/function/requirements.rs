@@ -24,12 +24,10 @@ impl<'a> Leaf<'a> {
             FunctionDef::Mapping(_) => Self::Scalar(Constant::OUTPUT, Unit::Control),
             FunctionDef::ScalarOp(op) => Self::Scalar(ScalarOp::OUTPUT, op.unit()),
             FunctionDef::Constant(c) => Self::Scalar(Constant::OUTPUT, c.unit),
-            FunctionDef::Curve(c) if c.is_spine() => {
-                Self::Scalar(&c.output_id, timeline_unit.unwrap_or(Unit::Control))
-            }
             FunctionDef::Curve(c) => Self::Scalar(
                 &c.output_id,
-                c.signature.map_or(Unit::Control, |s| s.output),
+                c.signature
+                    .map_or_else(|| timeline_unit.unwrap_or(Unit::Control), |s| s.output),
             ),
             FunctionDef::Timeline(t) => match t {
                 Timeline::Events(_) | Timeline::PhysicsReset(_) => Self::Inactive,

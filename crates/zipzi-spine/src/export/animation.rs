@@ -28,6 +28,16 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
     for (i, s) in t.curve.segments.iter().enumerate() {
+        if s.continuous {
+            return Err(problem(
+                &t.id,
+                &format!(
+                    "Continuous Bezier at {}..{} requires baking",
+                    point.time, s.end.time
+                ),
+            )
+            .at_segment(i));
+        }
         let mut key = json!({"time":point.time,"value":point.value});
         if let Some(c) = curve(s) {
             key["curve"] = c;
@@ -702,7 +712,14 @@ pub(super) fn encode(
         let c = map.doc.motion(id).unwrap();
         let result = (|| {
             let baked;
-            let c = if bake && map.doc.function_applications(id).next().is_some() {
+            let c = if bake
+                && (map.doc.function_applications(id).next().is_some()
+                    || c.skeletal.as_ref().is_some_and(|m| {
+                        m.channels
+                            .scalars
+                            .iter()
+                            .any(|t| t.curve.segments.iter().any(|s| s.continuous))
+                    })) {
                 baked = super::bake::motion(map.doc, c, check)?;
                 &baked
             } else {

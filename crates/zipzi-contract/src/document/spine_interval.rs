@@ -8,11 +8,14 @@ impl TryFrom<ScalarSegment> for MotionSegment {
 
     fn try_from(s: ScalarSegment) -> Result<Self, Self::Error> {
         let curve = match (s.spine_bezier, s.interior.is_empty(), s.stepped) {
-            (Some([control1, control2]), true, false) => MotionCurve::Bezier {
+            (Some([control1, control2]), true, false) if s.continuous => MotionCurve::Bezier {
                 control1,
                 control2,
                 preset: None,
             },
+            (Some([control1, control2]), true, false) => {
+                MotionCurve::UniformCubic { control1, control2 }
+            }
             (Some(_), ..) => return Err("Conflicting Spine interpolation data"),
             (None, false, stepped) => MotionCurve::Sampled {
                 interior: s.interior,
@@ -46,7 +49,10 @@ impl TryFrom<&MotionSegment> for ScalarSegment {
                 control1,
                 control2,
                 preset: None,
-            } => (false, Vec::new(), Some([*control1, *control2])),
+            }
+            | MotionCurve::UniformCubic { control1, control2 } => {
+                (false, Vec::new(), Some([*control1, *control2]))
+            }
             MotionCurve::Sampled { interior, stepped } if !interior.is_empty() => {
                 (*stepped, interior.clone(), None)
             }
@@ -57,6 +63,7 @@ impl TryFrom<&MotionSegment> for ScalarSegment {
             end: s.end.point(),
             stepped,
             interior,
+            continuous: matches!(s.curve, MotionCurve::Bezier { .. }),
             spine_bezier,
         })
     }
@@ -89,6 +96,7 @@ mod tests {
                 end: point(1.),
                 stepped,
                 interior,
+                continuous: false,
                 spine_bezier,
             };
             let segment = MotionSegment::try_from(source.clone()).unwrap();
@@ -104,6 +112,7 @@ mod tests {
             end: point(1.),
             stepped: true,
             interior: vec![],
+            continuous: false,
             spine_bezier: Some([point(0.25), point(0.75)]),
         };
         assert!(MotionSegment::try_from(source.clone()).is_err());

@@ -30,7 +30,7 @@ fn curve(domain: Domain, output: Unit, values: &[(f32, f32)]) -> FunctionDef {
             value,
         });
     FunctionDef::Curve(Curve {
-        sampling: zipzi_contract::function::CurveSampling::Standard,
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         input_id: "x".into(),
         output_id: "y".into(),
         initial: keys.next().unwrap(),
@@ -739,7 +739,7 @@ fn inactive_composite_preserves_the_unconverted_argument_prefix() {
     g.functions.insert(
         "later".into(),
         FunctionDef::Curve(Curve {
-            sampling: CurveSampling::Spine,
+            before_first: BeforeFirst::Inactive,
             input_id: "t".into(),
             output_id: "value".into(),
             signature: None,

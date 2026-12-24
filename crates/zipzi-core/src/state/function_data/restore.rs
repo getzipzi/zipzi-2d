@@ -469,7 +469,7 @@ impl FunctionData {
             let application = root.application(&call)?;
             if let Some(track) = props.track_properties.remove(&application.id) {
                 let body = graph.functions.get(&call.function_id);
-                if matches!(body, Some(FunctionDef::Curve(c)) if c.is_spine())
+                if matches!(body, Some(FunctionDef::Curve(_)) if application.target.skeletal_channel().is_some())
                     || matches!(body, Some(FunctionDef::Timeline(t)) if !matches!(t, Timeline::Events(_)))
                 {
                     if track != TrackProperties::default() || event_stream.is_some() {
@@ -545,7 +545,7 @@ impl FunctionData {
         }
         if root.applications.len() != 0
             || !props.track_properties.is_empty()
-            || (curves.iter().any(|u| !u.is_standard()) && props.skeletal_binding.is_none())
+            || (curves.iter().any(|u| !u.is_motion_channel()) && props.skeletal_binding.is_none())
         {
             return Err(invalid(id));
         }

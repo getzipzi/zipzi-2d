@@ -48,6 +48,7 @@ pub(super) fn set_scalar_interpolation(
                 let start = track.keys().nth(index).unwrap().1;
                 let end = segment.end;
                 let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
+                segment.continuous = true;
                 segment.spine_bezier = Some(straight_bone_controls(start, end));
                 segment.stepped = false;
                 segment.interior.clear();
@@ -56,6 +57,7 @@ pub(super) fn set_scalar_interpolation(
         {
             let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
             segment.stepped = kind == MotionInterpolation::Stepped;
+            segment.continuous = false;
             segment.spine_bezier = None;
             segment.interior.clear();
         }
@@ -525,6 +527,7 @@ fn insert_bone_key(
                 key_id: std::mem::replace(&mut track.initial_key_id, id.into()),
                 end: std::mem::replace(&mut curve.initial, point),
                 stepped,
+                continuous: false,
                 spine_bezier: None,
                 interior: vec![],
             },
@@ -535,6 +538,7 @@ fn insert_bone_key(
         key_id: id.into(),
         end: point,
         stepped: discrete,
+        continuous: false,
         spine_bezier: None,
         interior: vec![],
     };
@@ -543,6 +547,26 @@ fn insert_bone_key(
             outgoing.stepped = true;
             outgoing.spine_bezier = None;
             outgoing.interior.clear();
+        }
+        if outgoing.continuous {
+            let source = MotionSegment::try_from(outgoing.clone())
+                .map_err(|why| error("INVALID_MOTION_BEZIER", why))?;
+            let (left, right) = split(
+                start,
+                &source,
+                MotionKey {
+                    id: id.into(),
+                    time,
+                    value,
+                },
+                false,
+            )?;
+            let project = |s: &MotionSegment| {
+                ScalarSegment::try_from(s).map_err(|why| error("INVALID_MOTION_BEZIER", why))
+            };
+            *outgoing = project(&right)?;
+            segments.insert(index, project(&left)?);
+            return Ok(());
         }
         if outgoing.spine_bezier.is_some() {
             // Splitting the playback polyline preserves the shape at every time.
@@ -631,6 +655,7 @@ pub(super) fn delete_bone_keys(
                     key_id: (*id).into(),
                     end: *end,
                     stepped: track.curve.segments[previous].stepped,
+                    continuous: false,
                     spine_bezier: None,
                     interior: vec![],
                 }
@@ -1057,6 +1082,7 @@ mod tests {
                         value: 10.,
                     },
                     stepped: false,
+                    continuous: false,
                     spine_bezier: None,
                     interior: vec![
                         MotionPoint {

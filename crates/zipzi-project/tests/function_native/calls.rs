@@ -27,7 +27,7 @@ fn add_calls(base: &DocumentState) -> DocumentState {
     };
     let curve = |unit: Unit, start, end| {
         FunctionDef::Curve(Curve {
-            sampling: zipzi_contract::function::CurveSampling::Standard,
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             signature: Some(CurveSignature {
                 domain: time.domain,
                 output: unit,

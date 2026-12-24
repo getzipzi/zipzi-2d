@@ -67,6 +67,46 @@ pub(super) fn motion(
         last_writer.insert((target.as_str(), channel), app.id.as_str());
     }
     tracks.retain(|t| !last_writer.contains_key(&(t.target.as_str(), t.channel)));
+    for track in tracks.iter_mut() {
+        if !track.curve.segments.iter().any(|s| s.continuous) {
+            continue;
+        }
+        let mut start = track.curve.initial;
+        let mut output = Vec::new();
+        for seg in track.curve.segments.iter() {
+            if seg.continuous {
+                for frame in ((start.time * clip.fps).floor() as usize).saturating_add(1)..=count {
+                    let time = frame as f32 / clip.fps;
+                    if time >= seg.end.time {
+                        break;
+                    }
+                    if time <= start.time {
+                        continue;
+                    }
+                    check()?;
+                    let value =
+                        zipzi_animation::skeletal::sample_scalar_curve(&track.curve, time, 0.);
+                    output.push(ScalarSegment {
+                        key_id: String::new(),
+                        end: MotionPoint { time, value },
+                        stepped: false,
+                        interior: vec![],
+                        spine_bezier: None,
+                        continuous: false,
+                    });
+                }
+                output.push(ScalarSegment {
+                    spine_bezier: None,
+                    continuous: false,
+                    ..seg.clone()
+                });
+            } else {
+                output.push(seg.clone());
+            }
+            start = seg.end;
+        }
+        track.curve.segments = Arc::new(output);
+    }
     for frame in 0..=count {
         check()?;
         let time = if frame == count {
@@ -112,6 +152,7 @@ pub(super) fn motion(
                     end: point,
                     stepped: false,
                     interior: vec![],
+                    continuous: false,
                     spine_bezier: None,
                 });
             }

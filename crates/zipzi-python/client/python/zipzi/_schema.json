@@ -919,6 +919,27 @@
         }
       ]
     },
+    "BeforeFirst": {
+      "content": null,
+      "doc": "Whether the curve contributes before its first key.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::BeforeFirst",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "evaluate",
+          "rust_name": "Evaluate"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "inactive",
+          "rust_name": "Inactive"
+        }
+      ]
+    },
     "BindingAxis": {
       "doc": "One ordered parameter dimension of an ordinary binding grid.",
       "fields": [
@@ -6225,27 +6246,6 @@
       "name": "zipzi_contract::document::CursorPreviewBinding",
       "transparent": false,
       "tuple": false
-    },
-    "CurveSampling": {
-      "content": null,
-      "doc": "Determines how intervals, equal times and the domain before the first key are sampled.",
-      "kind": "serde_enum",
-      "name": "zipzi_contract::function::CurveSampling",
-      "tag": null,
-      "variants": [
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "standard",
-          "rust_name": "Standard"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "spine",
-          "rust_name": "Spine"
-        }
-      ]
     },
     "DeformKey": {
       "fields": [
@@ -15636,7 +15636,35 @@
           "rust_name": "InverseStepped"
         },
         {
-          "doc": "Ordered interior points of a Spine interval. A stepped interval keeps\nits source samples even though playback holds the preceding value.",
+          "doc": "Ten equal parameter steps, retaining only the two source controls.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "control1",
+              "rust_name": "control1",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionPoint"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "control2",
+              "rust_name": "control2",
+              "shape": {
+                "kind": "ref",
+                "name": "MotionPoint"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "uniform_cubic",
+          "rust_name": "UniformCubic"
+        },
+        {
+          "doc": "Ordered interior points of a sampled interval. A stepped interval keeps\nits source samples even though playback holds the preceding value.",
           "fields": [
             {
               "doc": "",
@@ -31029,8 +31057,18 @@
           "skip": false
         },
         {
+          "default": false,
+          "doc": "True for a native cubic in the channel projection. Historic intervals\nhave ordered, equally spaced parameter samples instead.",
+          "name": "continuous",
+          "rust_name": "continuous",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
           "default": null,
-          "doc": "Original Spine time/value controls. Interior samples are derived during playback.",
+          "doc": "Original time/value controls. Interior samples are derived during playback.",
           "name": "spine_bezier",
           "rust_name": "spine_bezier",
           "shape": {
@@ -35594,11 +35632,11 @@
           "fields": [
             {
               "doc": "",
-              "name": "sampling",
-              "rust_name": "sampling",
+              "name": "before_first",
+              "rust_name": "before_first",
               "shape": {
                 "kind": "ref",
-                "name": "CurveSampling"
+                "name": "BeforeFirst"
               },
               "skip": false
             },

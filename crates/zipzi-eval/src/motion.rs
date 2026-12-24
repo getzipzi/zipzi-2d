@@ -84,6 +84,7 @@ impl CompiledCurve {
 
     /// Compile validated adjacent authored intervals, preserving their order.
     pub fn compile(initial: MotionPoint, source: &[MotionSegment], fps: f32) -> Self {
+        let mut lines = Polylines::default();
         let mut segments = Vec::with_capacity(source.len());
         let mut index = 0;
         while index < source.len() {
@@ -115,8 +116,26 @@ impl CompiledCurve {
                     MotionCurve::Stepped {} => CompiledSegment::Stepped { end },
                     MotionCurve::InverseStepped {} => CompiledSegment::InverseStepped { end },
                     MotionCurve::AutoSmooth {} => unreachable!(),
-                    MotionCurve::Sampled { .. } => {
-                        unreachable!("Spine intervals require the scalar sampler")
+                    MotionCurve::Sampled { stepped: true, .. } => CompiledSegment::Stepped { end },
+                    MotionCurve::Sampled { interior, .. } => {
+                        lines.push(index, interior.iter().copied());
+                        CompiledSegment::Linear { end }
+                    }
+                    MotionCurve::UniformCubic { control1, control2 } => {
+                        let start = if index == 0 {
+                            initial
+                        } else {
+                            source[index - 1].end.point()
+                        };
+                        lines.push(
+                            index,
+                            zipzi_contract::skeleton::spine_bezier_samples(
+                                start,
+                                [*control1, *control2],
+                                end,
+                            ),
+                        );
+                        CompiledSegment::Linear { end }
                     }
                 });
                 index += 1;
@@ -127,11 +146,15 @@ impl CompiledCurve {
             segments: std::sync::Arc::new(segments),
             frame_steps: std::sync::Arc::new(source.iter().map(|s| s.frame_step).collect()),
             fps,
-            polylines: None,
+            polylines: (!lines.ranges.is_empty()).then(|| lines.into()),
             inactive_before_first: false,
         }
     }
 
+    pub fn with_before_first(mut self, rule: zipzi_contract::function::BeforeFirst) -> Self {
+        self.inactive_before_first = rule == zipzi_contract::function::BeforeFirst::Inactive;
+        self
+    }
     pub fn from_scalar<S: crate::curve::ScalarInterval>(
         initial: MotionPoint,
         source: &[S],
@@ -143,6 +166,12 @@ impl CompiledCurve {
             let end = seg.end();
             segments.push(if seg.stepped() {
                 CompiledSegment::Stepped { end }
+            } else if let Some([control1, control2]) = seg.cubic() {
+                CompiledSegment::Bezier {
+                    control1,
+                    control2,
+                    end,
+                }
             } else {
                 lines.push(i, seg.interior(start));
                 CompiledSegment::Linear { end }
@@ -172,6 +201,9 @@ impl CompiledCurve {
     ) -> f32 {
         if let Some(lines) = &self.polylines {
             if let Some(Some(range)) = lines.ranges.get(index) {
+                if time < start.time {
+                    return start.value;
+                }
                 return crate::curve::sample_polyline(
                     start,
                     seg.end(),

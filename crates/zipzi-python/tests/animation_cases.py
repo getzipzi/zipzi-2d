@@ -384,18 +384,18 @@ class AnimationCases:
             eyes = actor.slots["Eyes"]
             ids = tuple(str(uuid4()) for _ in range(4))
             clip, bone, switch, opacity = ids
-            def numeric(track, key, contribution, sampling, value):
+            def numeric(track, key, contribution, before_first, value):
                 return v.TrackData(
                     id=track, extensions={},
                     binding=v.TrackBindingProperty(key=key, contribution=contribution),
                     content=v.TrackContentNumeric(
-                        sampling=sampling, segments=(),
+                        before_first=before_first, segments=(),
                         initial=v.MotionKey(id=str(uuid4()), time=0, value=value),
                     ),
                 )
             rotation = numeric(
                 bone, v.PropertyKeyBone(bone=head.id, channel=v.BoneChannel.ROTATION),
-                v.Contribution.OFFSET, v.CurveSampling.SPINE, 12,
+                v.Contribution.OFFSET, v.BeforeFirst.INACTIVE, 12,
             )
             hide = v.TrackData(
                 id=switch, extensions={},
@@ -409,7 +409,7 @@ class AnimationCases:
             )
             alpha = numeric(
                 opacity, v.PropertyKeyModelOpacity(), v.Contribution.ABSOLUTE,
-                v.CurveSampling.STANDARD, 0.75,
+                v.BeforeFirst.EVALUATE, 0.75,
             )
             mixed = v.MotionClip(
                 id=clip, name="Mixed", skeletal_binding="Rig", duration=1, fps=30,
@@ -467,10 +467,10 @@ class AnimationCases:
             with patch.object(session, "query", wraps=session.query) as query:
                 one, many = motion.track_data((b, a))
                 self.assertEqual([c.args[0].offset for c in query.call_args_list], [0, 256])
-            self.assertEqual(one.content.sampling, v.CurveSampling.SPINE)
+            self.assertEqual(one.content.before_first, v.BeforeFirst.INACTIVE)
             self.assertEqual(one.content.initial.value, 5)
             self.assertEqual(one.content.segments, ())
-            self.assertEqual(many.content.sampling, v.CurveSampling.STANDARD)
+            self.assertEqual(many.content.before_first, v.BeforeFirst.EVALUATE)
             self.assertEqual(many, a.data())
             self.assertEqual(
                 [many.content.initial.id, *(s.end.id for s in many.content.segments)],

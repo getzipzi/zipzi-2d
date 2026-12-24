@@ -215,7 +215,7 @@ impl GraphEditor<'_> {
 
 pub(super) fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> Curve {
     Curve {
-        sampling: zipzi_contract::function::CurveSampling::Standard,
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         signature: Some(CurveSignature { domain, output }),
         input_id: "x".into(),
         output_id: "value".into(),

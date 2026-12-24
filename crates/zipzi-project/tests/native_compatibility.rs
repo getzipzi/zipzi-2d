@@ -38,7 +38,7 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
     let defs = &upgraded["document"]["function_graph"]["functions"];
     let call = &defs[format!("motion/{MOTION}")]["calls"][0];
     let after = &defs[call["function_id"].as_str().unwrap()];
-    assert_eq!(after["sampling"], "standard");
+    assert_eq!(after["before_first"], "evaluate");
     assert_eq!(before["id"], call["id"]);
     assert_eq!(before["initial"], after["initial"]);
     let old_segments = before["segments"].as_array().unwrap();
@@ -981,19 +981,22 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
         let zipzi_core::function::FunctionDef::Curve(definition) = usage.definition.as_ref() else {
             panic!("expected a numeric curve")
         };
-        assert!(definition.is_spine());
+        assert_eq!(
+            definition.before_first,
+            zipzi_core::function::BeforeFirst::Inactive
+        );
         let json = project_json(&saved);
         let graph = &json["document"]["function_graph"];
         let record = &graph["functions"][&usage.call.function_id];
         assert_eq!(record["kind"], "curve");
-        assert_eq!(record["sampling"], "spine");
+        assert_eq!(record["before_first"], "inactive");
         assert!(record.get("scalar").is_none());
         assert_eq!(record["initial"]["id"], scalar.initial_key_id);
         let stored = &record["segments"][0];
         assert_eq!(stored["end"]["id"], scalar.curve.segments[0].key_id);
         let rule = &stored["curve"];
         if has_handles {
-            assert_eq!(rule["kind"], "bezier");
+            assert_eq!(rule["kind"], "uniform_cubic");
             assert_eq!(rule["control1"], controls[0]);
             assert_eq!(rule["control2"], controls[1]);
             assert!(rule.get("interior").is_none());
@@ -1009,7 +1012,7 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
             definition.segments[0].end.id,
             scalar.curve.segments[0].key_id
         );
-        assert_eq!(definition.scalar_playback().unwrap(), scalar.curve);
+        assert_eq!(definition.channel_curve().unwrap(), scalar.curve);
         let curve = &scalar.curve;
         let interval = &curve.segments[0];
         assert_eq!(interval.spine_bezier.is_some(), has_handles);

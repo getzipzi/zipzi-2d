@@ -711,6 +711,7 @@ fn native_elbow() -> NativeElbow {
                     end: MotionPoint { time: 1., value },
                     interior: vec![],
                     stepped: false,
+                    continuous: false,
                     spine_bezier: None,
                 }]
                 .into(),
@@ -1569,6 +1570,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 },
                 interior: vec![],
                 stepped: false,
+                continuous: false,
                 spine_bezier: None,
             }]
             .into(),

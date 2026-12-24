@@ -183,6 +183,7 @@ mod hit_tests {
                     key_id: "last-step".into(),
                     end: point(2., 7.),
                     stepped: true,
+                    continuous: false,
                     spine_bezier: None,
                     interior: vec![],
                 },
@@ -190,6 +191,7 @@ mod hit_tests {
                     key_id: "end".into(),
                     end: point(3., 10.),
                     stepped: false,
+                    continuous: false,
                     spine_bezier: None,
                     interior: vec![point(2.5, 8.)],
                 },
@@ -221,6 +223,7 @@ mod hit_tests {
                 key_id: "end".into(),
                 end: point(1.8, 6.),
                 stepped: false,
+                continuous: false,
                 spine_bezier: Some([point(2.2, 3.), point(1., 5.)]),
                 interior: vec![],
             }]

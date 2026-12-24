@@ -177,6 +177,7 @@ impl Model<'_> {
                 &track.segments,
                 maximum_end,
                 clip.restricted_beziers,
+                false,
                 || format!("{}.tracks[{index}]", clip.id),
             );
             if !status.is_ok() {
@@ -278,6 +279,7 @@ pub(crate) fn validate_curve_segments(
     segments: &[MotionSegment],
     maximum_end: f32,
     restricted_beziers: bool,
+    allow_sparse: bool,
     path: impl Fn() -> String,
 ) -> Status {
     let mut previous = initial.time;
@@ -286,7 +288,9 @@ pub(crate) fn validate_curve_segments(
         let end = segment.end();
         if !end.time.is_finite()
             || !end.value.is_finite()
-            || end.time <= previous
+            || end.time < previous
+            || (end.time == previous
+                && (!allow_sparse || matches!(segment.curve, MotionCurve::AutoSmooth {})))
             || end.time > maximum_end
         {
             return Status::error(
@@ -294,7 +298,11 @@ pub(crate) fn validate_curve_segments(
                 format!("{}.segments[{segment_index}]", path()),
             );
         }
-        if matches!(segment.curve, MotionCurve::Sampled { .. }) {
+        if matches!(
+            segment.curve,
+            MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }
+        ) && (!allow_sparse || !segment.curve.valid_samples())
+        {
             return Status::error("INVALID_MOTION_CURVE", &end.id);
         }
         if segment.frame_step.normalized().is_none() {

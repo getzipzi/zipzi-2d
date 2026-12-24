@@ -51,11 +51,20 @@ pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) ->
 pub trait ScalarInterval {
     fn end(&self) -> MotionPoint;
     fn stepped(&self) -> bool;
+    fn cubic(&self) -> Option<[MotionPoint; 2]>;
     fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_;
 }
 /// Sample validated Spine intervals directly from a Function curve. No temporary
 /// scalar track or sorted copy of the control polygon is needed.
 impl ScalarInterval for MotionSegment {
+    fn cubic(&self) -> Option<[MotionPoint; 2]> {
+        match self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            } => Some([control1, control2]),
+            _ => None,
+        }
+    }
     fn end(&self) -> MotionPoint {
         self.end.point()
     }
@@ -70,7 +79,7 @@ impl ScalarInterval for MotionSegment {
     fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
         let end = self.end.point();
         let (handles, points): (_, &[MotionPoint]) = match &self.curve {
-            MotionCurve::Bezier {
+            MotionCurve::UniformCubic {
                 control1, control2, ..
             } => (Some([*control1, *control2]), &[]),
             MotionCurve::Sampled { interior, .. } => (None, interior),
@@ -84,6 +93,9 @@ impl ScalarInterval for MotionSegment {
 }
 
 impl ScalarInterval for skeleton::ScalarSegment {
+    fn cubic(&self) -> Option<[MotionPoint; 2]> {
+        self.spine_bezier.filter(|_| self.continuous)
+    }
     fn end(&self) -> MotionPoint {
         self.end
     }
@@ -110,6 +122,18 @@ pub fn sample_scalar<S: ScalarInterval>(
     };
     if segment.stepped() {
         return Some(start.value);
+    }
+    if let Some([control1, control2]) = segment.cubic() {
+        return Some(crate::motion::sample_motion_segment(
+            start,
+            &crate::motion::CompiledSegment::Bezier {
+                control1,
+                control2,
+                end: segment.end(),
+            },
+            time,
+            false,
+        ));
     }
     Some(sample_polyline(
         start,

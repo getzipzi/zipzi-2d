@@ -154,16 +154,14 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
     if !curve.initial.time.is_finite() || !curve.initial.value.is_finite() {
         return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
     }
-    if curve.is_spine() {
-        let scalar = curve
-            .scalar_playback()
-            .map_err(|_| Status::error("INVALID_SKELETAL_CLIP", id))?;
-        crate::skeleton::animation::curve_duration(&scalar)?;
-        return Ok(());
-    }
-    motions::validate_curve_segments(&curve.initial, &curve.segments, end, restricted, || {
-        id.to_owned()
-    })
+    motions::validate_curve_segments(
+        &curve.initial,
+        &curve.segments,
+        end,
+        restricted,
+        curve.signature.is_none(),
+        || id.to_owned(),
+    )
     .into_result()
 }
 
@@ -571,25 +569,31 @@ fn link<'a>(
                     domain.map_or(Unit::Seconds, Domain::unit),
                     domain,
                 )?;
-                if !curve.is_spine() && curve.signature.is_none() && active {
+                if curve.signature.is_none() && active {
                     let timing = direct(call, &curve.input_id)
                         .or_else(|| c.inputs.iter().find(|p| p.domain.unit() == Unit::Seconds));
-                    let Some(Domain::Seconds {
+                    if let Some(Domain::Seconds {
                         duration,
                         fps,
                         restricted_beziers,
                     }) = timing.map(|p| p.domain)
-                    else {
+                    {
+                        let start = range.map_or(0., |r| r.start);
+                        let end = range.map_or(duration, |r| duration.max(r.end));
+                        if curve.initial.time < start || curve.initial.time > end {
+                            return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
+                        }
+                        let (_, limits) = curves.get_mut(call.function_id.as_str()).unwrap();
+                        limits.end = limits.end.min(maximum_motion_curve_end_time(end, fps));
+                        limits.restricted |= restricted_beziers;
+                    } else if curve.segments.iter().any(|s| {
+                        !matches!(
+                            s.frame_step,
+                            zipzi_contract::motion_curve::MotionFrameStep::Off {}
+                        )
+                    }) {
                         return Err(Status::error("MISSING_CURVE_DOMAIN", &call.id));
-                    };
-                    let start = range.map_or(0., |r| r.start);
-                    let end = range.map_or(duration, |r| duration.max(r.end));
-                    if curve.initial.time < start || curve.initial.time > end {
-                        return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
                     }
-                    let (_, limits) = curves.get_mut(call.function_id.as_str()).unwrap();
-                    limits.end = limits.end.min(maximum_motion_curve_end_time(end, fps));
-                    limits.restricted |= restricted_beziers;
                 }
                 1
             }
@@ -1281,14 +1285,16 @@ impl<'a> FunctionPlan<'a> {
                         events = true;
                         BoundOutput::Timeline(body)
                     }
-                    (FunctionDef::Curve(curve), channel) if curve.is_spine() => {
+                    (FunctionDef::Curve(curve), channel)
+                        if curve.signature.is_none() && channel.skeletal_channel().is_some() =>
+                    {
                         let target = if nested_outputs.contains(&app.output_id) {
                             timelines.push(Default::default());
                             timelines.last_mut().unwrap()
                         } else {
                             channels.get_or_insert_with(Default::default)
                         };
-                        crate::state::apply_spine_curve(target, &app.id, channel, curve)?;
+                        crate::state::bind_channel_curve(target, &app.id, channel, curve)?;
                         BoundOutput::Computed
                     }
                     (FunctionDef::Timeline(body), channel) => {

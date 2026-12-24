@@ -105,7 +105,7 @@ fn sparse_input_does_not_turn_into_a_zero_or_disable_a_sibling() {
     g.functions.insert(
         "track".into(),
         FunctionDef::Curve(Curve {
-            sampling: CurveSampling::Spine,
+            before_first: BeforeFirst::Inactive,
             input_id: "t".into(),
             output_id: "value".into(),
             signature: None,

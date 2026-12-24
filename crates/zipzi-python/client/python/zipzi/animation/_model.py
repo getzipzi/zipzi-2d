@@ -486,7 +486,7 @@ def _assemble_tracks(
             part = rows[index]["value"]["content"]
             if part["kind"] != content["kind"] or (
                 numeric and (
-                    part["sampling"] != content["sampling"]
+                    part["before_first"] != content["before_first"]
                     or not items or part["initial"] != items[-1]["end"]
                 )
             ):

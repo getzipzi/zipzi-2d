@@ -1576,6 +1576,7 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
                 value: 1.,
             },
             stepped: false,
+            continuous: false,
             spine_bezier: None,
             interior: vec![MotionPoint {
                 time: 0.5,

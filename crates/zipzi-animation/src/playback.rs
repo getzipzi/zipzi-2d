@@ -299,6 +299,7 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
                     controls.expression_curves.insert(
                         row.id.clone(),
                         zipzi_contract::function::playback::Operator::Curve {
+                            before_first: curve.before_first,
                             initial: curve.initial.clone(),
                             segments: curve.segments.to_vec(),
                             fps,

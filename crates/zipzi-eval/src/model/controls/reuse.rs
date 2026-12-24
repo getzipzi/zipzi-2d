@@ -9,7 +9,7 @@ use zipzi_contract::{
 
 fn curve(end: f32) -> FunctionDef {
     FunctionDef::Curve(Curve {
-        sampling: zipzi_contract::function::CurveSampling::Standard,
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         signature: None,
         input_id: "t".into(),
         output_id: "value".into(),

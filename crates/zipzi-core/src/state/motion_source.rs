@@ -241,7 +241,7 @@ pub fn authoring_motion(view: &MotionClipView) -> MotionClip {
 /// Check target/content compatibility before constructing the typed sampling
 /// tables. Key and scene validation run on this projection during admission.
 pub fn project_motion(clip: MotionClip) -> Result<MotionClipView, Status> {
-    use crate::function::{CurveSampling, FunctionDef, Target};
+    use crate::function::{BeforeFirst, FunctionDef, Target};
     use crate::skeleton::{SkeletalChannels, SkeletalMotion};
     let mut tracks = SharedVec::default();
     let mut channels = SkeletalChannels::default();
@@ -260,25 +260,30 @@ pub fn project_motion(clip: MotionClip) -> Result<MotionClipView, Status> {
         }
         order.push(id.clone());
         let target = Target::from(binding);
-        if let TrackContent::Numeric {
-            sampling: CurveSampling::Standard,
-            initial,
-            segments,
-        } = content
-        {
-            let target = target
-                .motion_channel()
-                .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", &id))?;
-            tracks.push(MotionTrack {
-                id,
-                target,
+        if target.skeletal_channel().is_none() {
+            if let TrackContent::Numeric {
+                before_first,
                 initial,
                 segments,
-                fade_in,
-                fade_out,
-                extensions,
-            });
-            continue;
+            } = content
+            {
+                if before_first != BeforeFirst::Evaluate {
+                    return Err(Status::error("INVALID_MOTION_TRACK", &id));
+                }
+                let target = target
+                    .motion_channel()
+                    .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", &id))?;
+                tracks.push(MotionTrack {
+                    id,
+                    target,
+                    initial,
+                    segments,
+                    fade_in,
+                    fade_out,
+                    extensions,
+                });
+                continue;
+            }
         }
         if clip.skeletal_binding.is_none()
             || fade_in.is_some()
@@ -288,7 +293,7 @@ pub fn project_motion(clip: MotionClip) -> Result<MotionClipView, Status> {
             return Err(Status::error("INVALID_MOTION_TRACK", &id));
         }
         match content.into_definition(None) {
-            FunctionDef::Curve(c) => apply_spine_curve(&mut channels, &id, &target, &c)?,
+            FunctionDef::Curve(c) => bind_channel_curve(&mut channels, &id, &target, &c)?,
             FunctionDef::Timeline(t) => apply_timeline(&mut channels, &id, &target, &t)?,
             _ => unreachable!("direct track content"),
         }

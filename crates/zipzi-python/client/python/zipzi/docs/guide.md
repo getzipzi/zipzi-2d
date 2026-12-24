@@ -60,7 +60,7 @@ for motion in summary.motions:
 Use `track.keys` to inspect key times and values. For the original intervals
 and binding, call `track.data()` or `motion.track_data(motion.tracks)`.
 The latter reads multiple direct tracks in request order. A numeric
-`v.TrackData` has `content.initial`, `content.sampling` and
+`v.TrackData` has `content.initial`, `content.before_first` and
 `content.segments`. Each segment carries the right endpoint, the outgoing
 curve of the preceding key and its frame step. A Bézier segment retains
 both controls in clip-local seconds and channel units. Key IDs are local
@@ -94,7 +94,11 @@ List `model.meshes` first and request `mesh.record()` only for geometry.
 whole numeric tracks in call order. A motion containing only these tracks
 produces one `CommandCreateMotion` outcome, independent of the number of
 keys. Parameter and mesh tracks start with Auto Smooth. Bone and Slot
-tracks start linear with Spine sampling. Bone scale uses factors, other
+tracks start linear. All numeric tracks use the same interval types.
+The `before_first` policy controls contribution before the first key.
+`BeforeFirst.INACTIVE` leaves lower layers untouched (bone, Slot and
+constraint defaults). `BeforeFirst.EVALUATE` evaluates the first interval
+(parameter and mesh defaults). Bone scale uses factors, other
 bone channels use offsets and Slot colors use absolute values in [0, 1].
 An attachment switch or draw-order change can add separate commands.
 
@@ -120,11 +124,20 @@ with session.draft("Adjust rotation") as draft:
 
 For a fitted curve, replace each segment's `curve` with
 `v.MotionCurveBezier(control1=..., control2=...)`. The two `v.MotionPoint`
-times use clip-local seconds. Keep the sampling mode, binding and endpoint
+times use clip-local seconds. Keep the first-key policy, binding and endpoint
 IDs. For a small change to an existing Bézier interval use
 `edit.set_handles(track, end_key_id=key.id, controls=((10, 2), (20, 5)))`.
 Here the pairs use **frames** and values. `edit.set_key` also accepts Slot
 color and constraint keys. Resolve all inputs from the same model.
+
+A new bone Bézier uses the same continuous cubic as a parameter curve.
+Imported `MotionCurveUniformCubic` intervals retain both controls and evaluate
+ten straight edges in parameter order. Editing an imported handle keeps that
+rule. Changing the interval to `MotionCurveBezier` can change intermediate
+poses. A shape-preserving split of a sampled curve keeps its actual points
+as `MotionCurveSampled` intervals. Preserve these intervals when editing
+another part of the track. For continuous bone cubics use baking when
+exporting to Spine. Strict export identifies the affected interval.
 
 `edit.edit_tracks(motion, *changes)` accepts `TrackChangeCreate`,
 `TrackChangeReplaceContent`, `TrackChangeDelete` and `TrackChangePatch`.

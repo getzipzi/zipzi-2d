@@ -57,7 +57,7 @@ impl TrackUse {
 
 /// Build the read-only sampling view with the same key arrays. Also used to
 /// check application types and prevent two calls overwriting one map entry.
-pub(crate) fn apply_spine_curve(
+pub(crate) fn bind_channel_curve(
     channels: &mut SkeletalChannels,
     id: &str,
     target: &Target,
@@ -72,7 +72,7 @@ pub(crate) fn apply_spine_curve(
         target: target.clone(),
         channel,
         curve: curve
-            .scalar_playback()
+            .channel_curve()
             .map_err(|_| Status::error("INVALID_SKELETAL_CLIP", id))?,
     });
     Ok(())
@@ -215,10 +215,10 @@ impl MotionTracks {
             return Ok(channels);
         }
         let mut channels = SkeletalChannels::default();
-        for usage in self.iter().filter(|u| !u.is_standard()) {
+        for usage in self.iter().filter(|u| !u.is_motion_channel()) {
             let app = &usage.application;
             match usage.definition.as_ref() {
-                FunctionDef::Curve(c) => apply_spine_curve(&mut channels, &app.id, &app.target, c),
+                FunctionDef::Curve(c) => bind_channel_curve(&mut channels, &app.id, &app.target, c),
                 FunctionDef::Timeline(t) => apply_timeline(&mut channels, &app.id, &app.target, t),
                 _ => unreachable!("validated motion track"),
             }?;

@@ -143,7 +143,7 @@ impl FunctionProgram {
                             let id = &call.function_id;
                             if let Some(old) = previous {
                                 if let Some(FunctionDef::Curve(prior)) = old.definition(id) {
-                                    if prior.sampling == curve.sampling
+                                    if prior.before_first == curve.before_first
                                         && prior.initial == curve.initial
                                         && Arc::ptr_eq(&prior.segments, &curve.segments)
                                     {
@@ -327,7 +327,7 @@ impl FunctionProgram {
         for (id, body) in changes {
             match (self.definition(&id)?, &body) {
                 (FunctionDef::Curve(old), FunctionDef::Curve(c))
-                    if old.sampling == c.sampling
+                    if old.before_first == c.before_first
                         && old.signature == c.signature
                         && old.input_id == c.input_id
                         && old.output_id == c.output_id =>
@@ -1094,9 +1094,5 @@ mod sources;
 pub use sources::{FunctionSource, SourceKind, SourceStatus};
 
 fn compile_curve(c: &Curve, fps: f32) -> CompiledCurve {
-    if c.is_spine() {
-        CompiledCurve::from_scalar(c.initial.point(), &c.segments)
-    } else {
-        CompiledCurve::compile(c.initial.point(), &c.segments, fps)
-    }
+    CompiledCurve::compile(c.initial.point(), &c.segments, fps).with_before_first(c.before_first)
 }

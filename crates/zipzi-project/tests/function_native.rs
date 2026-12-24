@@ -89,8 +89,8 @@ fn current_motion_graph_requires_sampling_and_explicit_track_membership() {
         .unwrap();
     let leaf = call["function_id"].as_str().unwrap();
     assert_eq!(
-        doc["function_graph"]["functions"][leaf]["sampling"],
-        "spine"
+        doc["function_graph"]["functions"][leaf]["before_first"],
+        "inactive"
     );
     assert_eq!(
         doc["motion_properties"][motion]["track_properties"]
@@ -112,7 +112,7 @@ fn current_motion_graph_requires_sampling_and_explicit_track_membership() {
         let curve = &mut doc["function_graph"]["functions"][leaf];
         match case {
             "missing_rule" => {
-                curve.as_object_mut().unwrap().remove("sampling");
+                curve.as_object_mut().unwrap().remove("before_first");
             }
             "old_layout" => {
                 doc["motion_properties"][motion]["curve_properties"] = json!({});

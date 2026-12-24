@@ -134,7 +134,8 @@ fn scalar_interval(
         return Err(error("MOTION_KEY_COLLISION", &segment.key_id));
     }
     let same_shape = previous.is_some_and(|(_, s)| {
-        s.stepped == segment.stepped
+        s.continuous == segment.continuous
+            && s.stepped == segment.stepped
             && s.spine_bezier == segment.spine_bezier
             && s.interior == segment.interior
     });

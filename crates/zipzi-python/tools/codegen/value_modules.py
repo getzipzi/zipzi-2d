@@ -84,7 +84,7 @@ SPECIAL = {
     "TrackSharing": "motion",
     "TrackChange": "motion",
     "TrackData": "motion",
-    "CurveSampling": "motion",
+    "BeforeFirst": "motion",
     "Contribution": "motion",
     "AttachmentKey": "motion",
     "AttachmentTrack": "motion",

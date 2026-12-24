@@ -570,19 +570,19 @@ pub struct Export {
     pub output_id: String,
 }
 
-/// Determines how intervals, equal times and the domain before the first key are sampled.
+/// Whether the curve contributes before its first key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
-pub enum CurveSampling {
-    Standard,
-    Spine,
+pub enum BeforeFirst {
+    Evaluate,
+    Inactive,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Curve {
-    pub sampling: CurveSampling,
+    pub before_first: BeforeFirst,
     /// Host-authored motion tracks derive timing from the containing motion.
     /// Standalone mappings own their input domain and output unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -594,14 +594,10 @@ pub struct Curve {
 }
 
 impl Curve {
-    pub fn is_spine(&self) -> bool {
-        self.sampling == CurveSampling::Spine
-    }
-
-    /// Convert to the pre-existing scalar playback representation at compilation.
-    pub fn scalar_playback(&self) -> Result<crate::skeleton::ScalarCurve, &'static str> {
-        if !self.is_spine() || self.signature.is_some() {
-            return Err("Expected a Spine curve in local seconds");
+    /// Project validated rig channels for the editing view.
+    pub fn channel_curve(&self) -> Result<crate::skeleton::ScalarCurve, &'static str> {
+        if self.signature.is_some() {
+            return Err("Expected a curve in local seconds");
         }
         let segments = self
             .segments

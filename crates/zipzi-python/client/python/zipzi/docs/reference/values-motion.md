@@ -14,6 +14,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.AnimationRangeEvents](values-motion.md#zipzi-values-animationrangeevents)
 - [zipzi.values.AnimationRangeProgress](values-motion.md#zipzi-values-animationrangeprogress)
 - [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentkey)
+- [zipzi.values.BeforeFirst](values-motion.md#zipzi-values-beforefirst)
 - [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel)
 - [zipzi.values.BonePoseMode](values-motion.md#zipzi-values-boneposemode)
 - [zipzi.values.BonePoseSpace](values-motion.md#zipzi-values-boneposespace)
@@ -29,7 +30,6 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ChannelSlotDarkGreen](values-motion.md#zipzi-values-channelslotdarkgreen)
 - [zipzi.values.ChannelSlotDarkBlue](values-motion.md#zipzi-values-channelslotdarkblue)
 - [zipzi.values.Contribution](values-motion.md#zipzi-values-contribution)
-- [zipzi.values.CurveSampling](values-motion.md#zipzi-values-curvesampling)
 - [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
 - [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
 - [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset)
@@ -45,6 +45,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier)
 - [zipzi.values.MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped)
 - [zipzi.values.MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped)
+- [zipzi.values.MotionCurveUniformCubic](values-motion.md#zipzi-values-motioncurveuniformcubic)
 - [zipzi.values.MotionCurveSampled](values-motion.md#zipzi-values-motioncurvesampled)
 - [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 - [zipzi.values.MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys)
@@ -284,6 +285,21 @@ AttachmentKey contract value.
 | `time` | `float` | Required |  |
 | `placeholder_id` | `str \| None` | `null` (`None`) |  |
 
+<a id="zipzi-values-beforefirst"></a>
+
+## zipzi.values.BeforeFirst
+
+```python
+class BeforeFirst(StrEnum)
+```
+
+Whether the curve contributes before its first key.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `EVALUATE` | `'evaluate'` |  |
+| `INACTIVE` | `'inactive'` |  |
+
 <a id="zipzi-values-bonechannel"></a>
 
 ## zipzi.values.BoneChannel
@@ -501,21 +517,6 @@ Contribution choices.
 | `FACTOR` | `'factor'` |  |
 | `SELECTION` | `'selection'` |  |
 
-<a id="zipzi-values-curvesampling"></a>
-
-## zipzi.values.CurveSampling
-
-```python
-class CurveSampling(StrEnum)
-```
-
-Determines how intervals, equal times and the domain before the first key are sampled.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `STANDARD` | `'standard'` |  |
-| `SPINE` | `'spine'` |  |
-
 <a id="zipzi-values-deformkey"></a>
 
 ## zipzi.values.DeformKey
@@ -687,7 +688,7 @@ class MotionCurve(Value)
 Persistent interpolation mode. Auto Smooth controls are derived from its
 uninterrupted group and are never a second persisted source of authority.
 
-Variants: [MotionCurveLinear](values-motion.md#zipzi-values-motioncurvelinear), [MotionCurveAutoSmooth](values-motion.md#zipzi-values-motioncurveautosmooth), [MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier), [MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped), [MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped), [MotionCurveSampled](values-motion.md#zipzi-values-motioncurvesampled)
+Variants: [MotionCurveLinear](values-motion.md#zipzi-values-motioncurvelinear), [MotionCurveAutoSmooth](values-motion.md#zipzi-values-motioncurveautosmooth), [MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier), [MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped), [MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped), [MotionCurveUniformCubic](values-motion.md#zipzi-values-motioncurveuniformcubic), [MotionCurveSampled](values-motion.md#zipzi-values-motioncurvesampled)
 
 <a id="zipzi-values-motioncurvelinear"></a>
 
@@ -755,6 +756,23 @@ Use the endpoint value until the next outgoing segment takes over.
 
 Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve)
 
+<a id="zipzi-values-motioncurveuniformcubic"></a>
+
+## zipzi.values.MotionCurveUniformCubic
+
+```python
+class MotionCurveUniformCubic(MotionCurve)
+```
+
+Ten equal parameter steps, retaining only the two source controls.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `control1` | `MotionPoint` | Required |  |
+| `control2` | `MotionPoint` | Required |  |
+
+Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve), [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
+
 <a id="zipzi-values-motioncurvesampled"></a>
 
 ## zipzi.values.MotionCurveSampled
@@ -763,7 +781,7 @@ Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve)
 class MotionCurveSampled(MotionCurve)
 ```
 
-Ordered interior points of a Spine interval. A stepped interval keeps
+Ordered interior points of a sampled interval. A stepped interval keeps
 its source samples even though playback holds the preceding value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
@@ -2443,7 +2461,8 @@ Interior time coordinates can reverse on exported cubic curves. Keep their sourc
 | `end` | `MotionPoint` | Required |  |
 | `stepped` | `bool` | Required |  |
 | `interior` | `tuple[MotionPoint, ...]` | `[]` |  |
-| `spine_bezier` | `tuple[MotionPoint, ...] \| None` | `null` (`None`) | Original Spine time/value controls. Interior samples are derived during playback. |
+| `continuous` | `bool` | `false` | True for a native cubic in the channel projection. Historic intervals<br>have ordered, equally spaced parameter samples instead. |
+| `spine_bezier` | `tuple[MotionPoint, ...] \| None` | `null` (`None`) | Original time/value controls. Interior samples are derived during playback. |
 
 Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 
@@ -2735,11 +2754,11 @@ Numeric variant of TrackContent.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `sampling` | `CurveSampling` | Required |  |
+| `before_first` | `BeforeFirst` | Required |  |
 | `initial` | `MotionKey` | Required |  |
 | `segments` | `tuple[MotionSegment, ...]` | Required |  |
 
-Related: [zipzi.values.CurveSampling](values-motion.md#zipzi-values-curvesampling), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
+Related: [zipzi.values.BeforeFirst](values-motion.md#zipzi-values-beforefirst), [zipzi.values.MotionKey](values-motion.md#zipzi-values-motionkey), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment), [zipzi.values.TrackContent](values-motion.md#zipzi-values-trackcontent)
 
 <a id="zipzi-values-trackcontentattachment"></a>
 

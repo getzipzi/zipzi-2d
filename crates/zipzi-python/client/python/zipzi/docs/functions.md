@@ -215,7 +215,7 @@ amount_track = v.TrackData(
     binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=controls["Amount"].id),
                                    contribution=v.Contribution.ABSOLUTE),
     content=v.TrackContentNumeric(
-        sampling=v.CurveSampling.STANDARD,
+        before_first=v.BeforeFirst.EVALUATE,
         initial=v.MotionKey(id=str(uuid4()), time=0, value=0.8),
         segments=()),
     fade_in=0, fade_out=0, extensions={})

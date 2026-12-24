@@ -293,7 +293,7 @@ class MotionTrackCases:
                     key=v.PropertyKeyRotation(deformer=rotation, channel=v.RotationChannel.REFLECT_X),
                     contribution=v.Contribution.SELECTION,
                 ), content=v.TrackContentNumeric(
-                    sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=key, time=0, value=0),
+                    before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=key, time=0, value=0),
                     segments=(v.MotionSegment(end=v.MotionKey(id=uid(), time=1, value=1),
                                                curve=v.MotionCurveStepped(), frame_step=v.MotionFrameStepOff()),),
                 ),

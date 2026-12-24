@@ -348,6 +348,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                                             value: 0.5,
                                         })
                                         .collect(),
+                                    continuous: false,
                                     spine_bezier: (samples == 0).then_some([
                                         MotionPoint {
                                             time: time + 0.2,

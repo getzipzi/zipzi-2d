@@ -253,6 +253,7 @@ fn compile_points(
             key_id: String::new(),
             end,
             stepped: false,
+            continuous: false,
             spine_bezier: None,
             interior: vec![],
         };

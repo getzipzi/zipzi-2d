@@ -22,8 +22,9 @@ pub struct TrackUse {
 }
 
 impl TrackUse {
-    pub fn is_standard(&self) -> bool {
-        matches!(self.definition.as_ref(), FunctionDef::Curve(c) if !c.is_spine())
+    pub fn is_motion_channel(&self) -> bool {
+        matches!(self.definition.as_ref(), FunctionDef::Curve(_))
+            && self.application.target.skeletal_channel().is_none()
     }
 
     pub fn curve(&self) -> Option<&Curve> {
@@ -33,9 +34,9 @@ impl TrackUse {
         }
     }
 
-    pub(crate) fn standard_curve(&self) -> &Curve {
+    pub(crate) fn motion_channel_curve(&self) -> &Curve {
         match self.definition.as_ref() {
-            FunctionDef::Curve(c) if !c.is_spine() => c,
+            FunctionDef::Curve(c) if self.is_motion_channel() => c,
             _ => unreachable!("standard curve use"),
         }
     }
@@ -53,8 +54,8 @@ impl TrackUse {
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.standard_curve().initial.id.as_str()).chain(
-            self.standard_curve()
+        std::iter::once(self.motion_channel_curve().initial.id.as_str()).chain(
+            self.motion_channel_curve()
                 .segments
                 .iter()
                 .map(|s| s.end.id.as_str()),
@@ -104,12 +105,12 @@ impl TrackUse {
             (
                 Some(old),
                 TrackContent::Numeric {
-                    sampling,
+                    before_first,
                     initial,
                     segments,
                 },
             ) if old.curve().is_some_and(|curve| {
-                curve.sampling == *sampling
+                curve.before_first == *before_first
                     && curve.initial == *initial
                     && (Arc::ptr_eq(&curve.segments, segments) || curve.segments == *segments)
             }) =>
@@ -240,7 +241,7 @@ impl MotionTracks {
     }
 
     pub fn standard(&self) -> impl Iterator<Item = &TrackUse> {
-        self.iter().filter(|u| u.is_standard())
+        self.iter().filter(|u| u.is_motion_channel())
     }
     pub fn get(&self, id: &str) -> Option<&TrackUse> {
         let index = self.index.get_or_init(|| {
@@ -273,7 +274,7 @@ impl MotionTracks {
                 let prior = by_id
                     .get(track.id.as_str())
                     .copied()
-                    .filter(|u| u.is_standard());
+                    .filter(|u| u.is_motion_channel());
                 TrackUse::from_data(track.into(), private_owner, prior)
             })
             .collect();
@@ -282,10 +283,13 @@ impl MotionTracks {
             .zip(channels.as_ref())
             .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
         if reuse_channels {
-            uses.extend(old.filter(|u| !u.is_standard()).cloned());
+            uses.extend(old.filter(|u| !u.is_motion_channel()).cloned());
         } else {
             for track in channels.iter().flat_map(|s| s.tracks()) {
-                let prior = by_id.get(track.id()).copied().filter(|u| !u.is_standard());
+                let prior = by_id
+                    .get(track.id())
+                    .copied()
+                    .filter(|u| !u.is_motion_channel());
                 uses.push(TrackUse::from_data(
                     track.try_into().expect("validated channel"),
                     private_owner,
@@ -578,7 +582,7 @@ impl DocumentBuilder {
         let index = motion
             .tracks
             .iter()
-            .position(|u| u.call.id == track && u.is_standard())
+            .position(|u| u.call.id == track && u.is_motion_channel())
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
         Ok((motion, index))
     }
@@ -684,10 +688,10 @@ impl DocumentBuilder {
                 // Materialize the local identity space without changing any selection.
                 target.call.function_id = format!("curve/{}", uuid::Uuid::new_v4());
                 target.definition = Arc::new(FunctionDef::Curve(Curve {
-                    sampling: zipzi_contract::function::CurveSampling::Standard,
-                    signature: target.standard_curve().signature,
-                    input_id: target.standard_curve().input_id.clone(),
-                    output_id: target.standard_curve().output_id.clone(),
+                    before_first: target.motion_channel_curve().before_first,
+                    signature: target.motion_channel_curve().signature,
+                    input_id: target.motion_channel_curve().input_id.clone(),
+                    output_id: target.motion_channel_curve().output_id.clone(),
                     initial: local.initial,
                     segments: local.segments,
                 }));
@@ -711,7 +715,11 @@ impl MotionSource {
         changed: &mut BTreeMap<String, Arc<FunctionDef>>,
     ) -> Result<(), Status> {
         for usage in self.tracks.standard() {
-            let Some(before) = old.tracks.get(&usage.call.id).filter(|u| u.is_standard()) else {
+            let Some(before) = old
+                .tracks
+                .get(&usage.call.id)
+                .filter(|u| u.is_motion_channel())
+            else {
                 continue;
             };
             if !Arc::ptr_eq(&usage.definition, &before.definition) {
@@ -743,14 +751,11 @@ impl MotionTrackDraft {
         if id.is_empty() || self.positions.contains_key(id) || self.removed.contains(id) {
             return Err(Status::error("DUPLICATE_ID", id));
         }
-        if matches!(
-            track.content,
-            TrackContent::Numeric {
-                sampling: crate::function::CurveSampling::Standard,
-                ..
-            }
-        ) {
-            Target::from(track.binding.clone())
+        let target = Target::from(track.binding.clone());
+        if matches!(track.content, TrackContent::Numeric { .. })
+            && target.skeletal_channel().is_none()
+        {
+            target
                 .motion_channel()
                 .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
         } else if track.fade_in.is_some()
@@ -778,8 +783,12 @@ impl MotionTrackDraft {
         }
         let compatible = match (&data.content, &content) {
             (
-                TrackContent::Numeric { sampling: a, .. },
-                TrackContent::Numeric { sampling: b, .. },
+                TrackContent::Numeric {
+                    before_first: a, ..
+                },
+                TrackContent::Numeric {
+                    before_first: b, ..
+                },
             ) => a == b,
             (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
         };
@@ -856,7 +865,7 @@ impl DocumentBuilder {
                 uses: draft.uses,
                 ..Default::default()
             };
-            if tracks.iter().any(|u| !u.is_standard()) {
+            if tracks.iter().any(|u| !u.is_motion_channel()) {
                 tracks.try_channels()?;
                 next.skeletal_binding
                     .get_or_insert_with(|| this.available_motion_binding(&old.id));

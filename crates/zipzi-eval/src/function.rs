@@ -232,14 +232,11 @@ impl<'a> Lower<'a> {
                 (Operator::Pass, vec![src])
             }
             FunctionDef::Constant(c) => (Operator::Pass, vec![Source::Constant(c.value)]),
-            FunctionDef::Curve(c) if c.is_spine() => (
-                Operator::Timeline(c.scalar_playback().map_err(|_| missing(&call.id))?),
-                vec![argument(self, &c.input_id)?],
-            ),
             FunctionDef::Curve(c) => {
                 let (fps, restricted) = timing(s.body, call, c);
                 (
                     Operator::Curve {
+                        before_first: c.before_first,
                         initial: c.initial.clone(),
                         segments: c.segments.to_vec(),
                         fps,
@@ -721,12 +718,8 @@ impl Plan {
                     {
                         return Err(missing(&p.id));
                     }
-                    let curve = if let Operator::Timeline(c) = &p.op {
-                        Some(crate::motion::CompiledCurve::from_scalar(
-                            c.initial,
-                            &c.segments,
-                        ))
-                    } else if let Operator::Curve {
+                    let curve = if let Operator::Curve {
+                        before_first,
                         initial,
                         segments,
                         fps,
@@ -743,23 +736,24 @@ impl Plan {
                         let mut t = initial.time;
                         for s in segments {
                             if !s.end.time.is_finite()
-                                || s.end.time <= t
+                                || s.end.time < t
+                                || (s.end.time == t
+                                    && matches!(
+                                        s.curve,
+                                        zipzi_contract::document::MotionCurve::AutoSmooth {}
+                                    ))
                                 || !s.end.value.is_finite()
                                 || s.frame_step.normalized().is_none()
-                                || matches!(
-                                    s.curve,
-                                    zipzi_contract::document::MotionCurve::Sampled { .. }
-                                )
+                                || !s.curve.valid_samples()
                             {
                                 return Err(missing(&p.id));
                             }
                             t = s.end.time;
                         }
-                        Some(crate::motion::CompiledCurve::compile(
-                            initial.point(),
-                            segments,
-                            *fps,
-                        ))
+                        Some(
+                            crate::motion::CompiledCurve::compile(initial.point(), segments, *fps)
+                                .with_before_first(*before_first),
+                        )
                     } else {
                         None
                     };
@@ -1008,7 +1002,7 @@ impl Plan {
                         Operator::Pass => x,
                         Operator::Axis(d) => coordinate(*d, x),
                         Operator::Scalar(op) => crate::scalar::sample(&p.id, *op, |j| input[j])?,
-                        Operator::Curve { .. } | Operator::Timeline(_) => {
+                        Operator::Curve { .. } => {
                             let restricted = matches!(
                                 p.op,
                                 Operator::Curve {

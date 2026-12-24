@@ -82,7 +82,7 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
             };
             key_positions = key_positions
                 .saturating_add((curve.segments.len() + 1).saturating_mul(position_bytes));
-            if curve.is_spine() {
+            if curve.signature.is_none() {
                 for seg in curve.segments.iter() {
                     projections = projections
                         .saturating_add(std::mem::size_of::<ScalarSegment>())

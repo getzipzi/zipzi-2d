@@ -2,7 +2,7 @@
 //! local-to-definition key aliases belong to the graph, never to this payload.
 use super::{MotionKey, MotionSegment, MotionTrack, MotionTrackView};
 use crate::function::{
-    Contribution, Curve, CurveSampling, FunctionDef, PropertyKey, StepTarget, Target, Timeline,
+    BeforeFirst, Contribution, Curve, FunctionDef, PropertyKey, StepTarget, Target, Timeline,
     TimelineTarget,
 };
 use crate::skeleton::{
@@ -44,7 +44,7 @@ pub enum TrackBinding {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TrackContent {
     Numeric {
-        sampling: CurveSampling,
+        before_first: BeforeFirst,
         initial: MotionKey,
         segments: Arc<Vec<MotionSegment>>,
     },
@@ -156,12 +156,12 @@ impl TrackContent {
     pub fn into_definition(self, previous: Option<&Curve>) -> FunctionDef {
         FunctionDef::Timeline(match self {
             Self::Numeric {
-                sampling,
+                before_first,
                 initial,
                 segments,
             } => {
                 return FunctionDef::Curve(Curve {
-                    sampling,
+                    before_first,
                     initial,
                     segments,
                     signature: previous.and_then(|c| c.signature),
@@ -221,7 +221,7 @@ impl TrackContent {
         }
         Some(match definition {
             FunctionDef::Curve(c) => Self::Numeric {
-                sampling: c.sampling,
+                before_first: c.before_first,
                 initial: if offset == 0 {
                     c.initial.clone()
                 } else {
@@ -253,7 +253,7 @@ impl From<MotionTrack> for TrackData {
                 .try_into()
                 .expect("direct target"),
             content: TrackContent::Numeric {
-                sampling: CurveSampling::Standard,
+                before_first: BeforeFirst::Evaluate,
                 initial: track.initial,
                 segments: track.segments,
             },
@@ -276,7 +276,7 @@ impl TryFrom<MotionTrackView<'_>> for TrackData {
                 (
                     TrackBinding::try_from(target).expect("skeletal property"),
                     TrackContent::Numeric {
-                        sampling: CurveSampling::Spine,
+                        before_first: BeforeFirst::Inactive,
                         initial: MotionKey {
                             id: t.initial_key_id.clone(),
                             time: t.curve.initial.time,
@@ -394,7 +394,7 @@ mod tests {
             value: 0.75,
         };
         let body = TrackContent::Numeric {
-            sampling: CurveSampling::Spine,
+            before_first: BeforeFirst::Inactive,
             initial: key("left", 0.),
             segments: Arc::new(vec![
                 MotionSegment::new(

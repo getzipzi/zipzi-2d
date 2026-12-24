@@ -418,26 +418,28 @@ class MotionBuilder:
 
     def _curve_track(
         self, id: str, binding: v.TrackBinding, first: v.MotionKey, rest: list[v.MotionKey],
-        *, spine: bool = False,
     ) -> TrackRef:
+        rig_channel = isinstance(binding, v.TrackBindingProperty) and isinstance(
+            binding.key, (v.PropertyKeySlotColor, v.PropertyKeyBone)
+        )
         self._tracks.append(
             v.TrackData(
                 id=id,
                 binding=binding,
                 content=v.TrackContentNumeric(
-                    sampling=v.CurveSampling.SPINE if spine else v.CurveSampling.STANDARD,
+                    before_first=v.BeforeFirst.INACTIVE if rig_channel else v.BeforeFirst.EVALUATE,
                     initial=first,
                     segments=tuple(
                         v.MotionSegment(
                             end=k,
-                            curve=v.MotionCurveLinear() if spine else v.MotionCurveAutoSmooth(),
+                            curve=v.MotionCurveLinear() if rig_channel else v.MotionCurveAutoSmooth(),
                             frame_step=v.MotionFrameStepOff(),
                         )
                         for k in rest
                     ),
                 ),
-                fade_in=None if spine else 0,
-                fade_out=None if spine else 0,
+                fade_in=None if rig_channel else 0,
+                fade_out=None if rig_channel else 0,
                 extensions={},
             )
         )
@@ -459,7 +461,7 @@ class MotionBuilder:
             _id(), v.TrackBindingProperty(
                 key=v.PropertyKeySlotColor(slot=slot.id, channel=channel),
                 contribution=v.Contribution.ABSOLUTE,
-            ), first, rest, spine=True,
+            ), first, rest,
         )
 
     def bone(
@@ -478,7 +480,7 @@ class MotionBuilder:
             _id(), v.TrackBindingProperty(
                 key=v.PropertyKeyBone(bone=bone.id, channel=channel),
                 contribution=v.Contribution.FACTOR if scale else v.Contribution.OFFSET,
-            ), first, rest, spine=True,
+            ), first, rest,
         )
 
     def draw_order(self, member: Mesh | Slot, keys: Mapping[float, int | None]) -> None:
@@ -613,8 +615,8 @@ class MotionBuilder:
                     fade_in=0,
                     fade_out=0,
                     skeletal_binding=self.id if any(
-                        isinstance(t.content, v.TrackContentNumeric)
-                        and t.content.sampling == v.CurveSampling.SPINE
+                        isinstance(t.binding, v.TrackBindingProperty)
+                        and isinstance(t.binding.key, (v.PropertyKeySlotColor, v.PropertyKeyBone))
                         for t in self._tracks
                     ) else None,
                     tracks=tuple(self._tracks),

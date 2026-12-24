@@ -521,7 +521,11 @@ pub struct ScalarSegment {
     pub stepped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interior: Vec<MotionPoint>,
-    /// Original Spine time/value controls. Interior samples are derived during playback.
+    /// True for a native cubic in the channel projection. Historic intervals
+    /// have ordered, equally spaced parameter samples instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continuous: bool,
+    /// Original time/value controls. Interior samples are derived during playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spine_bezier: Option<[MotionPoint; 2]>,
 }

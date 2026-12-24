@@ -922,7 +922,7 @@ fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
         .drivers
         .insert("time".into(), Driver::Clock { looping: false });
     let curve = Curve {
-        sampling: zipzi_contract::function::CurveSampling::Standard,
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         signature: Some(CurveSignature {
             domain,
             output: Unit::Control,

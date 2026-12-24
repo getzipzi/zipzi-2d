@@ -346,7 +346,7 @@ impl ParameterTimeline {
                     let FunctionDef::Curve(definition) = u.definition.as_ref() else {
                         continue;
                     };
-                    let curve = &definition.scalar_playback().ok()?;
+                    let curve = &definition.channel_curve().ok()?;
                     tracks.push(MappedBoneTrack {
                         track: u.call.id.clone(),
                         bone: target.to_owned(),
@@ -387,6 +387,7 @@ mod tests {
                     end: point(1., 2.),
                     stepped: true,
                     interior: vec![],
+                    continuous: false,
                     spine_bezier: None,
                 },
                 ScalarSegment {
@@ -394,6 +395,7 @@ mod tests {
                     end: point(2., 8.),
                     stepped: false,
                     interior: vec![],
+                    continuous: false,
                     spine_bezier: Some([point(1.25, 3.), point(1.75, 7.)]),
                 },
             ]),

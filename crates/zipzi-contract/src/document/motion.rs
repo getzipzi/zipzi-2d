@@ -61,7 +61,12 @@ pub enum MotionCurve {
     Stepped {},
     /// Use the endpoint value until the next outgoing segment takes over.
     InverseStepped {},
-    /// Ordered interior points of a Spine interval. A stepped interval keeps
+    /// Ten equal parameter steps, retaining only the two source controls.
+    UniformCubic {
+        control1: MotionPoint,
+        control2: MotionPoint,
+    },
+    /// Ordered interior points of a sampled interval. A stepped interval keeps
     /// its source samples even though playback holds the preceding value.
     Sampled {
         interior: Vec<MotionPoint>,
@@ -507,5 +512,19 @@ impl MeshAppearanceChannel {
     }
     pub fn set(self, a: &mut crate::model::Appearance, value: f32) {
         *self.get_mut(a) = value;
+    }
+}
+
+impl MotionCurve {
+    pub fn valid_samples(&self) -> bool {
+        let finite = |p: &MotionPoint| p.time.is_finite() && p.value.is_finite();
+        match self {
+            Self::Sampled { interior, .. } => interior.iter().all(finite),
+            Self::UniformCubic { control1, control2 }
+            | Self::Bezier {
+                control1, control2, ..
+            } => finite(control1) && finite(control2),
+            _ => true,
+        }
     }
 }

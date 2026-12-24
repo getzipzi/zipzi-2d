@@ -1,9 +1,6 @@
 //! Logical port references for a frozen playback program. No arena offsets.
 use super::{Domain, MixMode, PropertyKey, ScalarOp};
-use crate::{
-    document::{MotionKey, MotionSegment},
-    skeleton::ScalarCurve,
-};
+use crate::document::{MotionKey, MotionSegment};
 use zipzi_api_derive::BinaryWire;
 
 #[derive(Clone, PartialEq, BinaryWire)]
@@ -18,12 +15,13 @@ pub enum Source {
 pub enum Operator {
     Axis(Domain),
     Curve {
+        before_first: super::BeforeFirst,
         initial: MotionKey,
         segments: Vec<MotionSegment>,
         fps: f32,
         restricted: bool,
     },
-    Timeline(ScalarCurve),
+
     Scalar(ScalarOp),
     Pass,
     Table {

@@ -208,6 +208,7 @@ impl Expression {
                         (
                             None,
                             Some(zipzi_contract::function::playback::Operator::Curve {
+                                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                                 initial,
                                 segments,
                                 fps,

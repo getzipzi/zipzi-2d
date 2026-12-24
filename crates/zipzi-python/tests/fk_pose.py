@@ -14,7 +14,7 @@ def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     track = v.TrackData(
         id=str(uuid4()), extensions={},
         binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=bend), contribution=v.Contribution.ABSOLUTE),
-        content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD,
+        content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE,
             initial=v.MotionKey(id=str(uuid4()), time=0, value=0.5), segments=()))
     clip = v.MotionClip(id=clip_id, name='Lift sword', duration=1, fps=30, looping=False,
                         restricted_beziers=False, tracks=(track,), track_order=(), events=(),

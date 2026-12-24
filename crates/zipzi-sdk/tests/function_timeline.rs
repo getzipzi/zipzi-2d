@@ -111,6 +111,7 @@ fn blink(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
                         },
                         stepped: false,
                         interior: vec![],
+                        continuous: false,
                         spine_bezier: None,
                     }]),
                 },
