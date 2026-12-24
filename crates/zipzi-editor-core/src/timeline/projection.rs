@@ -8,7 +8,6 @@ pub(super) use skeletal::skeletal_channel_label;
 
 use super::*;
 use anyhow::{Result, ensure};
-use zipzi_animation::sample_motion_curve;
 use zipzi_animation::{CompiledCurve, MotionEditingPreview};
 use zipzi_contract::kernel_tasks::ClipSelectionItem;
 use zipzi_core::document::MotionTrackView;
@@ -103,7 +102,7 @@ enum TimelineTrackData {
     Curve(CompiledCurve),
     Skeletal {
         curve: NumericCurve,
-        before_first: zipzi_contract::function::BeforeFirst,
+        compiled: CompiledCurve,
         handle_range: Option<(f32, f32)>,
     },
 }
@@ -152,14 +151,12 @@ impl TimelineTrack {
         }
     }
 
-    pub fn value_before_first(&self, neutral: f32) -> f32 {
+    pub fn compiled(&self) -> Option<&CompiledCurve> {
         match &self.data {
-            TimelineTrackData::Skeletal {
-                curve,
-                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
-                ..
-            } => curve.initial.value,
-            _ => neutral,
+            TimelineTrackData::Skeletal { compiled, .. } | TimelineTrackData::Curve(compiled) => {
+                Some(compiled)
+            }
+            TimelineTrackData::Timed => None,
         }
     }
 
@@ -870,7 +867,12 @@ impl TimelineProjection {
         let start = &track.keys[index];
         if let TimelineChannelId::Property(StateProperty::Bone { .. }) = track.channel {
             let segment = &track.bone_curve()?.segments[index];
-            let [control1, control2] = segment.handles()?;
+            let [mut control1, mut control2] = segment.handles()?;
+            let restricted = self.restricted_beziers && segment.continuous();
+            if restricted {
+                (control1.time, control2.time) =
+                    zipzi_core::curve::editing::thirds(start.time as f32, segment.end.time);
+            }
             let value_editable = track.editable
                 && !start.outgoing_locked
                 && start.interval_capabilities == MotionIntervalCapabilities::ManualBezier;
@@ -878,6 +880,7 @@ impl TimelineProjection {
                 control1,
                 control2,
                 horizontal_editable: value_editable
+                    && !restricted
                     && zipzi_sdk::bezier_time_editable(start.time as f32, segment),
                 value_editable,
                 supports_alignment: false,
@@ -987,40 +990,20 @@ impl TimelineProjection {
         match track_id {
             None => self.bone_base(channel, time as f32),
             Some(id) => {
+                let sampled = self.tracks[id]
+                    .compiled()
+                    .ok_or_else(|| anyhow::anyhow!("This track has no scalar graph"))?
+                    .sample(time as f32, self.restricted_beziers);
                 if let TimelineChannelId::Property(StateProperty::Bone {
                     channel: component, ..
                 }) = channel.id
                 {
-                    let curve = self.tracks[id].bone_curve().expect("bone channel curve");
-                    let sampled = zipzi_animation::skeletal::sample_scalar_curve(
-                        curve,
-                        time as f32,
-                        component.neutral(),
-                    );
-                    return Ok(component.compose(self.bone_base(channel, time as f32)?, sampled));
-                }
-                if matches!(
-                    channel.id,
-                    TimelineChannelId::Property(StateProperty::SlotColor { .. })
-                        | TimelineChannelId::Property(StateProperty::Constraint { .. })
-                ) {
-                    let curve = self.tracks[id]
-                        .bone_curve()
-                        .ok_or_else(|| anyhow::anyhow!("Missing constraint curve"))?;
-                    return Ok(zipzi_animation::skeletal::sample_scalar_curve(
-                        curve,
-                        time as f32,
-                        channel.default_value,
+                    return Ok(component.compose(
+                        self.bone_base(channel, time as f32)?,
+                        sampled.unwrap_or_else(|| component.neutral()),
                     ));
                 }
-                let curve = self.tracks[id]
-                    .curve()
-                    .ok_or_else(|| anyhow::anyhow!("This track has no scalar graph"))?;
-                Ok(sample_motion_curve(
-                    curve,
-                    time as f32,
-                    self.restricted_beziers,
-                ))
+                Ok(sampled.unwrap_or(channel.default_value))
             }
         }
     }

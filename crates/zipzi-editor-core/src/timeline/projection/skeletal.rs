@@ -19,8 +19,9 @@ fn scalar_track_data(
         None
     };
     TimelineTrackData::Skeletal {
+        compiled: CompiledCurve::compile(curve.initial, &curve.segments, 1.)
+            .with_before_first(before_first),
         curve,
-        before_first,
         handle_range,
     }
 }
@@ -159,7 +160,8 @@ impl TimelineProjection {
             {
                 return None;
             }
-            if before.initial_key_id == track.initial_key_id
+            if before.before_first == track.before_first
+                && before.initial_key_id == track.initial_key_id
                 && before.curve.initial == track.curve.initial
                 && Arc::ptr_eq(&before.curve.segments, &track.curve.segments)
             {

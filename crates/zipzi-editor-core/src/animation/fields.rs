@@ -234,7 +234,7 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.scalars {
-                if track.target != slot_id || time < track.curve.initial.time {
+                if track.target != slot_id {
                     continue;
                 }
                 let index = match track.channel {
@@ -244,12 +244,11 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotAlpha => 3,
                     _ => continue,
                 };
-                color[index] = zipzi_animation::skeletal::sample_scalar_curve(
-                    &track.curve,
-                    time,
-                    track.curve.initial.value,
-                )
-                .clamp(0., 1.);
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                    .sample(time, clip.restricted_beziers)
+                {
+                    color[index] = value.clamp(0., 1.);
+                }
             }
         }
         Some(color)
@@ -264,7 +263,7 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.scalars {
-                if track.target != slot_id || time < track.curve.initial.time {
+                if track.target != slot_id {
                     continue;
                 }
                 let index = match track.channel {
@@ -273,12 +272,11 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotDarkBlue => 2,
                     _ => continue,
                 };
-                dark[index] = zipzi_animation::skeletal::sample_scalar_curve(
-                    &track.curve,
-                    time,
-                    track.curve.initial.value,
-                )
-                .clamp(0., 1.);
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                    .sample(time, clip.restricted_beziers)
+                {
+                    dark[index] = value.clamp(0., 1.);
+                }
             }
         }
         Some(dark)

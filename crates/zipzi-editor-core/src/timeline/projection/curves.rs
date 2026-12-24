@@ -124,7 +124,10 @@ impl TimelineProjection {
             if old.id != track.id || old.target != track.target {
                 return None;
             }
-            if old.initial == track.initial && Arc::ptr_eq(&old.segments, &track.segments) {
+            if old.before_first == track.before_first
+                && old.initial == track.initial
+                && Arc::ptr_eq(&old.segments, &track.segments)
+            {
                 continue;
             }
             self.tracks.get(&track.id)?;
@@ -207,7 +210,10 @@ impl TimelineProjection {
             if before.id != track.id || before.target != track.target {
                 return None;
             }
-            if before.initial == track.initial && Arc::ptr_eq(&before.segments, &track.segments) {
+            if before.before_first == track.before_first
+                && before.initial == track.initial
+                && Arc::ptr_eq(&before.segments, &track.segments)
+            {
                 continue;
             }
             let existing = self.tracks.get(&track.id)?;

@@ -2144,3 +2144,102 @@ fn editor_43_binary_matches_paired_json_exports() {
         }
     }
 }
+
+#[test]
+fn explicit_activation_and_restricted_time_reach_pose_edits_and_playback() {
+    use std::sync::Arc;
+    use zipzi_contract::kernel_commands::{BonePoseMode, BonePoseSpace, BonePoseTarget};
+    use zipzi_core::{document::MotionCurve, function::BeforeFirst, skeleton::BoneChannel};
+    let source = json!({"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],
+    "animations":{
+        "turn":{"bones":{"root":{"rotate":[{"time":1,"value":30},{"time":2,"value":60}]}}},
+        "ease":{"bones":{"root":{"rotate":[{"value":0,"curve":[0.1,0,0.2,100]},{"time":1,"value":100}]}}}
+    }});
+    let mut s = session();
+    let mut draft = s.begin_draft();
+    let (turn, ease, bone) = draft
+        .batch(draft.source(), |edit| {
+            edit.import_spine(id(2).into(), source.to_string(), "", &HashMap::new())?;
+            let doc = edit.read_document()?;
+            let mut turn = doc.skeletal_motion_by_name("turn").unwrap().clone();
+            let mut ease = doc.skeletal_motion_by_name("ease").unwrap().clone();
+            let track =
+                &mut Arc::make_mut(&mut turn.skeletal.as_mut().unwrap().channels).scalars[0];
+            track.before_first = BeforeFirst::Evaluate;
+            let bone = track.target.clone();
+            let t = &mut Arc::make_mut(&mut ease.skeletal.as_mut().unwrap().channels).scalars[0];
+            let seg = &mut Arc::make_mut(&mut t.curve.segments)[0];
+            let [control1, control2] = seg.handles().unwrap();
+            seg.curve = MotionCurve::Bezier {
+                control1,
+                control2,
+                preset: None,
+            };
+            ease.restricted_beziers = true;
+            let ids = (turn.id.clone(), ease.id.clone(), bone);
+            edit.replace_motion(turn)?;
+            edit.replace_motion(ease)?;
+            Ok(ids)
+        })
+        .unwrap();
+    s.publish(draft.prepare("Timed rotations").unwrap())
+        .unwrap();
+    let sample = |s: &zipzi_sdk::AuthoringSession, name: &str, time| {
+        let doc = s.snapshot().document();
+        let clip = doc.skeletal_motion_by_name(name).unwrap();
+        let program = doc.function_snapshot().unwrap();
+        let v = program
+            .sample(
+                &doc.motion_source(&clip.id).unwrap().function_id,
+                &[("time".into(), time)].into(),
+            )
+            .unwrap();
+        let pose = zipzi_animation::skeletal::SkeletalClip::bind(doc, name)
+            .unwrap()
+            .sample(time)
+            .unwrap()
+            .locals[0]
+            .rotation;
+        assert!((pose - v.values().next().unwrap().scalar().unwrap()).abs() < 1e-4);
+        pose
+    };
+    assert_eq!(sample(&s, "turn", 0.), 30.);
+    assert_eq!(sample(&s, "ease", 0.25), 15.625);
+    let mut d = s.begin_draft();
+    d.batch(d.source(), |edit| {
+        edit.write_bone_pose(
+            &turn,
+            0.,
+            vec![BonePoseTarget {
+                bone: bone.clone(),
+                space: BonePoseSpace::Parent,
+                mode: BonePoseMode::Offset,
+                x: None,
+                y: None,
+                rotation: Some(5.),
+            }],
+            &Default::default(),
+        )?;
+        edit.edit_motion_curve(
+            &ease,
+            zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+                bone,
+                channel: BoneChannel::Rotation,
+                track_id: id(771),
+                key_id: id(772),
+                time: 0.25,
+                value: None,
+            },
+        )
+    })
+    .unwrap();
+    s.publish(d.prepare("Offset and split").unwrap()).unwrap();
+    assert_eq!(sample(&s, "turn", 0.), 35.);
+    for t in [0.125, 0.25, 0.375, 0.75] {
+        assert!((sample(&s, "ease", t) - 100. * t * t * (3. - 2. * t)).abs() < 1e-4);
+    }
+    s.undo(s.version()).unwrap();
+    assert_eq!(sample(&s, "turn", 0.), 30.);
+    s.redo(s.version()).unwrap();
+    assert_eq!(sample(&s, "turn", 0.), 35.);
+}

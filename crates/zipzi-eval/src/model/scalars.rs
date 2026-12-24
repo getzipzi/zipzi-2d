@@ -117,12 +117,7 @@ impl ScalarPlan {
             tracks.push(Track {
                 target: topology.scalar_target(t.channel, &t.target)?,
                 channel: t.channel,
-                curve: crate::motion::CompiledCurve::compile(
-                    t.curve.initial,
-                    &t.curve.segments,
-                    1.,
-                )
-                .with_before_first(t.before_first),
+                curve: crate::motion::CompiledCurve::from_channel(t),
             });
         }
         Ok(Self {
@@ -146,6 +141,7 @@ impl ScalarPlan {
     pub fn samples<'a>(
         &'a self,
         time: f32,
+        restricted: bool,
         mut enabled: impl FnMut(usize) -> bool + 'a,
     ) -> impl Iterator<Item = (usize, Channel, usize, f32)> + 'a {
         self.tracks
@@ -155,7 +151,7 @@ impl ScalarPlan {
                 if !enabled(ordinal) {
                     return None;
                 }
-                let value = t.curve.sample(time, false)?;
+                let value = t.curve.sample(time, restricted)?;
                 Some((ordinal, t.channel, t.target, value))
             })
     }

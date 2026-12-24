@@ -69,6 +69,7 @@ pub(super) fn set_channel_handle(
     clip_id: &str,
     track: &mut BoundChannel,
     end_key: &str,
+    restricted: bool,
     handle: MotionBezierHandle,
     point: MotionPoint,
 ) -> Result<(), Status> {
@@ -91,7 +92,7 @@ pub(super) fn set_channel_handle(
         return set_native_handle(
             start.time,
             &mut Arc::make_mut(&mut track.curve.segments)[index],
-            false,
+            restricted,
             handle,
             point,
         );
@@ -447,7 +448,14 @@ fn write_scalar_key(
     let key_id = match existing {
         Some(id) => id,
         None => {
-            insert_bone_key(track, new_key, time, neutral, value.is_none())?;
+            insert_bone_key(
+                track,
+                new_key,
+                time,
+                neutral,
+                value.is_none(),
+                clip.restricted_beziers,
+            )?;
             new_key.to_owned()
         }
     };
@@ -516,17 +524,14 @@ fn insert_bone_key(
     time: f32,
     neutral: f32,
     sample_only: bool,
+    restricted: bool,
 ) -> Result<(), Status> {
     if track.keys().any(|(existing, _)| existing == id) {
         return Err(error("DUPLICATE_ID", id));
     }
     let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
+    let sampled = CompiledCurve::from_channel(track).sample(time, restricted);
     let curve = &mut track.curve;
-    let neutral = if track.before_first == zipzi_contract::function::BeforeFirst::Evaluate {
-        curve.initial.value
-    } else {
-        neutral
-    };
     let index = curve
         .segments
         .partition_point(|segment| segment.end.time < time);
@@ -536,7 +541,7 @@ fn insert_bone_key(
     let value = if discrete && time >= curve.initial.time {
         start.value
     } else {
-        zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral)
+        sampled.unwrap_or(neutral)
     };
     let sample = MotionPoint { time, value };
     let point = if sample_only && is_slot_color(track.channel) {
@@ -553,7 +558,7 @@ fn insert_bone_key(
     let segments = Arc::make_mut(&mut curve.segments);
     if time < curve.initial.time {
         // The original contribution jumps from neutral at its first key.
-        let stepped = discrete || (sample_only && neutral != curve.initial.value);
+        let stepped = discrete || (sample_only && point.value != curve.initial.value);
         segments.insert(
             0,
             channel_segment(
@@ -570,7 +575,7 @@ fn insert_bone_key(
             outgoing.curve = MotionCurve::Stepped {};
         }
         if outgoing.continuous() {
-            let (left, right) = split(start, outgoing, incoming.end, false)?;
+            let (left, right) = split(start, outgoing, incoming.end, restricted)?;
             *outgoing = right;
             segments.insert(index, left);
             return Ok(());
@@ -1112,7 +1117,7 @@ mod tests {
         };
         for mut track in [track, with_controls] {
             let original = track.curve.clone();
-            insert_bone_key(&mut track, "inside", 0.5, 0., true).unwrap();
+            insert_bone_key(&mut track, "inside", 0.5, 0., true, false).unwrap();
             assert_eq!(
                 track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
                 ["start", "inside", "end"]

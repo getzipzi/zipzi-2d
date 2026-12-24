@@ -352,11 +352,14 @@ impl ParameterTimeline {
                         bone: target.to_owned(),
                         name: model.bone(target)?.name.clone(),
                         channel,
-                        value: zipzi_core::curve::sample_scalar_curve(
-                            curve,
-                            seconds,
-                            channel.neutral(),
-                        ),
+                        value: zipzi_core::curve::CompiledCurve::compile(
+                            curve.initial,
+                            &curve.segments,
+                            1.,
+                        )
+                        .with_before_first(definition.before_first)
+                        .sample(seconds, model.motion(id)?.restricted_beziers)
+                        .unwrap_or_else(|| channel.neutral()),
                         projection: inverse.map(|m| m.project(curve)),
                     });
                 }

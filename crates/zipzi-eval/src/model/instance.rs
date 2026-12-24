@@ -582,7 +582,7 @@ impl MotionPlan {
     ) -> impl Iterator<Item = (Channel, usize, f32)> + 'a {
         let nested = calls.map_or(&[][..], |writes| writes.scalars.as_slice());
         self.tracks
-            .samples(time, |_| true)
+            .samples(time, self.input.restricted, |_| true)
             .filter(move |&(_, c, i, _)| !nested.iter().any(|&(key, j, _)| key == c && i == j))
             .map(|(_, c, i, v)| (c, i, v))
             .chain(nested.iter().copied())
@@ -758,7 +758,7 @@ impl Workspace {
                         let calls = nested.into_iter().flat_map(|w| w.scalars.iter().copied());
                         let samples = motion
                             .tracks
-                            .samples(time, |_| true)
+                            .samples(time, motion.input.restricted, |_| true)
                             .map(|(_, channel, j, value)| (channel, j, value));
                         for (channel, j, value) in samples.chain(calls) {
                             match channel {

@@ -115,6 +115,14 @@ pub fn curve_path(
     width: f32,
 ) -> Vec<MotionPoint> {
     let (start, end) = (range.0 as f32, range.1 as f32);
+    let start = if curve.sample(start, restricted).is_some() {
+        start
+    } else {
+        curve.initial.time
+    };
+    if start > end {
+        return vec![];
+    }
     let sample = |time| MotionPoint {
         time,
         value: sample_motion_curve(curve, time, restricted),

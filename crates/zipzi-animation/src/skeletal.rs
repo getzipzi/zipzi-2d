@@ -90,6 +90,7 @@ pub struct SkeletalClip {
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
     scalars: zipzi_eval::model::ScalarPlan,
+    restricted: bool,
     call_targets: Vec<Option<CallTarget>>,
     geometry: GeometryTracks,
     events: std::sync::Arc<std::sync::OnceLock<Vec<SkeletalEvent>>>,
@@ -307,6 +308,7 @@ impl SkeletalClip {
             call_targets,
             source_events: motion.events.clone(),
             scalars,
+            restricted: motion.restricted_beziers,
             geometry,
             events: Default::default(),
             last_event_time,
@@ -333,6 +335,7 @@ impl SkeletalClip {
                 .is_some_and(|m| m.skeletal.is_none())
                 && has_rig_calls(document, &motion.id);
         };
+        self.restricted = motion.restricted_beziers;
         let next = &skeletal.channels;
         if std::sync::Arc::ptr_eq(next, &self.channels) {
             return true;
@@ -499,7 +502,7 @@ impl SkeletalClip {
                     observe(record, v, Some(before), *component);
                 }
             };
-        for (ordinal, channel, index, v) in self.scalars.samples(time, |i| {
+        for (ordinal, channel, index, v) in self.scalars.samples(time, self.restricted, |i| {
             self.filter
                 .as_ref()
                 .is_none_or(|f| f.includes_track(&data.scalars[i].id))

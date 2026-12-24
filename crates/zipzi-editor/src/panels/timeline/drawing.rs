@@ -203,7 +203,15 @@ mod hit_tests {
             .into(),
         };
         assert_eq!(
-            bone_curve_points(&curve, 0., 0., 2.75),
+            bone_curve_points(
+                &curve,
+                &zipzi_animation::CompiledCurve::compile(curve.initial, &curve.segments, 1.)
+                    .with_before_first(zipzi_contract::function::BeforeFirst::Inactive),
+                false,
+                0.,
+                0.,
+                2.75
+            ),
             vec![
                 point(0., 0.),
                 point(1., 0.),
@@ -243,7 +251,15 @@ mod hit_tests {
             .unwrap()
             .time;
         for (start, end) in [(0., 2.), (1.686, 1.69), (jump, 1.69)] {
-            let plot = bone_curve_points(&curve, 0., start.into(), end.into());
+            let plot = bone_curve_points(
+                &curve,
+                &zipzi_animation::CompiledCurve::compile(curve.initial, &curve.segments, 1.)
+                    .with_before_first(zipzi_contract::function::BeforeFirst::Inactive),
+                false,
+                0.,
+                start.into(),
+                end.into(),
+            );
             assert!(
                 plot.windows(2).any(|p| p[0].time == jump
                     && p[1].time == jump
@@ -505,11 +521,17 @@ fn build_scene(
             let position = |time: f64, value: f32| point(x(time), y(value));
             let (start, end) = state.time_range;
             if let Some(curve) = track.bone_curve() {
-                let neutral = track.value_before_first(curve_default(channel));
-                let points = bone_curve_points(curve, neutral, start, end)
-                    .into_iter()
-                    .map(|p| position(f64::from(p.time), p.value))
-                    .collect();
+                let points = bone_curve_points(
+                    curve,
+                    track.compiled().unwrap(),
+                    projection.restricted_beziers,
+                    curve_default(channel),
+                    start,
+                    end,
+                )
+                .into_iter()
+                .map(|p| position(f64::from(p.time), p.value))
+                .collect();
                 scene.strokes.push(Stroke {
                     points,
                     color,
@@ -603,6 +625,8 @@ fn curve_default(channel: &TimelineChannel) -> f32 {
 
 pub(super) fn bone_curve_points(
     curve: &zipzi_core::skeleton::NumericCurve,
+    compiled: &zipzi_animation::CompiledCurve,
+    restricted: bool,
     neutral: f32,
     start: f64,
     end: f64,
@@ -611,13 +635,13 @@ pub(super) fn bone_curve_points(
     let (start, end) = (start as f32, end as f32);
     let sample = |time| MotionPoint {
         time,
-        value: zipzi_animation::skeletal::sample_scalar_curve(curve, time, neutral),
+        value: compiled.sample(time, restricted).unwrap_or(neutral),
     };
     let mut points = vec![sample(start)];
     if curve.initial.time > start && curve.initial.time <= end {
         points.push(MotionPoint {
             time: curve.initial.time,
-            value: neutral,
+            value: sample(curve.initial.time.next_down()).value,
         });
         points.push(curve.initial);
     }
@@ -627,7 +651,7 @@ pub(super) fn bone_curve_points(
     let mut left = first
         .checked_sub(1)
         .map_or(curve.initial, |i| curve.segments[i].end.point());
-    for segment in &curve.segments[first..] {
+    for (i, segment) in curve.segments.iter().enumerate().skip(first) {
         if left.time > end {
             break;
         }
@@ -642,17 +666,14 @@ pub(super) fn bone_curve_points(
             points.extend((1..48).map(|i| sample(lo + (hi - lo) * (i as f32 / 48.))));
         } else {
             let mut previous = left.time;
-            let ordered = segment.samples(left).all(|point| {
+            let points_at = || compiled.polyline(i).unwrap_or_default().iter().copied();
+            let ordered = points_at().all(|point| {
                 let ordered = point.time > previous && point.time < segment.end.time;
                 previous = point.time;
                 ordered
             });
             if ordered {
-                points.extend(
-                    segment
-                        .samples(left)
-                        .filter(|point| (start..=end).contains(&point.time)),
-                );
+                points.extend(points_at().filter(|point| (start..=end).contains(&point.time)));
             } else {
                 let mut through = left.time.max(start);
                 let limit = segment.end.time.min(end);
@@ -660,7 +681,7 @@ pub(super) fn bone_curve_points(
                 points.push(sample(through));
                 // Playback takes the first rising edge that reaches each time.
                 // A later edge can resume at the same time with a different value.
-                for right in segment.samples(left).chain([segment.end.point()]) {
+                for right in points_at().chain([segment.end.point()]) {
                     if through >= limit {
                         break;
                     }

@@ -371,9 +371,13 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let split = editor.timeline_projection().unwrap();
     let inserted = &split.tracks[&key.track_id].keys[1].reference;
     let settings = split.curve_settings([&first, inserted], false);
-    assert!(settings.sampled);
-    assert!(!settings.supports_interpolation(MotionInterpolation::Bezier));
-    assert!(split.display_handles(inserted).is_none() && split.display_handles(&key).is_none());
+    assert!(!settings.sampled);
+    assert!(settings.supports_interpolation(MotionInterpolation::Bezier));
+    assert!(split.display_handles(inserted).is_some() && split.display_handles(&key).is_some());
+    for time in [0.25, 0.5, 0.75] {
+        let sample = |p: &TimelineProjection| p.raw_value(&channel, Some(&key.track_id), time);
+        assert!((sample(&split)? - sample(&bezier)?).abs() < 1e-4);
+    }
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         editor

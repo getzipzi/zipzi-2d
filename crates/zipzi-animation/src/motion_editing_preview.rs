@@ -573,6 +573,7 @@ impl MotionEditingPreview {
                 active.insert(track.id.as_str());
                 let changed = self.curves.get(&track.id).is_none_or(|cached| {
                     cached.1.fps() != clip.fps
+                        || cached.0.before_first != track.before_first
                         || cached.0.initial != track.initial
                         || !Arc::ptr_eq(&cached.0.segments, &track.segments)
                 });

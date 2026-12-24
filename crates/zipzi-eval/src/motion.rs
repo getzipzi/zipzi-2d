@@ -83,6 +83,13 @@ impl CompiledCurve {
             .with_before_first(track.before_first)
     }
 
+    /// Rig intervals have no frame step. Restricted time is supplied per
+    /// call, so changing the caller's time mapping needs no recompilation.
+    pub fn from_channel(track: &zipzi_contract::skeleton::BoundChannel) -> Self {
+        Self::compile(track.curve.initial, &track.curve.segments, 1.)
+            .with_before_first(track.before_first)
+    }
+
     /// Compile validated adjacent authored intervals, preserving their order.
     pub fn compile(initial: MotionPoint, source: &[MotionSegment], fps: f32) -> Self {
         let mut lines = Polylines::default();
@@ -163,6 +170,14 @@ impl CompiledCurve {
         Some(sample_motion_curve(self, time, restricted))
     }
 
+    /// Source order matters for a folded time axis. An empty slice
+    /// still denotes an imported edge with single-precision arithmetic.
+    pub fn polyline(&self, index: usize) -> Option<&[MotionPoint]> {
+        let lines = self.polylines.as_ref()?;
+        let range = lines.ranges.get(index)?.as_ref()?;
+        Some(&lines.points[range.clone()])
+    }
+
     fn sample_at(
         &self,
         index: usize,
@@ -171,18 +186,11 @@ impl CompiledCurve {
         time: f32,
         restricted: bool,
     ) -> f32 {
-        if let Some(lines) = &self.polylines {
-            if let Some(Some(range)) = lines.ranges.get(index) {
-                if time < start.time {
-                    return start.value;
-                }
-                return crate::curve::sample_polyline(
-                    start,
-                    seg.end(),
-                    lines.points[range.clone()].iter().copied(),
-                    time,
-                );
+        if let Some(points) = self.polyline(index) {
+            if time < start.time {
+                return start.value;
             }
+            return crate::curve::sample_polyline(start, seg.end(), points.iter().copied(), time);
         }
         sample_motion_segment(start, seg, time, restricted)
     }

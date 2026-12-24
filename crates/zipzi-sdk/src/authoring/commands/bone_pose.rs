@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_animation::{skeletal::sample_scalar_curve, MotionEditingPreview};
+use zipzi_animation::{CompiledCurve, MotionEditingPreview};
 use zipzi_contract::kernel_commands::{BonePoseMode, BonePoseSpace, BonePoseTarget};
 use zipzi_core::{
     evaluation::sample_bone_base,
@@ -64,10 +64,11 @@ impl Commands<'_> {
             if let Some(motion) = &clip.skeletal {
                 for track in &motion.channels.scalars {
                     if let Channel::Bone(channel) = track.channel {
-                        channel.apply(
-                            &mut locals[indices[track.target.as_str()]],
-                            sample_scalar_curve(&track.curve, time, channel.neutral()),
-                        );
+                        if let Some(value) =
+                            CompiledCurve::from_channel(track).sample(time, clip.restricted_beziers)
+                        {
+                            channel.apply(&mut locals[indices[track.target.as_str()]], value);
+                        }
                     }
                 }
             }

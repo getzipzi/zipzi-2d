@@ -348,6 +348,50 @@ fn unrestrict_beziers(
             }
         }
     }
+    // Removing the time restriction affects native rig cubics in this
+    // clip too. Imported uniform curves retain their original time controls.
+    if let Some(rig) = &mut clip.skeletal {
+        for track in &mut Arc::make_mut(&mut rig.channels).scalars {
+            let mut start = track.curve.initial;
+            let mut start_id = &track.initial_key_id;
+            let mut changes = Vec::new();
+            for (i, seg) in track.curve.segments.iter().enumerate() {
+                if let MotionCurve::Bezier {
+                    mut control1,
+                    mut control2,
+                    ..
+                } = seg.curve
+                {
+                    (control1.time, control2.time) = thirds(start.time, seg.end.time);
+                    check_unrestricted_precision(start, control1, control2, seg.end.point())?;
+                    if seg.handles() != Some([control1, control2]) {
+                        if let Some(reason) = motion_interval_locked(
+                            document.editor_state(),
+                            &clip.id,
+                            &track.id,
+                            start_id,
+                            &seg.end.id,
+                        ) {
+                            return Err(reason);
+                        }
+                        changes.push((
+                            i,
+                            MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset: None,
+                            },
+                        ));
+                    }
+                }
+                start = seg.end.point();
+                start_id = &seg.end.id;
+            }
+            for (i, curve) in changes {
+                Arc::make_mut(&mut track.curve.segments)[i].curve = curve;
+            }
+        }
+    }
     clip.restricted_beziers = false;
     Ok(())
 }
@@ -854,6 +898,7 @@ impl CurveWorkspace {
                         &clip.id,
                         track,
                         &end_key.key_id,
+                        clip.restricted_beziers,
                         handle,
                         point,
                     );

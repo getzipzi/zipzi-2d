@@ -1130,12 +1130,14 @@ fn scalar_binding_replaces_edited_keys_but_keeps_old_readers() {
     key.value = 0.;
     let edited = compile(&channels);
     assert_eq!(ScalarPlan::build_count() - count, 2);
-    assert!(edited.samples(0., |_| true).all(|(n, ..)| n != 0));
-    assert!(old.samples(0., |_| true).any(|(n, ..)| n == 0));
+    assert!(edited.samples(0., false, |_| true).all(|(n, ..)| n != 0));
+    assert!(old.samples(0., false, |_| true).any(|(n, ..)| n == 0));
     assert!(edited
-        .samples(0.25, |_| true)
+        .samples(0.25, false, |_| true)
         .any(|(n, _, _, v)| n == 0 && v == 0.));
-    assert!(edited.samples(0.25, |n| n != 0).all(|(n, ..)| n != 0));
+    assert!(edited
+        .samples(0.25, false, |n| n != 0)
+        .all(|(n, ..)| n != 0));
 }
 
 #[test]

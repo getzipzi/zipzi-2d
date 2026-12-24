@@ -504,6 +504,13 @@ impl FunctionEditor {
                 CurveSource::Skeletal(c) if f64::from(c.initial.time) <= range.1 => {
                     sampled = drawing::bone_curve_points(
                         &c.channel_curve().expect("validated Spine curve"),
+                        &zipzi_animation::CompiledCurve::compile(
+                            c.initial.point(),
+                            &c.segments,
+                            1.,
+                        )
+                        .with_before_first(c.before_first),
+                        false,
                         c.initial.value,
                         range.0.max(c.initial.time.into()),
                         range.1,
