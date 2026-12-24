@@ -171,6 +171,9 @@ struct Geometry {
 }
 #[derive(Debug)]
 struct Track {
+    source: std::sync::Weak<Vec<zipzi_contract::document::MotionSegment>>,
+    before_first: zipzi_contract::function::BeforeFirst,
+    bytes: usize,
     target: usize,
     channel: Channel,
     curve: crate::motion::CompiledCurve,

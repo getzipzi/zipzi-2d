@@ -34,7 +34,8 @@ impl PreparedSkeleton {
                 return Ok(plan.clone());
             }
         }
-        let plan = ScalarPlan::compile(self.topology(), channels, budget)?;
+        let prior = cache.get(id).map(|(_, p)| p);
+        let plan = ScalarPlan::compile(self.topology(), channels, budget, prior)?;
         if cache.len() == cache.capacity() && !cache.contains_key(id) {
             cache.retain(|_, (source, _)| source.strong_count() != 0);
         }
@@ -66,17 +67,23 @@ impl ScalarPlan {
     ) -> Result<Self, Status> {
         match binding {
             Some(binding) => {
-                let mut budget = usize::MAX;
+                let mut budget = 256usize << 20;
                 binding.bind_scalars(id, channels, &mut budget)
             }
             None if channels.scalars.is_empty() => Ok(Self::default()),
             None => Err(Status::error("INVALID_SKELETAL_CLIP", id)),
         }
     }
+    /// Compiled buffers and bound indices, excluding source document storage.
+    pub fn retained_bytes(&self) -> usize {
+        self.cost
+    }
+
     pub(super) fn compile(
         topology: &Topology,
         channels: &SkeletalChannels,
         budget: &mut usize,
+        prior: Option<&Self>,
     ) -> Result<Self, Status> {
         if channels.scalars.is_empty() {
             return Ok(Self::default());
@@ -84,8 +91,37 @@ impl ScalarPlan {
         #[cfg(feature = "bench-instrumentation")]
         BUILDS.set(BUILDS.get() + 1);
         let initial = *budget;
+        let exceeded = || invalid("Curve budget exceeded");
+        let rows = channels
+            .scalars
+            .len()
+            .saturating_mul(std::mem::size_of::<Track>());
+        *budget = budget
+            .checked_sub(rows.saturating_add(4 * std::mem::size_of::<usize>()))
+            .ok_or_else(exceeded)?;
         let mut tracks = Vec::with_capacity(channels.scalars.len());
-        for t in &channels.scalars {
+        for (i, t) in channels.scalars.iter().enumerate() {
+            let target = topology.scalar_target(t.channel, &t.target)?;
+            // Editing one track detaches the channels Arc. Unchanged segment
+            // allocations can still share compiled buffers with old readers.
+            if let Some(old) = prior.and_then(|p| p.tracks.get(i)).filter(|old| {
+                old.source.as_ptr() == Arc::as_ptr(&t.curve.segments)
+                    && old.curve.initial == t.curve.initial
+                    && old.before_first == t.before_first
+            }) {
+                *budget = budget.checked_sub(old.bytes).ok_or_else(exceeded)?;
+                tracks.push(Track {
+                    source: old.source.clone(),
+                    before_first: t.before_first,
+                    bytes: old.bytes,
+                    target,
+                    channel: t.channel,
+                    curve: old.curve.clone(),
+                });
+                continue;
+            }
+            let bytes = crate::motion::CompiledCurve::storage_bytes(&t.curve.segments);
+            *budget = budget.checked_sub(bytes).ok_or_else(exceeded)?;
             let mut start = t.curve.initial;
             if !start.time.is_finite() || !start.value.is_finite() {
                 return Err(invalid(&t.id));
@@ -98,24 +134,16 @@ impl ScalarPlan {
                 {
                     return Err(invalid(&t.id));
                 }
-                let interior = if matches!(
-                    seg.curve,
-                    zipzi_contract::document::MotionCurve::UniformCubic { .. }
-                ) {
-                    9
-                } else {
-                    seg.interior().len()
-                };
                 if !seg.channel_compatible() || !seg.curve.valid_samples() {
                     return Err(invalid(&t.id));
                 }
-                *budget = budget
-                    .checked_sub(48 + interior * 8)
-                    .ok_or_else(|| invalid("Curve budget exceeded"))?;
                 start = seg.end.point();
             }
             tracks.push(Track {
-                target: topology.scalar_target(t.channel, &t.target)?,
+                source: Arc::downgrade(&t.curve.segments),
+                before_first: t.before_first,
+                bytes,
+                target,
                 channel: t.channel,
                 curve: crate::motion::CompiledCurve::from_channel(t),
             });
@@ -129,6 +157,9 @@ impl ScalarPlan {
                     .collect();
                 slots.sort_unstable();
                 slots.dedup();
+                *budget = budget
+                    .checked_sub(std::mem::size_of_val(slots.as_slice()))
+                    .ok_or_else(exceeded)?;
                 slots.into()
             },
             tracks: tracks.into(),

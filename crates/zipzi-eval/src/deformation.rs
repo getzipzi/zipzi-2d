@@ -60,7 +60,21 @@ pub struct BoundSource {
 }
 
 impl BoundSource {
+    pub fn storage_bytes(keys: &[DeformKey]) -> usize {
+        let base = keys
+            .len()
+            .saturating_mul(std::mem::size_of::<Option<CompiledCurve>>())
+            .saturating_add(2 * std::mem::size_of::<usize>());
+        keys.iter()
+            .filter_map(|k| k.interpolation.as_ref())
+            .fold(base, |sum, c| {
+                sum.saturating_add(CompiledCurve::storage_bytes(&c.segments))
+            })
+    }
     pub fn bind(keys: &zipzi_contract::SharedVec<DeformKey>) -> Result<Self, Status> {
+        if Self::storage_bytes(keys) > 256usize << 20 {
+            return Err(Status::error("INVALID_DEFORM", "Curve budget exceeded"));
+        }
         let progress = keys
             .iter()
             .map(|key| {

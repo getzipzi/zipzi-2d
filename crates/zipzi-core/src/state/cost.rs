@@ -789,6 +789,21 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
             RootDomain::DrawOrderGroups => {}
         }
     }
+    if !matches!((&base.program,&after.program),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
+        for (side, cost) in [(base, &mut before), (after, &mut next)] {
+            if let Some(program) = &side.program {
+                for curve in program.compiled_curves() {
+                    cost.shared
+                        .entry(Arc::as_ptr(curve) as usize)
+                        .or_insert_with(|| {
+                            size_of_val(curve.as_ref())
+                                + 2 * size_of::<usize>()
+                                + curve.retained_bytes()
+                        });
+                }
+            }
+        }
+    }
     if !Arc::ptr_eq(&base.function_library, &after.function_library) {
         // The map is copied on a library change. Count its storage at both
         // endpoints, visiting payloads only for definitions that changed.

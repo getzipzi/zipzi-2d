@@ -433,6 +433,21 @@ impl Program {
             return Err(invalid(&m.id));
         }
         let channels = &m.channels;
+        for bytes in m
+            .scalar_tracks
+            .iter()
+            .map(|t| crate::motion::CompiledCurve::storage_bytes(&t.segments))
+            .chain(
+                channels
+                    .source_deforms
+                    .values()
+                    .map(|t| BoundSource::storage_bytes(&t.keys)),
+            )
+        {
+            *budget = budget
+                .checked_sub(bytes)
+                .ok_or_else(|| invalid("Curve budget exceeded"))?;
+        }
 
         for (id, t) in &channels.physics_resets {
             if !self
@@ -448,7 +463,7 @@ impl Program {
         let tracks = if let Some(binding) = prepared {
             binding.bind_scalars(&m.id, channels, budget)?
         } else {
-            ScalarPlan::compile(&self.topology, channels, budget)?
+            ScalarPlan::compile(&self.topology, channels, budget, None)?
         };
         let mut plan = MotionPlan::empty(m);
         if let Some(c) = &self.controls {

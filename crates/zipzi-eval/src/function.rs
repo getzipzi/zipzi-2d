@@ -83,7 +83,8 @@ pub fn timing(scope: &Composite, call: &Call, curve: &Curve) -> (f32, bool) {
         .signature
         .map(|s| s.domain)
         .or_else(|| {
-            call.arguments[&curve.input_id]
+            call.arguments
+                .get(&curve.input_id)?
                 .input()
                 .and_then(|id| scope.inputs.iter().find(|p| p.id == id))
                 .map(|p| p.domain)
@@ -602,7 +603,24 @@ impl Plan {
         if script.statements.len() > 200_000 {
             return Err(missing("Program size"));
         }
+        let mut curve_budget = 256usize << 20;
         for step in &script.statements {
+            if let Statement::Read(Port {
+                op: Operator::Curve { segments, .. },
+                ..
+            }) = step
+            {
+                curve_budget = curve_budget
+                    .checked_sub(crate::motion::CompiledCurve::storage_bytes(segments))
+                    .ok_or_else(|| missing("Curve budget exceeded"))?;
+            }
+            if let Statement::Sample { track, .. } = step {
+                if let playback::Track::Source { keys, .. } = track.as_ref() {
+                    curve_budget = curve_budget
+                        .checked_sub(crate::deformation::BoundSource::storage_bytes(keys))
+                        .ok_or_else(|| missing("Curve budget exceeded"))?;
+                }
+            }
             let slot = |src: &Source| match src {
                 Source::Parameter(id) => params
                     .get(id)

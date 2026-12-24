@@ -72,7 +72,13 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
         .fold(0usize, |bytes, t| {
             bytes.saturating_add(t.keys().len().saturating_mul(position_bytes))
         });
-    if let Some((data, _)) = &document.functions {
+    let mut compiled = 0usize;
+    if let Some((data, stages)) = &document.functions {
+        compiled =
+            zipzi_core::function::FunctionProgram::compiled_curve_bytes(&data.function_graph)
+                .saturating_add(zipzi_core::function::FunctionProgram::compiled_curve_bytes(
+                    stages,
+                ));
         for def in data.function_graph.functions.values() {
             let FunctionDef::Curve(curve) = def else {
                 continue;
@@ -85,6 +91,7 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
         .model
         .estimated_bytes(document.functions.as_ref())
         .saturating_mul(3)
+        .saturating_add(compiled)
         .saturating_add(key_positions)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
 }

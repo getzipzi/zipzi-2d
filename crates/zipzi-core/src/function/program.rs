@@ -109,7 +109,61 @@ struct Trace<'a> {
 pub(super) mod counters {
     std::thread_local! {pub static INVOCATIONS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};}
 }
+fn uses_fps(curve: &Curve) -> bool {
+    curve.segments.iter().any(|s| {
+        matches!(s.frame_step,
+        zipzi_contract::motion_curve::MotionFrameStep::EveryFrames{frames} if frames>1)
+    })
+}
+
+// Restricted time is a sampling argument. FPS affects only frame stepping.
+// The same sizing pass is safe on an unvalidated graph during archive decode.
+fn curve_domains(graph: &FunctionGraph) -> HashMap<&str, HashSet<u32>> {
+    let mut result = HashMap::new();
+    let mut stepped = HashMap::new();
+    for def in graph.functions.values() {
+        let FunctionDef::Composite(c) = def else {
+            continue;
+        };
+        for call in &c.calls {
+            let id = call.function_id.as_str();
+            let Some(FunctionDef::Curve(curve)) = graph.functions.get(id) else {
+                continue;
+            };
+            let rate = if *stepped.entry(id).or_insert_with(|| uses_fps(curve)) {
+                timing(c, call, curve).0
+            } else {
+                1.
+            };
+            result
+                .entry(id)
+                .or_insert_with(HashSet::new)
+                .insert(rate.to_bits());
+        }
+    }
+    result
+}
+
+fn curve_bytes(graph: &FunctionGraph, domains: &HashMap<&str, HashSet<u32>>) -> usize {
+    domains.iter().fold(0usize, |sum, (&id, rates)| {
+        let FunctionDef::Curve(c) = &graph.functions[id] else {
+            unreachable!()
+        };
+        let bytes = CompiledCurve::storage_bytes(&c.segments).saturating_add(
+            std::mem::size_of::<CompiledCurve>() + 2 * std::mem::size_of::<usize>(),
+        );
+        sum.saturating_add(bytes.saturating_mul(rates.len()))
+    })
+}
+
 impl FunctionProgram {
+    pub fn compiled_curve_bytes(graph: &FunctionGraph) -> usize {
+        curve_bytes(graph, &curve_domains(graph))
+    }
+    pub(crate) fn compiled_curves(&self) -> impl Iterator<Item = &Arc<CompiledCurve>> {
+        self.curves.values().flat_map(|rates| rates.values())
+    }
+
     pub fn compile(graph: Arc<FunctionGraph>) -> Result<Self, Status> {
         Self::compile_with_ranges(graph, &HashMap::new(), None)
     }
@@ -127,38 +181,32 @@ impl FunctionProgram {
         } = routes(&graph, ranges)?;
         let uses = uses.into_iter().map(|(id, u)| (id.to_owned(), u)).collect();
         let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
-        let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
-        for def in graph.functions.values() {
-            let FunctionDef::Composite(c) = def else {
-                continue;
+        let domains = curve_domains(&graph);
+        if curve_bytes(&graph, &domains) > 256usize << 20 {
+            return Err(Status::error(
+                "FUNCTION_LIMIT",
+                "Compiled curve storage exceeds 256 MiB",
+            ));
+        }
+        let mut curves = HashMap::with_capacity(domains.len());
+        for (id, rates) in domains {
+            let FunctionDef::Curve(curve) = &graph.functions[id] else {
+                unreachable!()
             };
-            for call in &c.calls {
-                if let FunctionDef::Curve(curve) = &graph.functions[&call.function_id] {
-                    let (fps, _) = timing(c, call, curve);
-                    curves
-                        .entry(call.function_id.clone())
-                        .or_default()
-                        .entry(fps.to_bits())
-                        .or_insert_with(|| {
-                            let id = &call.function_id;
-                            if let Some(old) = previous {
-                                if let Some(FunctionDef::Curve(prior)) = old.definition(id) {
-                                    if prior.before_first == curve.before_first
-                                        && prior.initial == curve.initial
-                                        && Arc::ptr_eq(&prior.segments, &curve.segments)
-                                    {
-                                        if let Some(cached) =
-                                            old.curves.get(id).and_then(|v| v.get(&fps.to_bits()))
-                                        {
-                                            return cached.clone();
-                                        }
-                                    }
-                                }
-                            }
-                            Arc::new(compile_curve(curve, fps))
-                        });
-                }
+            let reusable = previous.filter(|old| {
+                matches!(old.definition(id),Some(FunctionDef::Curve(prior))
+                if prior.before_first==curve.before_first && prior.initial==curve.initial
+                && Arc::ptr_eq(&prior.segments,&curve.segments))
+            });
+            let mut entries = HashMap::with_capacity(rates.len());
+            for rate in rates {
+                let compiled = reusable
+                    .and_then(|p| p.curves.get(id)?.get(&rate))
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(compile_curve(curve, f32::from_bits(rate))));
+                entries.insert(rate, compiled);
             }
+            curves.insert(id.to_owned(), entries);
         }
         Ok(Self {
             tables: Arc::new(
@@ -327,7 +375,8 @@ impl FunctionProgram {
         for (id, body) in changes {
             match (self.definition(&id)?, &body) {
                 (FunctionDef::Curve(old), FunctionDef::Curve(c))
-                    if old.before_first == c.before_first
+                    if uses_fps(old) == uses_fps(c)
+                        && old.before_first == c.before_first
                         && old.signature == c.signature
                         && old.input_id == c.input_id
                         && old.output_id == c.output_id =>
@@ -860,8 +909,11 @@ impl FunctionProgram {
                     || self.units.get(source).copied().unwrap_or(Unit::Control),
                     |s| s.output,
                 );
-                match self.curves[source][&fps.to_bits()].sample(input(&curve.input_id), restricted)
-                {
+                let cache = &self.curves[source];
+                let compiled = cache
+                    .get(&fps.to_bits())
+                    .unwrap_or_else(|| &cache[&1f32.to_bits()]);
+                match compiled.sample(input(&curve.input_id), restricted) {
                     Some(value) => scalar(unit, value),
                     None => Ok(SampleValue::Inactive),
                 }

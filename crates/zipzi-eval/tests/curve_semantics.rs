@@ -282,28 +282,75 @@ fn interval_sampling_cost() {
                 (p(0.), segments)
             })
             .collect();
-        let compile = |(p, segments): &(MotionPoint, Vec<MotionSegment>)| {
-            CompiledCurve::compile(*p, segments, 30.).with_before_first(BeforeFirst::Inactive)
+        use std::sync::Arc;
+        use zipzi_contract::skeleton::{
+            Bone, BoneChannel, BoundChannel, Channel, SkeletalChannels, Skeleton,
         };
+        use zipzi_eval::model::{PreparedSkeleton, ScalarPlan};
+        let rig = Skeleton {
+            bones: (0..60)
+                .map(|n| Bone {
+                    id: format!("00000000-0000-4000-8000-{n:012}"),
+                    name: format!("00000000-0000-4000-8000-{n:012}"),
+                    parent_id: None,
+                    length: 1.,
+                    inherit: Default::default(),
+                    motion_space: None,
+                    surface_anchor: None,
+                    setup: Default::default(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let source = Arc::new(SkeletalChannels {
+            scalars: sources
+                .into_iter()
+                .enumerate()
+                .map(|(n, (initial, segments))| BoundChannel {
+                    id: format!("00000000-0000-4000-8000-{n:012}"),
+                    target: format!("00000000-0000-4000-8000-{n:012}"),
+                    channel: Channel::Bone(BoneChannel::Rotation),
+                    initial_key_id: String::new(),
+                    before_first: BeforeFirst::Inactive,
+                    curve: NumericCurve {
+                        initial,
+                        segments: Arc::new(segments),
+                    },
+                })
+                .collect(),
+            ..Default::default()
+        });
+        let mut edited = source.clone();
+        Arc::make_mut(&mut Arc::make_mut(&mut edited).scalars[0].curve.segments)[10]
+            .end
+            .value += 0.1;
         let mut rows = Vec::new();
         for round in 0..8 {
+            let binding = PreparedSkeleton::new(&rig, std::iter::empty()).unwrap();
+            let compile = |input| ScalarPlan::for_clip(Some(&binding), "bench", input).unwrap();
             let start = Instant::now();
-            let curves: Vec<_> = sources.iter().map(compile).collect();
+            let original = compile(&source);
             let build = start.elapsed().as_nanos();
-            let mut edited = sources[0].clone();
-            edited.1[10].end.value += 0.1;
             let start = Instant::now();
-            black_box(compile(&edited));
+            for _ in 0..1000 {
+                black_box(compile(black_box(&source)));
+            }
+            let hit = start.elapsed().as_nanos() / 1000;
+            let start = Instant::now();
+            let curves = compile(&edited);
             let rebuild = start.elapsed().as_nanos();
-            let mut row = vec![build, rebuild];
+            let mut row = vec![build, rebuild, hit, curves.retained_bytes() as u128];
+            assert!(curves.samples(0., false, |_| true).next().is_none());
+            let at_key = |plan: &ScalarPlan| plan.samples(1.2, false, |_| true).next().unwrap().3;
+            assert!((at_key(&curves) - at_key(&original) - 0.1).abs() < 1e-5);
             for stride in [1, 317] {
                 let mut timings = Vec::with_capacity(4800);
                 let mut sum = 0.;
                 for frame in 0..4800 {
                     let t = black_box(((frame * stride) % 480) as f32 / 120.);
                     let start = Instant::now();
-                    for c in &curves {
-                        sum += c.sample(t, false).unwrap_or_default();
+                    for (_, _, _, value) in curves.samples(t, false, |_| true) {
+                        sum += value;
                     }
                     timings.push(start.elapsed().as_nanos());
                 }
@@ -318,6 +365,8 @@ fn interval_sampling_cost() {
         for (i, label) in [
             "build",
             "one_track",
+            "cache_hit",
+            "resident_bytes",
             "sequential",
             "frame_p95",
             "seek",
@@ -328,8 +377,15 @@ fn interval_sampling_cost() {
         {
             rows.sort_unstable_by_key(|row| row[i]);
             eprintln!(
-                "{kind} {label} ns median={} range={}..{}",
-                rows[3][i], rows[0][i], rows[6][i]
+                "{kind} {label} {} median={} range={}..{}",
+                if *label == "resident_bytes" {
+                    "bytes"
+                } else {
+                    "ns"
+                },
+                rows[3][i],
+                rows[0][i],
+                rows[6][i]
             );
         }
     }
@@ -392,4 +448,43 @@ fn bound_source_keeps_compiled_progress_and_reuses_output_across_seeks() {
     }
     change(&mut keys, MotionCurve::AutoSmooth {});
     assert!(BoundSource::bind(&keys).is_err());
+}
+
+#[test]
+fn flat_buffers_match_the_preallocation_budget_even_for_empty_and_stepped_edges() {
+    use zipzi_contract::document::{MotionCurve, MotionKey};
+    let mut source = Vec::new();
+    for curve in [
+        MotionCurve::Linear {},
+        MotionCurve::Sampled {
+            interior: vec![],
+            stepped: false,
+        },
+        MotionCurve::UniformCubic {
+            control1: point(2.1, 0.),
+            control2: point(2.9, 1.),
+        },
+        MotionCurve::Sampled {
+            interior: vec![point(3.1, 1.)],
+            stepped: true,
+        },
+        MotionCurve::Sampled {
+            interior: vec![point(4.5, 0.5)],
+            stepped: false,
+        },
+    ] {
+        source.push(MotionSegment::new(
+            MotionKey {
+                id: String::new(),
+                time: source.len() as f32 + 1.,
+                value: 1.,
+            },
+            curve,
+        ));
+        let compiled = CompiledCurve::compile(point(0., 0.), &source, 24.);
+        assert_eq!(
+            CompiledCurve::storage_bytes(&source),
+            compiled.retained_bytes()
+        );
+    }
 }

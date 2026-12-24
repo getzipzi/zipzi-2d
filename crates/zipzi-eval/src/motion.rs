@@ -41,6 +41,25 @@ struct Polylines {
     ranges: Vec<Option<std::ops::Range<usize>>>,
 }
 
+/// Plan the two flat buffers before allocation. A stepped sampled
+/// interval uses neither buffer, including legacy intervals carrying points.
+fn polyline_layout(source: &[MotionSegment]) -> (usize, usize) {
+    let (mut ranges, mut points) = (0, 0usize);
+    for (index, s) in source.iter().enumerate() {
+        let count = match &s.curve {
+            MotionCurve::UniformCubic { .. } => 9,
+            MotionCurve::Sampled {
+                stepped: false,
+                interior,
+            } => interior.len(),
+            _ => continue,
+        };
+        ranges = index + 1;
+        points = points.saturating_add(count);
+    }
+    (ranges, points)
+}
+
 impl Polylines {
     fn push(&mut self, index: usize, points: impl Iterator<Item = MotionPoint>) {
         let start = self.points.len();
@@ -90,9 +109,52 @@ impl CompiledCurve {
             .with_before_first(track.before_first)
     }
 
+    /// Heap storage for one compiled definition, excluding the inline
+    /// CompiledCurve and allocator overhead. Saturation fails budget checks.
+    pub fn storage_bytes(source: &[MotionSegment]) -> usize {
+        use std::mem::size_of;
+        use std::num::Saturating as S;
+        let (ranges, points) = polyline_layout(source);
+        let arc = S(2 * size_of::<usize>());
+        let mut bytes = S(2) * (arc + S(size_of::<Vec<CompiledSegment>>()))
+            + S(source.len())
+                * S(size_of::<CompiledSegment>()
+                    + size_of::<zipzi_contract::motion_curve::MotionFrameStep>());
+        if ranges > 0 {
+            bytes += arc
+                + S(size_of::<Polylines>())
+                + S(ranges) * S(size_of::<Option<std::ops::Range<usize>>>())
+                + S(points) * S(size_of::<MotionPoint>());
+        }
+        bytes.0
+    }
+
+    /// Heap storage retained by this curve. Shared clones count once at the owner.
+    pub fn retained_bytes(&self) -> usize {
+        use std::mem::{size_of, size_of_val};
+        let header = 2 * size_of::<usize>();
+        let mut bytes = 2 * header
+            + size_of_val(self.segments.as_ref())
+            + size_of_val(self.frame_steps.as_ref())
+            + self.segments.capacity() * size_of::<CompiledSegment>()
+            + self.frame_steps.capacity()
+                * size_of::<zipzi_contract::motion_curve::MotionFrameStep>();
+        if let Some(lines) = &self.polylines {
+            bytes += header
+                + size_of::<Polylines>()
+                + lines.points.capacity() * size_of::<MotionPoint>()
+                + lines.ranges.capacity() * size_of::<Option<std::ops::Range<usize>>>();
+        }
+        bytes
+    }
+
     /// Compile validated adjacent authored intervals, preserving their order.
     pub fn compile(initial: MotionPoint, source: &[MotionSegment], fps: f32) -> Self {
-        let mut lines = Polylines::default();
+        let (ranges, points) = polyline_layout(source);
+        let mut lines = Polylines {
+            points: Vec::with_capacity(points),
+            ranges: Vec::with_capacity(ranges),
+        };
         let mut segments = Vec::with_capacity(source.len());
         let mut index = 0;
         while index < source.len() {

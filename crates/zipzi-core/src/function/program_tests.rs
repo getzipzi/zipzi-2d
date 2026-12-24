@@ -1133,3 +1133,57 @@ fn nested_motion_output_rejects_incompatible_units_in_either_order() {
         ));
     }
 }
+
+#[test]
+fn compilation_counts_shared_definitions_once_per_effective_fps() {
+    use zipzi_contract::motion_curve::MotionFrameStep;
+    let mut g = FunctionGraph::default();
+    let mut leaf = curve(SECOND, Unit::Control, &[(0., 0.), (2., 2.)]);
+    let FunctionDef::Curve(c) = &mut leaf else {
+        unreachable!()
+    };
+    c.signature = None;
+    g.functions.insert("leaf".into(), leaf);
+    for (name, fps) in [("slow", 24.), ("fast", 60.), ("other", 60.)] {
+        g.functions.insert(
+            name.into(),
+            composite(
+                Domain::Seconds {
+                    duration: 2.,
+                    fps,
+                    restricted_beziers: name == "other",
+                },
+                vec![call("use", "leaf", "x".into())],
+                &[("out", "use", "y")],
+            ),
+        );
+    }
+    let bytes = FunctionProgram::compiled_curve_bytes(&g);
+    let first = compile(g.clone());
+    assert_eq!(first.compiled_curves().count(), 1);
+    let FunctionDef::Curve(c) = g.functions.get_mut("leaf").unwrap() else {
+        unreachable!()
+    };
+    Arc::make_mut(&mut c.segments)[0].frame_step = MotionFrameStep::EveryFrames { frames: 3 };
+    assert!(first
+        .with_numeric_edits(BTreeMap::from([(
+            "leaf".into(),
+            g.functions["leaf"].clone()
+        )]))
+        .is_none());
+    assert_eq!(FunctionProgram::compiled_curve_bytes(&g), bytes * 2);
+    let updated = compile(g);
+    assert_eq!(updated.compiled_curves().count(), 2);
+    assert_eq!(
+        updated.sample("slow", &x(0.11)).unwrap()["out"].scalar(),
+        Some(0.)
+    );
+    assert_eq!(
+        updated.sample("fast", &x(0.11)).unwrap()["out"].scalar(),
+        Some(0.1)
+    );
+    assert_eq!(
+        first.sample("slow", &x(0.11)).unwrap()["out"].scalar(),
+        Some(0.11)
+    );
+}
