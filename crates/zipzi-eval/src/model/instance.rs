@@ -881,8 +881,9 @@ impl Program {
             m.controls.get(&(i, j)).map(Vec::as_slice)
         } else if let Some(values) = nested.and_then(|w| w.offset(calls::Offset::Control(i, j))) {
             Some(values)
-        } else if let Some((n, keys)) = plan.controls.get(&(i, j)) {
-            crate::deformation::sample_packed_into(keys, time, *n, offsets)?
+        } else if let Some((n, source)) = plan.controls.get(&(i, j)) {
+            source
+                .sample_into(time, *n, offsets)?
                 .then_some(offsets.as_slice())
         } else {
             None

@@ -60,7 +60,7 @@ pub struct GeometryTargets {
 pub struct GeometryTracks {
     // In the BTreeMap order of the source channels, for authoring reads.
     lengths: Vec<usize>,
-    points: Vec<usize>,
+    points: Vec<(usize, BoundSource)>,
     native: Vec<Arc<BoundDeform>>,
 }
 
@@ -68,7 +68,7 @@ pub struct GeometryTracks {
 pub enum CallTarget {
     Scalar(usize),
     Sequence(usize),
-    Source(usize),
+    Source(usize, BoundSource),
     Native(Arc<BoundDeform>),
 }
 
@@ -200,7 +200,7 @@ impl GeometryTargets {
                         })
                         .collect::<Result<_, _>>()?
                 };
-                Ok(Bound::Source(n, targets))
+                Ok(Bound::Source(n, targets, BoundSource::bind(keys)?))
             }
             Track::Native { mesh: id, keys } => {
                 let mesh = self.mesh(id)?;
@@ -241,7 +241,7 @@ impl GeometryTargets {
         for (id, t) in &data.source_deforms {
             let n = self.points(id)?;
             prepare::validate_source(id, &t.keys, n)?;
-            tracks.points.push(n);
+            tracks.points.push((n, BoundSource::bind(&t.keys)?));
         }
         for (id, t) in &data.deforms {
             let target = self.mesh(id)?;
@@ -263,15 +263,15 @@ impl GeometryTargets {
                 plan.sequences.insert(i, (len, t.keys.clone()));
             }
         }
-        for ((id, t), &n) in data.source_deforms.iter().zip(&tracks.points) {
+        for (id, (n, source)) in data.source_deforms.keys().zip(tracks.points) {
             if let Some(&(i, j, _)) = self.controls.get(id) {
-                plan.controls.insert((i, j), (n, t.keys.clone()));
+                plan.controls.insert((i, j), (n, source.clone()));
             } else {
                 for i in self.drawables(id)? {
                     if counts(&meshes[i].data.mesh).1 != n {
                         return Err(invalid(id));
                     }
-                    plan.mesh_deforms.entry(i).or_default().source = Some((n, t.keys.clone()));
+                    plan.mesh_deforms.entry(i).or_default().source = Some((n, source.clone()));
                 }
             }
         }
@@ -289,7 +289,7 @@ impl GeometryTracks {
     pub fn lengths(&self) -> &[usize] {
         &self.lengths
     }
-    pub fn points(&self) -> &[usize] {
+    pub fn points(&self) -> &[(usize, BoundSource)] {
         &self.points
     }
     pub fn native(&self) -> &[Arc<BoundDeform>] {
@@ -300,6 +300,7 @@ impl GeometryTracks {
 impl CallTarget {
     pub fn bind<'a>(
         target: &Target,
+        source: impl FnOnce() -> Result<BoundSource, Status>,
         skeleton: Option<&PreparedSkeleton>,
         geometry: impl FnOnce() -> &'a GeometryTargets,
         mesh: impl Fn(usize) -> &'a Mesh,
@@ -321,7 +322,7 @@ impl CallTarget {
             }
             Target::Timeline {
                 channel: TimelineTarget::SourceDeform { attachment },
-            } => Some(Self::Source(geometry().points(attachment)?)),
+            } => Some(Self::Source(geometry().points(attachment)?, source()?)),
             t if let Some(StepTarget::Sequence { mesh }) = t.selection() => {
                 Some(Self::Sequence(geometry().mesh(mesh)?.frames))
             }

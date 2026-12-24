@@ -130,10 +130,8 @@ impl Workspace {
         use calls::Offset;
         let written = |k| calls.is_some_and(|writes| writes.offset(k).is_some());
         for (&i, d) in &plan.mesh_deforms {
-            if let Some((n, keys)) = &d.source {
-                if !written(Offset::Source(i))
-                    && crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
-                {
+            if let Some((n, source)) = &d.source {
+                if !written(Offset::Source(i)) && source.sample_into(time, *n, &mut self.source)? {
                     mix.offsets(mixed.source.entry(i).or_default(), &self.source);
                 }
             }
@@ -143,10 +141,8 @@ impl Workspace {
                 }
             }
         }
-        for (&(i, j), (n, keys)) in &plan.controls {
-            if !written(Offset::Control(i, j))
-                && crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
-            {
+        for (&(i, j), (n, source)) in &plan.controls {
+            if !written(Offset::Control(i, j)) && source.sample_into(time, *n, &mut self.source)? {
                 mix.offsets(mixed.controls.entry((i, j)).or_default(), &self.source);
             }
         }

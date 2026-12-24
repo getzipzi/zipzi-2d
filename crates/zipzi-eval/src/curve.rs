@@ -1,5 +1,5 @@
 use zipzi_contract::{
-    document::{MotionCurve, MotionPoint, MotionSegment},
+    document::{MotionPoint, MotionSegment},
     skeleton,
 };
 /// Interpolate along one forward edge of the skeletal playback polyline.
@@ -48,47 +48,9 @@ pub fn sample_scalar_curve(curve: &NumericCurve, time: f32, before_first: f32) -
 }
 
 pub fn sample_scalar(initial: MotionPoint, segments: &[MotionSegment], time: f32) -> Option<f32> {
-    if time < initial.time {
-        return None;
-    }
-    let index = segments.partition_point(|s| s.end.time <= time);
-    let start = index
-        .checked_sub(1)
-        .map_or(initial, |n| segments[n].end.point());
-    let Some(segment) = segments.get(index) else {
-        return Some(start.value);
-    };
-    if segment.stepped() {
-        return Some(start.value);
-    }
-    if let Some([control1, control2]) = segment.handles().filter(|_| segment.continuous()) {
-        return Some(crate::motion::sample_motion_segment(
-            start,
-            &crate::motion::CompiledSegment::Bezier {
-                control1,
-                control2,
-                end: segment.end.point(),
-            },
-            time,
-            false,
-        ));
-    }
-    if matches!(segment.curve, MotionCurve::Linear {}) {
-        return Some(crate::motion::sample_motion_segment(
-            start,
-            &crate::motion::CompiledSegment::Linear {
-                end: segment.end.point(),
-            },
-            time,
-            false,
-        ));
-    }
-    Some(sample_polyline(
-        start,
-        segment.end.point(),
-        segment.samples(start),
-        time,
-    ))
+    crate::motion::CompiledCurve::compile(initial, segments, 1.)
+        .with_before_first(zipzi_contract::function::BeforeFirst::Inactive)
+        .sample(time, false)
 }
 
 pub(crate) fn sample_polyline(

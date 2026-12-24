@@ -14,7 +14,7 @@ use zipzi_core::{
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues, Status,
 };
-pub use zipzi_eval::deformation::{sample_packed_deform, BoundDeform};
+pub use zipzi_eval::deformation::{sample_packed_deform, BoundDeform, BoundSource};
 pub use zipzi_eval::deformation::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 
 use zipzi_core::curve::sequence_frame;
@@ -273,6 +273,18 @@ impl SkeletalClip {
                 .map(|a| {
                     CallTarget::bind(
                         &a.target,
+                        || {
+                            let program = document.function_program().expect("bound application");
+                            let instance = &program.instances()[&motion.id];
+                            let (id, _) =
+                                program.output_leaf(&instance.function_id, &a.output_id)?;
+                            let Some(FunctionDef::Timeline(Timeline::SourceDeform(keys))) =
+                                program.definition(id)
+                            else {
+                                return Err(Status::error("INVALID_DEFORM", id));
+                            };
+                            BoundSource::bind(keys)
+                        },
                         prepared.map(|r| r.binding()),
                         || evaluation.geometry_targets(document),
                         mesh,
@@ -609,8 +621,8 @@ impl SkeletalClip {
                 channels.sequences.insert(id.clone(), index);
             }
         }
-        for ((id, track), &n) in data.source_deforms.iter().zip(self.geometry.points()) {
-            if let Some(offsets) = sample_packed_deform(&track.keys, time, n)? {
+        for (id, (n, source)) in data.source_deforms.keys().zip(self.geometry.points()) {
+            if let Some(offsets) = source.sample(time, *n)? {
                 channels.source_deforms.insert(id.clone(), offsets);
             }
         }
@@ -684,12 +696,12 @@ impl SkeletalClip {
                     Target::Timeline {
                         channel: T::SourceDeform { attachment: id },
                     },
-                    Timeline::SourceDeform(keys),
+                    Timeline::SourceDeform(_),
                 ) => {
-                    let Some(CallTarget::Source(n)) = self.call_targets[ordinal] else {
+                    let Some(CallTarget::Source(n, source)) = &self.call_targets[ordinal] else {
                         unreachable!()
                     };
-                    if let Some(offsets) = sample_packed_deform(keys, t, n)? {
+                    if let Some(offsets) = source.sample(t, *n)? {
                         channels.source_deforms.insert(id.clone(), offsets);
                     }
                 }

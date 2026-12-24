@@ -1,4 +1,7 @@
-use crate::curve::{at, sample_scalar_curve};
+use crate::{
+    curve::{at, sample_scalar_curve},
+    motion::CompiledCurve,
+};
 use std::collections::HashMap;
 use zipzi_contract::{
     model::{Mesh, Status, VertexId},
@@ -48,21 +51,89 @@ fn mesh_key_weights(keys: &[DeformKey], time: f32) -> impl Iterator<Item = (&Def
         })
 }
 
+/// Source-space offsets retain their sparse keys. Linked destinations share
+/// the compiled interpolation buffers, including ordered Spine polylines.
+#[derive(Clone, Debug)]
+pub struct BoundSource {
+    keys: zipzi_contract::SharedVec<DeformKey>,
+    progress: std::sync::Arc<[Option<CompiledCurve>]>,
+}
+
+impl BoundSource {
+    pub fn bind(keys: &zipzi_contract::SharedVec<DeformKey>) -> Result<Self, Status> {
+        let progress = keys
+            .iter()
+            .map(|key| {
+                key.interpolation
+                    .as_ref()
+                    .map(|curve| {
+                        let mut start = curve.initial;
+                        if !start.time.is_finite() || !start.value.is_finite() {
+                            return Err(Status::error("INVALID_DEFORM", &key.id));
+                        }
+                        for segment in curve.segments.iter() {
+                            if !segment.channel_compatible()
+                                || !segment.curve.valid_samples()
+                                || !segment.end.time.is_finite()
+                                || !segment.end.value.is_finite()
+                                || segment.end.time < start.time
+                            {
+                                return Err(Status::error("INVALID_DEFORM", &key.id));
+                            }
+                            start = segment.end.point();
+                        }
+                        Ok(CompiledCurve::compile(curve.initial, &curve.segments, 1.))
+                    })
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, Status>>()?;
+        Ok(Self {
+            keys: keys.clone(),
+            progress: progress.into(),
+        })
+    }
+    pub fn sample_into(
+        &self,
+        time: f32,
+        point_count: usize,
+        offsets: &mut Vec<f32>,
+    ) -> Result<bool, Status> {
+        sample_packed_into(&self.keys, time, point_count, offsets, |index| {
+            self.progress[index].as_ref()?.sample(time, false)
+        })
+    }
+    pub fn sample(&self, time: f32, point_count: usize) -> Result<Option<Vec<f32>>, Status> {
+        let mut offsets = Vec::new();
+        Ok(self
+            .sample_into(time, point_count, &mut offsets)?
+            .then_some(offsets))
+    }
+}
+
 pub fn sample_packed_deform(
     keys: &[DeformKey],
     time: f32,
     point_count: usize,
 ) -> Result<Option<Vec<f32>>, Status> {
     let mut offsets = Vec::new();
-    Ok(sample_packed_into(keys, time, point_count, &mut offsets)?.then_some(offsets))
+    Ok(
+        sample_packed_into(keys, time, point_count, &mut offsets, |index| {
+            keys[index]
+                .interpolation
+                .as_ref()
+                .map(|curve| sample_scalar_curve(curve, time, curve.initial.value))
+        })?
+        .then_some(offsets),
+    )
 }
 
 /// A missing sample leaves no write. The caller can retain the allocation between frames.
-pub fn sample_packed_into(
+fn sample_packed_into(
     keys: &[DeformKey],
     time: f32,
     point_count: usize,
     offsets: &mut Vec<f32>,
+    progress: impl FnOnce(usize) -> Option<f32>,
 ) -> Result<bool, Status> {
     offsets.clear();
     let Some(index) = at(keys, time, |key| key.time) else {
@@ -85,10 +156,7 @@ pub fn sample_packed_into(
         Ok::<_, Status>(())
     };
     if let Some(b) = keys.get(index + 1) {
-        let mix = a.interpolation.as_ref().map_or_else(
-            || (time - a.time) / (b.time - a.time),
-            |curve| sample_scalar_curve(curve, time, curve.initial.value),
-        );
+        let mix = progress(index).unwrap_or_else(|| (time - a.time) / (b.time - a.time));
         add(a, 1. - mix)?;
         add(b, mix)?;
     } else {

@@ -997,7 +997,7 @@ impl FunctionProgram {
     }
 
     /// Resolve a sampled port without allocating a path for every mesh.
-    pub(crate) fn output_leaf(&self, root: &str, output: &str) -> Result<(&str, &str), Status> {
+    pub fn output_leaf(&self, root: &str, output: &str) -> Result<(&str, &str), Status> {
         self.trace_output(root, output, |_| {})
     }
 

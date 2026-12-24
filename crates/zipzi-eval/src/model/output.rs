@@ -527,10 +527,10 @@ impl Workspace {
                     mixed.native.get(&index).map(Vec::as_slice),
                 ];
             } else if let Some(d) = DYNAMIC.then(|| plan.mesh_deforms.get(&index)).flatten() {
-                if let Some((n, keys)) = &d.source {
-                    offsets[0] =
-                        crate::deformation::sample_packed_into(keys, time, *n, &mut self.source)?
-                            .then_some(self.source.as_slice());
+                if let Some((n, source)) = &d.source {
+                    offsets[0] = source
+                        .sample_into(time, *n, &mut self.source)?
+                        .then_some(self.source.as_slice());
                 }
                 if let Some((bound, keys)) = &d.native {
                     offsets[1] = bound

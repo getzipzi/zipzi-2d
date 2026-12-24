@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     constraints::{self, ConstraintWrites},
-    deformation::BoundDeform,
+    deformation::{BoundDeform, BoundSource},
     skin::SkinLayout,
     skinning::PreparedSkinning,
 };
@@ -183,11 +183,11 @@ pub struct MotionPlan {
     discrete: Vec<Discrete>,
     sequences: HashMap<usize, (usize, SharedVec<SequenceKey>)>,
     mesh_deforms: HashMap<usize, Deforms>,
-    controls: HashMap<(usize, usize), (usize, SharedVec<DeformKey>)>,
+    controls: HashMap<(usize, usize), (usize, BoundSource)>,
 }
 #[derive(Default)]
 struct Deforms {
-    source: Option<(usize, SharedVec<DeformKey>)>,
+    source: Option<(usize, BoundSource)>,
     native: Option<(Arc<BoundDeform>, SharedVec<DeformKey>)>,
 }
 struct Discrete {

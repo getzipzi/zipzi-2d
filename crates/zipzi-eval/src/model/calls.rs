@@ -24,7 +24,7 @@ pub(crate) enum Offset {
 
 pub(crate) enum Bound {
     Warp,
-    Source(usize, Vec<Offset>),
+    Source(usize, Vec<Offset>, BoundSource),
     Native(usize, Arc<BoundDeform>),
     DrawOrder(Vec<Vec<(usize, i32)>>),
     Attachment(usize, Vec<Option<usize>>),
@@ -271,15 +271,10 @@ impl Bound {
     ) -> Result<(), Status> {
         match (track, self) {
             (Track::Warp { .. }, Self::Warp) => out.warps.push((index, x)),
-            (Track::Source { keys, .. }, Self::Source(n, targets)) => {
+            (Track::Source { keys, .. }, Self::Source(n, targets, source)) => {
                 if keys.first().is_some_and(|key| x >= key.time) {
                     let (&first, rest) = targets.split_first().expect("bound source has a target");
-                    crate::deformation::sample_packed_into(
-                        keys,
-                        x,
-                        *n,
-                        out.offsets.entry(first).or_default(),
-                    )?;
+                    source.sample_into(x, *n, out.offsets.entry(first).or_default())?;
                     for &target in rest {
                         let mut row = out.offsets.remove(&target).unwrap_or_default();
                         row.clone_from(&out.offsets[&first]);

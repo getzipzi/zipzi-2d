@@ -334,3 +334,62 @@ fn interval_sampling_cost() {
         }
     }
 }
+
+#[test]
+fn bound_source_keeps_compiled_progress_and_reuses_output_across_seeks() {
+    use zipzi_contract::{
+        document::{MotionCurve, MotionKey},
+        skeleton::DeformKey,
+        SharedVec,
+    };
+    use zipzi_eval::deformation::BoundSource;
+    let control1 = point(1. / 3., 0.);
+    let control2 = point(2. / 3., 1.);
+    let key = |time, x| DeformKey {
+        id: format!("key-{time}"),
+        time,
+        offset: 0,
+        values: vec![x, 0.].into(),
+        interpolation: None,
+        vertex_offsets: None,
+        influence_offsets: None,
+    };
+    let mut keys: SharedVec<_> = vec![key(0., 0.), key(1., 100.)].into();
+    keys[0].interpolation = Some(NumericCurve {
+        initial: point(0., 0.),
+        segments: vec![MotionSegment::new(
+            MotionKey {
+                id: String::new(),
+                time: 1.,
+                value: 1.,
+            },
+            MotionCurve::UniformCubic { control1, control2 },
+        )]
+        .into(),
+    });
+    let old = BoundSource::bind(&keys).unwrap();
+    let change = |keys: &mut SharedVec<DeformKey>, curve| {
+        std::sync::Arc::make_mut(&mut keys[0].interpolation.as_mut().unwrap().segments)[0].curve =
+            curve;
+    };
+    change(
+        &mut keys,
+        MotionCurve::Bezier {
+            control1,
+            control2,
+            preset: None,
+        },
+    );
+    let edited = BoundSource::bind(&keys).unwrap();
+    let mut out = Vec::with_capacity(2);
+    let allocation = out.as_ptr();
+    for (plan, expected) in [(&edited, 15.625), (&old, 16.), (&edited, 15.625)] {
+        assert!(plan.sample_into(0.25, 1, &mut out).unwrap());
+        assert!((out[0] - expected).abs() < 1e-5);
+        assert!(!plan.sample_into(-0.25, 1, &mut out).unwrap());
+        assert!(out.is_empty());
+        assert_eq!(out.as_ptr(), allocation);
+    }
+    change(&mut keys, MotionCurve::AutoSmooth {});
+    assert!(BoundSource::bind(&keys).is_err());
+}

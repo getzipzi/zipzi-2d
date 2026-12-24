@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_animation::skeletal::{sample_packed_deform, BoundDeform};
+use zipzi_animation::skeletal::{BoundDeform, BoundSource};
 use zipzi_core::document::MotionClipView;
 
 fn times(mut values: Vec<f32>) -> Vec<f32> {
@@ -397,10 +397,19 @@ fn deforms(
             }
         })
         .collect();
+    let bound_source = ch
+        .source_deforms
+        .get(source_id)
+        .map(|track| BoundSource::bind(&track.keys))
+        .transpose()?;
     let mut island_keys = vec![Vec::new(); orders.len()];
     for (i, &time) in grid.iter().enumerate() {
-        let mut values =
-            sample_packed_deform(source, time, size)?.unwrap_or_else(|| vec![0.; size * 2]);
+        let mut values = bound_source
+            .as_ref()
+            .map(|bound| bound.sample(time, size))
+            .transpose()?
+            .flatten()
+            .unwrap_or_else(|| vec![0.; size * 2]);
         let authored_at = |t| bound.as_ref().and_then(|b| b.sample(authored, t));
         if let Some(add) = authored_at(time) {
             for (v, a) in values.iter_mut().zip(add) {
