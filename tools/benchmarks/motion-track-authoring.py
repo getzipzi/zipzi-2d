@@ -7,10 +7,13 @@ All cases use the same scene. Readback, verification and undo are outside the ti
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
+import json
 import os
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 import tempfile
 from time import perf_counter, sleep
 from uuid import uuid4
@@ -71,6 +74,11 @@ def replay(session, clip):
     return elapsed
 
 
+def command_bytes(commands):
+    """Compact JSON command arrays, excluding request envelope and responses."""
+    return len(json.dumps([c.to_wire() for c in commands], separators=(",", ":")).encode())
+
+
 def create(session, kind, count):
     model = session.model
     items = getattr(model, kind)
@@ -97,7 +105,7 @@ def create(session, kind, count):
         for key, (frame, value) in zip(keys, KEYS.items(), strict=True):
             assert abs(key.value - value) < 1e-6 and abs(key.time - frame / FPS) < 1e-6
     session.undo()
-    return clip, (len(outcomes), built - start, published - built, replay(session, clip))
+    return clip, (len(outcomes), 1, command_bytes(motion._commands()), built - start, published - built, replay(session, clip))
 
 
 def handles(clip_id, track):
@@ -149,17 +157,71 @@ def reshape(session, clip):
     restored = read(session, clip.id)
     assert restored == clip
     session.undo()
-    return count, built - start, published - built, replay(session, shaped)
+    return shaped, (count, len(batches), sum(map(command_bytes, batches)),
+                    built - start, published - built, replay(session, shaped))
+
+
+def fit(track):
+    content = track.content
+    left = content.initial
+    intervals = []
+    for segment in content.segments:
+        right = segment.end
+        third = (right.time - left.time) / 3
+        curve = v.MotionCurveBezier(
+            control1=v.MotionPoint(time=left.time + third, value=left.value),
+            control2=v.MotionPoint(time=right.time - third, value=right.value),
+        )
+        intervals.append(replace(segment, curve=curve))
+        left = right
+    return v.TrackChangeReplaceContent(
+        track=track.id, content=replace(content, segments=tuple(intervals)),
+    )
+
+
+def replace_existing(session, clip, expected, *, high_level=False):
+    with session.draft("Restore keys") as draft:
+        draft.apply(v.CommandCreateMotion(value=clip))
+    if high_level:
+        model = session.model
+        motion = model.motions.by_id(clip.id)
+        tracks = tuple(motion.tracks)
+    start = perf_counter()
+    command = v.CommandMotionTracks(
+        clip=clip.id, sharing=v.TrackSharing.REJECT,
+        changes=tuple(map(fit, clip.tracks)),
+    )
+    if high_level:
+        edit = model.edit()
+        edit.replace_tracks(motion, {
+            track: change.content
+            for track, change in zip(tracks, command.changes, strict=True)
+        })
+    built = perf_counter()
+    with session.draft("Replace intervals") as draft:
+        outcomes = edit.apply(draft) if high_level else draft.apply(command)
+    published = perf_counter()
+    assert read(session, clip.id) == expected
+    session.undo()
+    assert read(session, clip.id) == clip
+    session.undo()
+    return (len(outcomes), 1, command_bytes([command]), built - start,
+            published - built, replay(session, expected))
 
 
 def sample(session, count, trials):
-    results = {kind: [] for kind in (*KINDS, "bone_handles")}
+    results = {kind: [] for kind in (*KINDS, "bone_handles", "replace_content", "edit_replace_tracks")}
     for kind in KINDS:
         for _ in range(trials):
             clip, metrics = create(session, kind, count)
             results[kind].append(metrics)
             if kind == "bones":
-                results["bone_handles"].append(reshape(session, clip))
+                shaped, metrics = reshape(session, clip)
+                results["bone_handles"].append(metrics)
+                results["replace_content"].append(replace_existing(session, clip, shaped))
+                results["edit_replace_tracks"].append(
+                    replace_existing(session, clip, shaped, high_level=True)
+                )
     return results
 
 
@@ -209,12 +271,18 @@ def main():
         session = runtime.sessions.create()
         setup(session)
         sample(session, 1, 1)
-        print("tracks,case,commands,build_ms,apply_publish_ms,replay_create_ms")
+        print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms")
         for count in COUNTS:
             for kind, rows in sample(session, count, 3).items():
-                commands, *seconds = map(median, zip(*rows, strict=True))
+                commands, batches, size, *seconds = map(median, zip(*rows, strict=True))
                 times = ",".join(f"{s * 1000:.2f}" for s in seconds)
-                print(f"{count},{kind},{commands},{times}", flush=True)
+                print(f"{count},{kind},{commands},{batches},{size},{times}", flush=True)
+    if sys.platform in ("darwin", "linux"):
+        import resource
+        scale = 1 if sys.platform == "darwin" else 1024
+        for label, who in [("client", resource.RUSAGE_SELF), ("children", resource.RUSAGE_CHILDREN)]:
+            peak = resource.getrusage(who).ru_maxrss * scale / 2**20
+            print(f"{label} peak RSS {peak:.1f} MiB", file=sys.stderr)
 
 
 if __name__ == "__main__":
