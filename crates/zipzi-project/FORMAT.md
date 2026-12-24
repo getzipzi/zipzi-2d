@@ -269,7 +269,10 @@ A tail change outside the motion3 endpoint tolerance that cannot be encoded retu
 and workspace before compilation. `export_motion3_with_summary` returns the
 actual lowering counts; package reports and publication notices expose them.
 Exports leave native authoring modes, preset sources and N intact. Reimported
-motion3 contains ordinary numeric curves.
+motion3 contains ordinary numeric curves. A track with `before_first = inactive`
+and a first key after time zero would lose its missing contribution on reimport.
+Both preflight and publication reject it with `MOTION_ACTIVATION_NOT_REPRESENTABLE`.
+Activation policy stays outside the original motion3 content fingerprint.
 
 Key IDs are excluded from motion3 arrays and
 opaque-content fingerprints; reimporting a motion allocates fresh key identities.
