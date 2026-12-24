@@ -511,14 +511,10 @@ impl TimelineProjection {
                         .map_or(id, |c| &c.name);
                     format!("{name} · Physics reset")
                 }
-                MotionTrackView::Sequence(id, _) | MotionTrackView::SourceDeform(id, _) => {
+                MotionTrackView::Sequence(..) => continue,
+                MotionTrackView::SourceDeform(id, _) => {
                     let name = rig.slot_member(id).map_or(id, |(_, member)| member.name());
-                    let channel = if matches!(track, MotionTrackView::Sequence(..)) {
-                        "Sequence"
-                    } else {
-                        "Deform"
-                    };
-                    format!("{name} · {channel}")
+                    format!("{name} · Deform")
                 }
                 // Mesh deforms have their own rows, including empty authorable channels.
                 MotionTrackView::Warp(..)
@@ -539,21 +535,19 @@ impl TimelineProjection {
                 MotionTrackView::Attachment(a) => {
                     Some(crate::ObjectRef::new(crate::ObjectKind::Slot, &a.slot))
                 }
-                MotionTrackView::Sequence(id, _) | MotionTrackView::SourceDeform(id, _) => {
-                    rig.slot_member(id).map(|(_, member)| {
-                        crate::ObjectRef::new(
-                            match member {
-                                zipzi_core::skeleton::SlotMember::Mesh { .. } => {
-                                    crate::ObjectKind::Mesh
-                                }
-                                zipzi_core::skeleton::SlotMember::Control { .. } => {
-                                    crate::ObjectKind::ControlShape
-                                }
-                            },
-                            id,
-                        )
-                    })
-                }
+                MotionTrackView::SourceDeform(id, _) => rig.slot_member(id).map(|(_, member)| {
+                    crate::ObjectRef::new(
+                        match member {
+                            zipzi_core::skeleton::SlotMember::Mesh { .. } => {
+                                crate::ObjectKind::Mesh
+                            }
+                            zipzi_core::skeleton::SlotMember::Control { .. } => {
+                                crate::ObjectKind::ControlShape
+                            }
+                        },
+                        id,
+                    )
+                }),
                 MotionTrackView::PhysicsReset(id, _) => {
                     Some(crate::ObjectRef::new(crate::ObjectKind::RigConstraint, id))
                 }
@@ -675,14 +669,6 @@ impl TimelineProjection {
                 key.set_scalar_segment(scalar, segment);
             }
             scalar_track_data(curve, scalar, before_first)
-        } else if let TimelineChannelId::ObjectTrack { owner, .. } = &channel.id
-            && model
-                .motion(&self.clip_id)
-                .and_then(|m| m.skeletal.as_ref())
-                .and_then(|s| s.channels.sequences.get(&owner.id))
-                .is_some_and(|t| t.id == id)
-        {
-            TimelineTrackData::Sequence
         } else {
             TimelineTrackData::Timed
         };
@@ -698,8 +684,7 @@ impl TimelineProjection {
         }
         self.display_end = self.display_end.max(keys.last().map_or(0., |key| key.time));
         let channel_id = channel.id.clone();
-        let editable =
-            channel.editable || (track_unlocked && matches!(data, TimelineTrackData::Sequence));
+        let editable = channel.editable;
         self.tracks.insert(
             id.into(),
             Arc::new(TimelineTrack {

@@ -685,6 +685,10 @@ impl DocumentBuilder {
             if data == before {
                 return Ok(());
             }
+            crate::state::mesh_sequence::check_sequence_graph(
+                &before.function_graph,
+                &data.function_graph,
+            )?;
             for (id, instance) in &data.function_graph.instances {
                 let old = before.function_graph.instances.get(id);
                 for app in &instance.applications {

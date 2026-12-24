@@ -666,13 +666,8 @@ impl CurveWorkspace {
                             let target = target.clone();
                             channels.physics_resets.remove(&target);
                         }
-                    } else if let Some((target, track)) =
-                        channels.sequences.iter_mut().find(|(_, t)| t.id == id)
-                    {
-                        if skeletal::delete_timed_keys(&mut track.keys, removed)? {
-                            let target = target.clone();
-                            channels.sequences.remove(&target);
-                        }
+                    } else if channels.sequences.values().any(|track| track.id == id) {
+                        return Err(error("READ_ONLY_SEQUENCE", id));
                     } else if let Some((target, t)) =
                         channels.warps.iter_mut().find(|(_, t)| t.id == id)
                     {
@@ -1025,6 +1020,13 @@ impl CurveWorkspace {
             }
             if duration == clip.duration {
                 return Ok(());
+            }
+            if clip
+                .skeletal
+                .as_ref()
+                .is_some_and(|s| !s.channels.sequences.is_empty())
+            {
+                return Err(error("READ_ONLY_SEQUENCE", &clip.id));
             }
             // Unknown/unresolved tracks are read-only, including bulk time commands.
             for track in &clip.tracks {

@@ -115,7 +115,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     assert!(segments[0].has_samples());
     editor_state
         .objects
-        .entry(segments[1].key_id.clone())
+        .entry(segments[1].end.id.clone())
         .or_default()
         .locked = true;
     let channels = &clip.skeletal.as_ref().unwrap().channels;
@@ -289,7 +289,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
         .channels
         .scalars[0]
         .curve;
-    let controls = curve.segments[0].spine_bezier.unwrap();
+    let controls = curve.segments[0].handles().unwrap();
     assert_eq!(controls.map(|p| p.value), [1.1, 14.]);
     assert!((controls[0].time - 0.27).abs() < 1e-6);
     assert!((controls[1].time - 0.465).abs() < 1e-6);
@@ -530,9 +530,9 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let projection = editor.timeline_projection().unwrap();
     let original_view = editor.document().unwrap().view();
     let row_keys = |id: &str| &projection.tracks[id].keys;
+    assert!(!projection.tracks.contains_key(&sequence.id));
     let moving = [
         row_keys(&recorded.draw_order.id)[0].reference.clone(),
-        row_keys(&sequence.id)[1].reference.clone(),
         row_keys(&deform.id)[1].reference.clone(),
         row_keys(&reset.id)[0].reference.clone(),
     ];
@@ -564,8 +564,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let snapshot = editor.document().unwrap().skeletal_document();
     let after_clip = snapshot.motion(&motion_id).unwrap();
     let channels = &after_clip.skeletal.as_ref().unwrap().channels;
-    let after_sequence = &channels.sequences[attachment].keys[1];
-    assert_eq!(after_sequence.delay, sequence.keys[1].delay);
+    assert_eq!(&channels.sequences[attachment], sequence);
     assert!(recorded.timeline_ids().eq(channels.timeline_ids()));
     assert_eq!(
         deform.keys[1].values.as_ptr(),
@@ -581,7 +580,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
             .abs()
             < 1e-5
     );
-    assert_eq!(after_pose.channels.sequences[attachment], 0);
+    assert_eq!(after_pose.channels.sequences[attachment], 1);
     assert!(after_pose.channels.draw_order.is_empty());
     let switched = after.sample(0.75)?;
     assert_eq!(switched.channels.sequences[attachment], 1);

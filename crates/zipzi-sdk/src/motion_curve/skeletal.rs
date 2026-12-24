@@ -829,12 +829,12 @@ fn move_timed_track(
         move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else if channels.draw_order.id == track_id && !track_id.is_empty() {
         move_timed_keys(&mut channels.draw_order.keys, track_id, time_at)?;
-    } else if let Some(track) = channels
+    } else if channels
         .sequences
-        .values_mut()
-        .find(|track| track.id == track_id)
+        .values()
+        .any(|track| track.id == track_id)
     {
-        move_timed_keys(&mut track.keys, track_id, time_at)?;
+        return Err(error("READ_ONLY_SEQUENCE", track_id));
     } else if let Some(track) = channels.warps.values_mut().find(|t| t.id == track_id) {
         move_timed_keys(&mut track.keys, track_id, time_at)?;
     } else if let Some(track) = channels
@@ -953,12 +953,6 @@ pub(super) fn scale_times(
     }
     for track in channels.warps.values_mut() {
         move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
-    }
-    for track in channels.sequences.values_mut() {
-        move_timed_keys(&mut track.keys, &track.id, &mut scale_key)?;
-        for key in &mut track.keys {
-            key.delay = scaled(key.delay)?;
-        }
     }
     for track in channels
         .deforms

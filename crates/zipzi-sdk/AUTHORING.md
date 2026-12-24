@@ -44,4 +44,6 @@ layers leave nine integer priorities between consecutive raster layers.
 
 Use Slot attachments to switch between meshes. Map the candidates through skin
 placeholders and use `MotionCurveEdit::WriteSlotAttachment` to select a placeholder
-or hide the slot. Imported image sequences remain available for playback.
+or hide the slot. Imported image sequences remain available for playback. Their
+frames, keys and Character mappings are read-only. Scaling the entire motion
+would move sequence keys, so retime only the editable tracks in that motion.

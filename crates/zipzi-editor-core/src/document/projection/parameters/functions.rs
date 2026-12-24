@@ -5,7 +5,7 @@ use super::*;
 use crate::TimelineChannelId;
 use zipzi_core::function::{
     Argument, CHARACTER_INSTANCE as ROOT, Call, FunctionDef, FunctionProgram, PropertyKey as P,
-    StepTrack, Target,
+    StepTarget, StepTrack, Target,
 };
 
 struct Calls<'a> {
@@ -196,9 +196,12 @@ impl Builder {
                             Ok(Some(_))
                         )
                     });
+            let sequence = matches!(app.target.selection(), Some(StepTarget::Sequence { .. }));
             let mut project = |call, port, row, label: &str| {
                 let source = self.source(target.clone(), row);
                 calls.trace(call, port, |axis, samples, direct, owner| {
+                    // Keep imported dependencies visible without exposing editable diamonds.
+                    let samples = samples.filter(|_| !sequence);
                     if let (Some((definition, input)), Some(values)) = (owner, &samples)
                         && let Some(visual) = self.visuals.get_mut(axis)
                         && let Some(FunctionDef::Composite(body)) = program.definition(definition)

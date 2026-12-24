@@ -72,6 +72,14 @@ impl GraphEditor<'_> {
     }
 
     pub(super) fn remove_step(&mut self, id: String, key: String) -> Result<(), Status> {
+        if let Some(StepTarget::Sequence { mesh }) = character_links(self.graph)?
+            .0
+            .iter()
+            .find(|app| app.id == id)
+            .and_then(|app| app.target.selection())
+        {
+            return Err(Status::error("READ_ONLY_SEQUENCE", mesh));
+        }
         let (_, FunctionDef::Steps(track), _) = owned_property(
             self.graph,
             &id,

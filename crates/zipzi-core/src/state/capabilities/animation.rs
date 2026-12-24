@@ -220,7 +220,11 @@ impl DocumentState {
                 code: "USE_SPECIALIZED_EDIT",
             };
             let flags = self.editor_state();
-            let content = if [id, track.id(), &clip.id]
+            let content = if matches!(track, crate::document::MotionTrackView::Sequence(..)) {
+                CapabilityState::Unsupported {
+                    code: "READ_ONLY_SEQUENCE",
+                }
+            } else if [id, track.id(), &clip.id]
                 .iter()
                 .any(|id| flags.get(id).locked)
             {

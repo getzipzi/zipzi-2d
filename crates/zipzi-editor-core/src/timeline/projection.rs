@@ -100,7 +100,6 @@ pub struct TimelineBezierHandles {
 #[derive(Debug, Clone)]
 enum TimelineTrackData {
     Timed,
-    Sequence,
     Curve(CompiledCurve),
     Skeletal {
         curve: NumericCurve,
@@ -136,10 +135,7 @@ impl TimelineTrack {
     }
 
     pub(crate) fn copyable(&self) -> bool {
-        matches!(
-            self.data,
-            TimelineTrackData::Curve(_) | TimelineTrackData::Sequence
-        )
+        matches!(self.data, TimelineTrackData::Curve(_))
     }
 
     pub fn curve(&self) -> Option<&CompiledCurve> {
@@ -650,27 +646,6 @@ impl TimelineProjection {
         for track in clip.display_tracks() {
             result.append_curve_track(model, track);
         }
-        skeletal_rows.retain(|track| {
-            let MotionTrackView::Sequence(id, _) = *track else {
-                return true;
-            };
-            if model.slot_member(id).is_some() {
-                return true;
-            }
-            if let Some(mesh) = model.mesh(id) {
-                result.append_skeletal_track(
-                    model,
-                    Some(crate::ObjectRef::new(crate::ObjectKind::Mesh, id)),
-                    track.id(),
-                    format!("{} · Sequence", mesh.name),
-                    track.protects_adjacent_intervals(),
-                    track
-                        .keys()
-                        .map(|key| (key.id, key.time, key.value.unwrap_or_default())),
-                );
-            }
-            false
-        });
         if model.rig().is_some() {
             result.append_skeletal_tracks(model, &properties, &bone_tracks, skeletal_rows);
         } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows

@@ -441,6 +441,43 @@ fn preview_isolates_sequence_tracks_and_nested_calls_and_restores_on_reset() -> 
     Ok(())
 }
 
+// Decode historical Character bindings through the native graph boundary.
+// The authoring API must not be used to create these legacy fixtures.
+fn restore_graph(
+    doc: &DocumentState,
+    edit: impl FnOnce(&mut FunctionGraph),
+) -> Result<DocumentState, Status> {
+    let mut data = doc.function_data()?;
+    edit(&mut data.function_graph);
+    DocumentState::from_function_data(
+        zipzi_core::state::OwnedDocument {
+            id: doc.id().into(),
+            setup: doc.setup(),
+            meshes: doc
+                .mesh_order()
+                .iter()
+                .map(|id| doc.mesh(id).unwrap().clone())
+                .collect(),
+            assets: doc
+                .asset_order()
+                .iter()
+                .map(|id| doc.asset(id).unwrap().clone())
+                .collect(),
+            parts: doc
+                .part_order()
+                .iter()
+                .map(|id| doc.part(id).unwrap().clone())
+                .collect(),
+            skeletal: doc.skeletal_records(),
+            motion_groups: doc.motion_groups().clone(),
+            motion_roots: doc.motion_roots().clone(),
+            hierarchy_order: doc.hierarchy_order().clone(),
+            ..Default::default()
+        },
+        data,
+    )
+}
+
 fn map_discrete(doc: &DocumentState, motions: &[&str]) -> Result<DocumentState, Status> {
     let mut b = doc.builder();
     if doc.parameter(PHASE).is_none() {
@@ -464,29 +501,42 @@ fn map_discrete(doc: &DocumentState, motions: &[&str]) -> Result<DocumentState, 
             value: v,
         });
     }
-    for (n, id) in motions.iter().enumerate() {
-        let call = format!("blink{n}");
-        edits.push(FunctionEdit::AddCall {
-            owner: CHARACTER_INSTANCE.into(),
-            id: call.clone(),
-            function: doc.motion_source(id).unwrap().function_id.clone(),
-            arguments: vec![FunctionArgument {
-                port: "time".into(),
-                value: FunctionValue::Output {
-                    call: "phase".into(),
-                    output: "value".into(),
-                },
-            }],
-        });
-        edits.push(FunctionEdit::ApplyPreset {
-            owner: CHARACTER_INSTANCE.into(),
-            call,
-            source_instance: Some(id.to_string()),
-            presets: None,
-        });
-    }
     b.edit_function_batch(edits)?;
-    Ok(b.freeze()?.state)
+    restore_graph(&b.freeze()?.state, |graph| {
+        for (n, &id) in motions.iter().enumerate() {
+            let call = format!("blink{n}");
+            let child = graph.instances[id].clone();
+            let actor = graph.instances.get_mut(CHARACTER_INSTANCE).unwrap();
+            let FunctionDef::Composite(root) = graph.functions.get_mut(&actor.function_id).unwrap()
+            else {
+                unreachable!()
+            };
+            root.calls.push(Call {
+                id: call.clone(),
+                function_id: child.function_id,
+                arguments: [(
+                    "time".into(),
+                    Argument::Output {
+                        call_id: "phase".into(),
+                        output_id: "value".into(),
+                    },
+                )]
+                .into(),
+                weights: None,
+            });
+            for mut app in child.applications {
+                let output = format!("{call}/{}", app.output_id);
+                root.outputs.push(Export {
+                    id: output.clone(),
+                    call_id: call.clone(),
+                    output_id: app.output_id,
+                });
+                app.id = format!("{call}/{}", app.id);
+                app.output_id = output;
+                actor.applications.push(app);
+            }
+        }
+    })
 }
 
 #[test]
@@ -920,4 +970,163 @@ fn imported_frames_cannot_be_authored_through_whole_record_writes() {
         .unwrap();
     assert_eq!(error.code, "READ_ONLY_SEQUENCE");
     assert_eq!(session.version(), version);
+}
+
+#[test]
+fn imported_sequence_keys_reject_generic_edits() -> Result<(), Status> {
+    use zipzi_sdk::{MotionKeyMove, MotionKeyRef, MotionRetimeFixedEnd};
+    let (mut session, clip, mesh) = session();
+    let doc = session.snapshot().document();
+    let track = &doc
+        .motion(&clip)
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .sequences[&mesh];
+    let keys: Vec<_> = track
+        .keys
+        .iter()
+        .map(|key| MotionKeyRef {
+            track_id: track.id.clone(),
+            key_id: key.id.clone(),
+        })
+        .collect();
+    for id in [&track.id, &keys[1].key_id] {
+        assert!(matches!(
+            doc.motion_capabilities(id)?.edit_content,
+            zipzi_contract::authoring::CapabilityState::Unsupported {
+                code: "READ_ONLY_SEQUENCE"
+            }
+        ));
+    }
+    let version = session.version();
+    for edit in [
+        MotionCurveEdit::MoveKeys(vec![MotionKeyMove {
+            key: keys[1].clone(),
+            point: zipzi_core::document::MotionPoint {
+                time: 0.25,
+                value: 0.,
+            },
+        }]),
+        MotionCurveEdit::RetimeSelection {
+            keys: keys[..2].to_vec(),
+            events: vec![],
+            fixed_end: MotionRetimeFixedEnd::Earliest,
+            moving_time: 0.25,
+        },
+        MotionCurveEdit::DeleteKeys(vec![keys[1].clone()]),
+        MotionCurveEdit::DeleteKeys(keys),
+        MotionCurveEdit::ScaleTime { duration: 2. },
+    ] {
+        let error = session
+            .edit("Edit sequence", |c| c.edit_motion_curve(&clip, edit))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "READ_ONLY_SEQUENCE");
+        assert_eq!(session.version(), version);
+    }
+    Ok(())
+}
+
+#[test]
+fn imported_sequence_steps_cannot_be_deleted() -> Result<(), Status> {
+    let (session, _, mesh) = session();
+    let mut builder = session.snapshot().document().builder();
+    builder.create_parameter(zipzi_core::Parameter {
+        id: PHASE.into(),
+        name: "Phase".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    // Reproduce a saved Character step track without authoring a new sequence.
+    let imported = restore_graph(&builder.freeze()?.state, |graph| {
+        let keys = (0..=1)
+            .map(|frame| StepKey {
+                id: format!("frame-{frame}"),
+                coordinate: frame as f32,
+                value: StepValue::Sequence { frame },
+            })
+            .collect();
+        graph
+            .functions
+            .insert("frames".into(), FunctionDef::Steps(StepTrack { keys }));
+        let actor = graph.instances.get_mut(CHARACTER_INSTANCE).unwrap();
+        let FunctionDef::Composite(root) = graph.functions.get_mut(&actor.function_id).unwrap()
+        else {
+            unreachable!()
+        };
+        root.calls.push(Call {
+            id: "select".into(),
+            function_id: "frames".into(),
+            arguments: [(StepTrack::INPUT.into(), Argument::Input(PHASE.into()))].into(),
+            weights: None,
+        });
+        root.outputs.push(Export {
+            id: "blink".into(),
+            call_id: "select".into(),
+            output_id: StepTrack::OUTPUT.into(),
+        });
+        actor.applications.push(Application {
+            id: "blink".into(),
+            output_id: "blink".into(),
+            target: Target::Property {
+                key: PropertyKey::Selection {
+                    member: StepTarget::Sequence { mesh },
+                },
+                contribution: Contribution::Selection,
+            },
+            weight: None,
+        });
+    })?;
+    let saved = Snapshot::new(imported, session.snapshot().resources().clone())?;
+    let mut reopened = AuthoringSession::new(super::support::roundtrip(&saved));
+    let version = reopened.version();
+    for edit in [
+        FunctionEdit::RemoveStep {
+            id: "blink".into(),
+            key: "frame-1".into(),
+        },
+        FunctionEdit::RemoveDiscrete { id: "blink".into() },
+        FunctionEdit::RemoveCall {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "select".into(),
+        },
+    ] {
+        let error = reopened
+            .edit("Remove sequence", |c| c.edit_function(edit))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "READ_ONLY_SEQUENCE");
+        assert_eq!(reopened.version(), version);
+    }
+    let error = reopened
+        .edit("Rewrite imported frames", |c| {
+            c.edit_functions(|graph, _| {
+                let Some(FunctionDef::Steps(track)) = graph.functions.get_mut("frames") else {
+                    unreachable!()
+                };
+                track.keys[1].value = StepValue::Sequence { frame: 0 };
+                Ok(())
+            })
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "READ_ONLY_SEQUENCE");
+    assert_eq!(reopened.version(), version);
+    Ok(())
+}
+
+#[test]
+fn imported_sequence_cannot_be_mapped_to_a_new_character_output() {
+    let (s, clip, _) = session();
+    let doc = s.snapshot().document();
+    assert_eq!(
+        bind(doc, &clip, CHARACTER_INSTANCE).err().unwrap().code,
+        "READ_ONLY_SEQUENCE"
+    );
+    let hide = &doc.skeletal_motion_by_name("hide").unwrap().id;
+    bind(doc, hide, CHARACTER_INSTANCE).unwrap();
 }
