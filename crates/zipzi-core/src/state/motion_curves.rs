@@ -456,23 +456,17 @@ impl DocumentBuilder {
             motions::normalize_motion(&mut clip)?;
             let old = self.motion_source_for_edit(&clip.id)?;
             let next = clip.into_source(Some(old.clone()));
-            for usage in next.tracks.standard() {
-                let Some(before) = old.tracks.get(&usage.call.id).filter(|u| u.is_standard())
-                else {
-                    continue;
-                };
-                if !Arc::ptr_eq(&usage.definition, &before.definition) {
-                    let id = &usage.call.function_id;
-                    if changed
-                        .insert(id.clone(), usage.definition.clone())
-                        .is_some_and(|other| other != usage.definition)
-                    {
-                        return Err(Status::error("CONFLICTING_FUNCTION", id));
-                    }
-                }
-            }
+            next.collect_curve_changes(&old, &mut changed)?;
             replacements.insert(next.id.clone(), next);
         }
+        self.install_changed_sources(replacements, changed)
+    }
+
+    fn install_changed_sources(
+        &mut self,
+        mut replacements: BTreeMap<String, MotionSource>,
+        changed: BTreeMap<String, Arc<FunctionDef>>,
+    ) -> Result<(), Status> {
         if !changed.is_empty() {
             let affected: Vec<_> = self
                 .motion_order()
@@ -680,6 +674,187 @@ impl DocumentBuilder {
                 ..Default::default()
             });
             this.install_motion_source(result)
+        })
+    }
+}
+
+impl MotionSource {
+    fn collect_curve_changes(
+        &self,
+        old: &Self,
+        changed: &mut BTreeMap<String, Arc<FunctionDef>>,
+    ) -> Result<(), Status> {
+        for usage in self.tracks.standard() {
+            let Some(before) = old.tracks.get(&usage.call.id).filter(|u| u.is_standard()) else {
+                continue;
+            };
+            if !Arc::ptr_eq(&usage.definition, &before.definition) {
+                let id = &usage.call.function_id;
+                if changed
+                    .insert(id.clone(), usage.definition.clone())
+                    .is_some_and(|other| other != usage.definition)
+                {
+                    return Err(Status::error("CONFLICTING_FUNCTION", id));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A direct-track candidate holds references to the original uses. Materialize
+/// only selected payloads and keep untouched ports, aliases and definitions.
+pub struct MotionTrackDraft {
+    base: Arc<MotionSource>,
+    uses: Vec<Arc<TrackUse>>,
+    positions: HashMap<String, usize>,
+    removed: BTreeSet<String>,
+}
+
+impl MotionTrackDraft {
+    pub fn create(&mut self, track: TrackData) -> Result<(), Status> {
+        let id = &track.id;
+        if id.is_empty() || self.positions.contains_key(id) || self.removed.contains(id) {
+            return Err(Status::error("DUPLICATE_ID", id));
+        }
+        if matches!(
+            track.content,
+            TrackContent::Numeric {
+                sampling: crate::function::CurveSampling::Standard,
+                ..
+            }
+        ) {
+            Target::from(track.binding.clone())
+                .motion_channel()
+                .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
+        } else if track.fade_in.is_some()
+            || track.fade_out.is_some()
+            || !track.extensions.is_empty()
+        {
+            return Err(Status::error("INVALID_MOTION_TRACK", id));
+        }
+        self.positions.insert(id.clone(), self.uses.len());
+        self.uses.push(TrackUse::from_data(track, None, None));
+        Ok(())
+    }
+
+    pub fn replace_content(&mut self, id: &str, content: TrackContent) -> Result<(), Status> {
+        let i = *self
+            .positions
+            .get(id)
+            .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", id))?;
+        let old = &self.uses[i];
+        let mut data = old
+            .data()
+            .ok_or_else(|| Status::error("READ_ONLY_MOTION_TRACK", id))?;
+        if data.content == content {
+            return Ok(());
+        }
+        let compatible = match (&data.content, &content) {
+            (
+                TrackContent::Numeric { sampling: a, .. },
+                TrackContent::Numeric { sampling: b, .. },
+            ) => a == b,
+            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+        };
+        if !compatible {
+            return Err(Status::error("INCOMPATIBLE_TRACK_CONTENT", id));
+        }
+        data.content = content;
+        let mut next = TrackUse::from_data(data, None, Some(old));
+        Arc::make_mut(&mut next).application = old.application.clone();
+        self.uses[i] = next;
+        Ok(())
+    }
+
+    pub fn delete(&mut self, id: String) -> Result<(), Status> {
+        self.positions
+            .remove(&id)
+            .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", &id))?;
+        self.removed.insert(id);
+        Ok(())
+    }
+}
+
+impl DocumentBuilder {
+    pub fn motion_track_draft(&mut self, id: &str) -> Result<MotionTrackDraft, Status> {
+        let base = self.motion_source_for_edit(id)?;
+        let positions = base
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, u)| (u.call.id.clone(), i))
+            .collect();
+        Ok(MotionTrackDraft {
+            uses: base.tracks.uses.clone(),
+            base,
+            positions,
+            removed: BTreeSet::new(),
+        })
+    }
+
+    pub fn available_motion_binding(&self, id: &str) -> String {
+        std::iter::once(id.to_owned())
+            .chain((2..).map(|n| format!("{id} ({n})")))
+            .find(|name| {
+                !self.motion_order().iter().any(|m| {
+                    self.motion(m)
+                        .and_then(|c| c.skeletal.as_ref())
+                        .is_some_and(|s| s.binding_name == *name)
+                })
+            })
+            .unwrap()
+    }
+
+    pub fn install_motion_tracks(
+        &mut self,
+        mut draft: MotionTrackDraft,
+        check: impl FnOnce(&DocumentBuilder, &MotionClipView) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            let old = draft.base;
+            if !Arc::ptr_eq(&this.motion_source_for_edit(&old.id)?, &old) {
+                return Err(Status::error("STALE_SOURCE", &old.id));
+            }
+            let mut next = (*old).clone();
+            if !next.track_order.is_empty() {
+                next.track_order.extend(
+                    draft.uses[old.tracks.uses.len()..]
+                        .iter()
+                        .map(|u| u.call.id.clone()),
+                );
+                next.track_order.retain(|id| !draft.removed.contains(id));
+            }
+            draft.uses.retain(|u| !draft.removed.contains(&u.call.id));
+            let tracks = MotionTracks {
+                uses: draft.uses,
+                ..Default::default()
+            };
+            if tracks.iter().any(|u| !u.is_standard()) {
+                tracks.try_channels()?;
+                next.skeletal_binding
+                    .get_or_insert_with(|| this.available_motion_binding(&old.id));
+            }
+            next.tracks = Arc::new(tracks);
+            let mut view = MotionClipView::project(&next);
+            let before = view.clone();
+            motions::normalize_motion(&mut view)?;
+            if view != before {
+                next = view.clone().into_source(Some(Arc::new(next)));
+            }
+            this.check_part_aliases(&view)?;
+            check(this, &view)?;
+            let status = this.validate_motion(&view);
+            if !status.is_ok() {
+                return Err(status);
+            }
+            if this.content.has_linked_curves {
+                let mut changed = BTreeMap::new();
+                next.collect_curve_changes(&old, &mut changed)?;
+                this.install_changed_sources(BTreeMap::from([(next.id.clone(), next)]), changed)
+            } else {
+                this.install_motion_source(next)
+            }
         })
     }
 }

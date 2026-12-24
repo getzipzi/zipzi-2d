@@ -447,7 +447,7 @@ impl DocumentBuilder {
     }
     // Imported tracks retain their authored ordering. Only a newly routed
     // track may introduce a conflict between two spellings of one input.
-    fn check_part_aliases(&self, clip: &MotionClipView) -> Result<(), Status> {
+    pub(super) fn check_part_aliases(&self, clip: &MotionClipView) -> Result<(), Status> {
         use crate::document::MotionTrackTarget::Property;
         use crate::function::PropertyKey as K;
         if !clip.tracks.iter().any(|t| {

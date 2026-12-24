@@ -77,7 +77,7 @@ mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};
 mod motion_curves;
-pub use motion_curves::{MotionTracks, TrackUse};
+pub use motion_curves::{MotionTrackDraft, MotionTracks, TrackUse};
 mod motion_source;
 mod motion_timelines;
 pub(crate) use motion_timelines::{apply_spine_curve, apply_timeline};

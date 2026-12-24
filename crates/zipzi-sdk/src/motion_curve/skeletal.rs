@@ -11,18 +11,7 @@ pub(super) fn authored_channels<'a>(
     skeletal: &'a mut Option<SkeletalMotion>,
 ) -> &'a mut SkeletalChannels {
     let skeletal = skeletal.get_or_insert_with(|| {
-        let available = |name: &str| {
-            !document.motion_order().iter().any(|id| {
-                document
-                    .motion(id)
-                    .and_then(|clip| clip.skeletal.as_ref())
-                    .is_some_and(|skeletal| skeletal.binding_name == name)
-            })
-        };
-        let binding_name = std::iter::once(clip_id.to_owned())
-            .chain((2..).map(|n| format!("{clip_id} ({n})")))
-            .find(|name| available(name))
-            .unwrap();
+        let binding_name = document.available_motion_binding(clip_id);
         SkeletalMotion {
             binding_name,
             channels: Arc::default(),

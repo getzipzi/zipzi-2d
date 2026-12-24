@@ -285,13 +285,13 @@ impl Commands<'_> {
                 }
                 Command::CreateMotion { value } => {
                     let view = zipzi_core::state::project_motion(value)?;
-                    this.check_track_content(&view)?;
+                    Self::check_track_content(&this.builder, &view)?;
                     this.create_motion(view)?;
                     None
                 }
                 Command::PutMotion { value } => {
                     let view = zipzi_core::state::project_motion(value)?;
-                    this.check_track_content(&view)?;
+                    Self::check_track_content(&this.builder, &view)?;
                     this.replace_motion(view)?;
                     None
                 }
@@ -299,7 +299,11 @@ impl Commands<'_> {
                     this.run(|this| this.builder.edit_function_batch_controlled(edits, control))?;
                     None
                 }
-                Command::MotionTracks { clip, changes, sharing } => {
+                Command::MotionTracks {
+                    clip,
+                    changes,
+                    sharing,
+                } => {
                     this.edit_tracks(&clip, changes, sharing, control)?;
                     None
                 }

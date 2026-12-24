@@ -207,22 +207,22 @@ pub(crate) fn apply_timeline(
 
 impl MotionTracks {
     pub fn channels(&self) -> &Arc<SkeletalChannels> {
-        self.channels.get_or_init(|| {
-            let mut channels = SkeletalChannels::default();
-            for usage in self.iter().filter(|u| !u.is_standard()) {
-                let app = &usage.application;
-                match usage.definition.as_ref() {
-                    FunctionDef::Curve(c) => {
-                        apply_spine_curve(&mut channels, &app.id, &app.target, c)
-                    }
-                    FunctionDef::Timeline(t) => {
-                        apply_timeline(&mut channels, &app.id, &app.target, t)
-                    }
-                    _ => unreachable!("validated motion track"),
-                }
-                .expect("validated timeline");
-            }
-            Arc::new(channels)
-        })
+        self.try_channels().expect("validated timeline")
+    }
+
+    pub(super) fn try_channels(&self) -> Result<&Arc<SkeletalChannels>, Status> {
+        if let Some(channels) = self.channels.get() {
+            return Ok(channels);
+        }
+        let mut channels = SkeletalChannels::default();
+        for usage in self.iter().filter(|u| !u.is_standard()) {
+            let app = &usage.application;
+            match usage.definition.as_ref() {
+                FunctionDef::Curve(c) => apply_spine_curve(&mut channels, &app.id, &app.target, c),
+                FunctionDef::Timeline(t) => apply_timeline(&mut channels, &app.id, &app.target, t),
+                _ => unreachable!("validated motion track"),
+            }?;
+        }
+        Ok(self.channels.get_or_init(|| Arc::new(channels)))
     }
 }

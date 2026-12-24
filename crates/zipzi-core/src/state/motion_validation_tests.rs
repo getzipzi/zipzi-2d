@@ -539,3 +539,41 @@ fn scoped_curve_checks_match_full_validation_for_shared_and_detached_segments() 
         true,
     );
 }
+
+#[test]
+fn direct_track_changes_share_unselected_uses_and_invalidate_positions() {
+    let mut builder = fixture();
+    let mut original = clip();
+    original.track_order = vec![id(101)];
+    builder.create_motion(original).unwrap();
+    let base = builder.freeze().unwrap().state;
+    let source = base.motion_source(&id(100)).unwrap();
+    let retained = &source.tracks.uses[0];
+    let mut extra = retained.data().unwrap();
+    extra.id = id(104);
+    let TrackContent::Numeric { initial, .. } = &mut extra.content else {
+        unreachable!()
+    };
+    initial.id = id(105);
+    let mut builder = base.builder();
+    let mut draft = builder.motion_track_draft(&id(100)).unwrap();
+    draft.create(extra).unwrap();
+    builder.install_motion_tracks(draft, |_, _| Ok(())).unwrap();
+    let added = builder.freeze().unwrap().state;
+    assert_eq!(added.motion_key(&id(105)).unwrap().1.id(), id(104));
+    assert!(base.motion_key(&id(105)).is_none());
+    let changed = added.motion_source(&id(100)).unwrap();
+    assert_eq!(changed.track_order, [id(101), id(104)]);
+    assert!(Arc::ptr_eq(retained, &changed.tracks.uses[0]));
+    let mut builder = added.builder();
+    let mut draft = builder.motion_track_draft(&id(100)).unwrap();
+    draft.delete(id(101)).unwrap();
+    builder.install_motion_tracks(draft, |_, _| Ok(())).unwrap();
+    let removed = builder.freeze().unwrap().state;
+    assert!(removed.motion_key(&id(102)).is_none());
+    assert_eq!(removed.motion_key(&id(105)).unwrap().1.id(), id(104));
+    assert_eq!(
+        removed.motion_source(&id(100)).unwrap().track_order,
+        [id(104)]
+    );
+}
