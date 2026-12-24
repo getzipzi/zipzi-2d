@@ -351,6 +351,7 @@ pub(super) struct Handles {
 
 fn graph(
     curve: CurveSource<'_>,
+    domain: Domain,
     sampled: Vec<MotionPoint>,
     range: (f64, f64),
     color: Hsla,
@@ -360,16 +361,17 @@ fn graph(
     let pairs = handles.map(|h| h.pairs);
     let compiled = match curve {
         CurveSource::Local(curve) => {
-            let (fps, restricted) = match curve.signature.map(|s| s.domain) {
-                Some(Domain::Seconds {
+            let (fps, restricted) = match curve.signature.map_or(domain, |s| s.domain) {
+                Domain::Seconds {
                     fps,
                     restricted_beziers,
                     ..
-                }) => (fps, restricted_beziers),
+                } => (fps, restricted_beziers),
                 _ => (1., false),
             };
             Some((
-                CompiledCurve::compile(curve.initial.point(), &curve.segments, fps),
+                CompiledCurve::compile(curve.initial.point(), &curve.segments, fps)
+                    .with_before_first(curve.before_first),
                 restricted,
             ))
         }
@@ -501,7 +503,10 @@ impl FunctionEditor {
                         }
                     }
                 }
-                CurveSource::Skeletal(c) if f64::from(c.initial.time) <= range.1 => {
+                CurveSource::Skeletal(c)
+                    if f64::from(c.initial.time) <= range.1
+                        || c.before_first == zipzi_contract::function::BeforeFirst::Evaluate =>
+                {
                     sampled = drawing::bone_curve_points(
                         &c.channel_curve().expect("validated Spine curve"),
                         &zipzi_animation::CompiledCurve::compile(
@@ -510,9 +515,19 @@ impl FunctionEditor {
                             1.,
                         )
                         .with_before_first(c.before_first),
-                        false,
+                        matches!(
+                            address.axis().domain,
+                            Domain::Seconds {
+                                restricted_beziers: true,
+                                ..
+                            }
+                        ),
                         c.initial.value,
-                        range.0.max(c.initial.time.into()),
+                        if c.before_first == zipzi_contract::function::BeforeFirst::Evaluate {
+                            range.0
+                        } else {
+                            range.0.max(c.initial.time.into())
+                        },
                         range.1,
                     );
                 }
@@ -566,6 +581,7 @@ impl FunctionEditor {
             .when(expanded, |r| {
                 r.child(graph(
                     curve,
+                    address.axis().domain,
                     sampled,
                     range,
                     if enabled {

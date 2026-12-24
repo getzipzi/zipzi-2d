@@ -145,6 +145,73 @@ class MotionTrackCases:
             session.undo()
             self.assertEqual(read(session, shot.id), before)
 
+    def test_mixed_bone_intervals_roundtrip_and_undo(self):
+        with self.factory() as runtime, TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            model = import_spine(session, "timed-tracks.json")
+            edit = model.edit()
+            parameter = edit.create_parameters(v.ParameterCreateSpec(
+                runtime_id="match", name="match", minimum=0, maximum=1, default_value=0,
+            ))["match"]
+            shot = edit.motion("Mixed", fps=24, end_frame=48)
+            param = shot.parameter(parameter, {0: 0, 24: 1})
+            bone = shot.bone(model.bones["root"], v.BoneChannel.ROTATION, {0: 0, 24: 1, 48: 2})
+            with session.draft("Create keys") as draft:
+                edit.apply(draft)
+            before = read(session, shot.id)
+            by_id = {t.id: t for t in before.tracks}
+            track, reference = by_id[bone.id], by_id[param.id]
+            first, second = track.content.segments
+            native = v.MotionCurveBezier(
+                control1=v.MotionPoint(time=1 / 3, value=0),
+                control2=v.MotionPoint(time=2 / 3, value=1),
+            )
+            imported = v.MotionCurveUniformCubic(
+                control1=v.MotionPoint(time=4 / 3, value=1),
+                control2=v.MotionPoint(time=5 / 3, value=2),
+            )
+            change = replacement(track, segments=(
+                replace(first, curve=replace(native, control1=v.MotionPoint(time=1 / 3, value=0.25))),
+                replace(second, curve=imported),
+            ))
+            match = replacement(reference, segments=(replace(reference.content.segments[0], curve=native),))
+            with session.draft("Mix intervals") as draft:
+                draft.apply(tracks(shot.id, change, match))
+            mixed = read(session, shot.id)
+            last = next(t for t in mixed.tracks if t.id == track.id).content.segments[-1]
+            root_id = session.model.bones["root"].id
+            with session.draft("Edit only the first segment and split it") as draft:
+                draft.apply(
+                    curve(shot.id, v.MotionCurveEditBezierHandle(
+                        end=v.MotionKeyRef(track_id=track.id, key_id=first.end.id),
+                        handle=v.MotionBezierHandle.CONTROL1, point=native.control1,
+                    )),
+                    curve(shot.id, v.MotionCurveEditWriteBoneKey(
+                        bone=root_id, channel=v.BoneChannel.ROTATION,
+                        track_id=track.id, key_id=uid(), time=0.5,
+                    )),
+                )
+            result = read(session, shot.id)
+            segments = next(t for t in result.tracks if t.id == track.id).content.segments
+            self.assertEqual(len(segments), 3)
+            self.assertEqual(segments[-1], last)
+            session.undo()
+            self.assertEqual(read(session, shot.id), mixed)
+            session.redo()
+            self.assertEqual(read(session, shot.id), result)
+            path = Path(folder) / "mixed.zipzi"
+            with session.save(path) as job:
+                job.wait()
+            with session.open(path) as job:
+                job.wait()
+            self.assertEqual(read(session, shot.id), result)
+            model = session.model
+            root = model.bones["root"]
+            frames = model.motions.by_id(shot.id).at([6, 12, 18, 24, 30, 42]).sample(bones=[root])
+            for frame, expected in zip(frames, (0.15625, 0.5, 0.84375, 1, 1.16, 1.84), strict=True):
+                self.assertAlmostEqual(frame.bones[root.id].local_before_constraints.rotation, expected, 5)
+                self.assertAlmostEqual(frame.parameters[parameter.id], min(expected, 1), 5)
+
     def test_numeric_activation_roundtrip(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()

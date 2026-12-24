@@ -154,10 +154,25 @@ impl TimelineProjection {
                 && self
                     .tracks
                     .values()
-                    .filter(|track| track.curve().is_some())
+                    .filter(|track| track.compiled().is_some())
                     .any(|track| {
-                        track.keys.iter().any(|key| {
-                            key.outgoing == Some(MotionInterpolation::Bezier) && key.outgoing_locked
+                        track.keys.iter().enumerate().any(|(index, key)| {
+                            if key.outgoing != Some(MotionInterpolation::Bezier)
+                                || !key.outgoing_locked
+                            {
+                                return false;
+                            }
+                            let Some(curve) = track.bone_curve() else {
+                                return true;
+                            };
+                            let segment = &curve.segments[index];
+                            segment.handles().is_some_and(|[a, b]| {
+                                (a.time, b.time)
+                                    != zipzi_core::curve::editing::thirds(
+                                        key.time as f32,
+                                        segment.end.time,
+                                    )
+                            })
                         })
                     }),
         }
