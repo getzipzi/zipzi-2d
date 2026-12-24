@@ -1,6 +1,7 @@
 # 计划索引
 
-- **[Motion 轨道存储与编辑重构](motion-track-authoring.md)**（待评审）。在未发布的 v53 内统一数值曲线存储、轨道集合和批量编辑，保留各类曲线的采样规则。[存储设计](motion-track-authoring.md#数据模型) · [文件兼容与样例](motion-track-authoring.md#文件兼容与样例) · [基准和验收](motion-track-authoring.md#基准和验收)
+- **[统一数值曲线的编辑与求值](unified-numeric-curves.md)**（待评审）。移除轨道级 `Standard / Spine` 分类，让参数和骨骼共用原生 Bézier。首键前行为、区间插值和目标应用各自独立。[数据模型](unified-numeric-curves.md#数据模型) · [格式边界](unified-numeric-curves.md#格式边界) · [实施顺序与验收](unified-numeric-curves.md#实施顺序与验收)
+- **[Motion 轨道存储与编辑重构](motion-track-authoring.md)**（已实施）。在未发布的 v53 内统一数值曲线存储、轨道集合和批量编辑，保留各类曲线的采样规则。[存储设计](motion-track-authoring.md#数据模型) · [文件兼容与样例](motion-track-authoring.md#文件兼容与样例) · [重构前后对比](motion-track-authoring.md#重构前后对比)
 - **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**（第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)，第三阶段使用[大肥鱼双链基准](fish-rig-regression.md)）。让蒙皮 Mesh 保留父变形器，也能直接给 Warp 晶格配权。用同一组头发对照转头、惯性、图层同步与发梢控制。[逐项审阅样例与交付要求](warp-skinning-examples.md)
 - **[Controller 重构方案 · 参数面板与交互预览](parameter-input-refactor.md)**（通用接口已实现）。[Controller 和 Binding 接口](parameter-input-refactor.md#1-controller-和-binding-接口)统一参数映射和批量目标，收拢滑块与数字拖动的 Motion 编辑流程，保留交互预览的时钟和释放行为。[合入顺序](parameter-input-refactor.md#4-重构顺序与验收) · [验证结果](parameter-input-refactor.md#6-重构后验证)
 - [Viewport Controller 原型记录](viewport-controllers.md)（已搁置，代码已移除）。

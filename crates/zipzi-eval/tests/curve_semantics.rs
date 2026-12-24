@@ -100,3 +100,60 @@ fn skeletal_sampling_keeps_baseline_tied_keys_and_source_edge_order() {
     assert_eq!(sample_scalar_curve(&curve, 1.5, 1.), 8.);
     assert_eq!(sample_scalar_curve(&curve, 2., 1.), 12.);
 }
+
+#[test]
+fn before_first_and_exact_key_use_the_outgoing_interval() {
+    let curve = CompiledCurve::new(
+        point(1., 3.),
+        vec![
+            CompiledSegment::InverseStepped { end: point(2., 7.) },
+            CompiledSegment::InverseStepped {
+                end: point(3., 11.),
+            },
+        ]
+        .into(),
+    );
+    for (time, value) in [(0., 7.), (1., 7.), (2., 11.), (4., 11.)] {
+        assert_eq!(sample_motion_curve(&curve, time, false), value);
+    }
+}
+
+#[test]
+#[ignore = "manual timing, run with --release --ignored --nocapture"]
+fn dense_curve_sampling_cost() {
+    use std::{hint::black_box, time::Instant};
+    let curves: Vec<_> = (0..60)
+        .map(|n| {
+            let p = |i: f32| point(i / 10., (i + n as f32).sin());
+            CompiledCurve::new(
+                p(0.),
+                (0..40)
+                    .map(|i| {
+                        let x = i as f32;
+                        CompiledSegment::Bezier {
+                            control1: p(x + 0.2),
+                            control2: p(x + 0.65),
+                            end: p(x + 1.),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+            )
+        })
+        .collect();
+    let mut times = Vec::new();
+    for _ in 0..8 {
+        let start = Instant::now();
+        let mut sum = 0.;
+        for f in 0..4800 {
+            for c in &curves {
+                sum += sample_motion_curve(c, black_box((f % 480) as f32 / 120.), false);
+            }
+        }
+        assert!(black_box(sum).is_finite());
+        times.push(start.elapsed());
+    }
+    times.remove(0);
+    times.sort();
+    eprintln!("288000 samples median {:?}", times[3]);
+}
