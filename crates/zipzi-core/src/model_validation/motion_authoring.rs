@@ -107,9 +107,16 @@ impl<'a> Model<'a> {
         &self,
         id: &str,
     ) -> Option<(&'a MotionClipView, MotionTrackView<'a>, MotionKeyView<'a>)> {
+        let (clip, track, key) = self.key_position(id)?;
+        Some((clip, track, track.keys().nth(key)?))
+    }
+    pub(crate) fn key_position(
+        &self,
+        id: &str,
+    ) -> Option<(&'a MotionClipView, MotionTrackView<'a>, usize)> {
         let &(index, key) = self.motion_lookup().keys.get(id)?;
         let (clip, track) = self.indexed_track(index)?;
-        Some((clip, track, track.keys().nth(key)?))
+        Some((clip, track, key))
     }
     pub(crate) fn motion_curves(&self, clip: &str) -> Option<&crate::state::MotionTracks> {
         let RecordView::Projected(motions, _) = &self.content.motions else {
@@ -546,19 +553,46 @@ impl<'a> Model<'a> {
                     .extend(tracks.into_iter().filter(|t| !existing.contains(&t.id)));
             }
             MotionEdit::DeleteTracks { ids } => {
+                let mut owners = std::collections::BTreeSet::new();
                 for id in &ids {
-                    if self.get_motion_track(id).is_none() {
-                        return Err(Status::error("MISSING_MOTION_TRACK", id));
+                    let (clip, track) = self
+                        .track_view(id)
+                        .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", id))?;
+                    if matches!(track, MotionTrackView::Sequence(..)) {
+                        return Err(Status::error("READ_ONLY_SEQUENCE", id));
                     }
+                    owners.insert(clip.id.as_str());
                 }
-                for a in c
-                    .content
-                    .motions
-                    .values_mut()
-                    .filter(|a| a.tracks.iter().any(|t| ids.contains(&t.id)))
-                {
-                    let a = Arc::make_mut(a);
-                    a.retain_curve_tracks(|id| !ids.iter().any(|selected| selected == id));
+                let removed: HashSet<_> = ids.iter().map(String::as_str).collect();
+                for owner in owners {
+                    let clip = Arc::make_mut(c.content.motions.get_mut(owner).unwrap());
+                    clip.retain_curve_tracks(|id| !removed.contains(id));
+                    if let Some(rig) = &mut clip.skeletal {
+                        if rig.channels.tracks().any(|t| removed.contains(t.id())) {
+                            let channels = Arc::make_mut(&mut rig.channels);
+                            channels
+                                .scalars
+                                .retain(|t| !removed.contains(t.id.as_str()));
+                            channels
+                                .attachments
+                                .retain(|t| !removed.contains(t.id.as_str()));
+                            if removed.contains(channels.draw_order.id.as_str()) {
+                                channels.draw_order = Default::default();
+                            }
+                            channels
+                                .physics_resets
+                                .retain(|_, t| !removed.contains(t.id.as_str()));
+                            channels
+                                .warps
+                                .retain(|_, t| !removed.contains(t.id.as_str()));
+                            channels
+                                .deforms
+                                .retain(|_, t| !removed.contains(t.id.as_str()));
+                            channels
+                                .source_deforms
+                                .retain(|_, t| !removed.contains(t.id.as_str()));
+                        }
+                    }
                 }
             }
             MotionEdit::TransferKeys {

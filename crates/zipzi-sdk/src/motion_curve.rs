@@ -197,13 +197,7 @@ fn outgoing_targets(
                 .position(|(id, _)| id == key.key_id)
                 .ok_or_else(|| error("MISSING_MOTION_KEY", &key.key_id))?;
             if index < track.curve.segments.len() {
-                scalar_interval_edit(
-                    document.editor_state(),
-                    &clip.id,
-                    track,
-                    index,
-                    MotionIntervalCapabilities::Curve,
-                )?;
+                scalar_interval_edit(document.editor_state(), &clip.id, track, index, None)?;
             }
             continue;
         };
@@ -409,127 +403,134 @@ impl CurveWorkspace {
         moves: &[MotionKeyMove],
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let mut by_track: HashMap<&str, HashMap<&str, MotionPoint>> = HashMap::new();
-            for item in moves {
-                time_in_clip(clip, item.point.time)?;
-                if by_track
-                    .entry(&item.key.track_id)
-                    .or_default()
-                    .insert(&item.key.key_id, item.point)
-                    .is_some()
-                {
-                    return Err(error("DUPLICATE_MOTION_KEY_EDIT", &item.key.key_id));
+            Self::move_keys_in_clip(document, clip, moves)
+        })
+    }
+
+    fn move_keys_in_clip(
+        document: &DocumentBuilder,
+        clip: &mut MotionClipView,
+        moves: &[MotionKeyMove],
+    ) -> Result<(), Status> {
+        let mut by_track: HashMap<&str, HashMap<&str, MotionPoint>> = HashMap::new();
+        for item in moves {
+            time_in_clip(clip, item.point.time)?;
+            if by_track
+                .entry(&item.key.track_id)
+                .or_default()
+                .insert(&item.key.key_id, item.point)
+                .is_some()
+            {
+                return Err(error("DUPLICATE_MOTION_KEY_EDIT", &item.key.key_id));
+            }
+        }
+        let restricted = clip.restricted_beziers;
+        for (id, points) in by_track {
+            if !clip.tracks.iter().any(|track| track.id == *id) {
+                let skeletal = clip
+                    .skeletal
+                    .as_mut()
+                    .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+                skeletal::move_track(
+                    document,
+                    &clip.id,
+                    Arc::make_mut(&mut skeletal.channels),
+                    id,
+                    &points,
+                )?;
+                continue;
+            }
+            let track = track_mut(clip, id)?;
+            let keys: HashMap<_, _> = track.keys().map(|key| (key.id.as_str(), key)).collect();
+            for (&key_id, &point) in &points {
+                let key = keys
+                    .get(key_id)
+                    .ok_or_else(|| error("MISSING_MOTION_KEY", key_id))?;
+                if point.value != key.value {
+                    value_in_track(document, track, point.value)?;
                 }
             }
-            let restricted = clip.restricted_beziers;
-            for (id, points) in by_track {
-                if !clip.tracks.iter().any(|track| track.id == *id) {
-                    let skeletal = clip
-                        .skeletal
-                        .as_mut()
-                        .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
-                    skeletal::move_track(
-                        document,
-                        &clip.id,
-                        Arc::make_mut(&mut skeletal.channels),
-                        id,
-                        &points,
-                    )?;
-                    continue;
+            let position = |key: &MotionKey| {
+                points
+                    .get(key.id.as_str())
+                    .copied()
+                    .unwrap_or_else(|| key.point())
+            };
+            let original = track.clone();
+            let mut start = &original.initial;
+            for segment in original.segments.iter() {
+                let end = segment.end();
+                if position(start).time >= position(end).time {
+                    return Err(collision(id, &start.id, &end.id));
                 }
-                let track = track_mut(clip, id)?;
-                let keys: HashMap<_, _> = track.keys().map(|key| (key.id.as_str(), key)).collect();
-                for (&key_id, &point) in &points {
-                    let key = keys
-                        .get(key_id)
-                        .ok_or_else(|| error("MISSING_MOTION_KEY", key_id))?;
-                    if point.value != key.value {
-                        value_in_track(document, track, point.value)?;
-                    }
+                if !restricted
+                    && !is_monotonic(start.time, segment)
+                    && (position(start).time != start.time || position(end).time != end.time)
+                {
+                    return Err(error(
+                        "NON_MONOTONIC_MOTION_BEZIER",
+                        "Time edits cannot preserve the runtime inverse-time branch",
+                    ));
                 }
-                let position = |key: &MotionKey| {
-                    points
-                        .get(key.id.as_str())
-                        .copied()
-                        .unwrap_or_else(|| key.point())
-                };
-                let original = track.clone();
-                let mut start = &original.initial;
-                for segment in original.segments.iter() {
-                    let end = segment.end();
-                    if position(start).time >= position(end).time {
-                        return Err(collision(id, &start.id, &end.id));
-                    }
-                    if !restricted
-                        && !is_monotonic(start.time, segment)
-                        && (position(start).time != start.time || position(end).time != end.time)
+                start = end;
+            }
+            let initial = position(&original.initial);
+            track.initial.time = initial.time;
+            track.initial.value = initial.value;
+            let mut start = &original.initial;
+            // Copy the segment allocation only when an endpoint really changes.
+            for (index, segment) in original.segments.iter().enumerate() {
+                let end = segment.end();
+                let new_start = position(start);
+                let new_end = position(end);
+                if new_start != start.point() || new_end != end.point() {
+                    let slot = &mut Arc::make_mut(&mut track.segments)[index];
+                    slot.end_mut().time = new_end.time;
+                    slot.end_mut().value = new_end.value;
+                    if let MotionSegment {
+                        curve:
+                            MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset,
+                            },
+                        ..
+                    } = slot
                     {
-                        return Err(error(
-                            "NON_MONOTONIC_MOTION_BEZIER",
-                            "Time edits cannot preserve the runtime inverse-time branch",
-                        ));
-                    }
-                    start = end;
-                }
-                let initial = position(&original.initial);
-                track.initial.time = initial.time;
-                track.initial.value = initial.value;
-                let mut start = &original.initial;
-                // Copy the segment allocation only when an endpoint really changes.
-                for (index, segment) in original.segments.iter().enumerate() {
-                    let end = segment.end();
-                    let new_start = position(start);
-                    let new_end = position(end);
-                    if new_start != start.point() || new_end != end.point() {
-                        let slot = &mut Arc::make_mut(&mut track.segments)[index];
-                        slot.end_mut().time = new_end.time;
-                        slot.end_mut().value = new_end.value;
-                        if let MotionSegment {
-                            curve:
-                                MotionCurve::Bezier {
-                                    control1,
-                                    control2,
-                                    preset,
-                                },
-                            ..
-                        } = slot
+                        control1.time += new_start.time - start.time;
+                        control1.value += new_start.value - start.value;
+                        control2.time += new_end.time - end.time;
+                        control2.value += new_end.value - end.value;
+                        // Keep imported non-monotone time coordinates untouched
+                        // during the supported endpoint-value-only operation.
+                        if restricted
+                            || (new_start.time - start.time != new_end.time - end.time
+                                && is_monotonic(start.time, segment))
                         {
-                            control1.time += new_start.time - start.time;
-                            control1.value += new_start.value - start.value;
-                            control2.time += new_end.time - end.time;
-                            control2.value += new_end.value - end.value;
-                            // Keep imported non-monotone time coordinates untouched
-                            // during the supported endpoint-value-only operation.
-                            if restricted
-                                || (new_start.time - start.time != new_end.time - end.time
-                                    && is_monotonic(start.time, segment))
-                            {
-                                constrain_handles(
-                                    new_start.time,
-                                    new_end.time,
-                                    control1,
-                                    control2,
-                                    restricted,
-                                );
-                            }
-                            if let Some(source) = *preset {
-                                let common = new_end.time
-                                    == end.time + (new_start.time - start.time)
-                                    && new_end.value == end.value + (new_start.value - start.value);
-                                if common {
-                                    [*control1, *control2] =
-                                        source.mapped_controls(new_start, new_end).unwrap();
-                                } else {
-                                    *preset = None;
-                                }
+                            constrain_handles(
+                                new_start.time,
+                                new_end.time,
+                                control1,
+                                control2,
+                                restricted,
+                            );
+                        }
+                        if let Some(source) = *preset {
+                            let common = new_end.time == end.time + (new_start.time - start.time)
+                                && new_end.value == end.value + (new_start.value - start.value);
+                            if common {
+                                [*control1, *control2] =
+                                    source.mapped_controls(new_start, new_end).unwrap();
+                            } else {
+                                *preset = None;
                             }
                         }
                     }
-                    start = end;
                 }
+                start = end;
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     /// Insert a new UUID at exact f32 time. `None` samples the original curve;
@@ -598,9 +599,9 @@ impl CurveWorkspace {
             }
             if let Some(value) = value {
                 // Reuse handle-following semantics without publishing an intermediate state.
-                let mut candidate = Self { clip: clip.clone(), batching: false };
-                candidate.move_keys(
+                Self::move_keys_in_clip(
                     document,
+                    clip,
                     &[MotionKeyMove {
                         key: MotionKeyRef {
                             track_id: track_id.into(),
@@ -609,7 +610,6 @@ impl CurveWorkspace {
                         point: MotionPoint { time, value },
                     }],
                 )?;
-                *clip = candidate.into_clip();
             }
             Ok(())
         })
@@ -972,7 +972,10 @@ impl CurveWorkspace {
                     None
                 }
             });
-            let mut candidate = Self { clip: clip.clone(), batching: false };
+            let mut candidate = Self {
+                clip: clip.clone(),
+                batching: false,
+            };
             candidate.set_handle(document, end_key, handle, point)?;
             if let Some((id, old, other_handle)) = opposite {
                 let dx = f64::from(point.time) - f64::from(anchor.time);

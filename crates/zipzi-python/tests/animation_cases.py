@@ -278,6 +278,57 @@ class AnimationCases:
             self.assertEqual(first.data().content.segments[0].curve.control1.value, 0.25)
             self.assertEqual(second.data().content.initial.value, 0.5)
 
+    def test_mixed_numeric_group_matches_sequential_writes(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            source = FIXTURES / "spine_compat/dating/timed-tracks.json"
+            with session.import_project(source, v.ImportFormat.SPINE) as job:
+                job.wait()
+            model = session.model
+            slot = model.slots["empty"]
+            bone = model.bones["root"]
+            physics, = session.query(v.QueryCollection(
+                kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=16,
+            )).records(v.RigConstraint)
+            edit = model.edit()
+            p = edit.create_parameters(v.ParameterCreateSpec(
+                runtime_id="Mix", name="Mix", minimum=0, maximum=1, default_value=0,
+            ))["Mix"]
+            shot = edit.motion("Numeric", fps=30, end_frame=30)
+            param = shot.parameter(p, {0: 0, 30: 1})
+            with session.draft("Create") as draft:
+                edit.apply(draft)
+
+            def uid():
+                return str(uuid4())
+
+            edits = (
+                v.MotionCurveEditWriteBoneKey(bone=bone.id, channel=v.BoneChannel.X,
+                    track_id=uid(), key_id=uid(), time=0, value=1),
+                v.MotionCurveEditInsertKey(track=param.id, id=uid(), time=0.5, value=0.25),
+                v.MotionCurveEditWriteSlotColorKey(slot=slot.id, channel=v.SlotColorChannel.ALPHA,
+                    track_id=uid(), key_id=uid(), time=0, value=0.75),
+                v.MotionCurveEditWriteConstraintKey(constraint=physics.id, channel=v.ConstraintChannel.DAMPING,
+                    track_id=uid(), key_id=uid(), time=0, value=0.5),
+            )
+            commands = tuple(v.CommandMotionCurve(clip=shot.id, edit=e) for e in edits)
+            address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=shot.id)
+
+            def read():
+                return session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)[0]
+
+            before = read()
+            with session.draft("Sequential") as draft:
+                expected = tuple(draft.apply(cmd)[0] for cmd in commands)
+            sequential = read()
+            session.undo()
+            self.assertEqual(read(), before)
+            with session.draft("Grouped") as draft:
+                self.assertEqual(draft.apply(*commands), expected)
+            self.assertEqual(read(), sequential)
+            session.undo()
+            self.assertEqual(read(), before)
+
     def test_direct_track_batch_and_rollback(self):
         from dataclasses import replace
 
@@ -315,6 +366,13 @@ class AnimationCases:
             session.undo()
             restored = session.model.motions.by_id(shot.id)
             self.assertEqual(restored.track_data(tuple(restored.tracks)), (bone, slot))
+            with session.draft("Remove numeric tracks") as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditDeleteTracks(ids=(a.id, b.id))))
+            empty = session.model.motions.by_id(shot.id)
+            self.assertEqual(tuple(empty.tracks), ())
+            address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=shot.id)
+            record, = session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)
+            self.assertEqual(record.skeletal_binding, shot.id)
 
     def test_mixed_clip_execution_and_display_order(self):
         from dataclasses import replace

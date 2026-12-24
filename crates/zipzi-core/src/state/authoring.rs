@@ -197,6 +197,12 @@ impl DocumentState {
     }
 }
 impl DocumentBuilder {
+    /// Check all proposed IDs against the current draft, including earlier commands.
+    pub fn identity_lookup(&self) -> impl Fn(&str) -> bool + '_ {
+        let model = self.content.model();
+        move |id| model.contains_id(id)
+    }
+
     pub fn validate_motion(&self, clip: &MotionClipView) -> Status {
         self.scoped_motion_validation(clip)
             .unwrap_or_else(|| self.content.model().validate_motion(clip))

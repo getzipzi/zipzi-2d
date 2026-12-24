@@ -427,6 +427,10 @@ fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<Qu
         ObjectKind::Glue => s.glue(id).map(|r| r as &dyn Record),
         ObjectKind::Offscreen => s.offscreen(id).map(|r| r as &dyn Record),
         ObjectKind::Expression => s.expression(id).map(|r| r as &dyn Record),
+        ObjectKind::MotionKey => {
+            let (track, index) = s.motion_key_position(id)?;
+            return Some(QueryRecord::Key(track, index, track.keys().nth(index)?));
+        }
         ObjectKind::MotionTrack => s
             .motion_track(id)
             .and_then(|(clip, _)| s.motion_source(&clip.id)?.tracks.get(id))

@@ -1178,3 +1178,35 @@ fn numeric_group_observes_prior_edits_and_discards_cancelled_candidates() {
     grouped.undo(grouped.version()).unwrap();
     assert!(grouped.snapshot().document().motion_key(&id(300)).is_none());
 }
+
+#[test]
+fn group_reports_identity_collision_before_later_missing_track() {
+    let edits = vec![
+        MotionCurveEdit::InsertKey {
+            track: id(10),
+            id: id(110),
+            time: 0.125,
+            value: None,
+        },
+        MotionCurveEdit::InsertKey {
+            track: id(999),
+            id: id(301),
+            time: 0.125,
+            value: None,
+        },
+    ];
+    let mut grouped = session();
+    let mut sequential = session();
+    let version = grouped.version();
+    let expected = sequential
+        .edit("Sequential", |c| {
+            c.edit_motion_curve(&id(3), edits[0].clone())
+        })
+        .unwrap_err();
+    let actual = grouped
+        .edit("Group", |c| c.edit_motion_curves(&id(3), edits))
+        .unwrap_err();
+    assert_eq!(expected.code, actual.code);
+    assert_eq!(expected.message, actual.message);
+    assert_eq!(version, grouped.version());
+}

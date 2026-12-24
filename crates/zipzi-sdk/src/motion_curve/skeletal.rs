@@ -42,13 +42,7 @@ pub(super) fn set_scalar_interpolation(
         let Some(segment) = track.curve.segments.get(index) else {
             continue;
         };
-        scalar_interval_edit(
-            document.editor_state(),
-            &clip.id,
-            track,
-            index,
-            MotionIntervalCapabilities::for_interpolation(kind),
-        )?;
+        scalar_interval_edit(document.editor_state(), &clip.id, track, index, Some(kind))?;
         if kind == MotionInterpolation::Bezier {
             if segment.spine_bezier.is_none() {
                 let start = track.keys().nth(index).unwrap().1;
@@ -90,7 +84,7 @@ pub(super) fn set_bone_handle(
         clip_id,
         track,
         index,
-        MotionIntervalCapabilities::BoneBezier,
+        Some(MotionInterpolation::Bezier),
     )?;
     let mut controls = segment
         .spine_bezier

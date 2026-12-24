@@ -165,6 +165,65 @@ impl Commands<'_> {
         self.edit_motion_group(id, vec![intent], || Ok(()))
     }
 
+    /// Locks and linked readers can make an intermediate result observable.
+    /// Potential identity collisions also need validation at their own step.
+    fn requires_curve_barriers(
+        &mut self,
+        id: &str,
+        edits: &[crate::MotionCurveEdit],
+    ) -> Result<bool, Status> {
+        use crate::MotionCurveEdit as E;
+        if !edits.iter().all(Self::can_group_curve)
+            || !self.builder.shared_motion_tracks(id)?.is_empty()
+        {
+            return Ok(true);
+        }
+        let Some(clip) = self.builder.motion(id) else {
+            return Ok(true);
+        };
+        let editor = self.builder.editor_state();
+        if editor.get(id).locked
+            || (!editor.objects.is_empty()
+                && clip.child_ids().any(|child| editor.get(child).locked))
+        {
+            return Ok(true);
+        }
+        let mut added = std::collections::HashSet::new();
+        let mut tracks = std::collections::HashSet::new();
+        for edit in edits {
+            let key = match edit {
+                E::InsertKey { id, .. } => id,
+                E::WriteBoneKey {
+                    track_id, key_id, ..
+                }
+                | E::WriteConstraintKey {
+                    track_id, key_id, ..
+                }
+                | E::WriteSlotColorKey {
+                    track_id, key_id, ..
+                } => {
+                    if tracks.insert(track_id)
+                        && (uuid::Uuid::parse_str(track_id).is_err() || added.contains(track_id))
+                    {
+                        return Ok(true);
+                    }
+                    key_id
+                }
+                _ => continue,
+            };
+            if !added.insert(key) || tracks.contains(key) || uuid::Uuid::parse_str(key).is_err() {
+                return Ok(true);
+            }
+        }
+        if !added.is_empty() {
+            let occupied = self.builder.identity_lookup();
+            if added.into_iter().any(|key| occupied(key)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn edit_motion_group(
         &mut self,
         id: &str,
@@ -175,7 +234,9 @@ impl Commands<'_> {
         if intents.is_empty() {
             return Ok(());
         }
-        if intents.len() > 1 && !intents.iter().all(Self::can_group_curve) {
+        if intents.len() > 1
+            && self.track_failure(|this| this.requires_curve_barriers(id, &intents))?
+        {
             for intent in intents {
                 check()?;
                 self.edit_motion_curve(id, intent)?;

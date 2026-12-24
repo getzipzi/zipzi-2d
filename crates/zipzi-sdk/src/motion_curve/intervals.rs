@@ -33,21 +33,15 @@ impl MotionIntervalCapabilities {
         }
     }
 
-    pub(super) fn for_interpolation(kind: MotionInterpolation) -> Self {
-        match kind {
-            MotionInterpolation::Stepped => Self::Stepped,
-            MotionInterpolation::Linear => Self::LinearStepped,
-            MotionInterpolation::Bezier => Self::BoneBezier,
-            MotionInterpolation::AutoSmooth | MotionInterpolation::InverseStepped => Self::Curve,
-        }
-    }
-
     pub fn supports_interpolation(self, kind: MotionInterpolation) -> bool {
-        self.supports(Self::for_interpolation(kind))
-    }
-
-    fn supports(self, required: Self) -> bool {
-        self.intersection(required) == required
+        use MotionInterpolation as I;
+        match self {
+            Self::ReadOnly => false,
+            Self::Stepped => kind == I::Stepped,
+            Self::LinearStepped => matches!(kind, I::Linear | I::Stepped),
+            Self::BoneBezier => matches!(kind, I::Linear | I::Stepped | I::Bezier),
+            Self::Curve => true,
+        }
     }
 
     pub fn intersection(self, other: Self) -> Self {
@@ -113,7 +107,7 @@ pub(super) fn scalar_interval_edit(
     clip: &str,
     track: &ScalarTrack,
     index: usize,
-    required: MotionIntervalCapabilities,
+    interpolation: Option<MotionInterpolation>,
 ) -> Result<(), Status> {
     let (start_id, start) = track.keys().nth(index).unwrap();
     let segment = &track.curve.segments[index];
@@ -128,8 +122,8 @@ pub(super) fn scalar_interval_edit(
     if capabilities == MotionIntervalCapabilities::ReadOnly {
         return Err(error("ZERO_DURATION_MOTION_INTERVAL", start_id));
     }
-    if !capabilities.supports(required) {
-        if required == MotionIntervalCapabilities::BoneBezier
+    if !interpolation.is_some_and(|kind| capabilities.supports_interpolation(kind)) {
+        if interpolation == Some(MotionInterpolation::Bezier)
             && matches!(track.channel, Channel::Bone(_))
             && (segment.stepped || segment.interior.is_empty())
         {
@@ -209,13 +203,9 @@ pub fn motion_intervals(
                         t,
                         *index,
                         match action {
-                            MotionIntervalAction::Interpolation { kind } => {
-                                MotionIntervalCapabilities::for_interpolation(kind)
-                            }
+                            MotionIntervalAction::Interpolation { kind } => Some(kind),
                             MotionIntervalAction::EasingPreset { .. }
-                            | MotionIntervalAction::FrameStep { .. } => {
-                                MotionIntervalCapabilities::Curve
-                            }
+                            | MotionIntervalAction::FrameStep { .. } => None,
                         },
                     )
                     .err(),

@@ -50,6 +50,12 @@ impl DocumentState {
     ) -> Option<(&MotionClipView, MotionTrackView<'_>, MotionKeyView<'_>)> {
         self.content.model().key_view(id)
     }
+    /// Return the clip-local track and the key offset in this snapshot.
+    pub fn motion_key_position(&self, id: &str) -> Option<(MotionTrackView<'_>, usize)> {
+        let (_, track, index) = self.content.model().key_position(id)?;
+        Some((track, index))
+    }
+
     pub fn parameter_group(&self, id: &str) -> Option<&CdiParameterGroup> {
         self.display_info()
             .parameter_groups
