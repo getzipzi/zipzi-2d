@@ -1,6 +1,6 @@
 //! Playback contracts that a common motion editing model must preserve.
 use zipzi_contract::{
-    document::MotionPoint,
+    document::{MotionPoint, MotionSegment},
     skeleton::{ScalarCurve, ScalarSegment},
 };
 use zipzi_eval::{
@@ -10,6 +10,23 @@ use zipzi_eval::{
 
 fn point(time: f32, value: f32) -> MotionPoint {
     MotionPoint { time, value }
+}
+
+fn check_authored_intervals(source: &ScalarCurve) {
+    let authored: Vec<_> = source
+        .segments
+        .iter()
+        .cloned()
+        .map(|s| MotionSegment::try_from(s).unwrap())
+        .collect();
+    for frame in -1..=201 {
+        let t = frame as f32 / 100.;
+        assert_eq!(
+            sample_scalar(source.initial, &source.segments, t),
+            sample_scalar(source.initial, &authored, t),
+            "time {t}"
+        );
+    }
 }
 
 #[test]
@@ -38,6 +55,7 @@ fn identical_handles_preserve_distinct_ordinary_and_spine_samples() {
         }]
         .into(),
     };
+    check_authored_intervals(&spine);
     // x(t) = t and y(t) = 3t² - 2t³. Spine interpolates the chord between
     // t = 0.2 and t = 0.3 at the quarter mark. Both paths meet at t = 0.5.
     for (time, cubic, sampled) in [
@@ -74,6 +92,7 @@ fn skeletal_sampling_keeps_baseline_tied_keys_and_source_edge_order() {
         ]
         .into(),
     };
+    check_authored_intervals(&curve);
     assert_eq!(sample_scalar(curve.initial, &curve.segments, 0.5), None);
     assert_eq!(sample_scalar_curve(&curve, 0.5, 1.), 1.);
     assert_eq!(sample_scalar_curve(&curve, 1., 1.), 4.);

@@ -290,6 +290,18 @@ fn bad_graphs_report_the_offending_call_even_when_unused() {
         assert_eq!(e.code, code, "{e:?}");
         assert!(e.message.contains(path), "{e:?}");
     }
+    fails("INVALID_MOTION_CURVE", "key1", |g| {
+        let FunctionDef::Curve(c) = g.functions.get_mut("double").unwrap() else {
+            unreachable!()
+        };
+        Arc::make_mut(&mut c.segments)[0].curve = MotionCurve::Sampled {
+            interior: vec![crate::document::MotionPoint {
+                time: 0.25,
+                value: 0.5,
+            }],
+            stepped: false,
+        };
+    });
     fails("INCOMPATIBLE_FUNCTION_INPUT", "Happy/blink", |g| {
         let FunctionDef::Curve(c) = g.functions.get_mut("double").unwrap() else {
             unreachable!()

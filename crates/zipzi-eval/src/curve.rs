@@ -1,4 +1,7 @@
-use zipzi_contract::{document::MotionPoint, skeleton};
+use zipzi_contract::{
+    document::{MotionCurve, MotionPoint, MotionSegment},
+    skeleton,
+};
 /// Interpolate along one forward edge of the skeletal playback polyline.
 pub fn sample_scalar_edge(left: MotionPoint, right: MotionPoint, time: f32) -> f32 {
     left.value + (right.value - left.value) * ((time - left.time) / (right.time - left.time))
@@ -50,6 +53,36 @@ pub trait ScalarInterval {
     fn stepped(&self) -> bool;
     fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_;
 }
+/// Sample validated Spine intervals directly from a Function curve. No temporary
+/// scalar track or sorted copy of the control polygon is needed.
+impl ScalarInterval for MotionSegment {
+    fn end(&self) -> MotionPoint {
+        self.end.point()
+    }
+
+    fn stepped(&self) -> bool {
+        matches!(
+            self.curve,
+            MotionCurve::Stepped {} | MotionCurve::Sampled { stepped: true, .. }
+        )
+    }
+
+    fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
+        let end = self.end.point();
+        let (handles, points): (_, &[MotionPoint]) = match &self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            } => (Some([*control1, *control2]), &[]),
+            MotionCurve::Sampled { interior, .. } => (None, interior),
+            _ => (None, &[]),
+        };
+        handles
+            .into_iter()
+            .flat_map(move |pair| skeleton::spine_bezier_samples(start, pair, end))
+            .chain(points.iter().copied())
+    }
+}
+
 impl ScalarInterval for skeleton::ScalarSegment {
     fn end(&self) -> MotionPoint {
         self.end

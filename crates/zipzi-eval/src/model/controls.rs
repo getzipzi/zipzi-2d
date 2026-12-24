@@ -216,7 +216,10 @@ impl Expression {
                         ) if *fps > 0.
                             && fps.is_finite()
                             && initial.value.is_finite()
-                            && segments.iter().all(|s| s.frame_step.normalized().is_some()) =>
+                            && segments.iter().all(|s| {
+                                s.frame_step.normalized().is_some()
+                                    && !matches!(s.curve, MotionCurve::Sampled { .. })
+                            }) =>
                         {
                             Contribution::Curve(
                                 CompiledCurve::compile(initial.point(), segments, *fps),
@@ -539,6 +542,7 @@ impl ControlPlan {
                         || seg.end.time <= previous
                         || !seg.end.value.is_finite()
                         || seg.frame_step.normalized().is_none()
+                        || matches!(seg.curve, MotionCurve::Sampled { .. })
                     {
                         return Err(invalid(&t.id));
                     }

@@ -44,6 +44,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier)
 - [zipzi.values.MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped)
 - [zipzi.values.MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped)
+- [zipzi.values.MotionCurveSampled](values-motion.md#zipzi-values-motioncurvesampled)
 - [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 - [zipzi.values.MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys)
 - [zipzi.values.MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys)
@@ -656,7 +657,7 @@ class MotionCurve(Value)
 Persistent interpolation mode. Auto Smooth controls are derived from its
 uninterrupted group and are never a second persisted source of authority.
 
-Variants: [MotionCurveLinear](values-motion.md#zipzi-values-motioncurvelinear), [MotionCurveAutoSmooth](values-motion.md#zipzi-values-motioncurveautosmooth), [MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier), [MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped), [MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped)
+Variants: [MotionCurveLinear](values-motion.md#zipzi-values-motioncurvelinear), [MotionCurveAutoSmooth](values-motion.md#zipzi-values-motioncurveautosmooth), [MotionCurveBezier](values-motion.md#zipzi-values-motioncurvebezier), [MotionCurveStepped](values-motion.md#zipzi-values-motioncurvestepped), [MotionCurveInverseStepped](values-motion.md#zipzi-values-motioncurveinversestepped), [MotionCurveSampled](values-motion.md#zipzi-values-motioncurvesampled)
 
 <a id="zipzi-values-motioncurvelinear"></a>
 
@@ -723,6 +724,24 @@ class MotionCurveInverseStepped(MotionCurve)
 Use the endpoint value until the next outgoing segment takes over.
 
 Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve)
+
+<a id="zipzi-values-motioncurvesampled"></a>
+
+## zipzi.values.MotionCurveSampled
+
+```python
+class MotionCurveSampled(MotionCurve)
+```
+
+Ordered interior points of a Spine interval. A stepped interval keeps
+its source samples even though playback holds the preceding value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `interior` | `tuple[MotionPoint, ...]` | Required |  |
+| `stepped` | `bool` | Required |  |
+
+Related: [zipzi.values.MotionCurve](values-motion.md#zipzi-values-motioncurve), [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 
 <a id="zipzi-values-motioncurveedit"></a>
 

@@ -741,6 +741,10 @@ impl Plan {
                                 || s.end.time <= t
                                 || !s.end.value.is_finite()
                                 || s.frame_step.normalized().is_none()
+                                || matches!(
+                                    s.curve,
+                                    zipzi_contract::document::MotionCurve::Sampled { .. }
+                                )
                             {
                                 return Err(missing(&p.id));
                             }

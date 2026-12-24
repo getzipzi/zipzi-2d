@@ -140,6 +140,7 @@ fn settings_at(
         Some(MotionCurve::InverseStepped {}) => Kind::InverseStepped,
         Some(MotionCurve::Bezier { .. }) => Kind::Bezier,
         Some(MotionCurve::AutoSmooth {}) => Kind::AutoSmooth,
+        Some(MotionCurve::Sampled { .. }) => return None,
         None => Kind::Linear,
     };
     let available = current || (address.at > time && next.is_some());

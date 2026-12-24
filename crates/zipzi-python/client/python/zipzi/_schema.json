@@ -15582,6 +15582,36 @@
           "form": "record",
           "name": "inverse_stepped",
           "rust_name": "InverseStepped"
+        },
+        {
+          "doc": "Ordered interior points of a Spine interval. A stepped interval keeps\nits source samples even though playback holds the preceding value.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "interior",
+              "rust_name": "interior",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionPoint"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "stepped",
+              "rust_name": "stepped",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "sampled",
+          "rust_name": "Sampled"
         }
       ]
     },

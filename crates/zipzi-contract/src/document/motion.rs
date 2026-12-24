@@ -61,6 +61,12 @@ pub enum MotionCurve {
     Stepped {},
     /// Use the endpoint value until the next outgoing segment takes over.
     InverseStepped {},
+    /// Ordered interior points of a Spine interval. A stepped interval keeps
+    /// its source samples even though playback holds the preceding value.
+    Sampled {
+        interior: Vec<MotionPoint>,
+        stepped: bool,
+    },
 }
 
 /// An interval from the preceding key to its stable endpoint. Settings belong to

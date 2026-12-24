@@ -94,6 +94,9 @@ impl CompiledCurve {
                     MotionCurve::Stepped {} => CompiledSegment::Stepped { end },
                     MotionCurve::InverseStepped {} => CompiledSegment::InverseStepped { end },
                     MotionCurve::AutoSmooth {} => unreachable!(),
+                    MotionCurve::Sampled { .. } => {
+                        unreachable!("Spine intervals require the scalar sampler")
+                    }
                 });
                 index += 1;
             }

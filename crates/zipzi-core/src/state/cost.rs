@@ -499,6 +499,9 @@ impl Retained for crate::DeformerOriginalShape {
 impl Retained for MotionSegment {
     fn retained(&self, cost: &mut Footprint) {
         self.end().retained(cost);
+        if let crate::document::MotionCurve::Sampled { interior, .. } = &self.curve {
+            interior.retained(cost);
+        }
     }
 }
 impl Retained for SceneTrack {

@@ -287,6 +287,9 @@ pub(crate) fn validate_curve_segments(
                 format!("{}.segments[{segment_index}]", path()),
             );
         }
+        if matches!(segment.curve, MotionCurve::Sampled { .. }) {
+            return Status::error("INVALID_MOTION_CURVE", &end.id);
+        }
         if segment.frame_step.normalized().is_none() {
             return Status::error("INVALID_MOTION_FRAME_STEP", &end.id);
         }
