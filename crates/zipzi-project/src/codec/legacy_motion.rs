@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zipzi_core::{
-    document::{MeshAppearanceChannel, MotionClip, MotionTrack, MotionTrackTarget as M},
+    document::{
+        MeshAppearanceChannel, MotionClip, MotionSegment, MotionTrack, MotionTrackTarget as M,
+    },
     function::PropertyKey as K,
 };
 
@@ -100,35 +102,25 @@ impl Destination {
     }
 }
 
-pub(super) fn upgrade(track: &mut Value) -> Result<(), serde_json::Error> {
-    use serde::de::Error;
-    let target = track
-        .get_mut("target")
-        .ok_or_else(|| serde_json::Error::missing_field("target"))?;
-    let old = Destination::deserialize(target.take())?;
-    *target = serde_json::to_value(M::from(old))?;
-    Ok(())
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Curve {
+pub(super) struct Curve<S = MotionSegment> {
     id: String,
     target: Destination,
     initial: zipzi_core::document::MotionKey,
-    segments: std::sync::Arc<Vec<zipzi_core::document::MotionSegment>>,
+    segments: Vec<S>,
     fade_in: Option<f32>,
     fade_out: Option<f32>,
     extensions: std::collections::BTreeMap<String, Value>,
 }
 
-impl From<Curve> for MotionTrack {
-    fn from(c: Curve) -> Self {
+impl<S: Into<MotionSegment>> From<Curve<S>> for MotionTrack {
+    fn from(c: Curve<S>) -> Self {
         Self {
             id: c.id,
             target: c.target.into(),
             initial: c.initial,
-            segments: c.segments,
+            segments: std::sync::Arc::new(c.segments.into_iter().map(Into::into).collect()),
             fade_in: c.fade_in,
             fade_out: c.fade_out,
             extensions: c.extensions,
@@ -143,7 +135,7 @@ impl From<MotionTrack> for Curve {
             id: c.id,
             target: Destination::fingerprint(&c.target).expect("representable v48 target"),
             initial: c.initial,
-            segments: c.segments,
+            segments: std::sync::Arc::unwrap_or_clone(c.segments),
             fade_in: c.fade_in,
             fade_out: c.fade_out,
             extensions: c.extensions,
@@ -153,7 +145,7 @@ impl From<MotionTrack> for Curve {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Clip {
+pub(super) struct Clip<S = MotionSegment> {
     id: String,
     name: String,
     duration: f32,
@@ -163,7 +155,7 @@ pub(super) struct Clip {
     fade_in: Option<f32>,
     fade_out: Option<f32>,
     track_order: Vec<String>,
-    tracks: Vec<Curve>,
+    tracks: Vec<Curve<S>>,
     events: zipzi_contract::SharedVec<zipzi_core::document::MotionEvent>,
     extensions: std::collections::BTreeMap<String, Value>,
     meta_extensions: zipzi_core::document::MotionMetadata,
@@ -172,8 +164,8 @@ pub(super) struct Clip {
     skeletal: Option<zipzi_core::skeleton::SkeletalMotion>,
 }
 
-impl From<Clip> for MotionClip {
-    fn from(c: Clip) -> Self {
+impl<S: Into<MotionSegment>> From<Clip<S>> for MotionClip {
+    fn from(c: Clip<S>) -> Self {
         Self {
             id: c.id,
             name: c.name,
