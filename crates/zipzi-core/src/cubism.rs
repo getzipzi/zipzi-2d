@@ -83,7 +83,23 @@ pub fn motion_blockers(clip: &MotionClipView) -> Vec<Blocker<'_>> {
             continue;
         }
         let (kind, target) = match track {
-            MotionTrackView::Numeric(NumericBinding::Motion(_)) => continue,
+            MotionTrackView::Numeric(NumericBinding::Motion(track)) => {
+                // motion3 always evaluates the first interval before its first
+                // key. No constant key can express a missing layer contribution.
+                if track.before_first == zipzi_contract::function::BeforeFirst::Inactive
+                    && track.initial.time > 0.
+                {
+                    issues.push(Blocker {
+                        code: "MOTION_ACTIVATION_NOT_REPRESENTABLE",
+                        object: &track.id,
+                        detail: format!(
+                            "Motion '{}' track {} is inactive until {}s. motion3 evaluates from time zero",
+                            clip.name,track.id,track.initial.time
+                        ),
+                    });
+                }
+                continue;
+            }
             MotionTrackView::Numeric(NumericBinding::Rig(t)) => (
                 match t.channel {
                     Channel::Bone(_) => "bone",

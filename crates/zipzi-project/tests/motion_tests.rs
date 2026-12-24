@@ -785,3 +785,32 @@ fn grouped_motion3_matches_official_pose_with_duplicate_and_real_part_controls()
         assert_eq!(trace(&encoded), reference);
     }
 }
+
+#[test]
+fn motion3_rejects_delayed_activation_in_preflight_and_publication() {
+    use zipzi_core::function::BeforeFirst;
+    use zipzi_project::motion::preflight_motion3;
+    let state = import_motion3(
+        &document(),
+        MOTION,
+        "activation",
+        include_str!("../../../fixtures/animation_cpu/minimal.motion3.json"),
+    )
+    .unwrap()
+    .candidate;
+    let mut clip = state.motion(MOTION).unwrap().clone();
+    let track = &mut clip.tracks[0];
+    track.before_first = BeforeFirst::Inactive;
+    let track_id = track.id.clone();
+    let at_zero = prepare(&state, |b| b.replace_authored_motion(clip.clone()));
+    assert!(export_motion3(&at_zero, MOTION).is_ok());
+    clip.tracks[0].initial.time = 0.5;
+    let delayed = prepare(&state, |b| b.replace_authored_motion(clip));
+    for error in [
+        preflight_motion3(&delayed, MOTION, &Default::default()).unwrap_err(),
+        export_motion3(&delayed, MOTION).unwrap_err(),
+    ] {
+        assert_eq!(error.code, "MOTION_ACTIVATION_NOT_REPRESENTABLE");
+        assert!(error.path.contains(&track_id));
+    }
+}
