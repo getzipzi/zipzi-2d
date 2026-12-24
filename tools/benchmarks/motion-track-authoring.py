@@ -3,7 +3,7 @@
 Run from the repository root with ./tools/dev-python tools/benchmarks/motion-track-authoring.py.
 For Connected, add --host target/debug/examples/local_host_fixture.
 Use --mixed for an additional clip with all three targets. Timings are
-medians of three trials. Apply includes entering the draft, and publish measures
+medians of three trials by default. Apply includes entering the draft, and publish measures
 the draft exit, including commit. Bounds are for the combined time.
 All cases use the same scene. Readback, verification and undo are outside the timings.
 """
@@ -281,14 +281,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, help="Path to the local_host_fixture executable")
     parser.add_argument("--mixed", action="store_true", help="Also create parameter, bone and Slot tracks in one motion")
+    parser.add_argument("--trials", type=int, default=3,
+                        help="Use 1 when alternating checkouts in separate warmed processes")
     args = parser.parse_args()
+    if args.trials < 1:
+        parser.error("--trials must be positive")
     with (connected(args.host) if args.host else zipzi.local()) as runtime:
         session = runtime.sessions.create()
         setup(session)
         sample(session, 1, 1)
         print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms,apply_ms,publish_ms,total_min_ms,total_max_ms")
         for count in COUNTS:
-            for kind, rows in sample(session, count, 3, args.mixed).items():
+            for kind, rows in sample(session, count, args.trials, args.mixed).items():
                 commands, batches, size, *seconds = map(median, zip(*rows, strict=True))
                 times = ",".join(f"{s * 1000:.2f}" for s in seconds)
                 publish = [row[4] * 1000 for row in rows]
