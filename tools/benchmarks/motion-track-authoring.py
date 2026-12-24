@@ -2,6 +2,8 @@
 
 Run from the repository root with ./tools/dev-python tools/benchmarks/motion-track-authoring.py.
 For Connected, add --host target/debug/examples/local_host_fixture.
+Use --mixed for an additional clip with all three targets. Timings are
+medians of three trials and the last columns bound the publish timings.
 All cases use the same scene. Readback, verification and undo are outside the timings.
 """
 
@@ -81,16 +83,18 @@ def command_bytes(commands):
 
 def create(session, kind, count):
     model = session.model
-    items = getattr(model, kind)
+    collections = {name: getattr(model, name) for name in (KINDS if kind == "mixed" else (kind,))}
     start = perf_counter()
     edit = model.edit()
     motion = edit.motion("Example", fps=FPS, end_frame=max(KEYS))
     for i in range(count):
-        if kind == "parameters":
+        target = KINDS[i % len(KINDS)] if kind == "mixed" else kind
+        items = collections[target]
+        if target == "parameters":
             motion.parameter(items[f"p{i}"], KEYS)
-        elif kind == "bones":
+        elif target == "bones":
             motion.bone(items[f"b{i}"], v.BoneChannel.ROTATION, KEYS)
-        elif kind == "slots":
+        elif target == "slots":
             motion.slot_color(items[f"s{i}"], v.SlotColorChannel.ALPHA, KEYS)
     built = perf_counter()
     with session.draft("Create") as draft:
@@ -209,7 +213,7 @@ def replace_existing(session, clip, expected, *, high_level=False):
             published - built, replay(session, expected))
 
 
-def sample(session, count, trials):
+def sample(session, count, trials, mixed=False):
     results = {kind: [] for kind in (*KINDS, "bone_handles", "replace_content", "edit_replace_tracks")}
     for kind in KINDS:
         for _ in range(trials):
@@ -222,6 +226,8 @@ def sample(session, count, trials):
                 results["edit_replace_tracks"].append(
                     replace_existing(session, clip, shaped, high_level=True)
                 )
+    if mixed:
+        results["mixed"] = [create(session, "mixed", count)[1] for _ in range(trials)]
     return results
 
 
@@ -266,17 +272,20 @@ def connected(host):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, help="Path to the local_host_fixture executable")
+    parser.add_argument("--mixed", action="store_true", help="Also create parameter, bone and Slot tracks in one motion")
     args = parser.parse_args()
     with (connected(args.host) if args.host else zipzi.local()) as runtime:
         session = runtime.sessions.create()
         setup(session)
         sample(session, 1, 1)
-        print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms")
+        print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms,publish_min_ms,publish_max_ms")
         for count in COUNTS:
-            for kind, rows in sample(session, count, 3).items():
+            for kind, rows in sample(session, count, 3, args.mixed).items():
                 commands, batches, size, *seconds = map(median, zip(*rows, strict=True))
                 times = ",".join(f"{s * 1000:.2f}" for s in seconds)
-                print(f"{count},{kind},{commands},{batches},{size},{times}", flush=True)
+                publish = [row[4] * 1000 for row in rows]
+                bounds = f"{min(publish):.2f},{max(publish):.2f}"
+                print(f"{count},{kind},{commands},{batches},{size},{times},{bounds}", flush=True)
     if sys.platform in ("darwin", "linux"):
         import resource
         scale = 1 if sys.platform == "darwin" else 1024

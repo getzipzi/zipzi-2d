@@ -438,7 +438,9 @@ class AnimationCases:
                 replace(mixed, track_order=(opacity,)),
                 replace(mixed, skeletal_binding=None),
                 replace(mixed, tracks=(replace(rotation, fade_in=1), hide, alpha)),
-                replace(mixed, tracks=(replace(rotation, binding=alpha.binding), hide, alpha)),
+                # Activation is independent of the numeric binding. Only a
+                # discrete attachment target is incompatible with these keys.
+                replace(mixed, tracks=(replace(rotation, binding=hide.binding), hide, alpha)),
             ):
                 with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
                     draft.apply(v.CommandPutMotion(value=invalid))

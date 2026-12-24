@@ -85,15 +85,83 @@ def import_spine(session, filename):
 
 
 class MotionTrackCases:
+    def test_deform_progress_uses_numeric_segments_without_editable_key_ids(self):
+        with self.factory() as runtime, TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            model = import_spine(session, "timed-tracks.json")
+            clip_id = model.motions["shift"].id
+
+            def progress():
+                return next(
+                    key.interpolation
+                    for track in read(session, clip_id).tracks
+                    if isinstance(track.content, (v.TrackContentSourceDeform, v.TrackContentMeshDeform))
+                    for key in track.content.keys if key.interpolation is not None
+                )
+
+            original = progress()
+            segment, = original.segments
+            self.assertEqual(segment.end.id, "")
+            self.assertIsInstance(segment.curve, v.MotionCurveUniformCubic)
+            path = Path(folder) / "progress.zipzi"
+            with session.save(path) as job:
+                job.wait()
+            with session.open(path) as job:
+                job.wait()
+            self.assertEqual(progress(), original)
+
+    def test_same_native_cubic_on_parameter_and_bone(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = import_spine(session, "timed-tracks.json")
+            edit = model.edit()
+            param = edit.create_parameters(v.ParameterCreateSpec(
+                runtime_id="p", name="p", minimum=0, maximum=1, default_value=0,
+            ))["p"]
+            shot = edit.motion("Cubic", fps=24, end_frame=24)
+            shot.parameter(param, {0: 0, 24: 1})
+            shot.bone(model.bones["root"], v.BoneChannel.ROTATION, {0: 0, 24: 1})
+            with session.draft("Create") as draft:
+                edit.apply(draft)
+            before = read(session, shot.id)
+            cubic = v.MotionCurveBezier(
+                control1=v.MotionPoint(time=1 / 3, value=0),
+                control2=v.MotionPoint(time=2 / 3, value=1),
+            )
+            changes = [replacement(t, segments=(replace(t.content.segments[0], curve=cubic),))
+                       for t in before.tracks]
+            with session.draft("Shape both curves") as draft:
+                draft.apply(tracks(shot.id, *changes))
+            m = session.model
+            root = m.bones["root"]
+            parameter = m.parameters.by_runtime_id("p")
+            motion = m.motions.by_id(shot.id)
+            for t in motion.tracks:
+                self.assertEqual(t.kind, v.MotionTrackKind.NUMERIC)
+            frames = motion.at([6, 18]).sample(bones=[root])
+            for frame, expected in zip(frames, (0.15625, 0.84375), strict=True):
+                self.assertAlmostEqual(frame.parameters[parameter.id], expected, 5)
+                self.assertAlmostEqual(frame.bones[root.id].local_before_constraints.rotation, expected, 5)
+            session.undo()
+            self.assertEqual(read(session, shot.id), before)
+
     def test_numeric_activation_roundtrip(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()
             model = import_spine(session, "timed-tracks.json")
             edit = model.edit()
             shot = edit.motion("Activation", fps=30, end_frame=30)
-            shot.bone(model.bones["root"], v.BoneChannel.X, {6: 2, 30: 3})
+            shot.bone(model.bones["root"], v.BoneChannel.ROTATION, {6: 2, 30: 3})
             with session.draft("Create") as draft:
                 edit.apply(draft)
+
+            def first_rotation():
+                m = session.model
+                root = m.bones["root"]
+                frame, = m.motions.by_id(shot.id).at(0).sample(bones=[root])
+                return frame.bones[root.id].local_before_constraints.rotation
+
+            self.assertEqual(first_rotation(), 0)
             track, = read(session, shot.id).tracks
             self.assertEqual(track.content.before_first, v.BeforeFirst.INACTIVE)
             change = replacement(track, before_first=v.BeforeFirst.EVALUATE)
@@ -101,9 +169,10 @@ class MotionTrackCases:
                 draft.apply(tracks(shot.id, change))
             updated, = read(session, shot.id).tracks
             self.assertEqual(updated, replace(track, content=change.content))
+            self.assertEqual(first_rotation(), 2)
             session.undo()
+            self.assertEqual(first_rotation(), 0)
             self.assertEqual(read(session, shot.id).tracks, (track,))
-
 
     def assert_rejected(self, session, code, *commands):
         version = session.model.version
