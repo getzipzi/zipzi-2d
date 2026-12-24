@@ -1700,8 +1700,10 @@ fn imported_handles_warn_before_conversion_and_undo_restores_the_polyline() -> a
     std::fs::write(
         &path,
         r#"{"skeleton":{"spine":"4.3.26","images":"."},
-        "bones":[{"name":"root"}],"animations":{"move":{"bones":{"root":{"translatex":[
-        {"curve":[0.33333334,0,0.6666667,100]},{"time":1,"value":100},{"time":2,"value":100}]}}}}}"#,
+        "bones":[{"name":"root"}],"animations":{"move":{"bones":{"root":{"rotate":[
+        {"curve":[0.33333334,0,0.6666667,1]},
+        {"time":1,"value":1,"curve":[1.3333334,1,1.6666666,2]},
+        {"time":2,"value":2},{"time":3,"value":2}]}}}}}"#,
     )?;
     let (document, _) = Document::import_spine(&path)?;
     let motion = document.motion_resources()[0].selection.clone();
@@ -1713,14 +1715,17 @@ fn imported_handles_warn_before_conversion_and_undo_restores_the_polyline() -> a
     let track = original.tracks.values().next().unwrap();
     let first = &track.keys[0].reference;
     let second = &track.keys[1].reference;
+    let third = &track.keys[2].reference;
     let controls = original.display_handles(second).unwrap();
+    let untouched = original.display_handles(third).unwrap();
     let settings = original.curve_settings([first], false);
     assert!(settings.sampled && settings.converts_samples);
-    let mixed = original.curve_settings([first, second], false);
+    let mixed = original.curve_settings([first, third], false);
     assert!(mixed.converts_samples && !mixed.sampled);
     assert_eq!(mixed.interpolation, TimelineMixed::Mixed);
-    let sample = |p: &TimelineProjection| p.raw_value(&track.channel, Some(&first.track_id), 0.25);
-    assert!((sample(&original)? - 16.).abs() < 1e-4);
+    let sample =
+        |p: &TimelineProjection, time| p.raw_value(&track.channel, Some(&first.track_id), time);
+    assert!((sample(&original, 0.25)? - 0.16).abs() < 1e-4);
     editor.execute_timeline(
         document,
         TimelineCommand::Interpolation {
@@ -1730,16 +1735,53 @@ fn imported_handles_warn_before_conversion_and_undo_restores_the_polyline() -> a
     )?;
     let converted = editor.timeline_projection().unwrap();
     assert!(!converted.curve_settings([first], false).converts_samples);
-    assert!((sample(&converted)? - 15.625).abs() < 1e-4);
+    assert!((sample(&converted, 0.25)? - 0.15625).abs() < 1e-4);
     let after = converted.display_handles(second).unwrap();
     assert_eq!(
         [controls.control1, controls.control2],
         [after.control1, after.control2]
     );
+    let check_mixed = |p: &TimelineProjection| -> anyhow::Result<()> {
+        let mixed = p.curve_settings([first, second], false);
+        assert!(mixed.converts_samples && !mixed.sampled);
+        assert!(p.curve_settings([second], false).sampled);
+        let imported = p.display_handles(third).unwrap();
+        assert_eq!(
+            [imported.control1, imported.control2],
+            [untouched.control1, untouched.control2]
+        );
+        for (time, expected) in [(1.75, 1.84), (0.25, 0.15625), (1.25, 1.16), (0.75, 0.84375)] {
+            assert!((sample(p, time)? - expected).abs() < 1e-5, "time={time}");
+        }
+        Ok(())
+    };
+    check_mixed(&converted)?;
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
-        sample(&editor.timeline_projection().unwrap())?,
-        sample(&original)?
+        sample(&editor.timeline_projection().unwrap(), 0.25)?,
+        sample(&original, 0.25)?
     );
+    editor.execute(EditorCommand::Redo)?;
+    editor.seek_timeline(document, 0.5)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::InsertKey {
+            channel: track.channel.clone(),
+            track_id: Some(first.track_id.clone()),
+            selected_key: None,
+        },
+    )?;
+    let split = editor.timeline_projection().unwrap();
+    assert_eq!(split.tracks[&first.track_id].keys.len(), 5);
+    check_mixed(&split)?;
+    editor.execute(EditorCommand::Undo)?;
+    check_mixed(&editor.timeline_projection().unwrap())?;
+    editor.execute(EditorCommand::Redo)?;
+    let saved = dir.path().join("mixed.zipzi");
+    let save = editor.prepare_save(document, &saved, false)?;
+    editor.finish_save(&mut save.run())?;
+    let reopened = TimelineProjection::new(&Document::open(&saved)?, &original.clip_id)?;
+    assert_eq!(reopened.tracks[&first.track_id].keys.len(), 5);
+    check_mixed(&reopened)?;
     Ok(())
 }
