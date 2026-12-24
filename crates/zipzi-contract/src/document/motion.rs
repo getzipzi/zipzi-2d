@@ -172,6 +172,7 @@ pub fn supported_model_motion_channel(id: &str) -> bool {
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 /// Ordered motion curve targeting one channel, with persistent key identities.
 pub struct MotionTrack {
+    pub before_first: crate::function::BeforeFirst,
     /// Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
     pub id: String,
     /// Typed target reference; unresolved imported runtime labels remain explicit.
@@ -525,6 +526,72 @@ impl MotionCurve {
                 control1, control2, ..
             } => finite(control1) && finite(control2),
             _ => true,
+        }
+    }
+}
+
+impl MotionSegment {
+    pub fn handles(&self) -> Option<[MotionPoint; 2]> {
+        match self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            }
+            | MotionCurve::UniformCubic { control1, control2 } => Some([control1, control2]),
+            _ => None,
+        }
+    }
+    pub fn continuous(&self) -> bool {
+        matches!(self.curve, MotionCurve::Bezier { .. })
+    }
+    pub fn stepped(&self) -> bool {
+        matches!(
+            self.curve,
+            MotionCurve::Stepped {} | MotionCurve::Sampled { stepped: true, .. }
+        )
+    }
+    pub fn interior(&self) -> &[MotionPoint] {
+        match &self.curve {
+            MotionCurve::Sampled { interior, .. } => interior,
+            _ => &[],
+        }
+    }
+    pub fn has_samples(&self) -> bool {
+        self.handles().is_some() || !self.interior().is_empty()
+    }
+    pub fn samples(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
+        let end = self.end.point();
+        self.handles()
+            .into_iter()
+            .flat_map(move |controls| crate::skeleton::spine_bezier_samples(start, controls, end))
+            .chain(self.interior().iter().copied())
+    }
+    pub fn controls_or_samples_mut(&mut self) -> impl Iterator<Item = &mut MotionPoint> {
+        let (a, b, points): (_, _, &mut [MotionPoint]) = match &mut self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            }
+            | MotionCurve::UniformCubic { control1, control2 } => {
+                (Some(control1), Some(control2), &mut [])
+            }
+            MotionCurve::Sampled { interior, .. } => (None, None, interior),
+            _ => (None, None, &mut []),
+        };
+        a.into_iter().chain(b).chain(points)
+    }
+}
+
+impl MotionSegment {
+    pub fn channel_compatible(&self) -> bool {
+        matches!(
+            self.frame_step,
+            crate::motion_curve::MotionFrameStep::Off {}
+        ) && match &self.curve {
+            MotionCurve::Linear {}
+            | MotionCurve::Stepped {}
+            | MotionCurve::Bezier { preset: None, .. }
+            | MotionCurve::UniformCubic { .. } => true,
+            MotionCurve::Sampled { interior, .. } => !interior.is_empty(),
+            _ => false,
         }
     }
 }

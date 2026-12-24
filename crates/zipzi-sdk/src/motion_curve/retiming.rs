@@ -1,5 +1,6 @@
 //! Clip-local affine time transforms for explicit key and event selections.
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::document::{motion_interval_lock, validate_motion_interval_times, MotionTrackView};
 
 struct Transform {
@@ -55,7 +56,7 @@ impl CurveWorkspace {
                 let Some((track_id, selected)) = by_track.remove_entry(track.id()) else {
                     continue;
                 };
-                if let MotionTrackView::Curve(curve) = track {
+                if let MotionTrackView::Numeric(NumericBinding::Motion(curve)) = track {
                     editable(curve)?;
                 }
                 let points: HashMap<_, _> = track
@@ -75,7 +76,7 @@ impl CurveWorkspace {
                 if let Some(id) = selected.iter().find(|id| !points.contains_key(**id)) {
                     return Err(error("MISSING_MOTION_KEY", id));
                 }
-                if matches!(track, MotionTrackView::Curve(_)) {
+                if matches!(track, MotionTrackView::Numeric(NumericBinding::Motion(_))) {
                     selected_keys.insert(track_id, selected);
                 } else {
                     skeletal_keys.push((track_id, points));

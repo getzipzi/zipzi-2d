@@ -117,6 +117,7 @@ pub(super) struct Curve<S = MotionSegment> {
 impl<S: Into<MotionSegment>> From<Curve<S>> for MotionTrack {
     fn from(c: Curve<S>) -> Self {
         Self {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: c.id,
             target: c.target.into(),
             initial: c.initial,

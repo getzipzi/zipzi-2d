@@ -57,6 +57,7 @@ fn blink(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
     clip.looping = false;
     clip.duration = 10. / 30.;
     clip.tracks = vec![MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id(4),
         target: MotionTrackTarget::Property {
             key: zipzi_core::function::PropertyKey::Parameter {
@@ -93,17 +94,18 @@ fn blink(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
     clip.skeletal = Some(SkeletalMotion {
         binding_name: "Blink".into(),
         channels: Arc::new(SkeletalChannels {
-            scalars: vec![ScalarTrack {
+            scalars: vec![BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: id(8),
                 initial_key_id: id(9),
                 target: LID.into(),
                 channel: Channel::Bone(BoneChannel::Rotation),
-                curve: ScalarCurve {
+                curve: NumericCurve {
                     initial: MotionPoint {
                         time: 0.,
                         value: 0.,
                     },
-                    segments: Arc::new(vec![ScalarSegment {
+                    segments: Arc::new(vec![LegacyInterval {
                         key_id: id(10),
                         end: MotionPoint {
                             time: clip.duration,
@@ -113,7 +115,9 @@ fn blink(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
                         interior: vec![],
                         continuous: false,
                         spine_bezier: None,
-                    }]),
+                    }
+                    .try_into()
+                    .unwrap()]),
                 },
             }],
             ..Default::default()

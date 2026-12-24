@@ -1,9 +1,10 @@
 //! Admission for authored track payloads. File import uses document validation
 //! directly, so retaining an imported key does not turn it into a new edit.
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::{
     document::{MotionKeyView, MotionTrackView},
-    skeleton::{Channel, ScalarSegment, ScalarTrack},
+    skeleton::{BoundChannel, Channel},
 };
 
 pub(super) fn scalar_value(channel: Channel, id: &str, value: f32) -> Result<(), Status> {
@@ -42,12 +43,16 @@ pub(crate) fn check_track_content(
         if matches!(track, Sequence(..)) || matches!(previous, Some(Sequence(..))) {
             return Err(error("READ_ONLY_SEQUENCE", &clip.id));
         }
-        if let Curve(t) = track {
+        if let Numeric(NumericBinding::Motion(t)) = track {
             editable(t)?;
         }
         let previous = previous.filter(|&prior| match (prior, track) {
-            (Curve(a), Curve(b)) => a.target == b.target,
-            (Scalar(a), Scalar(b)) => a.target == b.target && a.channel == b.channel,
+            (Numeric(NumericBinding::Motion(a)), Numeric(NumericBinding::Motion(b))) => {
+                a.target == b.target
+            }
+            (Numeric(NumericBinding::Rig(a)), Numeric(NumericBinding::Rig(b))) => {
+                a.target == b.target && a.channel == b.channel
+            }
             _ => std::mem::discriminant(&prior) == std::mem::discriminant(&track),
         });
         // Most writes keep key order. Build an index only after an insertion,
@@ -56,26 +61,30 @@ pub(crate) fn check_track_content(
         for (i, key) in track.keys().enumerate() {
             let prior = previous.and_then(|t| prior_key(t, i, key.id, &mut positions));
             if prior.map(|(_, k)| k) != Some(key) {
-                if !matches!(track, Curve(_))
+                if !matches!(track, Numeric(NumericBinding::Motion(_)))
                     || !source_range
                         .is_some_and(|range| (range.start..=range.end).contains(&key.time))
                 {
                     time_in_clip(clip, key.time)?;
                 }
                 match track {
-                    Curve(t) => value_in_track(builder, mix, t, key.value.unwrap())?,
-                    Scalar(t) => scalar_value(t.channel, key.id, key.value.unwrap())?,
+                    Numeric(NumericBinding::Motion(t)) => {
+                        value_in_track(builder, mix, t, key.value.unwrap())?
+                    }
+                    Numeric(NumericBinding::Rig(t)) => {
+                        scalar_value(t.channel, key.id, key.value.unwrap())?
+                    }
                     _ => {}
                 }
             }
-            if let Scalar(t) = track {
+            if let Numeric(NumericBinding::Rig(t)) = track {
                 if let Some(segment) = t.curve.segments.get(i) {
                     let original = match (previous, prior) {
-                        (Some(Scalar(old)), Some((j, start))) => old
+                        (Some(Numeric(NumericBinding::Rig(old))), Some((j, start))) => old
                             .curve
                             .segments
                             .get(j)
-                            .filter(|s| s.key_id == segment.key_id)
+                            .filter(|s| s.end.id == segment.end.id)
                             .map(|s| (point(start), s)),
                         _ => None,
                     };
@@ -119,10 +128,10 @@ fn prior_key<'a>(
 }
 
 fn scalar_interval(
-    track: &ScalarTrack,
+    track: &BoundChannel,
     key: MotionKeyView<'_>,
-    segment: &ScalarSegment,
-    previous: Option<(MotionPoint, &ScalarSegment)>,
+    segment: &zipzi_contract::document::MotionSegment,
+    previous: Option<(MotionPoint, &zipzi_contract::document::MotionSegment)>,
 ) -> Result<(), Status> {
     let start = point(key);
     if previous == Some((start, segment)) {
@@ -131,27 +140,22 @@ fn scalar_interval(
     let same_times =
         previous.is_some_and(|(p, s)| p.time == start.time && s.end.time == segment.end.time);
     if start.time >= segment.end.time && !same_times {
-        return Err(error("MOTION_KEY_COLLISION", &segment.key_id));
+        return Err(error("MOTION_KEY_COLLISION", &segment.end.id));
     }
-    let same_shape = previous.is_some_and(|(_, s)| {
-        s.continuous == segment.continuous
-            && s.stepped == segment.stepped
-            && s.spine_bezier == segment.spine_bezier
-            && s.interior == segment.interior
-    });
+    let same_shape = previous.is_some_and(|(_, s)| s.curve == segment.curve);
     let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
     // New intervals use the channel default. Changing an existing interval
     // (including stepped -> linear) requires its manual interpolation capability.
-    if previous.is_none() && !segment.has_samples() && segment.stepped == discrete {
+    if previous.is_none() && !segment.has_samples() && segment.stepped() == discrete {
         return Ok(());
     }
-    if !same_shape || (discrete && !segment.stepped) {
-        if !segment.interior.is_empty() {
+    if !same_shape || (discrete && !segment.stepped()) {
+        if !segment.interior().is_empty() {
             return Err(error("UNSUPPORTED_TRACK_INTERPOLATION", &track.id));
         }
-        let kind = if segment.spine_bezier.is_some() {
+        let kind = if segment.handles().is_some() {
             MotionInterpolation::Bezier
-        } else if segment.stepped {
+        } else if segment.stepped() {
             MotionInterpolation::Stepped
         } else {
             MotionInterpolation::Linear
@@ -159,9 +163,9 @@ fn scalar_interval(
         let (from, source) = previous.unwrap_or((start, segment));
         check_scalar_interpolation(track, key.id, from, source, Some(kind))?;
     }
-    if segment.spine_bezier.is_some()
+    if segment.handles().is_some()
         && (!same_times || !same_shape)
-        && !bone_bezier_time_editable(start.time, segment)
+        && !bezier_time_editable(start.time, segment)
     {
         return Err(error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
     }

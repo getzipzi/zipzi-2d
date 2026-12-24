@@ -1,12 +1,12 @@
 //! Lossless conversion between authored intervals and the ordered points used
 //! by the Spine sampler. Endpoint identity travels with the endpoint.
 use super::{MotionCurve, MotionFrameStep, MotionKey, MotionSegment};
-use crate::skeleton::ScalarSegment;
+use crate::skeleton::LegacyInterval;
 
-impl TryFrom<ScalarSegment> for MotionSegment {
+impl TryFrom<LegacyInterval> for MotionSegment {
     type Error = &'static str;
 
-    fn try_from(s: ScalarSegment) -> Result<Self, Self::Error> {
+    fn try_from(s: LegacyInterval) -> Result<Self, Self::Error> {
         let curve = match (s.spine_bezier, s.interior.is_empty(), s.stepped) {
             (Some([control1, control2]), true, false) if s.continuous => MotionCurve::Bezier {
                 control1,
@@ -35,7 +35,7 @@ impl TryFrom<ScalarSegment> for MotionSegment {
     }
 }
 
-impl TryFrom<&MotionSegment> for ScalarSegment {
+impl TryFrom<&MotionSegment> for LegacyInterval {
     type Error = &'static str;
 
     fn try_from(s: &MotionSegment) -> Result<Self, Self::Error> {
@@ -91,7 +91,7 @@ mod tests {
             (false, controls.to_vec(), None),
             (true, controls.to_vec(), None),
         ] {
-            let source = ScalarSegment {
+            let source = LegacyInterval {
                 key_id: "right".into(),
                 end: point(1.),
                 stepped,
@@ -101,13 +101,13 @@ mod tests {
             };
             let segment = MotionSegment::try_from(source.clone()).unwrap();
             assert_eq!(segment.end.id, "right");
-            assert_eq!(ScalarSegment::try_from(&segment).unwrap(), source);
+            assert_eq!(LegacyInterval::try_from(&segment).unwrap(), source);
         }
     }
 
     #[test]
     fn rejects_conflicting_or_unrepresentable_rules() {
-        let mut source = ScalarSegment {
+        let mut source = LegacyInterval {
             key_id: "right".into(),
             end: point(1.),
             stepped: true,
@@ -122,7 +122,7 @@ mod tests {
         source.spine_bezier = None;
         let mut segment = MotionSegment::try_from(source).unwrap();
         segment.frame_step = MotionFrameStep::EveryFrames { frames: 2 };
-        assert!(ScalarSegment::try_from(&segment).is_err());
+        assert!(LegacyInterval::try_from(&segment).is_err());
         segment.frame_step = MotionFrameStep::Off {};
         for curve in [
             MotionCurve::AutoSmooth {},
@@ -133,7 +133,7 @@ mod tests {
             },
         ] {
             segment.curve = curve;
-            assert!(ScalarSegment::try_from(&segment).is_err());
+            assert!(LegacyInterval::try_from(&segment).is_err());
         }
     }
 }

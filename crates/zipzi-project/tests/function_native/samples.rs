@@ -851,6 +851,7 @@ fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
     let mut clip = base.document.motion(&id).unwrap().clone();
     let track = next();
     clip.push_curve_track(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: track.clone(),
         target: MotionTrackTarget::Property {
             key: channel(R::Scale),

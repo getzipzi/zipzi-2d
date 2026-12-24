@@ -199,18 +199,20 @@ impl<'a> MotionTrackView<'a> {
     ) {
         use SkeletalNode::*;
         match self {
-            Self::Curve(_) => {}
-            Self::Scalar(track) => visit(match track.channel {
-                Channel::Bone(_) => Bone(&track.target),
-                Channel::Constraint(_) => Constraint(&track.target),
-                Channel::SlotRed
-                | Channel::SlotGreen
-                | Channel::SlotBlue
-                | Channel::SlotAlpha
-                | Channel::SlotDarkRed
-                | Channel::SlotDarkGreen
-                | Channel::SlotDarkBlue => Slot(&track.target),
-            }),
+            Self::Numeric(crate::document::NumericBinding::Motion(_)) => {}
+            Self::Numeric(crate::document::NumericBinding::Rig(track)) => {
+                visit(match track.channel {
+                    Channel::Bone(_) => Bone(&track.target),
+                    Channel::Constraint(_) => Constraint(&track.target),
+                    Channel::SlotRed
+                    | Channel::SlotGreen
+                    | Channel::SlotBlue
+                    | Channel::SlotAlpha
+                    | Channel::SlotDarkRed
+                    | Channel::SlotDarkGreen
+                    | Channel::SlotDarkBlue => Slot(&track.target),
+                })
+            }
             Self::Attachment(track) => visit(Slot(&track.slot)),
             Self::DrawOrder(track) => track.draw_order_targets().for_each(visit),
             Self::PhysicsReset(id, _) => visit(Constraint(id)),

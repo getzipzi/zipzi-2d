@@ -6297,7 +6297,7 @@
           "shape": {
             "item": {
               "kind": "ref",
-              "name": "ScalarCurve"
+              "name": "NumericCurve"
             },
             "kind": "optional"
           },
@@ -18422,14 +18422,8 @@
         {
           "fields": [],
           "form": "unit",
-          "name": "curve",
-          "rust_name": "Curve"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "scalar",
-          "rust_name": "Scalar"
+          "name": "numeric",
+          "rust_name": "Numeric"
         },
         {
           "fields": [],
@@ -18684,6 +18678,40 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::document::NewMeshVertex",
+      "transparent": false,
+      "tuple": false
+    },
+    "NumericCurve": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "initial",
+          "rust_name": "initial",
+          "shape": {
+            "kind": "ref",
+            "name": "MotionPoint"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "segments",
+          "rust_name": "segments",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "ref",
+                "name": "MotionSegment"
+              },
+              "kind": "sequence"
+            },
+            "kind": "shared"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::skeleton::animation::NumericCurve",
       "transparent": false,
       "tuple": false
     },
@@ -30716,40 +30744,6 @@
       "transparent": false,
       "tuple": false
     },
-    "ScalarCurve": {
-      "fields": [
-        {
-          "doc": "",
-          "name": "initial",
-          "rust_name": "initial",
-          "shape": {
-            "kind": "ref",
-            "name": "MotionPoint"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "segments",
-          "rust_name": "segments",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "ref",
-                "name": "ScalarSegment"
-              },
-              "kind": "sequence"
-            },
-            "kind": "shared"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::ScalarCurve",
-      "transparent": false,
-      "tuple": false
-    },
     "ScalarGrid": {
       "doc": "A bounded scalar lookup. The first active Control axis varies fastest.",
       "fields": [
@@ -31009,86 +31003,6 @@
           "rust_name": "Remap"
         }
       ]
-    },
-    "ScalarSegment": {
-      "doc": "Interior time coordinates can reverse on exported cubic curves. Keep their source order.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "Stable endpoint identity. Deform interpolation samples have no editable identity.",
-          "name": "key_id",
-          "rust_name": "key_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "end",
-          "rust_name": "end",
-          "shape": {
-            "kind": "ref",
-            "name": "MotionPoint"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "stepped",
-          "rust_name": "stepped",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        },
-        {
-          "default": [],
-          "doc": "",
-          "name": "interior",
-          "rust_name": "interior",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "MotionPoint"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "default": false,
-          "doc": "True for a native cubic in the channel projection. Historic intervals\nhave ordered, equally spaced parameter samples instead.",
-          "name": "continuous",
-          "rust_name": "continuous",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Original time/value controls. Interior samples are derived during playback.",
-          "name": "spine_bezier",
-          "rust_name": "spine_bezier",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "ref",
-                "name": "MotionPoint"
-              },
-              "kind": "array",
-              "length": 2
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::ScalarSegment",
-      "transparent": false,
-      "tuple": false
     },
     "ScaleYMode": {
       "content": null,

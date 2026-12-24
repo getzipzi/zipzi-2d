@@ -1562,14 +1562,14 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
     // Older documents retain sampled interpolation in the packed source track.
     use zipzi_core::{
         document::MotionPoint,
-        skeleton::{ScalarCurve, ScalarSegment},
+        skeleton::{LegacyInterval, NumericCurve},
     };
-    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(ScalarCurve {
+    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(NumericCurve {
         initial: MotionPoint {
             time: 0.,
             value: 0.,
         },
-        segments: vec![ScalarSegment {
+        segments: vec![LegacyInterval {
             key_id: String::new(),
             end: MotionPoint {
                 time: 1.,
@@ -1582,7 +1582,9 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
                 time: 0.5,
                 value: 0.25,
             }],
-        }]
+        }
+        .try_into()
+        .unwrap()]
         .into(),
     });
     channels.deforms.insert(

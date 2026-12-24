@@ -765,9 +765,10 @@ impl CurveWorkspace {
                             }
                         } else {
                             let end = segment.end.point();
+                            let [control1, control2] = straight_controls(start, end);
                             MotionCurve::Bezier {
-                                control1: lerp(start, end, 1. / 3.),
-                                control2: lerp(start, end, 2. / 3.),
+                                control1,
+                                control2,
                                 preset: None,
                             }
                         }
@@ -853,7 +854,7 @@ impl CurveWorkspace {
                     .position(|t| t.id == end_key.track_id)
                 {
                     let track = &mut Arc::make_mut(&mut motion.channels).scalars[index];
-                    return skeletal::set_bone_handle(
+                    return skeletal::set_channel_handle(
                         document,
                         &clip.id,
                         track,
@@ -885,49 +886,7 @@ impl CurveWorkspace {
                 };
             }
             let segment = &mut Arc::make_mut(&mut track.segments)[index];
-            let MotionSegment {
-                end,
-                curve:
-                    MotionCurve::Bezier {
-                        control1,
-                        control2,
-                        preset,
-                    },
-                ..
-            } = segment
-            else {
-                return Err(error("NOT_MOTION_BEZIER", &end_key.key_id));
-            };
-            if restricted {
-                (control1.time, control2.time) = thirds(start, end.time);
-                let expected = match handle {
-                    MotionBezierHandle::Control1 => control1.time,
-                    MotionBezierHandle::Control2 => control2.time,
-                };
-                if point.time != expected {
-                    return Err(error(
-                        "RESTRICTED_BEZIER_TIME",
-                        "Restricted Bezier handles only move vertically",
-                    ));
-                }
-            }
-            match handle {
-                MotionBezierHandle::Control1 => *control1 = point,
-                MotionBezierHandle::Control2 => *control2 = point,
-            }
-            if !(start <= control1.time
-                && control1.time <= end.time
-                && start <= control2.time
-                && control2.time <= end.time)
-                || !motion_bezier_time_is_monotonic(start, control1.time, control2.time, end.time)
-            {
-                return Err(error(
-                    "INVALID_MOTION_BEZIER",
-                    "Handle times must define a monotone curve inside its interval",
-                ));
-            }
-            *preset = None;
-            Ok(())
+            set_native_handle(start, segment, restricted, handle, point)
         })
     }
 
@@ -1126,3 +1085,55 @@ impl CurveWorkspace {
 
 #[cfg(test)]
 mod tests;
+
+fn set_native_handle(
+    start: f32,
+    segment: &mut MotionSegment,
+    restricted: bool,
+    handle: MotionBezierHandle,
+    point: MotionPoint,
+) -> Result<(), Status> {
+    let MotionSegment {
+        end,
+        curve:
+            MotionCurve::Bezier {
+                control1,
+                control2,
+                preset,
+            },
+        ..
+    } = segment
+    else {
+        return Err(error("NOT_MOTION_BEZIER", &segment.end.id));
+    };
+    if restricted {
+        (control1.time, control2.time) = thirds(start, end.time);
+        let expected = match handle {
+            MotionBezierHandle::Control1 => control1.time,
+            MotionBezierHandle::Control2 => control2.time,
+        };
+        if point.time != expected {
+            return Err(error(
+                "RESTRICTED_BEZIER_TIME",
+                "Restricted Bezier handles only move vertically",
+            ));
+        }
+    }
+    match handle {
+        MotionBezierHandle::Control1 => *control1 = point,
+        MotionBezierHandle::Control2 => *control2 = point,
+    }
+    if !(start <= control1.time
+        && control1.time <= end.time
+        && start <= control2.time
+        && control2.time <= end.time)
+        || !motion_bezier_time_is_monotonic(start, control1.time, control2.time, end.time)
+    {
+        return Err(error(
+            "INVALID_MOTION_BEZIER",
+            "Handle times must define a monotone curve inside its interval",
+        ));
+    }
+    *preset = None;
+    Ok(())
+}

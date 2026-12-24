@@ -4,11 +4,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
+#[cfg(test)]
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::{
     document::{ExpressionAsset, MotionClipView, MotionEvent, MotionMetadata},
     skeleton::{
-        AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve,
-        ScalarTrack, SequenceKey, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+        AttachmentTrack, BoundChannel, Channel, DeformKey, DrawOrderKey, NumericCurve,
+        PhysicsResetKey, SequenceKey, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
     },
     SharedVec, Status,
 };
@@ -46,12 +48,13 @@ struct ScalarWire {
     initial_key_id: String,
     target: String,
     channel: Channel,
-    curve: ScalarCurve,
+    curve: NumericCurve,
 }
 
-impl From<ScalarWire> for ScalarTrack {
+impl From<ScalarWire> for BoundChannel {
     fn from(wire: ScalarWire) -> Self {
         Self {
+            before_first: Default::default(),
             id: wire.id,
             initial_key_id: wire.initial_key_id,
             target: wire.target,
@@ -62,8 +65,8 @@ impl From<ScalarWire> for ScalarTrack {
 }
 
 #[cfg(test)]
-impl From<&ScalarTrack> for ScalarWire {
-    fn from(track: &ScalarTrack) -> Self {
+impl From<&BoundChannel> for ScalarWire {
+    fn from(track: &BoundChannel) -> Self {
         Self {
             id: track.id.clone(),
             initial_key_id: track.initial_key_id.clone(),
@@ -127,8 +130,10 @@ impl From<&MotionClipView> for MotionWire {
         let tracks = clip
             .all_tracks()
             .map(|track| match track {
-                MotionTrackView::Curve(t) => TrackWire::Curve(t.clone().into()),
-                MotionTrackView::Scalar(t) => TrackWire::Scalar(t.into()),
+                MotionTrackView::Numeric(NumericBinding::Motion(t)) => {
+                    TrackWire::Curve(t.clone().into())
+                }
+                MotionTrackView::Numeric(NumericBinding::Rig(t)) => TrackWire::Scalar(t.into()),
                 MotionTrackView::Attachment(t) => TrackWire::Attachment(t.clone()),
                 MotionTrackView::DrawOrder(t) => TrackWire::DrawOrder(t.clone()),
                 MotionTrackView::PhysicsReset(id, t) => {

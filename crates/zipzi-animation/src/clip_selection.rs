@@ -1,6 +1,7 @@
 //! Select direct writes by stable ID and nested writes at the root exports.
 //! Keep curve data in the source clip so live candidates can reuse this plan.
 use std::collections::HashSet;
+use zipzi_contract::document::NumericBinding;
 use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
 use zipzi_core::{
     document::{MotionTrackTarget, MotionTrackView},
@@ -42,7 +43,7 @@ impl ClipFilter {
 
     pub fn supports_track(t: MotionTrackView<'_>) -> bool {
         match t {
-            MotionTrackView::Curve(c) => {
+            MotionTrackView::Numeric(NumericBinding::Motion(c)) => {
                 matches!(
                     c.target,
                     MotionTrackTarget::Property {
@@ -50,7 +51,9 @@ impl ClipFilter {
                     }
                 )
             }
-            MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
+            MotionTrackView::Numeric(NumericBinding::Rig(s)) => {
+                matches!(s.channel, Channel::Bone(_))
+            }
             MotionTrackView::Warp(..)
             | MotionTrackView::Attachment(_)
             | MotionTrackView::Sequence(..) => true,

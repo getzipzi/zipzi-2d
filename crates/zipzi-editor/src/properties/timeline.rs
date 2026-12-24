@@ -337,8 +337,8 @@ impl TimelineTarget {
                 use zipzi_sdk::MotionIntervalCapabilities as C;
                 let choices: fn(&Document) -> Vec<Choice> = match settings.capabilities {
                     C::Curve => |_| interpolations(|kind| C::Curve.supports_interpolation(kind)),
-                    C::BoneBezier => {
-                        |_| interpolations(|kind| C::BoneBezier.supports_interpolation(kind))
+                    C::ManualBezier => {
+                        |_| interpolations(|kind| C::ManualBezier.supports_interpolation(kind))
                     }
                     C::LinearStepped => {
                         |_| interpolations(|kind| C::LinearStepped.supports_interpolation(kind))

@@ -600,7 +600,7 @@ def edit_bone_bezier(
         track_ids: list[str] = []
         offset = 0
         while True:
-            tracks = v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.SCALAR, offset=offset, limit=64)
+            tracks = v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.NUMERIC, offset=offset, limit=64)
             page: zipzi.Snapshot[r.Collection] = yield partial(query, tracks)
             track_ids.extend(
                 track.id for track in page.records(v.MotionTrackSummary)

@@ -1,8 +1,9 @@
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::document::motion_interval_lock;
 use zipzi_core::skeleton::{
-    BoneChannel, Channel, DeformKey, ScalarCurve, ScalarSegment, ScalarTrack, SkeletalChannels,
-    SkeletalMotion, SkeletalTimedKey,
+    BoneChannel, BoundChannel, Channel, DeformKey, NumericCurve, SkeletalChannels, SkeletalMotion,
+    SkeletalTimedKey,
 };
 
 pub(super) fn authored_channels<'a>(
@@ -44,31 +45,27 @@ pub(super) fn set_scalar_interpolation(
         };
         scalar_interval_edit(document.editor_state(), &clip.id, track, index, Some(kind))?;
         if kind == MotionInterpolation::Bezier {
-            if segment.spine_bezier.is_none() {
+            if segment.handles().is_none() {
                 let start = track.keys().nth(index).unwrap().1;
-                let end = segment.end;
-                let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
-                segment.continuous = true;
-                segment.spine_bezier = Some(straight_bone_controls(start, end));
-                segment.stepped = false;
-                segment.interior.clear();
+                let [control1, control2] = straight_controls(start, segment.end.point());
+                Arc::make_mut(&mut track.curve.segments)[index].curve = MotionCurve::Bezier {
+                    control1,
+                    control2,
+                    preset: None,
+                };
             }
-        } else if segment.stepped != (kind == MotionInterpolation::Stepped) || segment.has_samples()
-        {
-            let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
-            segment.stepped = kind == MotionInterpolation::Stepped;
-            segment.continuous = false;
-            segment.spine_bezier = None;
-            segment.interior.clear();
+        } else {
+            Arc::make_mut(&mut track.curve.segments)[index].curve =
+                hold_or_linear(kind == MotionInterpolation::Stepped);
         }
     }
     Ok(())
 }
 
-pub(super) fn set_bone_handle(
+pub(super) fn set_channel_handle(
     document: &DocumentBuilder,
     clip_id: &str,
-    track: &mut ScalarTrack,
+    track: &mut BoundChannel,
     end_key: &str,
     handle: MotionBezierHandle,
     point: MotionPoint,
@@ -88,14 +85,23 @@ pub(super) fn set_bone_handle(
         index,
         Some(MotionInterpolation::Bezier),
     )?;
+    if segment.continuous() {
+        return set_native_handle(
+            start.time,
+            &mut Arc::make_mut(&mut track.curve.segments)[index],
+            false,
+            handle,
+            point,
+        );
+    }
     let mut controls = segment
-        .spine_bezier
+        .handles()
         .ok_or_else(|| error("NOT_MOTION_BEZIER", end_key))?;
     let control = match handle {
         MotionBezierHandle::Control1 => 0,
         MotionBezierHandle::Control2 => 1,
     };
-    if point.time != controls[control].time && !bone_bezier_time_editable(start.time, segment) {
+    if point.time != controls[control].time && !bezier_time_editable(start.time, segment) {
         return Err(error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
     }
     let time_changed = point.time != controls[control].time;
@@ -113,8 +119,10 @@ pub(super) fn set_bone_handle(
             "Handle times must define a monotone curve",
         ));
     }
-    if Some(controls) != segment.spine_bezier {
-        Arc::make_mut(&mut track.curve.segments)[index].spine_bezier = Some(controls);
+    if Some(controls) != segment.handles() {
+        let [control1, control2] = controls;
+        let curve = MotionCurve::UniformCubic { control1, control2 };
+        Arc::make_mut(&mut track.curve.segments)[index].curve = curve;
     }
     Ok(())
 }
@@ -412,12 +420,13 @@ fn write_scalar_key(
     else {
         let value = value.unwrap_or(neutral);
         admission::scalar_value(target, new_key, value)?;
-        channels.scalars.push(ScalarTrack {
+        channels.scalars.push(BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Inactive,
             id: new_track.into(),
             initial_key_id: new_key.into(),
             target: owner.into(),
             channel: target,
-            curve: ScalarCurve {
+            curve: NumericCurve {
                 initial: MotionPoint { time, value },
                 segments: Arc::default(),
             },
@@ -482,8 +491,25 @@ fn color_boundary_crossing(
         .then_some(MotionPoint { time, value: limit })
 }
 
+fn hold_or_linear(hold: bool) -> MotionCurve {
+    if hold {
+        MotionCurve::Stepped {}
+    } else {
+        MotionCurve::Linear {}
+    }
+}
+fn channel_segment(id: String, p: MotionPoint, curve: MotionCurve) -> MotionSegment {
+    MotionSegment::new(
+        MotionKey {
+            id,
+            time: p.time,
+            value: p.value,
+        },
+        curve,
+    )
+}
 fn insert_bone_key(
-    track: &mut ScalarTrack,
+    track: &mut BoundChannel,
     id: &str,
     time: f32,
     neutral: f32,
@@ -499,7 +525,7 @@ fn insert_bone_key(
         .partition_point(|segment| segment.end.time < time);
     let start = index
         .checked_sub(1)
-        .map_or(curve.initial, |i| curve.segments[i].end);
+        .map_or(curve.initial, |i| curve.segments[i].end.point());
     let value = if discrete && time >= curve.initial.time {
         start.value
     } else {
@@ -523,87 +549,57 @@ fn insert_bone_key(
         let stepped = discrete || (sample_only && neutral != curve.initial.value);
         segments.insert(
             0,
-            ScalarSegment {
-                key_id: std::mem::replace(&mut track.initial_key_id, id.into()),
-                end: std::mem::replace(&mut curve.initial, point),
-                stepped,
-                continuous: false,
-                spine_bezier: None,
-                interior: vec![],
-            },
+            channel_segment(
+                std::mem::replace(&mut track.initial_key_id, id.into()),
+                std::mem::replace(&mut curve.initial, point),
+                hold_or_linear(stepped),
+            ),
         );
         return Ok(());
     }
-    let mut incoming = ScalarSegment {
-        key_id: id.into(),
-        end: point,
-        stepped: discrete,
-        continuous: false,
-        spine_bezier: None,
-        interior: vec![],
-    };
+    let mut incoming = channel_segment(id.into(), point, hold_or_linear(discrete));
     if let Some(outgoing) = segments.get_mut(index) {
         if discrete {
-            outgoing.stepped = true;
-            outgoing.spine_bezier = None;
-            outgoing.interior.clear();
+            outgoing.curve = MotionCurve::Stepped {};
         }
-        if outgoing.continuous {
-            let source = MotionSegment::try_from(outgoing.clone())
-                .map_err(|why| error("INVALID_MOTION_BEZIER", why))?;
-            let (left, right) = split(
-                start,
-                &source,
-                MotionKey {
-                    id: id.into(),
-                    time,
-                    value,
-                },
-                false,
-            )?;
-            let project = |s: &MotionSegment| {
-                ScalarSegment::try_from(s).map_err(|why| error("INVALID_MOTION_BEZIER", why))
-            };
-            *outgoing = project(&right)?;
-            segments.insert(index, project(&left)?);
+        if outgoing.continuous() {
+            let (left, right) = split(start, outgoing, incoming.end, false)?;
+            *outgoing = right;
+            segments.insert(index, left);
             return Ok(());
         }
-        if outgoing.spine_bezier.is_some() {
-            // Splitting the playback polyline preserves the shape at every time.
-            let samples = outgoing.samples(start).collect();
-            outgoing.spine_bezier = None;
-            outgoing.interior = samples;
-        }
+        let mut left: Vec<_> = outgoing.samples(start).collect();
         let mut previous = start.time;
-        for sample in &outgoing.interior {
-            if sample.time <= previous || sample.time >= outgoing.end.time {
+        for p in &left {
+            if p.time <= previous || p.time >= outgoing.end.time {
                 return Err(error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
             }
-            previous = sample.time;
+            previous = p.time;
         }
-        incoming.stepped = outgoing.stepped;
-        let split = outgoing
-            .interior
-            .partition_point(|sample| sample.time <= time);
-        let right = outgoing.interior.split_off(split);
-        incoming.interior = std::mem::replace(&mut outgoing.interior, right);
-        if incoming
-            .interior
-            .last()
-            .is_some_and(|sample| sample.time == time)
-        {
-            incoming.interior.pop();
+        let stepped = outgoing.stepped();
+        let mut right = left.split_off(left.partition_point(|p| p.time <= time));
+        if left.last().is_some_and(|p| p.time == time) {
+            left.pop();
         }
-        if point.value != sample.value && !outgoing.stepped {
-            let left = incoming.interior.last().copied().unwrap_or(start);
-            let right = outgoing.interior.first().copied().unwrap_or(outgoing.end);
-            if let Some(crossing) = color_boundary_crossing(sample, left, point.value) {
-                incoming.interior.push(crossing);
+        if point.value != sample.value && !stepped {
+            let a = left.last().copied().unwrap_or(start);
+            let b = right.first().copied().unwrap_or(outgoing.end.point());
+            if let Some(p) = color_boundary_crossing(sample, a, point.value) {
+                left.push(p);
             }
-            if let Some(crossing) = color_boundary_crossing(sample, right, point.value) {
-                outgoing.interior.insert(0, crossing);
+            if let Some(p) = color_boundary_crossing(sample, b, point.value) {
+                right.insert(0, p);
             }
         }
+        let part = |interior: Vec<MotionPoint>| {
+            if interior.is_empty() {
+                hold_or_linear(stepped)
+            } else {
+                MotionCurve::Sampled { interior, stepped }
+            }
+        };
+        incoming.curve = part(left);
+        outgoing.curve = part(right);
     }
     segments.insert(index, incoming);
     Ok(())
@@ -651,14 +647,11 @@ pub(super) fn delete_bone_keys(
             let segment = if index == previous + 1 {
                 incoming.clone()
             } else {
-                ScalarSegment {
-                    key_id: (*id).into(),
-                    end: *end,
-                    stepped: track.curve.segments[previous].stepped,
-                    continuous: false,
-                    spine_bezier: None,
-                    interior: vec![],
-                }
+                channel_segment(
+                    (*id).into(),
+                    *end,
+                    hold_or_linear(track.curve.segments[previous].stepped()),
+                )
             };
             previous = index;
             segment
@@ -708,7 +701,7 @@ pub(super) fn move_track(
     {
         if let Some(id) = zipzi_core::document::motion_target_lock(
             state,
-            zipzi_core::document::MotionTrackView::Scalar(track),
+            zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Rig(track)),
         ) {
             return Err(error("OBJECT_LOCKED", id));
         }
@@ -722,8 +715,8 @@ pub(super) fn move_track(
         let mut new_start = point_at(start_id, start, editable_value)?;
         track.curve.initial = new_start;
         for (index, segment) in original.segments.iter().enumerate() {
-            let end = segment.end;
-            let end_id = segment.key_id.as_str();
+            let end = segment.end.point();
+            let end_id = segment.end.id.as_str();
             let new_end = point_at(end_id, end, editable_value)?;
             check_order(
                 track_id,
@@ -737,7 +730,7 @@ pub(super) fn move_track(
             // Older native tracks can contain linear IK switches. Repair the
             // adjacent intervals when an existing switch key is authored again.
             let repair_switch = matches!(track.channel, Channel::Constraint(c) if c.is_discrete())
-                && (!segment.stepped || segment.has_samples())
+                && (!segment.stepped() || segment.has_samples())
                 && (edits.contains_key(start_id) || edits.contains_key(end_id));
             if new_start != start || new_end != end || repair_switch {
                 if let Some(locked) =
@@ -746,11 +739,10 @@ pub(super) fn move_track(
                     return Err(error("OBJECT_LOCKED", locked));
                 }
                 let updated = &mut Arc::make_mut(&mut track.curve.segments)[index];
-                updated.end = new_end;
+                updated.end.time = new_end.time;
+                updated.end.value = new_end.value;
                 if repair_switch {
-                    updated.stepped = true;
-                    updated.spine_bezier = None;
-                    updated.interior.clear();
+                    updated.curve = MotionCurve::Stepped {};
                 }
                 let interval = IntervalEdit {
                     before: [start.time, end.time],
@@ -760,7 +752,7 @@ pub(super) fn move_track(
                     let width = f64::from(end.time) - f64::from(start.time);
                     let offset_start = f64::from(new_start.value) - f64::from(start.value);
                     let offset_end = f64::from(new_end.value) - f64::from(end.value);
-                    let has_controls = updated.spine_bezier.is_some();
+                    let has_controls = updated.handles().is_some();
                     for point in updated.controls_or_samples_mut() {
                         let fraction = if width == 0. {
                             0.
@@ -787,7 +779,7 @@ pub(super) fn move_track(
                     interval.remap_samples(updated.controls_or_samples_mut(), end_id)?;
                 }
                 if let Channel::Constraint(channel) = track.channel {
-                    if !updated.stepped
+                    if !updated.stepped()
                         && updated
                             .samples(new_start)
                             .any(|p| !channel.accepts_key_value(p.value))
@@ -909,7 +901,7 @@ pub(super) fn scale_times(
             ))
         }
     };
-    let scale_curve = |curve: &mut ScalarCurve, track_id: &str, initial_id: &str| {
+    let scale_curve = |curve: &mut NumericCurve, track_id: &str, initial_id: &str| {
         let mut previous_id = initial_id;
         let mut previous_time = curve.initial.time;
         curve.initial.time = scaled(previous_time)?;
@@ -920,7 +912,7 @@ pub(super) fn scale_times(
             check_order(
                 track_id,
                 previous_id,
-                &segment.key_id,
+                &segment.end.id,
                 previous_time,
                 end,
                 previous_scaled,
@@ -930,7 +922,7 @@ pub(super) fn scale_times(
             for point in segment.controls_or_samples_mut() {
                 point.time = scaled(point.time)?;
             }
-            previous_id = &segment.key_id;
+            previous_id = &segment.end.id;
             previous_time = end;
             previous_scaled = new_end;
         }
@@ -989,8 +981,15 @@ impl IntervalEdit {
         }) as f32
     }
 
-    fn remap_samples(&self, points: &mut [MotionPoint], key: &str) -> Result<(), Status> {
-        if self.before[0] == self.before[1] && self.after[0] != self.after[1] && !points.is_empty()
+    fn remap_samples<'a>(
+        &self,
+        points: impl Iterator<Item = &'a mut MotionPoint>,
+        key: &str,
+    ) -> Result<(), Status> {
+        let mut points = points.peekable();
+        if self.before[0] == self.before[1]
+            && self.after[0] != self.after[1]
+            && points.peek().is_some()
         {
             return Err(error("SKELETAL_ZERO_WIDTH_INTERVAL", key));
         }
@@ -1065,17 +1064,18 @@ mod tests {
 
     #[test]
     fn sampling_a_new_key_splits_an_imported_interval_without_changing_its_shape() {
-        let track = ScalarTrack {
+        let track = BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Inactive,
             id: "track".into(),
             initial_key_id: "start".into(),
             target: "forearm".into(),
             channel: Channel::Bone(BoneChannel::Rotation),
-            curve: ScalarCurve {
+            curve: NumericCurve {
                 initial: MotionPoint {
                     time: 0.,
                     value: 0.,
                 },
-                segments: Arc::new(vec![ScalarSegment {
+                segments: Arc::new(vec![zipzi_core::skeleton::LegacyInterval {
                     key_id: "end".into(),
                     end: MotionPoint {
                         time: 1.,
@@ -1094,13 +1094,17 @@ mod tests {
                             value: 9.,
                         },
                     ],
-                }]),
+                }
+                .try_into()
+                .unwrap()]),
             },
         };
         let mut with_controls = track.clone();
         let segment = &mut Arc::make_mut(&mut with_controls.curve.segments)[0];
-        segment.spine_bezier = Some([segment.interior[0], segment.interior[1]]);
-        segment.interior.clear();
+        segment.curve = MotionCurve::UniformCubic {
+            control1: segment.interior()[0],
+            control2: segment.interior()[1],
+        };
         for mut track in [track, with_controls] {
             let original = track.curve.clone();
             insert_bone_key(&mut track, "inside", 0.5, 0., true).unwrap();
@@ -1120,7 +1124,7 @@ mod tests {
                 .curve
                 .segments
                 .iter()
-                .all(|segment| segment.spine_bezier.is_none()));
+                .all(|segment| segment.handles().is_none()));
         }
     }
 }

@@ -4,6 +4,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     menu::DropdownMenu,
 };
+use zipzi_contract::document::NumericBinding;
 use zipzi_sdk::RigEdit;
 
 pub(crate) struct OrderPreview {
@@ -187,7 +188,9 @@ impl EditorView {
         for clip in model.motion_order().iter().filter_map(|m| model.motion(m)) {
             for track in clip.all_tracks().filter(|t| t.targets_constraint(id)) {
                 let label = match track {
-                    zipzi_core::document::MotionTrackView::Scalar(t) => format!("{:?}", t.channel),
+                    zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Rig(t)) => {
+                        format!("{:?}", t.channel)
+                    }
                     _ => t!("skeletal.reset_keys").into_owned(),
                 };
                 refs.push(format!(

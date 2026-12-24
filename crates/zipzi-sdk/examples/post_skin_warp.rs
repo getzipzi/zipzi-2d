@@ -2,7 +2,9 @@
 use std::{fs, path::Path, sync::Arc};
 use zipzi_contract::kernel_commands::MeshBindTarget;
 use zipzi_core::{
-    document::{MotionClipView, MotionCurve, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget},
+    document::{
+        MotionClipView, MotionCurve, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+    },
     skeleton::{
         Bone, BoneChannel, BoneLocal, ConstraintKind, PhysicsConfig, RigConstraint, ScaleYMode,
     },
@@ -576,6 +578,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                     value: v,
                 };
                 tracks.push(MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(400 + n),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::Parameter { parameter: id(n) },
@@ -592,6 +595,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             }
         }
         tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(91),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::Parameter { parameter: id(5) },

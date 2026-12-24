@@ -1240,7 +1240,7 @@ class AnimationCases:
             m = s.model
             motion = m.motions["Test"]
             tracks = motion.tracks
-            (bone,) = tracks.filter(kind=v.MotionTrackKind.SCALAR)
+            (bone,) = [t for t in tracks.filter(kind=v.MotionTrackKind.NUMERIC) if isinstance(t.channel, v.ChannelBone)]
             (switch,) = tracks.filter(kind=v.MotionTrackKind.ATTACHMENT)
             k = bone.keys.at_frame(5)
             e = m.edit()

@@ -3,6 +3,7 @@ use crate::types::Status;
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
 pub use zipzi_contract::document::MotionTrack;
+use zipzi_contract::document::NumericBinding;
 
 /// Cubism rounds the declared duration separately from its curve timestamps.
 pub fn maximum_motion_curve_end_time(duration: f32, fps: f32) -> f32 {
@@ -29,7 +30,9 @@ pub fn validate_motion_interval_times(start: f32, end: f32) -> Result<(), Status
 /// Slot and constraint writes also require the target itself to be unlocked.
 pub fn motion_target_lock<'a>(state: &EditorState, track: MotionTrackView<'a>) -> Option<&'a str> {
     let target = match track {
-        MotionTrackView::Scalar(t) if !matches!(t.channel, crate::skeleton::Channel::Bone(_)) => {
+        MotionTrackView::Numeric(NumericBinding::Rig(t))
+            if !matches!(t.channel, crate::skeleton::Channel::Bone(_)) =>
+        {
             &t.target
         }
         MotionTrackView::Attachment(t) => &t.slot,

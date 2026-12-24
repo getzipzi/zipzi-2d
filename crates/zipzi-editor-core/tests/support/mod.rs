@@ -448,6 +448,7 @@ pub fn animation_document_with_sound_bytes(
         fade_in: Some(0.),
         fade_out: Some(0.),
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: Uuid::new_v4().to_string(),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::Parameter {
@@ -965,6 +966,7 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
                         zipzi_core::document::MotionFrameStep::EveryFrames { frames: 3 };
                 }
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::Parameter {

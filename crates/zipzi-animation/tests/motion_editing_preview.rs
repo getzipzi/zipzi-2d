@@ -347,6 +347,7 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
     parent.name = "Caller".into();
     builder.create_motion(parent).unwrap();
     child.push_curve_track(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id(31),
         target: MotionTrackTarget::Property {
             key: PropertyKey::Rotation {
@@ -526,6 +527,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
             assert!(state.properties(host).unwrap().iter().any(|p| p.key == key));
         }
         clip.push_curve_track(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(100 + n as u32),
             target: MotionTrackTarget::Property { key },
             initial: MotionKey {
@@ -589,6 +591,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     clip.fade_in = Some(0.);
     clip.fade_out = Some(0.5);
     clip.push_curve_track(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id(500),
         target: MotionTrackTarget::Property {
             key: K::MeshAppearance {

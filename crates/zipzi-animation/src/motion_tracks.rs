@@ -124,7 +124,10 @@ pub(crate) fn apply_motion_tracks(
     }
     let direct = tracks().filter_map(|t| {
         let property = t.target.property();
-        if time < t.initial.time && property.is_some_and(K::is_reflection) {
+        if time < t.initial.time
+            && (t.before_first == zipzi_contract::function::BeforeFirst::Inactive
+                || property.is_some_and(K::is_reflection))
+        {
             return None;
         }
         let target = match property {

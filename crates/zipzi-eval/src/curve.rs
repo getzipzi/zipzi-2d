@@ -41,95 +41,43 @@ pub fn sequence_frame(count: usize, keys: &[skeleton::SequenceKey], time: f32) -
     })
 }
 
-use skeleton::ScalarCurve;
+use skeleton::NumericCurve;
 /// Sample a stored skeletal scalar curve, using the caller's baseline before its first key.
-pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) -> f32 {
+pub fn sample_scalar_curve(curve: &NumericCurve, time: f32, before_first: f32) -> f32 {
     sample_scalar(curve.initial, &curve.segments, time).unwrap_or(before_first)
 }
 
-/// Pre-expanded game segments and authored segments use the same search and interpolation.
-pub trait ScalarInterval {
-    fn end(&self) -> MotionPoint;
-    fn stepped(&self) -> bool;
-    fn cubic(&self) -> Option<[MotionPoint; 2]>;
-    fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_;
-}
-/// Sample validated Spine intervals directly from a Function curve. No temporary
-/// scalar track or sorted copy of the control polygon is needed.
-impl ScalarInterval for MotionSegment {
-    fn cubic(&self) -> Option<[MotionPoint; 2]> {
-        match self.curve {
-            MotionCurve::Bezier {
-                control1, control2, ..
-            } => Some([control1, control2]),
-            _ => None,
-        }
-    }
-    fn end(&self) -> MotionPoint {
-        self.end.point()
-    }
-
-    fn stepped(&self) -> bool {
-        matches!(
-            self.curve,
-            MotionCurve::Stepped {} | MotionCurve::Sampled { stepped: true, .. }
-        )
-    }
-
-    fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
-        let end = self.end.point();
-        let (handles, points): (_, &[MotionPoint]) = match &self.curve {
-            MotionCurve::UniformCubic {
-                control1, control2, ..
-            } => (Some([*control1, *control2]), &[]),
-            MotionCurve::Sampled { interior, .. } => (None, interior),
-            _ => (None, &[]),
-        };
-        handles
-            .into_iter()
-            .flat_map(move |pair| skeleton::spine_bezier_samples(start, pair, end))
-            .chain(points.iter().copied())
-    }
-}
-
-impl ScalarInterval for skeleton::ScalarSegment {
-    fn cubic(&self) -> Option<[MotionPoint; 2]> {
-        self.spine_bezier.filter(|_| self.continuous)
-    }
-    fn end(&self) -> MotionPoint {
-        self.end
-    }
-    fn stepped(&self) -> bool {
-        self.stepped
-    }
-    fn interior(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
-        self.samples(start)
-    }
-}
-#[inline]
-pub fn sample_scalar<S: ScalarInterval>(
-    initial: MotionPoint,
-    segments: &[S],
-    time: f32,
-) -> Option<f32> {
+pub fn sample_scalar(initial: MotionPoint, segments: &[MotionSegment], time: f32) -> Option<f32> {
     if time < initial.time {
         return None;
     }
-    let index = segments.partition_point(|s| s.end().time <= time);
-    let start = index.checked_sub(1).map_or(initial, |n| segments[n].end());
+    let index = segments.partition_point(|s| s.end.time <= time);
+    let start = index
+        .checked_sub(1)
+        .map_or(initial, |n| segments[n].end.point());
     let Some(segment) = segments.get(index) else {
         return Some(start.value);
     };
     if segment.stepped() {
         return Some(start.value);
     }
-    if let Some([control1, control2]) = segment.cubic() {
+    if let Some([control1, control2]) = segment.handles().filter(|_| segment.continuous()) {
         return Some(crate::motion::sample_motion_segment(
             start,
             &crate::motion::CompiledSegment::Bezier {
                 control1,
                 control2,
-                end: segment.end(),
+                end: segment.end.point(),
+            },
+            time,
+            false,
+        ));
+    }
+    if matches!(segment.curve, MotionCurve::Linear {}) {
+        return Some(crate::motion::sample_motion_segment(
+            start,
+            &crate::motion::CompiledSegment::Linear {
+                end: segment.end.point(),
             },
             time,
             false,
@@ -137,8 +85,8 @@ pub fn sample_scalar<S: ScalarInterval>(
     }
     Some(sample_polyline(
         start,
-        segment.end(),
-        segment.interior(start),
+        segment.end.point(),
+        segment.samples(start),
         time,
     ))
 }

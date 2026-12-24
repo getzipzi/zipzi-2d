@@ -80,6 +80,7 @@ impl CompiledCurve {
     /// identity even when the underlying segment allocation is unchanged.
     pub fn from_track(track: &MotionTrack, fps: f32) -> Self {
         Self::compile(track.initial.point(), &track.segments, fps)
+            .with_before_first(track.before_first)
     }
 
     /// Compile validated adjacent authored intervals, preserving their order.
@@ -155,35 +156,6 @@ impl CompiledCurve {
         self.inactive_before_first = rule == zipzi_contract::function::BeforeFirst::Inactive;
         self
     }
-    pub fn from_scalar<S: crate::curve::ScalarInterval>(
-        initial: MotionPoint,
-        source: &[S],
-    ) -> Self {
-        let mut lines = Polylines::default();
-        let mut start = initial;
-        let mut segments = Vec::with_capacity(source.len());
-        for (i, seg) in source.iter().enumerate() {
-            let end = seg.end();
-            segments.push(if seg.stepped() {
-                CompiledSegment::Stepped { end }
-            } else if let Some([control1, control2]) = seg.cubic() {
-                CompiledSegment::Bezier {
-                    control1,
-                    control2,
-                    end,
-                }
-            } else {
-                lines.push(i, seg.interior(start));
-                CompiledSegment::Linear { end }
-            });
-            start = end;
-        }
-        let mut curve = Self::new(initial, segments.into());
-        curve.inactive_before_first = true;
-        curve.polylines = Some(lines.into());
-        curve
-    }
-
     pub fn sample(&self, time: f32, restricted: bool) -> Option<f32> {
         if self.inactive_before_first && time < self.initial.time {
             return None;

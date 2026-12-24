@@ -37,6 +37,7 @@ fn session() -> DocumentBuilder {
         fade_out: Some(0.),
         tracks: (0..2)
             .map(|index| MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(10 + index),
                 target: MotionTrackTarget::Property {
                     key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },

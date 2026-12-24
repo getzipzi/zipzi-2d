@@ -1,3 +1,4 @@
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::function::PropertyKey as StateProperty;
 mod call_fields;
 pub use call_fields::FunctionContribution;
@@ -15,7 +16,7 @@ use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClipView, MotionEvent, supported_model_motion_channel,
 };
 use zipzi_core::evaluation::EvaluationModel;
-use zipzi_core::skeleton::{Channel, ScalarCurve};
+use zipzi_core::skeleton::{Channel, NumericCurve};
 use zipzi_sdk::{MotionInterpolation, MotionIntervalCapabilities};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +103,7 @@ enum TimelineTrackData {
     Sequence,
     Curve(CompiledCurve),
     Skeletal {
-        curve: ScalarCurve,
+        curve: NumericCurve,
         handle_range: Option<(f32, f32)>,
     },
 }
@@ -147,7 +148,7 @@ impl TimelineTrack {
         }
     }
 
-    pub fn bone_curve(&self) -> Option<&ScalarCurve> {
+    pub fn bone_curve(&self) -> Option<&NumericCurve> {
         match &self.data {
             TimelineTrackData::Skeletal { curve, .. } => Some(curve),
             _ => None,
@@ -473,14 +474,14 @@ impl TimelineProjection {
                 selectable.insert(track.id());
             }
             match track {
-                MotionTrackView::Curve(curve) => tracks_by_channel
+                MotionTrackView::Numeric(NumericBinding::Motion(curve)) => tracks_by_channel
                     .entry(TimelineChannelId::from_target(&curve.target))
                     .or_default()
                     .push(curve.id.clone()),
                 MotionTrackView::MeshDeform(id, deform) => {
                     mesh_deforms.insert(id, deform);
                 }
-                MotionTrackView::Scalar(scalar) => {
+                MotionTrackView::Numeric(NumericBinding::Rig(scalar)) => {
                     if let Channel::Bone(channel) = scalar.channel {
                         bone_tracks.insert((scalar.target.as_str(), channel), scalar);
                     } else {
@@ -882,15 +883,15 @@ impl TimelineProjection {
         let start = &track.keys[index];
         if let TimelineChannelId::Property(StateProperty::Bone { .. }) = track.channel {
             let segment = &track.bone_curve()?.segments[index];
-            let [control1, control2] = segment.spine_bezier?;
+            let [control1, control2] = segment.handles()?;
             let value_editable = track.editable
                 && !start.outgoing_locked
-                && start.interval_capabilities == MotionIntervalCapabilities::BoneBezier;
+                && start.interval_capabilities == MotionIntervalCapabilities::ManualBezier;
             return Some(TimelineBezierHandles {
                 control1,
                 control2,
                 horizontal_editable: value_editable
-                    && zipzi_sdk::bone_bezier_time_editable(start.time as f32, segment),
+                    && zipzi_sdk::bezier_time_editable(start.time as f32, segment),
                 value_editable,
                 supports_alignment: false,
             });

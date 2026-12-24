@@ -253,7 +253,7 @@ impl From<MotionTrack> for TrackData {
                 .try_into()
                 .expect("direct target"),
             content: TrackContent::Numeric {
-                before_first: BeforeFirst::Evaluate,
+                before_first: track.before_first,
                 initial: track.initial,
                 segments: track.segments,
             },
@@ -271,25 +271,18 @@ impl TryFrom<MotionTrackView<'_>> for TrackData {
         use TrackContent as T;
 
         let (target, body) = match track {
-            V::Scalar(t) => {
+            V::Numeric(crate::document::NumericBinding::Rig(t)) => {
                 let target = Target::skeletal(t.target.clone(), t.channel);
                 (
                     TrackBinding::try_from(target).expect("skeletal property"),
                     TrackContent::Numeric {
-                        before_first: BeforeFirst::Inactive,
+                        before_first: t.before_first,
                         initial: MotionKey {
                             id: t.initial_key_id.clone(),
                             time: t.curve.initial.time,
                             value: t.curve.initial.value,
                         },
-                        segments: t
-                            .curve
-                            .segments
-                            .iter()
-                            .cloned()
-                            .map(MotionSegment::try_from)
-                            .collect::<Result<Vec<_>, _>>()?
-                            .into(),
+                        segments: t.curve.segments.clone(),
                     },
                 )
             }
@@ -359,7 +352,7 @@ impl TryFrom<MotionTrackView<'_>> for TrackData {
                     keys: t.keys.clone(),
                 },
             ),
-            V::Curve(t) => return Ok(t.clone().into()),
+            V::Numeric(crate::document::NumericBinding::Motion(t)) => return Ok(t.clone().into()),
         };
 
         Ok(Self {

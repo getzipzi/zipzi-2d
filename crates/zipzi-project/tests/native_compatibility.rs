@@ -959,7 +959,7 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
         load_native(&replace_project_json(&bytes, &conflicting))
             .unwrap_err()
             .code,
-        "INVALID_SKELETAL_CLIP"
+        "INVALID_PROJECT"
     );
     let mut legacy = current.clone();
     let segment = legacy
@@ -993,7 +993,7 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
         assert!(record.get("scalar").is_none());
         assert_eq!(record["initial"]["id"], scalar.initial_key_id);
         let stored = &record["segments"][0];
-        assert_eq!(stored["end"]["id"], scalar.curve.segments[0].key_id);
+        assert_eq!(stored["end"]["id"], scalar.curve.segments[0].end.id);
         let rule = &stored["curve"];
         if has_handles {
             assert_eq!(rule["kind"], "uniform_cubic");
@@ -1010,12 +1010,12 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
         assert_eq!(definition.initial.id, scalar.initial_key_id);
         assert_eq!(
             definition.segments[0].end.id,
-            scalar.curve.segments[0].key_id
+            scalar.curve.segments[0].end.id
         );
         assert_eq!(definition.channel_curve().unwrap(), scalar.curve);
         let curve = &scalar.curve;
         let interval = &curve.segments[0];
-        assert_eq!(interval.spine_bezier.is_some(), has_handles);
+        assert_eq!(interval.handles().is_some(), has_handles);
         assert_eq!(interval.samples(curve.initial).collect::<Vec<_>>(), points);
         for tick in -1..=101 {
             let time = tick as f32 / 100.;
@@ -1025,7 +1025,7 @@ fn spine_handles_and_v48_ordered_samples_keep_the_same_playback_through_save() {
             } else {
                 points
                     .iter()
-                    .chain([&interval.end])
+                    .chain([&interval.end.point()])
                     .find_map(|right| {
                         let left = previous;
                         previous = *right;

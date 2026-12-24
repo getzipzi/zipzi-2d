@@ -71,6 +71,7 @@ fn clip() -> MotionClipView {
         track_order: vec![id(101), id(103)],
         tracks: vec![
             MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(101),
                 target: MotionTrackTarget::Property {
                     key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },
@@ -93,6 +94,7 @@ fn clip() -> MotionClipView {
                 extensions: Default::default(),
             },
             MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(103),
                 target: MotionTrackTarget::Property {
                     key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },

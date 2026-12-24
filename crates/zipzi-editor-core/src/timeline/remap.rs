@@ -9,7 +9,7 @@ use zipzi_core::{
         Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
         FunctionValue, Unit,
     },
-    skeleton::{BoneChannel, ScalarCurve},
+    skeleton::{BoneChannel, NumericCurve},
     state::DocumentState,
 };
 
@@ -87,14 +87,14 @@ impl Map {
             ..p
         }
     }
-    fn project(self, c: &ScalarCurve) -> ProjectedCurve {
+    fn project(self, c: &NumericCurve) -> ProjectedCurve {
         let reverse = self.s0 > self.s1;
         let mut keys = vec![self.point(c.initial)];
         let mut segments = vec![];
         let mut start = c.initial;
         for s in c.segments.iter() {
             let mut samples = s.samples(start).map(|p| self.point(p)).collect::<Vec<_>>();
-            let mut handles = s.spine_bezier.map(|v| v.map(|p| self.point(p)));
+            let mut handles = s.handles().map(|v| v.map(|p| self.point(p)));
             if reverse {
                 samples.reverse();
                 if let Some(h) = &mut handles {
@@ -105,11 +105,11 @@ impl Map {
                 samples,
                 handles,
                 hold: s
-                    .stepped
+                    .stepped()
                     .then_some(if reverse { Hold::Right } else { Hold::Left }),
             });
-            keys.push(self.point(s.end));
-            start = s.end;
+            keys.push(self.point(s.end.point()));
+            start = s.end.point();
         }
         if reverse {
             keys.reverse();
@@ -375,29 +375,33 @@ impl ParameterTimeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zipzi_core::skeleton::ScalarSegment;
+    use zipzi_core::skeleton::LegacyInterval;
     #[test]
     fn reverse_keeps_controls_on_their_original_interval_and_reverses_holds() {
         let point = |time, value| MotionPoint { time, value };
-        let curve = ScalarCurve {
+        let curve = NumericCurve {
             initial: point(0., -2.),
             segments: std::sync::Arc::new(vec![
-                ScalarSegment {
+                LegacyInterval {
                     key_id: "a".into(),
                     end: point(1., 2.),
                     stepped: true,
                     interior: vec![],
                     continuous: false,
                     spine_bezier: None,
-                },
-                ScalarSegment {
+                }
+                .try_into()
+                .unwrap(),
+                LegacyInterval {
                     key_id: "b".into(),
                     end: point(2., 8.),
                     stepped: false,
                     interior: vec![],
                     continuous: false,
                     spine_bezier: Some([point(1.25, 3.), point(1.75, 7.)]),
-                },
+                }
+                .try_into()
+                .unwrap(),
             ]),
         };
         let map = Map {

@@ -53,6 +53,7 @@ fn session() -> AuthoringSession {
             fade_out: Some(0.),
             tracks: (0..2)
                 .map(|index| MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(10 + index),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
@@ -979,6 +980,7 @@ fn single_key_track_is_constant_without_an_implicit_zero_key_and_opacity_is_boun
     s.edit("Single opacity key", |e| {
         let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
         clip.tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(12),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::ModelOpacity,

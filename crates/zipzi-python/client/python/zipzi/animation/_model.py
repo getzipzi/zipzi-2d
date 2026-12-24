@@ -424,8 +424,7 @@ class Keys[T: Timed](Items[T]):
 
 
 _KINDS = {
-    v.MotionTrackKind.CURVE: v.MotionKey,
-    v.MotionTrackKind.SCALAR: v.MotionKey,
+    v.MotionTrackKind.NUMERIC: v.MotionKey,
     v.MotionTrackKind.ATTACHMENT: v.AttachmentKey,
     v.MotionTrackKind.DRAW_ORDER: v.DrawOrderKey,
     v.MotionTrackKind.PHYSICS_RESET: v.PhysicsResetKey,

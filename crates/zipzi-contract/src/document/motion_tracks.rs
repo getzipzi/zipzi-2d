@@ -1,16 +1,37 @@
 //! Borrowed access to the authored tracks of a motion clip.
 use super::{MotionClipView, MotionPoint, MotionTrack};
 use crate::skeleton::{
-    AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
+    AttachmentTrack, BoundChannel, DeformKey, DrawOrderKey, PhysicsResetKey, SequenceKey,
     SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
 };
+
+/// The application determines value limits, locks and mixing. Both bindings
+/// borrow the same numeric segment storage used by the function definition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NumericBinding<'a> {
+    Motion(&'a MotionTrack),
+    Rig(&'a BoundChannel),
+}
+impl<'a> NumericBinding<'a> {
+    pub fn segments(self) -> &'a [super::MotionSegment] {
+        match self {
+            Self::Motion(t) => &t.segments,
+            Self::Rig(t) => &t.curve.segments,
+        }
+    }
+    pub fn initial(self) -> (&'a str, MotionPoint) {
+        match self {
+            Self::Motion(t) => (&t.initial.id, t.initial.point()),
+            Self::Rig(t) => (&t.initial_key_id, t.curve.initial),
+        }
+    }
+}
 
 /// The payload retains its typed target and interpolation data. Map-backed tracks
 /// also carry the target ID under which their payload is stored.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MotionTrackView<'a> {
-    Curve(&'a MotionTrack),
-    Scalar(&'a ScalarTrack),
+    Numeric(NumericBinding<'a>),
     Attachment(&'a AttachmentTrack),
     DrawOrder(&'a SkeletalKeyTrack<DrawOrderKey>),
     PhysicsReset(&'a str, &'a SkeletalKeyTrack<PhysicsResetKey>),
@@ -49,7 +70,7 @@ impl<'a> MotionKeyView<'a> {
 impl<'a> MotionTrackView<'a> {
     pub fn targets_constraint(self, id: &str) -> bool {
         match self {
-            Self::Scalar(t) => {
+            Self::Numeric(crate::document::NumericBinding::Rig(t)) => {
                 matches!(t.channel, crate::skeleton::Channel::Constraint(_)) && t.target == id
             }
             Self::PhysicsReset(target, _) => target == id,
@@ -59,8 +80,8 @@ impl<'a> MotionTrackView<'a> {
 
     pub fn id(self) -> &'a str {
         match self {
-            Self::Curve(t) => &t.id,
-            Self::Scalar(t) => &t.id,
+            Self::Numeric(crate::document::NumericBinding::Motion(t)) => &t.id,
+            Self::Numeric(crate::document::NumericBinding::Rig(t)) => &t.id,
             Self::Attachment(t) => &t.id,
             Self::DrawOrder(t) => &t.id,
             Self::PhysicsReset(_, t) => &t.id,
@@ -74,18 +95,13 @@ impl<'a> MotionTrackView<'a> {
     pub fn protects_adjacent_intervals(self) -> bool {
         matches!(
             self,
-            Self::Curve(_)
-                | Self::Scalar(_)
-                | Self::Warp(..)
-                | Self::MeshDeform(..)
-                | Self::SourceDeform(..)
+            Self::Numeric(_) | Self::Warp(..) | Self::MeshDeform(..) | Self::SourceDeform(..)
         )
     }
 
     pub fn keys(self) -> impl ExactSizeIterator<Item = MotionKeyView<'a>> + DoubleEndedIterator {
         let count = match self {
-            Self::Curve(t) => 1 + t.segments.len(),
-            Self::Scalar(t) => 1 + t.curve.segments.len(),
+            Self::Numeric(n) => 1 + n.segments().len(),
             Self::Attachment(t) => t.keys.len(),
             Self::DrawOrder(t) => t.keys.len(),
             Self::PhysicsReset(_, t) => t.keys.len(),
@@ -94,21 +110,14 @@ impl<'a> MotionTrackView<'a> {
             Self::MeshDeform(_, t) | Self::SourceDeform(_, t) => t.keys.len(),
         };
         (0..count).map(move |index| match self {
-            Self::Curve(t) => {
-                let key = if index == 0 {
-                    &t.initial
+            Self::Numeric(n) => {
+                let (id, value) = if index == 0 {
+                    n.initial()
                 } else {
-                    t.segments[index - 1].end()
+                    let end = &n.segments()[index - 1].end;
+                    (end.id.as_str(), end.point())
                 };
-                MotionKeyView::scalar(&key.id, key.point())
-            }
-            Self::Scalar(t) => {
-                if index == 0 {
-                    MotionKeyView::scalar(&t.initial_key_id, t.curve.initial)
-                } else {
-                    let segment = &t.curve.segments[index - 1];
-                    MotionKeyView::scalar(&segment.key_id, segment.end)
-                }
+                MotionKeyView::scalar(id, value)
             }
             Self::Attachment(t) => MotionKeyView::timed(&t.keys[index]),
             Self::DrawOrder(t) => MotionKeyView::timed(&t.keys[index]),
@@ -127,7 +136,7 @@ impl SkeletalChannels {
         use MotionTrackView::*;
         self.scalars
             .iter()
-            .map(Scalar)
+            .map(|t| Numeric(NumericBinding::Rig(t)))
             .chain(self.attachments.iter().map(Attachment))
             .chain((!self.draw_order.absent()).then_some(DrawOrder(&self.draw_order)))
             .chain(
@@ -176,7 +185,7 @@ impl MotionClipView {
     pub fn grouped_tracks(&self) -> impl Iterator<Item = MotionTrackView<'_>> {
         self.tracks
             .iter()
-            .map(MotionTrackView::Curve)
+            .map(|t| MotionTrackView::Numeric(NumericBinding::Motion(t)))
             .chain(self.skeletal.iter().flat_map(|s| s.channels.tracks()))
     }
 

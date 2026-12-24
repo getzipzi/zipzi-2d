@@ -85,6 +85,26 @@ def import_spine(session, filename):
 
 
 class MotionTrackCases:
+    def test_numeric_activation_roundtrip(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = import_spine(session, "timed-tracks.json")
+            edit = model.edit()
+            shot = edit.motion("Activation", fps=30, end_frame=30)
+            shot.bone(model.bones["root"], v.BoneChannel.X, {6: 2, 30: 3})
+            with session.draft("Create") as draft:
+                edit.apply(draft)
+            track, = read(session, shot.id).tracks
+            self.assertEqual(track.content.before_first, v.BeforeFirst.INACTIVE)
+            change = replacement(track, before_first=v.BeforeFirst.EVALUATE)
+            with session.draft("Activate") as draft:
+                draft.apply(tracks(shot.id, change))
+            updated, = read(session, shot.id).tracks
+            self.assertEqual(updated, replace(track, content=change.content))
+            session.undo()
+            self.assertEqual(read(session, shot.id).tracks, (track,))
+
+
     def assert_rejected(self, session, code, *commands):
         version = session.model.version
         with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:

@@ -1,6 +1,7 @@
 //! Per-clip object slots, track locations and Motion library fields.
 use super::*;
 use serde_json::{Value, json};
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::document::{MotionClipView, MotionKeyView, MotionTrack, MotionTrackView};
 use zipzi_core::skeleton::SkeletalChannels;
 
@@ -17,8 +18,10 @@ fn motion_track_properties(track: &MotionTrack) -> Value {
 fn indexed_track_properties(track: MotionTrackView<'_>) -> Value {
     use MotionTrackView::*;
     let (kind, target) = match track {
-        Curve(curve) => return motion_track_properties(curve),
-        Scalar(t) => {
+        Numeric(NumericBinding::Motion(curve)) => {
+            return motion_track_properties(curve);
+        }
+        Numeric(NumericBinding::Rig(t)) => {
             return json!({"kind":"scalar","target":t.target,"channel":t.channel,"keys":track.keys().len()});
         }
         Attachment(t) => ("attachment", Some(t.slot.as_str())),
@@ -72,8 +75,8 @@ impl TrackOrdinals {
 
         use MotionTrackView::*;
         let position = match track {
-            Curve(_) => TrackPosition::Curve(advance(&mut self.curve)),
-            Scalar(_) => TrackPosition::Scalar(advance(&mut self.scalar)),
+            Numeric(NumericBinding::Motion(_)) => TrackPosition::Curve(advance(&mut self.curve)),
+            Numeric(NumericBinding::Rig(_)) => TrackPosition::Scalar(advance(&mut self.scalar)),
             Attachment(_) => TrackPosition::Attachment(advance(&mut self.attachment)),
             DrawOrder(_) => TrackPosition::DrawOrder,
             PhysicsReset(target, _) => TrackPosition::PhysicsReset(target.into()),
@@ -93,8 +96,8 @@ impl TrackLocation {
         let clip = model.motion(&self.clip)?;
         let channels = || clip.skeletal.as_ref().map(|motion| &motion.channels);
         Some(match &self.position {
-            Curve(index) => View::Curve(clip.tracks.get(*index)?),
-            Scalar(index) => View::Scalar(channels()?.scalars.get(*index)?),
+            Curve(index) => View::Numeric(NumericBinding::Motion(clip.tracks.get(*index)?)),
+            Scalar(index) => View::Numeric(NumericBinding::Rig(channels()?.scalars.get(*index)?)),
             Attachment(index) => View::Attachment(channels()?.attachments.get(*index)?),
             DrawOrder => View::DrawOrder(&channels()?.draw_order),
             PhysicsReset(target) => {
@@ -269,7 +272,9 @@ impl ObjectIndex {
                 return false;
             }
             let same_target = match (old, new) {
-                (Scalar(a), Scalar(b)) => a.target == b.target && a.channel == b.channel,
+                (Numeric(NumericBinding::Rig(a)), Numeric(NumericBinding::Rig(b))) => {
+                    a.target == b.target && a.channel == b.channel
+                }
                 (Attachment(a), Attachment(b)) => {
                     a.slot == b.slot
                         && (std::ptr::eq(&*a.keys, &*b.keys)

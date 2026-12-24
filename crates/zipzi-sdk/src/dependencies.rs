@@ -1,6 +1,7 @@
 //! Authoring dependencies. Edges carry stable identities; display names do not participate.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use zipzi_contract::authoring::ObjectKind as K;
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::{
     document::{AttachmentRef, ExpressionTarget, MotionTrackTarget, MotionTrackView},
     state::DocumentState,
@@ -233,7 +234,7 @@ impl Relations<'_> {
         for t in clip.all_tracks() {
             let track = node(K::MotionTrack, t.id());
             self.edge(node(K::Motion, id), R::Contains, track.clone());
-            if let MotionTrackView::Curve(c) = t {
+            if let MotionTrackView::Numeric(NumericBinding::Motion(c)) = t {
                 use zipzi_core::function::PropertyKey as P;
                 let target = match &c.target {
                     MotionTrackTarget::Property {

@@ -85,6 +85,7 @@ SPECIAL = {
     "TrackChange": "motion",
     "TrackData": "motion",
     "BeforeFirst": "motion",
+    "NumericCurve": "motion",
     "Contribution": "motion",
     "AttachmentKey": "motion",
     "AttachmentTrack": "motion",

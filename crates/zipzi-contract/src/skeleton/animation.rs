@@ -21,18 +21,10 @@ pub struct SkeletalMotion {
     pub channels: Arc<SkeletalChannels>,
 }
 
-#[derive(
-    Clone,
-    Debug,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-pub struct ScalarCurve {
+#[derive(Clone, Debug, PartialEq, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
+pub struct NumericCurve {
     pub initial: MotionPoint,
-    pub segments: Arc<Vec<ScalarSegment>>,
+    pub segments: Arc<Vec<crate::document::MotionSegment>>,
 }
 
 #[derive(
@@ -44,23 +36,25 @@ pub struct ScalarCurve {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-pub struct ScalarTrack {
+pub struct BoundChannel {
+    #[serde(default)]
+    pub before_first: crate::function::BeforeFirst,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub initial_key_id: String,
     pub target: String,
     pub channel: Channel,
-    pub curve: ScalarCurve,
+    pub curve: NumericCurve,
 }
 
-impl ScalarTrack {
+impl BoundChannel {
     pub fn keys(&self) -> impl Iterator<Item = (&str, MotionPoint)> {
         std::iter::once((self.initial_key_id.as_str(), self.curve.initial)).chain(
             self.curve
                 .segments
                 .iter()
-                .map(|segment| (segment.key_id.as_str(), segment.end)),
+                .map(|segment| (segment.end.id.as_str(), segment.end.point())),
         )
     }
 }
@@ -281,7 +275,7 @@ pub struct DeformKey {
     /// Sparse range in the flattened XY array for an attachment timeline.
     pub offset: usize,
     pub values: SharedVec<f32>,
-    pub interpolation: Option<ScalarCurve>,
+    pub interpolation: Option<NumericCurve>,
     /// Mesh-local offsets addressed by stable vertex ID for a Mesh timeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertex_offsets: Option<SharedVec<MeshVertexOffset>>,
@@ -488,7 +482,7 @@ impl<K: SkeletalTimedKey> SkeletalKeyTrack<K> {
 pub struct SkeletalChannels {
     #[serde(default)]
     pub physics_resets: BTreeMap<String, SkeletalKeyTrack<PhysicsResetKey>>,
-    pub scalars: Vec<ScalarTrack>,
+    pub scalars: Vec<BoundChannel>,
     pub attachments: Vec<AttachmentTrack>,
     #[serde(default, skip_serializing_if = "SkeletalKeyTrack::absent")]
     pub draw_order: SkeletalKeyTrack<DrawOrderKey>,
@@ -513,7 +507,7 @@ pub struct SkeletalChannels {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-pub struct ScalarSegment {
+pub struct LegacyInterval {
     /// Stable endpoint identity. Deform interpolation samples have no editable identity.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub key_id: String,
@@ -530,28 +524,27 @@ pub struct ScalarSegment {
     pub spine_bezier: Option<[MotionPoint; 2]>,
 }
 
-impl ScalarSegment {
-    pub fn has_samples(&self) -> bool {
-        self.spine_bezier.is_some() || !self.interior.is_empty()
+// Historical channel and deform-progress records use a point plus a separate
+// endpoint ID. Only the file boundary sees this layout.
+fn read_progress<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Arc<Vec<crate::document::MotionSegment>>, D::Error> {
+    Vec::<LegacyInterval>::deserialize(d)?
+        .into_iter()
+        .map(|s| s.try_into().map_err(serde::de::Error::custom))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Arc::new)
+}
+fn write_progress<S: serde::Serializer>(
+    segments: &[crate::document::MotionSegment],
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeSeq;
+    let mut seq = s.serialize_seq(Some(segments.len()))?;
+    for seg in segments {
+        seq.serialize_element(&LegacyInterval::try_from(seg).map_err(serde::ser::Error::custom)?)?;
     }
-
-    /// Spine samples t = 0.1 through 0.9 in parameter order, even when time reverses.
-    /// Older projects store the actual samples and may have arbitrary sample counts.
-    pub fn samples(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
-        let end = self.end;
-        self.spine_bezier
-            .into_iter()
-            .flat_map(move |controls| spine_bezier_samples(start, controls, end))
-            .chain(self.interior.iter().copied())
-    }
-
-    /// Coordinates to transform when an authored interval is moved or stretched.
-    pub fn controls_or_samples_mut(&mut self) -> &mut [MotionPoint] {
-        match &mut self.spine_bezier {
-            Some(handles) => handles,
-            None => &mut self.interior,
-        }
-    }
+    seq.end()
 }
 
 /// The nine stored-precision points used by Spine scalar playback, in source order.
@@ -936,10 +929,10 @@ impl SkeletalChannels {
                     .curve
                     .segments
                     .iter()
-                    .any(|segment| segment.key_id.is_empty())
+                    .any(|segment| segment.end.id.is_empty())
             {
                 for segment in Arc::make_mut(&mut track.curve.segments) {
-                    assign(&mut segment.key_id);
+                    assign(&mut segment.end.id);
                 }
             }
         }
@@ -1045,5 +1038,33 @@ impl WarpKey {
                 .map(|(a, b)| Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
                 .collect(),
         )
+    }
+}
+
+impl Serialize for NumericCurve {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Record<'a> {
+            initial: MotionPoint,
+            #[serde(serialize_with = "write_progress")]
+            segments: &'a [crate::document::MotionSegment],
+        }
+        Record {
+            initial: self.initial,
+            segments: &self.segments,
+        }
+        .serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for NumericCurve {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Record {
+            initial: MotionPoint,
+            #[serde(deserialize_with = "read_progress")]
+            segments: Arc<Vec<crate::document::MotionSegment>>,
+        }
+        let Record { initial, segments } = Record::deserialize(d)?;
+        Ok(Self { initial, segments })
     }
 }

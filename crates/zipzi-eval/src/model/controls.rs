@@ -990,7 +990,10 @@ impl Values {
                 .zip(&plan.curves)
                 .filter_map(|(t, b)| {
                     let property = t.target.property();
-                    if l.time < t.initial.time && property.is_some_and(PropertyKey::is_reflection) {
+                    if l.time < t.initial.time
+                        && (t.before_first == zipzi_contract::function::BeforeFirst::Inactive
+                            || property.is_some_and(PropertyKey::is_reflection))
+                    {
                         return None;
                     }
                     Some(Input {

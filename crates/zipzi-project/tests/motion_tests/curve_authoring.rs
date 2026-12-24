@@ -19,6 +19,7 @@ fn key(time: f32, value: f32) -> MotionKey {
 
 fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClipView {
     let track = MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: uuid::Uuid::new_v4().to_string(),
         target: MotionTrackTarget::Property {
             key: zipzi_core::function::PropertyKey::Parameter {

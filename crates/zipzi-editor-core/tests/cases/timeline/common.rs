@@ -73,6 +73,7 @@ pub(super) fn fixture(
         ]);
         edit.replace_display_info(info)?;
         let track = MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(8),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
@@ -125,6 +126,7 @@ pub(super) fn fixture(
             tracks.push(second);
         }
         tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(50),
             target: MotionTrackTarget::Property {
                 key: StateProperty::ModelOpacity,

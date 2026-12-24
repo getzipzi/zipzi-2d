@@ -218,9 +218,9 @@ fields! {
     crate::skeleton::AttachmentSequence => [frames];
     crate::skeleton::SkeletalChannels => [warps,source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
-    crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
-    crate::skeleton::ScalarSegment => [key_id,interior];
-    crate::skeleton::ScalarCurve => [segments];
+    crate::skeleton::BoundChannel => [id,initial_key_id,target,curve];
+
+    crate::skeleton::NumericCurve => [segments];
     crate::skeleton::AttachmentTrack => [id,slot,keys];
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEventPayload => [string, audio];

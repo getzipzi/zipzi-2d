@@ -207,7 +207,7 @@ class DeformKey(Value):
     time: float
     offset: int
     values: tuple[float, ...]
-    interpolation: ScalarCurve | None = None
+    interpolation: NumericCurve | None = None
     vertex_offsets: tuple[MeshVertexOffset, ...] | None = None
     influence_offsets: tuple[MeshInfluenceOffset, ...] | None = None
 
@@ -1247,8 +1247,7 @@ class MotionTimeUnit(StrEnum):
 class MotionTrackKind(StrEnum):
     """MotionTrackKind choices.
     """
-    CURVE = 'curve'
-    SCALAR = 'scalar'
+    NUMERIC = 'numeric'
     ATTACHMENT = 'attachment'
     DRAW_ORDER = 'draw_order'
     PHYSICS_RESET = 'physics_reset'
@@ -1316,6 +1315,14 @@ class MotionTrackTargetUnresolved(MotionTrackTarget):
     runtime_id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class NumericCurve(Value):
+    """NumericCurve contract value.
+    """
+    _type = 'NumericCurve'
+    initial: MotionPoint
+    segments: tuple[MotionSegment, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class PhysicsResetKey(Value):
     """PhysicsResetKey contract value.
     """
@@ -1330,14 +1337,6 @@ class ScalarCell(Value):
     _type = 'ScalarCell'
     samples: tuple[str, ...]
     value: float
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ScalarCurve(Value):
-    """ScalarCurve contract value.
-    """
-    _type = 'ScalarCurve'
-    initial: MotionPoint
-    segments: tuple[ScalarSegment, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ScalarGrid(Value):
@@ -1431,24 +1430,6 @@ class ScalarOpRemap(ScalarOp):
     _variant = 'remap'
     input: common.Unit
     unit: common.Unit
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class ScalarSegment(Value):
-    """Interior time coordinates can reverse on exported cubic curves. Keep their source order.
-
-    Fields:
-    key_id: Stable endpoint identity. Deform interpolation samples have no editable identity.
-    continuous: True for a native cubic in the channel projection. Historic intervals
-    have ordered, equally spaced parameter samples instead.
-    spine_bezier: Original time/value controls. Interior samples are derived during playback.
-    """
-    _type = 'ScalarSegment'
-    key_id: str = field(default_factory=lambda: _default(ScalarSegment, 'key_id'))
-    end: MotionPoint
-    stepped: bool
-    interior: tuple[MotionPoint, ...] = field(default_factory=lambda: _default(ScalarSegment, 'interior'))
-    continuous: bool = field(default_factory=lambda: _default(ScalarSegment, 'continuous'))
-    spine_bezier: tuple[MotionPoint, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceKey(Value):
@@ -1706,16 +1687,16 @@ __all__ = [
     'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
     'MotionSpace', 'MotionSummary', 'MotionTimeUnit', 'MotionTrackKind',
     'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel',
-    'MotionTrackTargetProperty', 'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCell',
-    'ScalarCurve', 'ScalarGrid', 'ScalarOp', 'ScalarOpPeriodic',
+    'MotionTrackTargetProperty', 'MotionTrackTargetUnresolved', 'NumericCurve', 'PhysicsResetKey',
+    'ScalarCell', 'ScalarGrid', 'ScalarOp', 'ScalarOpPeriodic',
     'ScalarOpIdentity', 'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd',
     'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax',
-    'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment', 'SequenceKey',
-    'SequenceMode', 'SkeletalEventPayload', 'TrackBinding', 'TrackBindingUnspecified',
-    'TrackBindingModel', 'TrackBindingUnresolved', 'TrackBindingProperty', 'TrackBindingDrawOrder',
-    'TrackBindingPhysicsReset', 'TrackBindingSourceDeform', 'TrackChange', 'TrackChangeCreate',
-    'TrackChangeReplaceContent', 'TrackChangeDelete', 'TrackChangePatch', 'TrackContent',
-    'TrackContentNumeric', 'TrackContentAttachment', 'TrackContentDrawOrder', 'TrackContentPhysicsReset',
-    'TrackContentSequence', 'TrackContentWarp', 'TrackContentMeshDeform', 'TrackContentSourceDeform',
-    'TrackData', 'TrackSharing', 'ConstraintChannel',
+    'ScalarOpClamp', 'ScalarOpRemap', 'SequenceKey', 'SequenceMode',
+    'SkeletalEventPayload', 'TrackBinding', 'TrackBindingUnspecified', 'TrackBindingModel',
+    'TrackBindingUnresolved', 'TrackBindingProperty', 'TrackBindingDrawOrder', 'TrackBindingPhysicsReset',
+    'TrackBindingSourceDeform', 'TrackChange', 'TrackChangeCreate', 'TrackChangeReplaceContent',
+    'TrackChangeDelete', 'TrackChangePatch', 'TrackContent', 'TrackContentNumeric',
+    'TrackContentAttachment', 'TrackContentDrawOrder', 'TrackContentPhysicsReset', 'TrackContentSequence',
+    'TrackContentWarp', 'TrackContentMeshDeform', 'TrackContentSourceDeform', 'TrackData',
+    'TrackSharing', 'ConstraintChannel',
 ]

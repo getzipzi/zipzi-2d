@@ -1,4 +1,5 @@
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_contract::{
     kernel::QuerySource,
     kernel_tasks::{
@@ -45,7 +46,9 @@ pub fn report(
                 Some("blend_shape_binding")
             } else if let Some(clip) = issue.clip_id.as_deref().and_then(|id| doc.motion(id)) {
                 if let Some(track) = clip.all_tracks().find(|track| track.id() == id) {
-                    if let zipzi_core::document::MotionTrackView::Scalar(t) = track {
+                    if let zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Rig(t)) =
+                        track
+                    {
                         object_name = Some(format!("{} · {:?}", clip.name, t.channel));
                         related_ids.push(t.target.clone());
                         if let Some(&i) = issue.details.get("segment_index") {
@@ -90,12 +93,9 @@ pub fn report(
                 related_ids.push(group.id.clone());
                 Some("pose_entry")
             } else if let Some((slot, p)) = doc.rig().and_then(|rig| {
-                rig.slots.iter().find_map(|s| {
-                    s.placeholders
-                        .iter()
-                        .find(|p| p.id == *id)
-                        .map(|p| (s, p))
-                })
+                rig.slots
+                    .iter()
+                    .find_map(|s| s.placeholders.iter().find(|p| p.id == *id).map(|p| (s, p)))
             }) {
                 object_name = Some(p.name.clone());
                 related_ids.push(slot.id.clone());

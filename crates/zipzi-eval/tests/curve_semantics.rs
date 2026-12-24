@@ -1,7 +1,7 @@
 //! Playback contracts that a common motion editing model must preserve.
 use zipzi_contract::{
     document::{MotionPoint, MotionSegment},
-    skeleton::{ScalarCurve, ScalarSegment},
+    skeleton::{LegacyInterval, NumericCurve},
 };
 use zipzi_eval::{
     curve::{sample_scalar, sample_scalar_curve},
@@ -12,24 +12,14 @@ fn point(time: f32, value: f32) -> MotionPoint {
     MotionPoint { time, value }
 }
 
-fn check_authored_intervals(source: &ScalarCurve) {
-    let authored: Vec<_> = source
-        .segments
-        .iter()
-        .cloned()
-        .map(|s| MotionSegment::try_from(s).unwrap())
-        .collect();
-    let compiled = CompiledCurve::from_scalar(source.initial, &source.segments);
+fn check_authored_intervals(source: &NumericCurve) {
+    let compiled = CompiledCurve::compile(source.initial, &source.segments, 30.)
+        .with_before_first(zipzi_contract::function::BeforeFirst::Inactive);
     for frame in -1..=201 {
         let t = frame as f32 / 100.;
         assert_eq!(
             compiled.sample(t, false),
             sample_scalar(source.initial, &source.segments, t)
-        );
-        assert_eq!(
-            sample_scalar(source.initial, &source.segments, t),
-            sample_scalar(source.initial, &authored, t),
-            "time {t}"
         );
     }
 }
@@ -49,16 +39,18 @@ fn identical_handles_preserve_distinct_ordinary_and_spine_samples() {
         }]
         .into(),
     );
-    let spine = ScalarCurve {
+    let spine = NumericCurve {
         initial: start,
-        segments: vec![ScalarSegment {
+        segments: vec![LegacyInterval {
             key_id: "end".into(),
             end,
             stepped: false,
             continuous: false,
             spine_bezier: Some([control1, control2]),
             interior: vec![],
-        }]
+        }
+        .try_into()
+        .unwrap()]
         .into(),
     };
     check_authored_intervals(&spine);
@@ -78,25 +70,29 @@ fn identical_handles_preserve_distinct_ordinary_and_spine_samples() {
 
 #[test]
 fn skeletal_sampling_keeps_baseline_tied_keys_and_source_edge_order() {
-    let curve = ScalarCurve {
+    let curve = NumericCurve {
         initial: point(1., 2.),
         segments: vec![
-            ScalarSegment {
+            LegacyInterval {
                 key_id: "same-time".into(),
                 end: point(1., 4.),
                 stepped: false,
                 continuous: false,
                 spine_bezier: None,
                 interior: vec![],
-            },
-            ScalarSegment {
+            }
+            .try_into()
+            .unwrap(),
+            LegacyInterval {
                 key_id: "end".into(),
                 end: point(2., 12.),
                 stepped: false,
                 continuous: false,
                 spine_bezier: None,
                 interior: vec![point(1.75, 10.), point(1.25, 0.)],
-            },
+            }
+            .try_into()
+            .unwrap(),
         ]
         .into(),
     };

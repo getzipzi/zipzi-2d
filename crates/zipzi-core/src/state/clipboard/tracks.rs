@@ -1,5 +1,6 @@
 use super::*;
 use crate::model_validation::motion_authoring::renew_motion_ids;
+use zipzi_contract::document::NumericBinding;
 
 impl ObjectClipboard {
     pub(super) fn copy_tracks(
@@ -23,7 +24,7 @@ impl ObjectClipboard {
             {
                 return Err(Status::error("MOTION_TRACK_DURATION", &dest.name));
             }
-            if let MotionTrackView::Curve(t) = track {
+            if let MotionTrackView::Numeric(NumericBinding::Motion(t)) = track {
                 if source.restricted_beziers != dest.restricted_beziers {
                     return Err(Status::error("MOTION_CURVE_MODE", &dest.name));
                 }

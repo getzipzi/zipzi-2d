@@ -7,8 +7,8 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::build_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve, ScalarSegment,
-    ScalarTrack, SkeletalChannels, SkeletalMotion, Skeleton,
+    AttachmentTrack, BoundChannel, Channel, DeformKey, DrawOrderKey, LegacyInterval, NumericCurve,
+    PhysicsResetKey, SkeletalChannels, SkeletalMotion, Skeleton,
 };
 
 #[derive(Deserialize)]
@@ -202,7 +202,7 @@ fn numeric_curve(
     keys: &[NumericKey],
     channels: &[BoneChannel],
     axis: usize,
-) -> Result<ScalarCurve, Status> {
+) -> Result<NumericCurve, Status> {
     let point = |key: &NumericKey| {
         let value = if channels.len() == 1 {
             if key.x.is_some() || key.y.is_some() {
@@ -241,7 +241,7 @@ fn compile_points(
     keys: &[(MotionPoint, Option<&Curve>)],
     axes: usize,
     axis: usize,
-) -> Result<ScalarCurve, Status> {
+) -> Result<NumericCurve, Status> {
     let initial = keys
         .first()
         .ok_or_else(|| invalid(path, "empty timeline"))?
@@ -249,7 +249,7 @@ fn compile_points(
     let mut segments = Vec::new();
     for pair in keys.windows(2) {
         let end = pair[1].0;
-        let mut segment = ScalarSegment {
+        let mut segment = LegacyInterval {
             key_id: String::new(),
             end,
             stepped: false,
@@ -281,9 +281,9 @@ fn compile_points(
                 ]);
             }
         }
-        segments.push(segment);
+        segments.push(segment.try_into().map_err(|why| invalid(path, why))?);
     }
-    Ok(ScalarCurve {
+    Ok(NumericCurve {
         initial,
         segments: segments.into(),
     })
@@ -415,7 +415,8 @@ pub fn import_animation_with_region_visitor(
                                 ))
                             })
                             .collect::<Result<Vec<_>, Status>>()?;
-                        tracks.scalars.push(ScalarTrack {
+                        tracks.scalars.push(BoundChannel {
+                            before_first: zipzi_contract::function::BeforeFirst::Inactive,
                             id: String::new(),
                             initial_key_id: String::new(),
                             target: c.id.clone(),
@@ -463,7 +464,8 @@ pub fn import_animation_with_region_visitor(
                 let path = format!("{path}.bones.{bone}.{kind}");
                 let targets = channels(&kind).ok_or_else(|| unsupported(&path))?;
                 for (axis, &channel) in targets.iter().enumerate() {
-                    tracks.scalars.push(ScalarTrack {
+                    tracks.scalars.push(BoundChannel {
+                        before_first: zipzi_contract::function::BeforeFirst::Inactive,
                         id: String::new(),
                         initial_key_id: String::new(),
                         target: rig.bones[index].id.clone(),
@@ -707,7 +709,7 @@ fn color_tracks(
     id: &str,
     slot_has_dark: bool,
     keys: Vec<serde_json::Value>,
-) -> Result<Vec<ScalarTrack>, Status> {
+) -> Result<Vec<BoundChannel>, Status> {
     const RGBA: [Channel; 4] = [
         Channel::SlotRed,
         Channel::SlotGreen,
@@ -806,7 +808,8 @@ fn color_tracks(
                     ))
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
-            Ok(ScalarTrack {
+            Ok(BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: String::new(),
                 initial_key_id: String::new(),
                 target: id.to_owned(),
@@ -889,7 +892,8 @@ fn constraint_tracks(
                     ))
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
-            out.scalars.push(ScalarTrack {
+            out.scalars.push(BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: String::new(),
                 initial_key_id: String::new(),
                 target: c.id.clone(),

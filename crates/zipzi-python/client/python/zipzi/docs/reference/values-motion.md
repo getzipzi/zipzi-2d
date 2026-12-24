@@ -126,9 +126,9 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionTrackTargetModel](values-motion.md#zipzi-values-motiontracktargetmodel)
 - [zipzi.values.MotionTrackTargetProperty](values-motion.md#zipzi-values-motiontracktargetproperty)
 - [zipzi.values.MotionTrackTargetUnresolved](values-motion.md#zipzi-values-motiontracktargetunresolved)
+- [zipzi.values.NumericCurve](values-motion.md#zipzi-values-numericcurve)
 - [zipzi.values.PhysicsResetKey](values-motion.md#zipzi-values-physicsresetkey)
 - [zipzi.values.ScalarCell](values-motion.md#zipzi-values-scalarcell)
-- [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
 - [zipzi.values.ScalarGrid](values-motion.md#zipzi-values-scalargrid)
 - [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
 - [zipzi.values.ScalarOpPeriodic](values-motion.md#zipzi-values-scalaropperiodic)
@@ -142,7 +142,6 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ScalarOpMax](values-motion.md#zipzi-values-scalaropmax)
 - [zipzi.values.ScalarOpClamp](values-motion.md#zipzi-values-scalaropclamp)
 - [zipzi.values.ScalarOpRemap](values-motion.md#zipzi-values-scalaropremap)
-- [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
 - [zipzi.values.SequenceKey](values-motion.md#zipzi-values-sequencekey)
 - [zipzi.values.SequenceMode](values-motion.md#zipzi-values-sequencemode)
 - [zipzi.values.SkeletalEventPayload](values-motion.md#zipzi-values-skeletaleventpayload)
@@ -533,11 +532,11 @@ DeformKey contract value.
 | `time` | `float` | Required |  |
 | `offset` | `int` | Required | Sparse range in the flattened XY array for an attachment timeline. |
 | `values` | `tuple[float, ...]` | Required |  |
-| `interpolation` | `ScalarCurve \| None` | `null` (`None`) |  |
+| `interpolation` | `NumericCurve \| None` | `null` (`None`) |  |
 | `vertex_offsets` | `tuple[MeshVertexOffset, ...] \| None` | `null` (`None`) | Mesh-local offsets addressed by stable vertex ID for a Mesh timeline. |
 | `influence_offsets` | `tuple[MeshInfluenceOffset, ...] \| None` | `null` (`None`) | Bone-local offsets addressed by stable vertex and influence IDs. |
 
-Related: [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset), [zipzi.values.ScalarCurve](values-motion.md#zipzi-values-scalarcurve)
+Related: [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset), [zipzi.values.NumericCurve](values-motion.md#zipzi-values-numericcurve)
 
 <a id="zipzi-values-draworderkey"></a>
 
@@ -2085,8 +2084,7 @@ MotionTrackKind choices.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `CURVE` | `'curve'` |  |
-| `SCALAR` | `'scalar'` |  |
+| `NUMERIC` | `'numeric'` |  |
 | `ATTACHMENT` | `'attachment'` |  |
 | `DRAW_ORDER` | `'draw_order'` |  |
 | `PHYSICS_RESET` | `'physics_reset'` |  |
@@ -2190,6 +2188,23 @@ Preserve a source category and runtime ID that did not resolve.
 
 Related: [zipzi.values.MotionTrackTarget](values-motion.md#zipzi-values-motiontracktarget)
 
+<a id="zipzi-values-numericcurve"></a>
+
+## zipzi.values.NumericCurve
+
+```python
+class NumericCurve(Value)
+```
+
+NumericCurve contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `initial` | `MotionPoint` | Required |  |
+| `segments` | `tuple[MotionSegment, ...]` | Required |  |
+
+Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
+
 <a id="zipzi-values-physicsresetkey"></a>
 
 ## zipzi.values.PhysicsResetKey
@@ -2219,23 +2234,6 @@ Cell coordinates are stable sample IDs in active axis order.
 | --- | --- | --- | --- |
 | `samples` | `tuple[str, ...]` | Required |  |
 | `value` | `float` | Required |  |
-
-<a id="zipzi-values-scalarcurve"></a>
-
-## zipzi.values.ScalarCurve
-
-```python
-class ScalarCurve(Value)
-```
-
-ScalarCurve contract value.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `initial` | `MotionPoint` | Required |  |
-| `segments` | `tuple[ScalarSegment, ...]` | Required |  |
-
-Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint), [zipzi.values.ScalarSegment](values-motion.md#zipzi-values-scalarsegment)
 
 <a id="zipzi-values-scalargrid"></a>
 
@@ -2444,27 +2442,6 @@ Remap variant of ScalarOp.
 | `unit` | `common.Unit` | Required |  |
 
 Related: [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
-
-<a id="zipzi-values-scalarsegment"></a>
-
-## zipzi.values.ScalarSegment
-
-```python
-class ScalarSegment(Value)
-```
-
-Interior time coordinates can reverse on exported cubic curves. Keep their source order.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `key_id` | `str` | `""` | Stable endpoint identity. Deform interpolation samples have no editable identity. |
-| `end` | `MotionPoint` | Required |  |
-| `stepped` | `bool` | Required |  |
-| `interior` | `tuple[MotionPoint, ...]` | `[]` |  |
-| `continuous` | `bool` | `false` | True for a native cubic in the channel projection. Historic intervals<br>have ordered, equally spaced parameter samples instead. |
-| `spine_bezier` | `tuple[MotionPoint, ...] \| None` | `null` (`None`) | Original time/value controls. Interior samples are derived during playback. |
-
-Related: [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 
 <a id="zipzi-values-sequencekey"></a>
 

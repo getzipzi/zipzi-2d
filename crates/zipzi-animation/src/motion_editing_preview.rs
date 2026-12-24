@@ -928,7 +928,8 @@ mod tests {
     fn skeletal_fixture() -> (DocumentState, MotionClipView) {
         use zipzi_core::document::{MotionContainer, MotionEdit, MotionPoint};
         use zipzi_core::skeleton::{
-            Bone, BoneChannel, Channel, ScalarCurve, ScalarTrack, SkeletalChannels, SkeletalMotion,
+            Bone, BoneChannel, BoundChannel, Channel, NumericCurve, SkeletalChannels,
+            SkeletalMotion,
         };
         let mut builder = DocumentState::new(id(1), Default::default())
             .unwrap()
@@ -970,12 +971,13 @@ mod tests {
             binding_name: "Turn".into(),
             channels: Arc::new(SkeletalChannels {
                 scalars: [3, 4]
-                    .map(|bone| ScalarTrack {
+                    .map(|bone| BoundChannel {
+                        before_first: zipzi_contract::function::BeforeFirst::Inactive,
                         id: id(10 + bone),
                         initial_key_id: id(20 + bone),
                         target: id(bone),
                         channel: Channel::Bone(BoneChannel::Rotation),
-                        curve: ScalarCurve {
+                        curve: NumericCurve {
                             initial: MotionPoint {
                                 time: 0.,
                                 value: bone as f32,

@@ -245,7 +245,7 @@ pub fn estimate_workspace(doc: &DocumentState) -> usize {
     bytes.0
 }
 
-fn curve_samples(segments: &[ScalarSegment]) -> Size<usize> {
+fn curve_samples(segments: &[zipzi_contract::document::MotionSegment]) -> Size<usize> {
     segments
         .iter()
         .map(|s| Size(1) + Size(animation::legacy_samples(s).len()))

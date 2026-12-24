@@ -86,6 +86,7 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
             track_order: vec![],
             tracks: (0..tracks)
                 .map(|_| MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: identity(),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
@@ -285,7 +286,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
     use zipzi_core::{
         document::MotionPoint,
         skeleton::{
-            Bone, BoneChannel, BoneRecord, Channel, ScalarCurve, ScalarSegment, ScalarTrack,
+            Bone, BoneChannel, BoneRecord, BoundChannel, Channel, LegacyInterval, NumericCurve,
             SkeletalChannels, SkeletalMotion,
         },
         Part,
@@ -321,12 +322,13 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
     motion.skeletal = Some(SkeletalMotion {
         binding_name: "dense".into(),
         channels: std::sync::Arc::new(SkeletalChannels {
-            scalars: vec![ScalarTrack {
+            scalars: vec![BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: id(7),
                 initial_key_id: id(8),
                 target: id(6),
                 channel: Channel::Bone(BoneChannel::Rotation),
-                curve: ScalarCurve {
+                curve: NumericCurve {
                     initial: MotionPoint {
                         time: 0.,
                         value: 0.,
@@ -335,7 +337,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                         (0..segments)
                             .map(|i| {
                                 let time = i as f32;
-                                ScalarSegment {
+                                LegacyInterval {
                                     key_id: id(1000 + i),
                                     end: MotionPoint {
                                         time: time + 1.,
@@ -360,6 +362,8 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                                         },
                                     ]),
                                 }
+                                .try_into()
+                                .unwrap()
                             })
                             .collect(),
                     ),

@@ -241,7 +241,7 @@ pub fn authoring_motion(view: &MotionClipView) -> MotionClip {
 /// Check target/content compatibility before constructing the typed sampling
 /// tables. Key and scene validation run on this projection during admission.
 pub fn project_motion(clip: MotionClip) -> Result<MotionClipView, Status> {
-    use crate::function::{BeforeFirst, FunctionDef, Target};
+    use crate::function::{FunctionDef, Target};
     use crate::skeleton::{SkeletalChannels, SkeletalMotion};
     let mut tracks = SharedVec::default();
     let mut channels = SkeletalChannels::default();
@@ -267,13 +267,11 @@ pub fn project_motion(clip: MotionClip) -> Result<MotionClipView, Status> {
                 segments,
             } = content
             {
-                if before_first != BeforeFirst::Evaluate {
-                    return Err(Status::error("INVALID_MOTION_TRACK", &id));
-                }
                 let target = target
                     .motion_channel()
                     .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", &id))?;
                 tracks.push(MotionTrack {
+                    before_first,
                     id,
                     target,
                     initial,

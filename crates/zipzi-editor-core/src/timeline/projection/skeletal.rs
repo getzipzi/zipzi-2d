@@ -1,13 +1,14 @@
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::function::PropertyKey as StateProperty;
-use zipzi_core::skeleton::{BoneChannel, DeformKey, ScalarSegment, ScalarTrack, SkeletalKeyTrack};
+use zipzi_core::skeleton::{BoneChannel, BoundChannel, DeformKey, SkeletalKeyTrack};
 
-fn scalar_track_data(curve: ScalarCurve, channel: Channel) -> TimelineTrackData {
+fn scalar_track_data(curve: NumericCurve, channel: Channel) -> TimelineTrackData {
     let handle_range = if matches!(channel, Channel::Bone(_)) {
         curve
             .segments
             .iter()
-            .flat_map(|segment| segment.spine_bezier.into_iter().flatten())
+            .flat_map(|segment| segment.handles().into_iter().flatten())
             .map(|point| (point.value, point.value))
             .reduce(|(min, max), (next_min, next_max)| (min.min(next_min), max.max(next_max)))
     } else {
@@ -20,19 +21,23 @@ fn scalar_track_data(curve: ScalarCurve, channel: Channel) -> TimelineTrackData 
 }
 
 impl TimelineKey {
-    fn set_scalar_segment(&mut self, channel: Channel, segment: &ScalarSegment) {
+    fn set_scalar_segment(
+        &mut self,
+        channel: Channel,
+        segment: &zipzi_contract::document::MotionSegment,
+    ) {
         let start = zipzi_core::document::MotionPoint {
             time: self.time as f32,
             value: self.value,
         };
         self.interval_capabilities = MotionIntervalCapabilities::scalar(channel, start, segment);
-        let bezier = matches!(channel, Channel::Bone(_)) && segment.spine_bezier.is_some();
-        self.outgoing_sampled = !segment.stepped && !bezier && segment.has_samples();
+        let bezier = matches!(channel, Channel::Bone(_)) && segment.handles().is_some();
+        self.outgoing_sampled = !segment.stepped() && !bezier && segment.has_samples();
         self.outgoing = if bezier {
             Some(MotionInterpolation::Bezier)
         } else if self.outgoing_sampled {
             None
-        } else if segment.stepped {
+        } else if segment.stepped() {
             Some(MotionInterpolation::Stepped)
         } else {
             Some(MotionInterpolation::Linear)
@@ -40,17 +45,20 @@ impl TimelineKey {
     }
 }
 
-fn scalar_curve_range(curve: &ScalarCurve, neutral: f32) -> (f32, f32) {
+fn scalar_curve_range(curve: &NumericCurve, neutral: f32) -> (f32, f32) {
     let mut range = (
         neutral.min(curve.initial.value),
         neutral.max(curve.initial.value),
     );
     let mut start = curve.initial;
     for segment in curve.segments.iter() {
-        for point in segment.samples(start).chain(std::iter::once(segment.end)) {
+        for point in segment
+            .samples(start)
+            .chain(std::iter::once(segment.end.point()))
+        {
             range = (range.0.min(point.value), range.1.max(point.value));
         }
-        start = segment.end;
+        start = segment.end.point();
     }
     range
 }
@@ -61,7 +69,7 @@ impl TimelineProjection {
     pub(super) fn replace_bone_keys(
         &mut self,
         model: &zipzi_core::state::DocumentState,
-        track: &ScalarTrack,
+        track: &BoundChannel,
     ) -> Option<()> {
         let Channel::Bone(kind) = track.channel else {
             return None;
@@ -265,7 +273,7 @@ impl TimelineProjection {
         &mut self,
         model: &zipzi_core::state::DocumentState,
         properties: &[zipzi_core::state::PropertyDescriptor],
-        bones: &HashMap<(&str, BoneChannel), &ScalarTrack>,
+        bones: &HashMap<(&str, BoneChannel), &BoundChannel>,
         rows: Vec<MotionTrackView<'_>>,
     ) {
         let rig = model.rig().expect("validated skeletal motion");
@@ -319,7 +327,7 @@ impl TimelineProjection {
         let mut resets = HashMap::new();
         for &track in &rows {
             match track {
-                MotionTrackView::Scalar(s) => {
+                MotionTrackView::Numeric(NumericBinding::Rig(s)) => {
                     if let Channel::Constraint(c) = s.channel {
                         constraint_tracks.insert((s.target.as_str(), c), s);
                     } else if let Some(c) =
@@ -463,7 +471,7 @@ impl TimelineProjection {
                 continue;
             }
             let name = match track {
-                MotionTrackView::Scalar(scalar) => {
+                MotionTrackView::Numeric(NumericBinding::Rig(scalar)) => {
                     let owner = match scalar.channel {
                         Channel::Bone(_) => continue,
                         Channel::Constraint(_) => rig
@@ -509,10 +517,12 @@ impl TimelineProjection {
                 // Mesh deforms have their own rows, including empty authorable channels.
                 MotionTrackView::Warp(..)
                 | MotionTrackView::MeshDeform(..)
-                | MotionTrackView::Curve(_) => continue,
+                | MotionTrackView::Numeric(NumericBinding::Motion(_)) => {
+                    continue;
+                }
             };
             let owner = match track {
-                MotionTrackView::Scalar(s) => Some(crate::ObjectRef::new(
+                MotionTrackView::Numeric(NumericBinding::Rig(s)) => Some(crate::ObjectRef::new(
                     if matches!(s.channel, Channel::Constraint(_)) {
                         crate::ObjectKind::RigConstraint
                     } else {
@@ -595,7 +605,7 @@ impl TimelineProjection {
         channel: TimelineChannel,
         id: &str,
         protect_adjacent_intervals: bool,
-        bone_curve: Option<ScalarCurve>,
+        bone_curve: Option<NumericCurve>,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
         self.project_skeletal_keys(
@@ -615,7 +625,7 @@ impl TimelineProjection {
         channel: &TimelineChannel,
         id: &str,
         protect_adjacent_intervals: bool,
-        bone_curve: Option<ScalarCurve>,
+        bone_curve: Option<NumericCurve>,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
         let track_unlocked = self.editable

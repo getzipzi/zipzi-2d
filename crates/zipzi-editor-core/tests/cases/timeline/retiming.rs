@@ -1,4 +1,5 @@
 use super::common::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_editor_core::*;
 
 fn retime_through_sdk(editor: &mut Editor, moving_time: f64) -> anyhow::Result<()> {
@@ -65,6 +66,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let motion_id = imported.document.motion_order()[0].clone();
     let mut clip = imported.document.motion(&motion_id).unwrap().clone();
     clip.tracks.push(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id(8),
         target: MotionTrackTarget::Property {
             key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
@@ -797,7 +799,9 @@ fn skeletal_track_objects_agree_with_their_targets_and_keys() -> anyhow::Result<
                 .any(|r| r.source == motion && r.kind == RelationKind::Contains)
         );
         let targets: Vec<_> = match track {
-            MotionTrackView::Scalar(t) => vec![ObjectRef::new(ObjectKind::Bone, &t.target)],
+            MotionTrackView::Numeric(NumericBinding::Rig(t)) => {
+                vec![ObjectRef::new(ObjectKind::Bone, &t.target)]
+            }
             MotionTrackView::PhysicsReset(id, _) => {
                 vec![ObjectRef::new(ObjectKind::RigConstraint, id)]
             }

@@ -58,15 +58,12 @@ const FUNCTION_VEC2_TRANSIENT_SLOT_ALLOWANCE: usize = 96;
 const FREEZE_FIXED_ALLOWANCE: usize = 16 << 10;
 
 pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -> usize {
-    // While freezing, the authored Function segments coexist with the
-    // channel projection and validation copies used for Spine playback.
-    // Charge only these definitions, once per ID (not once per caller).
-    use zipzi_core::{document::MotionCurve, function::FunctionDef, skeleton::ScalarSegment};
-    let mut projections = 0usize;
+    use zipzi_core::function::FunctionDef;
     // Historical layouts still carry their keys in the decoded motion list.
     // Each indexed key stores a track position and a key offset. Allow for
     // hash table slack during growth.
-    let position_bytes = 2 * std::mem::size_of::<(usize, usize)>();
+    // The validation identity set also retains one key reference per position.
+    let position_bytes = 2 * std::mem::size_of::<(usize, usize, usize)>();
     let mut key_positions = document
         .model
         .motions
@@ -82,23 +79,11 @@ pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -
             };
             key_positions = key_positions
                 .saturating_add((curve.segments.len() + 1).saturating_mul(position_bytes));
-            if curve.signature.is_none() {
-                for seg in curve.segments.iter() {
-                    projections = projections
-                        .saturating_add(std::mem::size_of::<ScalarSegment>())
-                        .saturating_add(seg.end.id.len());
-                    if let MotionCurve::Sampled { interior, .. } = &seg.curve {
-                        projections =
-                            projections.saturating_add(std::mem::size_of_val(interior.as_slice()));
-                    }
-                }
-            }
         }
     }
     document
         .model
         .estimated_bytes(document.functions.as_ref())
-        .saturating_add(projections)
         .saturating_mul(3)
         .saturating_add(key_positions)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
@@ -156,7 +141,7 @@ enum Shape {
     Point,
     ScalarCurve,
     ScalarSegments,
-    ScalarSegment,
+    LegacyInterval,
     ScalarPoints,
     FrameStep,
     Scalar,
@@ -214,9 +199,9 @@ impl Shape {
             (Segment, b"frame_step") => FrameStep,
             (Curve, b"control1" | b"control2")
             | (ScalarCurve, b"initial")
-            | (ScalarSegment, b"end") => Point,
+            | (LegacyInterval, b"end") => Point,
             (ScalarCurve, b"segments") => ScalarSegments,
-            (ScalarSegment, b"interior" | b"spine_bezier") => ScalarPoints,
+            (LegacyInterval, b"interior" | b"spine_bezier") => ScalarPoints,
             (
                 Motion,
                 b"id"
@@ -233,7 +218,7 @@ impl Shape {
             | (Target, b"kind" | b"runtime_id" | b"parameter_id" | b"part_id" | b"category")
             | (Key, b"id" | b"time" | b"value")
             | (Curve, b"kind" | b"preset" | b"stepped")
-            | (ScalarSegment, b"key_id" | b"stepped")
+            | (LegacyInterval, b"key_id" | b"stepped")
             | (Point, b"time" | b"value")
             | (FrameStep, b"kind" | b"frames") => Scalar,
             _ => Generic,
@@ -254,7 +239,7 @@ impl Shape {
             Self::Motions => Self::Motion,
             Self::Tracks => Self::Track,
             Self::Segments => Self::Segment,
-            Self::ScalarSegments => Self::ScalarSegment,
+            Self::ScalarSegments => Self::LegacyInterval,
             Self::ScalarPoints => Self::Point,
             _ => Self::Generic,
         }
@@ -271,7 +256,7 @@ impl Shape {
                 | Self::Curve
                 | Self::Point
                 | Self::ScalarCurve
-                | Self::ScalarSegment
+                | Self::LegacyInterval
                 | Self::FrameStep
         )
     }
@@ -364,7 +349,7 @@ impl Scope {
                     Shape::Motion
                         | Shape::Track
                         | Shape::Segment
-                        | Shape::ScalarSegment
+                        | Shape::LegacyInterval
                         | Shape::Point
                 ))
     }

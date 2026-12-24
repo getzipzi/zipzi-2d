@@ -5,7 +5,7 @@ use crate::function::{
     Application, Call, Contribution, Curve, FunctionDef, PropertyKey, StepTarget, Target, Timeline,
     TimelineTarget,
 };
-use crate::skeleton::{AttachmentTrack, ScalarTrack, SkeletalChannels, SkeletalKeyTrack};
+use crate::skeleton::{AttachmentTrack, BoundChannel, SkeletalChannels, SkeletalKeyTrack};
 use crate::SharedVec;
 
 impl TrackUse {
@@ -66,7 +66,8 @@ pub(crate) fn bind_channel_curve(
     let (target, channel) = target
         .skeletal_channel()
         .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
-    channels.scalars.push(ScalarTrack {
+    channels.scalars.push(BoundChannel {
+        before_first: curve.before_first,
         id: id.into(),
         initial_key_id: curve.initial.id.clone(),
         target: target.clone(),

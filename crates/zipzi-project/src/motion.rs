@@ -6,7 +6,8 @@ use zipzi_core::document::MotionCurve;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zipzi_core::document::{
-    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
+    MotionTrackTarget,
 };
 use zipzi_core::state::DocumentState;
 use zipzi_live2d::motion3::{
@@ -449,6 +450,7 @@ pub(crate) fn decode_motion_clip(
                 }
             };
             MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: child_id(id, "track", index),
                 target,
                 initial: key(curve.initial),
@@ -827,6 +829,7 @@ mod source_range_tests {
 
     fn track(segment: MotionSegment) -> MotionTrack {
         MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: "track".into(),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::ModelOpacity,

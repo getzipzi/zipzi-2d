@@ -174,27 +174,31 @@ mod hit_tests {
     #[test]
     fn sampled_bone_plot_preserves_both_step_edges_and_interior_points() {
         use zipzi_core::document::MotionPoint;
-        use zipzi_core::skeleton::{ScalarCurve, ScalarSegment};
+        use zipzi_core::skeleton::{LegacyInterval, NumericCurve};
         let point = |time, value| MotionPoint { time, value };
-        let curve = ScalarCurve {
+        let curve = NumericCurve {
             initial: point(1., 3.),
             segments: vec![
-                ScalarSegment {
+                LegacyInterval {
                     key_id: "last-step".into(),
                     end: point(2., 7.),
                     stepped: true,
                     continuous: false,
                     spine_bezier: None,
                     interior: vec![],
-                },
-                ScalarSegment {
+                }
+                .try_into()
+                .unwrap(),
+                LegacyInterval {
                     key_id: "end".into(),
                     end: point(3., 10.),
                     stepped: false,
                     continuous: false,
                     spine_bezier: None,
                     interior: vec![point(2.5, 8.)],
-                },
+                }
+                .try_into()
+                .unwrap(),
             ]
             .into(),
         };
@@ -215,18 +219,22 @@ mod hit_tests {
     fn folded_bone_plot_matches_playback_on_both_sides_of_the_jump() {
         use zipzi_animation::skeletal::{sample_scalar_curve, sample_scalar_edge};
         use zipzi_core::document::MotionPoint;
-        use zipzi_core::skeleton::{ScalarCurve, ScalarSegment};
+        use zipzi_core::skeleton::{LegacyInterval, NumericCurve};
         let point = |time, value| MotionPoint { time, value };
-        let curve = ScalarCurve {
+        let curve = NumericCurve {
             initial: point(1.4, 4.),
-            segments: vec![ScalarSegment {
-                key_id: "end".into(),
-                end: point(1.8, 6.),
-                stepped: false,
-                continuous: false,
-                spine_bezier: Some([point(2.2, 3.), point(1., 5.)]),
-                interior: vec![],
-            }]
+            segments: vec![
+                LegacyInterval {
+                    key_id: "end".into(),
+                    end: point(1.8, 6.),
+                    stepped: false,
+                    continuous: false,
+                    spine_bezier: Some([point(2.2, 3.), point(1., 5.)]),
+                    interior: vec![],
+                }
+                .try_into()
+                .unwrap(),
+            ]
             .into(),
         };
         let jump = curve.segments[0]
@@ -594,7 +602,7 @@ fn curve_default(channel: &TimelineChannel) -> f32 {
 }
 
 pub(super) fn bone_curve_points(
-    curve: &zipzi_core::skeleton::ScalarCurve,
+    curve: &zipzi_core::skeleton::NumericCurve,
     neutral: f32,
     start: f64,
     end: f64,
@@ -618,16 +626,20 @@ pub(super) fn bone_curve_points(
         .partition_point(|segment| segment.end.time < start);
     let mut left = first
         .checked_sub(1)
-        .map_or(curve.initial, |i| curve.segments[i].end);
+        .map_or(curve.initial, |i| curve.segments[i].end.point());
     for segment in &curve.segments[first..] {
         if left.time > end {
             break;
         }
-        if segment.stepped {
+        if segment.stepped() {
             points.push(MotionPoint {
                 time: segment.end.time.min(end),
                 value: left.value,
             });
+        } else if segment.continuous() {
+            let lo = left.time.max(start);
+            let hi = segment.end.time.min(end);
+            points.extend((1..48).map(|i| sample(lo + (hi - lo) * (i as f32 / 48.))));
         } else {
             let mut previous = left.time;
             let ordered = segment.samples(left).all(|point| {
@@ -648,7 +660,7 @@ pub(super) fn bone_curve_points(
                 points.push(sample(through));
                 // Playback takes the first rising edge that reaches each time.
                 // A later edge can resume at the same time with a different value.
-                for right in segment.samples(left).chain([segment.end]) {
+                for right in segment.samples(left).chain([segment.end.point()]) {
                     if through >= limit {
                         break;
                     }
@@ -669,9 +681,9 @@ pub(super) fn bone_curve_points(
             }
         }
         if segment.end.time <= end {
-            points.push(segment.end);
+            points.push(segment.end.point());
         }
-        left = segment.end;
+        left = segment.end.point();
     }
     points.push(sample(end));
     points

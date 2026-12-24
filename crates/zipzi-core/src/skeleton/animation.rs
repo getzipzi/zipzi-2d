@@ -17,32 +17,20 @@ pub(crate) fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
     Ok(last)
 }
 
-pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
+pub fn curve_duration(curve: &NumericCurve) -> Result<f32, Status> {
     let mut last = times(std::iter::once(curve.initial.time))?;
     if !curve.initial.value.is_finite() {
         return Err(invalid("Invalid initial value"));
     }
     for seg in curve.segments.iter() {
-        let end = seg.end;
-        if !end.time.is_finite() || end.time < last || !end.value.is_finite() {
-            return Err(invalid("Invalid curve segment"));
-        }
-        if let Some(controls) = &seg.spine_bezier {
-            if seg.stepped
-                || !seg.interior.is_empty()
-                || controls
-                    .iter()
-                    .any(|p| !p.time.is_finite() || !p.value.is_finite())
-            {
-                return Err(invalid("Invalid Spine Bezier controls"));
-            }
-        }
-        if seg
-            .interior
-            .iter()
-            .any(|p| !p.time.is_finite() || !p.value.is_finite())
+        let end = seg.end.point();
+        if !end.time.is_finite()
+            || end.time < last
+            || !end.value.is_finite()
+            || !seg.channel_compatible()
+            || !seg.curve.valid_samples()
         {
-            return Err(invalid("Invalid curve sample"));
+            return Err(invalid("Invalid curve segment"));
         }
         last = end.time;
     }

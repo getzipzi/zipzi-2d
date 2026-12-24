@@ -722,6 +722,7 @@ fn scalar_parameters_expression_release_and_nested_opacity() {
         opaque_source_content_hash: None,
     });
     let track = |id: &str, key: PropertyKey, from: f32, to: f32| MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id.into(),
         target: MotionTrackTarget::Property { key },
         initial: MotionKey {
@@ -1505,6 +1506,7 @@ fn virtual_motion_target_preserves_typed_issue_across_package_and_snapshot() {
         .clone();
     let id = clip.id.clone();
     clip.tracks = vec![MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: "00000000-0000-4000-8000-000000000d04".into(),
         target: MotionTrackTarget::Unresolved {
             category: "Parameter".into(),

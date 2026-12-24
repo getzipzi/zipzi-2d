@@ -540,6 +540,7 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
         fade_in: None,
         fade_out: None,
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: track_id.into(),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },

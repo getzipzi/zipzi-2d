@@ -98,33 +98,31 @@ impl ScalarPlan {
                 {
                     return Err(invalid(&t.id));
                 }
-                let interior = if seg.continuous {
-                    0
-                } else if seg.spine_bezier.is_some() {
+                let interior = if matches!(
+                    seg.curve,
+                    zipzi_contract::document::MotionCurve::UniformCubic { .. }
+                ) {
                     9
                 } else {
-                    seg.interior.len()
+                    seg.interior().len()
                 };
-                if seg
-                    .interior
-                    .iter()
-                    .chain(seg.spine_bezier.iter().flatten())
-                    .any(|p| !p.time.is_finite() || !p.value.is_finite())
-                {
+                if !seg.channel_compatible() || !seg.curve.valid_samples() {
                     return Err(invalid(&t.id));
                 }
                 *budget = budget
                     .checked_sub(48 + interior * 8)
                     .ok_or_else(|| invalid("Curve budget exceeded"))?;
-                start = seg.end;
+                start = seg.end.point();
             }
             tracks.push(Track {
                 target: topology.scalar_target(t.channel, &t.target)?,
                 channel: t.channel,
-                curve: crate::motion::CompiledCurve::from_scalar(
+                curve: crate::motion::CompiledCurve::compile(
                     t.curve.initial,
                     &t.curve.segments,
-                ),
+                    1.,
+                )
+                .with_before_first(t.before_first),
             });
         }
         Ok(Self {

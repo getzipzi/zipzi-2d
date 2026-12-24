@@ -4,6 +4,7 @@ mod transfer_keys;
 
 use super::*;
 use crate::document::MotionCurve;
+use zipzi_contract::document::NumericBinding;
 
 /// Regenerate the complete clip identity graph for both live and frozen sources.
 pub(crate) fn renew_motion_ids(
@@ -139,14 +140,18 @@ impl<'a> Model<'a> {
     }
 
     pub fn get_motion_track(&self, id: &str) -> Option<(&MotionClipView, &MotionTrack)> {
-        let (clip, MotionTrackView::Curve(track)) = self.track_view(id)? else {
+        let (clip, MotionTrackView::Numeric(NumericBinding::Motion(track))) =
+            self.track_view(id)?
+        else {
             return None;
         };
         Some((clip, track))
     }
     pub fn get_motion_key(&self, id: &str) -> Option<(&MotionClipView, &MotionTrack, &MotionKey)> {
         let (index, key) = self.motion_lookup().keys.get(id)?;
-        let (clip, MotionTrackView::Curve(track)) = self.indexed_track(*index)? else {
+        let (clip, MotionTrackView::Numeric(NumericBinding::Motion(track))) =
+            self.indexed_track(*index)?
+        else {
             return None;
         };
         let key = if *key == 0 {
@@ -441,6 +446,7 @@ impl<'a> Model<'a> {
                         .ok_or_else(|| Status::error("MISSING_MOTION", &clip))?,
                 );
                 a.push_curve_track(MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id,
                     target: MotionTrackTarget::Unspecified,
                     initial: MotionKey {

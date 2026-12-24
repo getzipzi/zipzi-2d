@@ -1,3 +1,4 @@
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::document::AllocateModelMetadata;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{
@@ -1011,7 +1012,7 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
     let before_transfer = s.snapshot().clone();
     let original = before_transfer.document().motion_key(&id(32)).unwrap().2;
     let segments = |snapshot: &zipzi_sdk::Snapshot| {
-        let (_, zipzi_core::document::MotionTrackView::Curve(track)) =
+        let (_, zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Motion(track))) =
             snapshot.document().motion_track(&id(50)).unwrap()
         else {
             panic!("expected the untouched parameter curve");
@@ -1222,6 +1223,7 @@ fn library_planning_shares_curves_in_a_large_library() {
             for t in 0..32u32 {
                 let base = 100000 + n * 256 + t * 8;
                 clip.tracks.push(MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(base),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::ModelOpacity,

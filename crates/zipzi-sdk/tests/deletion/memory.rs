@@ -101,6 +101,7 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
             track_order: vec![],
             tracks: vec![
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(81),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },
@@ -129,6 +130,7 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
                     extensions: Default::default(),
                 },
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(83),
                     target: MotionTrackTarget::Property {
                         key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },

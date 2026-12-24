@@ -696,24 +696,27 @@ fn native_elbow() -> NativeElbow {
         (&forearm, BoneChannel::Rotation, 90.),
     ] {
         let track = id();
-        channels.scalars.push(ScalarTrack {
+        channels.scalars.push(BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Inactive,
             id: track,
             initial_key_id: id(),
             target: target.clone(),
             channel: Channel::Bone(channel),
-            curve: ScalarCurve {
+            curve: NumericCurve {
                 initial: MotionPoint {
                     time: 0.,
                     value: 0.,
                 },
-                segments: vec![ScalarSegment {
+                segments: vec![LegacyInterval {
                     key_id: id(),
                     end: MotionPoint { time: 1., value },
                     interior: vec![],
                     stepped: false,
                     continuous: false,
                     spine_bezier: None,
-                }]
+                }
+                .try_into()
+                .unwrap()]
                 .into(),
             },
         });
@@ -1552,17 +1555,18 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     })
     .unwrap();
     let mut channels = SkeletalChannels::default();
-    channels.scalars.push(ScalarTrack {
+    channels.scalars.push(BoundChannel {
+        before_first: zipzi_contract::function::BeforeFirst::Inactive,
         id: id(),
         initial_key_id: id(),
         target: child.clone(),
         channel: Channel::Bone(BoneChannel::Rotation),
-        curve: ScalarCurve {
+        curve: NumericCurve {
             initial: MotionPoint {
                 time: 0.,
                 value: 0.,
             },
-            segments: vec![ScalarSegment {
+            segments: vec![LegacyInterval {
                 key_id: id(),
                 end: MotionPoint {
                     time: 1.,
@@ -1572,7 +1576,9 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 stepped: false,
                 continuous: false,
                 spine_bezier: None,
-            }]
+            }
+            .try_into()
+            .unwrap()]
             .into(),
         },
     });

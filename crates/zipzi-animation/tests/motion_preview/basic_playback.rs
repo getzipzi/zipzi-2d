@@ -367,6 +367,7 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
             execution_order: Vec::new(),
             track_order: vec![],
             tracks: vec![MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: "00000000-0000-4000-8000-000000000d04".into(),
                 target: MotionTrackTarget::Unresolved {
                     category: "Parameter".into(),

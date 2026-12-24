@@ -7,28 +7,30 @@ fn times(mut values: Vec<f32>) -> Vec<f32> {
     values.dedup();
     values
 }
-fn curve(segment: &ScalarSegment) -> Option<Value> {
-    if segment.stepped {
+fn curve(segment: &zipzi_contract::document::MotionSegment) -> Option<Value> {
+    if segment.stepped() {
         Some(json!("stepped"))
     } else {
         segment
-            .spine_bezier
+            .handles()
             .map(|[a, b]| json!([a.time, a.value, b.time, b.value]))
     }
 }
 // With original controls the native evaluator regenerates the Spine samples.
-pub(super) fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document::MotionPoint] {
-    if segment.stepped || segment.spine_bezier.is_some() {
+pub(super) fn legacy_samples(
+    segment: &zipzi_contract::document::MotionSegment,
+) -> &[zipzi_core::document::MotionPoint] {
+    if segment.stepped() || segment.handles().is_some() {
         &[]
     } else {
-        &segment.interior
+        segment.interior()
     }
 }
-fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
+fn scalar(t: &BoundChannel) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
     for (i, s) in t.curve.segments.iter().enumerate() {
-        if s.continuous {
+        if s.continuous() {
             return Err(problem(
                 &t.id,
                 &format!(
@@ -43,9 +45,9 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
             key["curve"] = c;
         }
         keys.push(key);
-        if !s.interior.is_empty() && s.spine_bezier.is_none() && !s.stepped {
+        if !s.interior().is_empty() && s.handles().is_none() && !s.stepped() {
             let mut prior = point.time;
-            for p in &s.interior {
+            for p in s.interior() {
                 if p.time <= prior || p.time >= s.end.time {
                     return Err(problem(&t.id, "Legacy curve samples reverse time").at_segment(i));
                 }
@@ -53,7 +55,7 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
                 prior = p.time;
             }
         }
-        point = s.end;
+        point = s.end.point();
     }
     keys.push(json!({"time":point.time,"value":point.value}));
     Ok(json!(keys))
@@ -61,7 +63,7 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
 
 struct Component<'a> {
     name: &'a str,
-    track: Option<&'a ScalarTrack>,
+    track: Option<&'a BoundChannel>,
     setup: f32,
     discrete: bool,
 }
@@ -132,7 +134,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                 if time < t.curve.initial.time {
                     step |= to != value;
                 } else if let Some(s) = t.curve.segments.get(n) {
-                    if let Some([a, b]) = s.spine_bezier {
+                    if let Some([a, b]) = s.handles() {
                         let start = if n == 0 {
                             t.curve.initial.time
                         } else {
@@ -150,7 +152,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                         moving = true;
                         continue;
                     }
-                    if s.stepped {
+                    if s.stepped() {
                         step |= value != to;
                     } else {
                         moving |= value != to;
@@ -195,7 +197,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
 
 fn constraint_tracks(
     c: &RigConstraint,
-    tracks: &[&ScalarTrack],
+    tracks: &[&BoundChannel],
     out: &mut Value,
 ) -> Result<(), EncodeError> {
     use ConstraintChannel::*;
@@ -407,7 +409,7 @@ fn deforms(
                     if c.initial.value != 0. || c.segments.last().unwrap().end.value != 1. {
                         return Err(conflict());
                     }
-                    if segment.stepped {
+                    if segment.stepped() {
                         if segment.end.time == end {
                             if authored_at(time) != authored_at(end) {
                                 return Err(conflict());
@@ -718,7 +720,7 @@ pub(super) fn encode(
                         m.channels
                             .scalars
                             .iter()
-                            .any(|t| t.curve.segments.iter().any(|s| s.continuous))
+                            .any(|t| t.curve.segments.iter().any(|s| s.continuous()))
                     })) {
                 baked = super::bake::motion(map.doc, c, check)?;
                 &baked

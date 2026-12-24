@@ -17,7 +17,7 @@ mod motion_tracks;
 mod track_data;
 pub use track_data::{TrackBinding, TrackContent, TrackData};
 mod spine_interval;
-pub use motion_tracks::{MotionKeyView, MotionTrackView};
+pub use motion_tracks::{MotionKeyView, MotionTrackView, NumericBinding};
 include!("document/display_info.rs");
 include!("document/pose_motion_edits.rs");
 include!("document/resource_edits.rs");

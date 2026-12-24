@@ -1,6 +1,6 @@
 use super::*;
 use crate::skeleton::{
-    DeformKey, ScalarSegment, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
+    BoundChannel, DeformKey, SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
 };
 
 /// A locked key protects its own position and the complete intervals on either side.
@@ -28,11 +28,11 @@ fn key_contexts(track: &MotionTrack) -> impl Iterator<Item = MotionKeyContext<'_
 #[derive(PartialEq)]
 struct ScalarKeyContext<'a> {
     point: MotionPoint,
-    incoming: Option<(MotionPoint, &'a ScalarSegment)>,
-    outgoing: Option<&'a ScalarSegment>,
+    incoming: Option<(MotionPoint, &'a MotionSegment)>,
+    outgoing: Option<&'a MotionSegment>,
 }
 
-fn scalar_key_contexts(track: &ScalarTrack) -> impl Iterator<Item = (&str, ScalarKeyContext<'_>)> {
+fn scalar_key_contexts(track: &BoundChannel) -> impl Iterator<Item = (&str, ScalarKeyContext<'_>)> {
     let segments = track.curve.segments.iter();
     let incoming = std::iter::once(None).chain(
         track

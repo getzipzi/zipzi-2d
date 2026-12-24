@@ -573,9 +573,10 @@ pub struct Export {
 /// Whether the curve contributes before its first key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
+#[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire, Default)]
 pub enum BeforeFirst {
     Evaluate,
+    #[default]
     Inactive,
 }
 
@@ -595,18 +596,16 @@ pub struct Curve {
 
 impl Curve {
     /// Project validated rig channels for the editing view.
-    pub fn channel_curve(&self) -> Result<crate::skeleton::ScalarCurve, &'static str> {
+    pub fn channel_curve(&self) -> Result<crate::skeleton::NumericCurve, &'static str> {
         if self.signature.is_some() {
             return Err("Expected a curve in local seconds");
         }
-        let segments = self
-            .segments
-            .iter()
-            .map(crate::skeleton::ScalarSegment::try_from)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(crate::skeleton::ScalarCurve {
+        if self.segments.iter().any(|s| !s.channel_compatible()) {
+            return Err("Unsupported channel interpolation");
+        }
+        Ok(crate::skeleton::NumericCurve {
             initial: self.initial.point(),
-            segments: segments.into(),
+            segments: self.segments.clone(),
         })
     }
 }

@@ -184,7 +184,9 @@ impl TrackUse {
     fn project(&self) -> MotionTrack {
         let data = self.data().expect("direct track");
         let TrackContent::Numeric {
-            initial, segments, ..
+            initial,
+            segments,
+            before_first,
         } = data.content
         else {
             unreachable!("numeric projection")
@@ -198,6 +200,7 @@ impl TrackUse {
                 .expect("continuous channel"),
         };
         MotionTrack {
+            before_first,
             id: data.id,
             target,
             initial,
@@ -781,17 +784,7 @@ impl MotionTrackDraft {
         if data.content == content {
             return Ok(());
         }
-        let compatible = match (&data.content, &content) {
-            (
-                TrackContent::Numeric {
-                    before_first: a, ..
-                },
-                TrackContent::Numeric {
-                    before_first: b, ..
-                },
-            ) => a == b,
-            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
-        };
+        let compatible = std::mem::discriminant(&data.content) == std::mem::discriminant(&content);
         if !compatible {
             return Err(Status::error("INCOMPATIBLE_TRACK_CONTENT", id));
         }

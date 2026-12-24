@@ -23,6 +23,7 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         })?;
         let mut clip = edit.read_document()?.motion(&motion.id).unwrap().clone();
         clip.tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: track.id.clone(),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::ModelOpacity,

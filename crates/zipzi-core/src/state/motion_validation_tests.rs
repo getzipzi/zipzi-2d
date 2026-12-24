@@ -13,7 +13,7 @@ fn clip() -> MotionClipView {
         "looping": false, "restricted_beziers": false,
         "fade_in": null, "fade_out": null, "track_order": [],
         "tracks": [{"id": id(101), "target": {"kind":"property","key":{"kind":"parameter","parameter":id(2)}},
-            "initial": {"id": id(102), "time": 0., "value": 0.},
+            "before_first": "evaluate", "initial": {"id": id(102), "time": 0., "value": 0.},
             "segments": [], "fade_in": null, "fade_out": null, "extensions": {}}],
         "events": [{"id": id(103), "time": 0., "value": "cue", "extensions": {}}],
         "extensions": {}, "meta_extensions": {}, "opaque_source_ids": null
@@ -303,7 +303,7 @@ fn motion_curve_validation_checks_frame_counts_and_preset_provenance() {
 #[test]
 fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and_curves() {
     use crate::skeleton::{
-        Bone, BoneChannel, BoneLocal, Channel, Inherit, ScalarCurve, ScalarSegment, ScalarTrack,
+        Bone, BoneChannel, BoneLocal, BoundChannel, Channel, Inherit, LegacyInterval, NumericCurve,
         SkeletalChannels, SkeletalMotion,
     };
     let mut d = fixture();
@@ -328,12 +328,13 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
         },
     )
     .unwrap();
-    let scalar_track = |track_id: u32, key0: u32, channel: BoneChannel, value: f32| ScalarTrack {
+    let scalar_track = |track_id: u32, key0: u32, channel: BoneChannel, value: f32| BoundChannel {
+        before_first: zipzi_contract::function::BeforeFirst::Inactive,
         id: id(track_id),
         initial_key_id: id(key0),
         target: id(41),
         channel: Channel::Bone(channel),
-        curve: ScalarCurve {
+        curve: NumericCurve {
             initial: MotionPoint { time: 0., value },
             segments: Arc::new(vec![]),
         },
@@ -447,17 +448,21 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
     {
         let channels = Arc::make_mut(&mut bad_time.skeletal.as_mut().unwrap().channels);
         channels.scalars[0].curve.initial.time = 0.5;
-        Arc::make_mut(&mut channels.scalars[0].curve.segments).push(ScalarSegment {
-            key_id: id(520),
-            end: MotionPoint {
-                time: 0.25,
-                value: 1.,
-            },
-            stepped: false,
-            continuous: false,
-            spine_bezier: None,
-            interior: vec![],
-        });
+        Arc::make_mut(&mut channels.scalars[0].curve.segments).push(
+            LegacyInterval {
+                key_id: id(520),
+                end: MotionPoint {
+                    time: 0.25,
+                    value: 1.,
+                },
+                stepped: false,
+                continuous: false,
+                spine_bezier: None,
+                interior: vec![],
+            }
+            .try_into()
+            .unwrap(),
+        );
     }
     assert_eq!(
         base.builder().validate_motion(&bad_time).code,

@@ -1210,6 +1210,7 @@ impl TimelineEdit {
             }
         } else {
             clip.to_mut().push_curve_track(MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: ids.0.to_owned(),
                 target: channel_id
                     .target()

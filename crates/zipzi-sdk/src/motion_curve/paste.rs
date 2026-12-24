@@ -32,6 +32,7 @@ impl CurveWorkspace {
                 ) =>
                 {
                     MotionTrack {
+                        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                         id: track_id.clone(),
                         target,
                         initial: MotionKey {

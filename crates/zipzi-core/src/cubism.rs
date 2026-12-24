@@ -2,6 +2,7 @@
 use crate::document::{MotionClipView, MotionTrackView};
 use crate::skeleton::Channel;
 use crate::state::DocumentState;
+use zipzi_contract::document::NumericBinding;
 
 pub struct Blocker<'a> {
     pub code: &'static str,
@@ -82,8 +83,8 @@ pub fn motion_blockers(clip: &MotionClipView) -> Vec<Blocker<'_>> {
             continue;
         }
         let (kind, target) = match track {
-            MotionTrackView::Curve(_) => continue,
-            MotionTrackView::Scalar(t) => (
+            MotionTrackView::Numeric(NumericBinding::Motion(_)) => continue,
+            MotionTrackView::Numeric(NumericBinding::Rig(t)) => (
                 match t.channel {
                     Channel::Bone(_) => "bone",
                     Channel::Constraint(_) => "constraint",

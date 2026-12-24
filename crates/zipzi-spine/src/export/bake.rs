@@ -57,7 +57,7 @@ pub(super) fn motion(
         channels: Default::default(),
     });
     let tracks = &mut Arc::make_mut(&mut motion.channels).scalars;
-    let mut baked: Vec<ScalarTrack> = Vec::new();
+    let mut baked: Vec<BoundChannel> = Vec::new();
     let mut last_writer = HashMap::new();
     for app in doc.function_applications(&clip.id) {
         let (target, channel) = app
@@ -68,13 +68,13 @@ pub(super) fn motion(
     }
     tracks.retain(|t| !last_writer.contains_key(&(t.target.as_str(), t.channel)));
     for track in tracks.iter_mut() {
-        if !track.curve.segments.iter().any(|s| s.continuous) {
+        if !track.curve.segments.iter().any(|s| s.continuous()) {
             continue;
         }
         let mut start = track.curve.initial;
         let mut output = Vec::new();
         for seg in track.curve.segments.iter() {
-            if seg.continuous {
+            if seg.continuous() {
                 for frame in ((start.time * clip.fps).floor() as usize).saturating_add(1)..=count {
                     let time = frame as f32 / clip.fps;
                     if time >= seg.end.time {
@@ -86,24 +86,15 @@ pub(super) fn motion(
                     check()?;
                     let value =
                         zipzi_animation::skeletal::sample_scalar_curve(&track.curve, time, 0.);
-                    output.push(ScalarSegment {
-                        key_id: String::new(),
-                        end: MotionPoint { time, value },
-                        stepped: false,
-                        interior: vec![],
-                        spine_bezier: None,
-                        continuous: false,
-                    });
+                    output.push(linear_key(MotionPoint { time, value }));
                 }
-                output.push(ScalarSegment {
-                    spine_bezier: None,
-                    continuous: false,
-                    ..seg.clone()
-                });
+                let mut linear = seg.clone();
+                linear.curve = zipzi_contract::document::MotionCurve::Linear {};
+                output.push(linear);
             } else {
                 output.push(seg.clone());
             }
-            start = seg.end;
+            start = seg.end.point();
         }
         track.curve.segments = Arc::new(output);
     }
@@ -132,12 +123,13 @@ pub(super) fn motion(
                 .ok_or_else(|| fail("Missing or invalid scalar sample"))?;
             let point = MotionPoint { time, value };
             if frame == 0 {
-                baked.push(ScalarTrack {
+                baked.push(BoundChannel {
+                    before_first: zipzi_contract::function::BeforeFirst::Inactive,
                     id: app.id.clone(),
                     initial_key_id: String::new(),
                     target: target.clone(),
                     channel,
-                    curve: ScalarCurve {
+                    curve: NumericCurve {
                         initial: point,
                         segments: Default::default(),
                     },
@@ -147,14 +139,7 @@ pub(super) fn motion(
                     .get_mut(index)
                     .filter(|t| t.id == app.id)
                     .ok_or_else(|| fail("Inconsistent Function sample"))?;
-                Arc::make_mut(&mut track.curve.segments).push(ScalarSegment {
-                    key_id: String::new(),
-                    end: point,
-                    stepped: false,
-                    interior: vec![],
-                    continuous: false,
-                    spine_bezier: None,
-                });
+                Arc::make_mut(&mut track.curve.segments).push(linear_key(point));
             }
             index += 1;
         }
@@ -164,4 +149,16 @@ pub(super) fn motion(
     }
     tracks.extend(baked);
     Ok(result)
+}
+
+fn linear_key(point: MotionPoint) -> zipzi_core::document::MotionSegment {
+    use zipzi_core::document::{MotionCurve, MotionKey, MotionSegment};
+    MotionSegment::new(
+        MotionKey {
+            id: String::new(),
+            time: point.time,
+            value: point.value,
+        },
+        MotionCurve::Linear {},
+    )
 }

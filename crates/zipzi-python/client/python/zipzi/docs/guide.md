@@ -57,6 +57,10 @@ for motion in summary.motions:
         print([(call.path, call.definition) for call in motion.calls])
 ```
 
+Parameter, bone, constraint and slot color tracks all report
+`v.MotionTrackKind.NUMERIC`. Inspect `track.channel` for a rig binding
+and `track.curve_target` for a property binding.
+
 Use `track.keys` to inspect key times and values. For the original intervals
 and binding, call `track.data()` or `motion.track_data(motion.tracks)`.
 The latter reads multiple direct tracks in request order. A numeric

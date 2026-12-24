@@ -214,7 +214,7 @@ impl DocumentBuilder {
         old_ids: &mut Vec<&'a str>,
         new_ids: &mut Vec<&'a str>,
     ) -> Option<Result<(), Status>> {
-        use crate::skeleton::{animation::curve_duration, Channel, ScalarTrack};
+        use crate::skeleton::{animation::curve_duration, BoundChannel, Channel};
         let Some(motion) = &after.skeletal else {
             return before.skeletal.is_none().then_some(Ok(()));
         };
@@ -258,7 +258,7 @@ impl DocumentBuilder {
             }
             &[]
         };
-        let collect_ids = |ids: &mut Vec<&'a str>, track: &'a ScalarTrack| {
+        let collect_ids = |ids: &mut Vec<&'a str>, track: &'a BoundChannel| {
             ids.push(&track.id);
             ids.extend(track.keys().map(|(id, _)| id));
         };

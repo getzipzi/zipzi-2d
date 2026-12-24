@@ -1,4 +1,5 @@
 //! Sample native skeletal animation tracks against an immutable document.
+use zipzi_contract::document::NumericBinding;
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClipView, MotionEvent, MotionTrackTarget, MotionTrackView},
@@ -189,8 +190,10 @@ impl TrackTarget<'_> {
 fn track_targets(motion: &MotionClipView) -> impl Iterator<Item = (&str, TrackTarget<'_>)> {
     motion.all_tracks().map(|track| {
         let target = match track {
-            MotionTrackView::Curve(t) => TrackTarget::Motion(&t.target),
-            MotionTrackView::Scalar(t) => TrackTarget::Scalar(&t.target, t.channel),
+            MotionTrackView::Numeric(NumericBinding::Motion(t)) => TrackTarget::Motion(&t.target),
+            MotionTrackView::Numeric(NumericBinding::Rig(t)) => {
+                TrackTarget::Scalar(&t.target, t.channel)
+            }
             MotionTrackView::Attachment(t) => TrackTarget::Attachment(&t.slot),
             MotionTrackView::PhysicsReset(id, _) => TrackTarget::PhysicsReset(id),
             MotionTrackView::Sequence(id, _) => TrackTarget::Sequence(id),
@@ -239,7 +242,10 @@ impl SkeletalClip {
         Self::bind_clip(document, motion)
     }
 
-    pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClipView) -> Result<Self, Status> {
+    pub(crate) fn bind_clip(
+        document: &DocumentState,
+        motion: &MotionClipView,
+    ) -> Result<Self, Status> {
         let rig = document.rig();
         let calls = has_rig_calls(document, &motion.id);
         let clip = match &motion.skeletal {
@@ -309,7 +315,11 @@ impl SkeletalClip {
     }
     /// Adopt new curve data if the cached rig indices, deform layouts and events
     /// still describe this clip. On a mismatch the caller binds it from scratch.
-    pub(crate) fn update_clip(&mut self, document: &DocumentState, motion: &MotionClipView) -> bool {
+    pub(crate) fn update_clip(
+        &mut self,
+        document: &DocumentState,
+        motion: &MotionClipView,
+    ) -> bool {
         if document.content_id() != self.document.content_id()
             || motion.id != self.motion_id
             || !std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())

@@ -11,10 +11,10 @@ fn sampled_slot_keys_preserve_clamped_bezier_playback_and_can_be_retimed() {
     use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionKeyMove, MotionKeyRef};
     use zipzi_core::{
         document::{MotionClipView, MotionPoint},
-        skeleton::{ScalarTrack, SlotColorChannel},
+        skeleton::{BoundChannel, SlotColorChannel},
     };
 
-    fn track(clip: &MotionClipView, channel: SlotColorChannel) -> &ScalarTrack {
+    fn track(clip: &MotionClipView, channel: SlotColorChannel) -> &BoundChannel {
         clip.skeletal
             .as_ref()
             .unwrap()
@@ -289,7 +289,7 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
         .curve
         .segments
         .iter()
-        .all(|segment| segment.spine_bezier.is_some() && segment.interior.is_empty()));
+        .all(|segment| segment.handles().is_some() && segment.interior().is_empty()));
     let key = MotionKeyRef {
         track_id: original.id.clone(),
         key_id: original.initial_key_id.clone(),
@@ -323,7 +323,7 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
         edited.keys().collect::<Vec<_>>(),
         original.keys().collect::<Vec<_>>()
     );
-    assert!(edited.curve.segments[0].stepped && !edited.curve.segments[0].has_samples());
+    assert!(edited.curve.segments[0].stepped() && !edited.curve.segments[0].has_samples());
     assert_eq!(edited.curve.segments[1], original.curve.segments[1]);
     assert_eq!(
         zipzi_animation::skeletal::sample_scalar_curve(&edited.curve, 0.5, 0.),
@@ -357,10 +357,10 @@ fn bone_bezier_authoring_edits_one_control_and_roundtrips() {
     let before = session.snapshot().clone();
     let (clip_id, original) = bone_curve(&before, "move", "root", BoneChannel::X);
     let (_, original_y) = bone_curve(&before, "move", "root", BoneChannel::Y);
-    let [first, second] = original.curve.segments[0].spine_bezier.unwrap();
+    let [first, second] = original.curve.segments[0].handles().unwrap();
     let end = zipzi_sdk::MotionKeyRef {
         track_id: original.id.clone(),
-        key_id: original.curve.segments[0].key_id.clone(),
+        key_id: original.curve.segments[0].end.id.clone(),
     };
     let point = MotionPoint {
         time: 0.43,
@@ -388,7 +388,7 @@ fn bone_bezier_authoring_edits_one_control_and_roundtrips() {
         changed.keys().collect::<Vec<_>>(),
         original.keys().collect::<Vec<_>>()
     );
-    assert_eq!(changed.curve.segments[0].spine_bezier, Some([first, point]));
+    assert_eq!(changed.curve.segments[0].handles(), Some([first, point]));
     assert_eq!(changed.curve.segments[1..], original.curve.segments[1..]);
     assert_eq!(
         bone_curve(&updated, "move", "root", BoneChannel::Y).1,
@@ -446,8 +446,8 @@ fn bone_bezier_authoring_edits_one_control_and_roundtrips() {
             .zip(after.curve.segments.iter())
         {
             assert_eq!(
-                (a.end, a.stepped, a.spine_bezier),
-                (b.end, b.stepped, b.spine_bezier)
+                (a.end.point(), a.stepped(), a.handles()),
+                (b.end.point(), b.stepped(), b.handles())
             );
         }
     }
@@ -458,7 +458,7 @@ fn bone_curve<'a>(
     clip: &str,
     bone: &str,
     channel: zipzi_core::skeleton::BoneChannel,
-) -> (&'a str, &'a zipzi_core::skeleton::ScalarTrack) {
+) -> (&'a str, &'a zipzi_core::skeleton::BoundChannel) {
     use zipzi_core::skeleton::Channel;
     let document = snapshot.document();
     let clip = document.skeletal_motion_by_name(clip).unwrap();
@@ -552,7 +552,7 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     use zipzi_contract::kernel_wire::MotionIntervalAction;
     use zipzi_core::{
         document::MotionPoint,
-        skeleton::{BoneChannel, ScalarSegment},
+        skeleton::{BoneChannel, LegacyInterval},
     };
     use zipzi_sdk::{
         motion_intervals, AuthoringSession, MotionBezierHandle, MotionCurveEdit,
@@ -584,19 +584,25 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     {
         let segments = std::sync::Arc::make_mut(&mut track.curve.segments);
         if track.id == x.id {
-            let end = segments.last().unwrap().end;
-            segments.push(ScalarSegment {
-                key_id: zero_id.clone(),
-                end,
-                stepped: false,
-                continuous: false,
-                spine_bezier: Some([end, end]),
-                interior: vec![],
-            });
+            let end = segments.last().unwrap().end.point();
+            segments.push(
+                LegacyInterval {
+                    key_id: zero_id.clone(),
+                    end,
+                    stepped: false,
+                    continuous: false,
+                    spine_bezier: Some([end, end]),
+                    interior: vec![],
+                }
+                .try_into()
+                .unwrap(),
+            );
         } else {
             let segment = &mut segments[0];
-            segment.interior = segment.samples(track.curve.initial).collect();
-            segment.spine_bezier = None;
+            segment.curve = zipzi_core::document::MotionCurve::Sampled {
+                interior: segment.samples(track.curve.initial).collect(),
+                stepped: false,
+            };
         }
     }
     let mut builder = source.document().builder();
@@ -691,7 +697,7 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     assert_eq!(converted.curve.segments[0], original.curve.segments[0]);
     assert!(converted.curve.segments[1..3]
         .iter()
-        .all(|segment| segment.spine_bezier.is_some() && !segment.stepped));
+        .all(|segment| segment.handles().is_some() && !segment.stepped()));
     for tick in 50..100 {
         let time = tick as f32 / 100.;
         assert!(
@@ -703,8 +709,6 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     }
     assert_eq!(sample_scalar_curve(&original.curve, 1.2, 0.), 2.);
     assert!((sample_scalar_curve(&converted.curve, 1.2, 0.) - 3.).abs() < 1e-6);
-    sdk.undo(sdk.version()).unwrap();
-
     let insert = |time| MotionCurveEdit::WriteBoneKey {
         bone: x.target.clone(),
         channel: BoneChannel::X,
@@ -713,11 +717,32 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
         time,
         value: None,
     };
+    assert!(converted.curve.segments[1].continuous());
+    apply(&mut sdk, insert(0.75)).unwrap();
+    let (_, native) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
+    assert_eq!(native.curve.segments[0], original.curve.segments[0]);
+    assert!(native.curve.segments[1..3].iter().all(|s| s.continuous()));
+    for tick in 500..1000 {
+        let time = tick as f32 / 1000.;
+        assert!(
+            (sample_scalar_curve(&native.curve, time, 0.)
+                - sample_scalar_curve(&converted.curve, time, 0.))
+            .abs()
+                < 1e-5
+        );
+    }
+    sdk.undo(sdk.version()).unwrap();
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
+        converted
+    );
+    sdk.undo(sdk.version()).unwrap();
+
     apply(&mut sdk, insert(0.375)).unwrap();
     let (_, split) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
     assert!(split.curve.segments[..2]
         .iter()
-        .all(|segment| segment.spine_bezier.is_none() && !segment.interior.is_empty()));
+        .all(|segment| segment.handles().is_none() && !segment.interior().is_empty()));
     for tick in 200..500 {
         let time = tick as f32 / 1000.;
         assert!(
@@ -758,14 +783,14 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
         apply(&mut sdk, handle(5, 1.8, 8.)).unwrap_err().code,
         "ZERO_DURATION_MOTION_INTERVAL"
     );
-    let [folded, second] = original.curve.segments[3].spine_bezier.unwrap();
+    let [folded, second] = original.curve.segments[3].handles().unwrap();
     apply(&mut sdk, handle(4, folded.time, 8.)).unwrap();
     assert_eq!(
         bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X)
             .1
             .curve
             .segments[3]
-            .spine_bezier,
+            .handles(),
         Some([
             MotionPoint {
                 value: 8.,
@@ -1299,6 +1324,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         .remove(0);
     use zipzi_core::document::{MotionKey, MotionTrack, MotionTrackTarget};
     motion.tracks.push(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: track.id,
         target: MotionTrackTarget::Property {
             key: zipzi_core::function::PropertyKey::PartOpacity { part: id(2) },

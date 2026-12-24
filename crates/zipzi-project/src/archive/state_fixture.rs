@@ -44,6 +44,7 @@ fn clip() -> MotionClipView {
         execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(31),
             target: MotionTrackTarget::Property {
                 key: zipzi_core::function::PropertyKey::Parameter { parameter: id(4) },

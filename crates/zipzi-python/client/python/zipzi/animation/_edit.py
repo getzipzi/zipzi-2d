@@ -1155,7 +1155,7 @@ class Edit(_Graph):
             # The draft's mix mode determines whether this is an absolute
             # value, signed offset or ratio. Rust validates the active domain.
             value = f32(value)
-        elif t.kind == v.MotionTrackKind.SCALAR and not make_independent:
+        elif t.channel is not None and not make_independent:
             value = (f32(value) if isinstance(t.channel, (v.ChannelBone, v.ChannelConstraint))
                      else _range(value, 0, 1))
         else:

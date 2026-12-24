@@ -1,6 +1,7 @@
 //! Projections borrow the source until the selected page is serialized.
 use super::*;
 use zipzi_contract::authoring::reports::{MotionSummary, MotionTrackKind, MotionTrackSummary};
+use zipzi_contract::document::NumericBinding;
 
 pub(super) enum QueryRecord<'a> {
     Stored(&'a dyn Record),
@@ -38,14 +39,14 @@ impl Record for QueryRecord<'_> {
             Self::Track(clip, track) => {
                 use MotionTrackView::*;
                 let target = match track {
-                    Scalar(t) => Some(t.target.as_str()),
+                    Numeric(NumericBinding::Rig(t)) => Some(t.target.as_str()),
                     Attachment(t) => Some(t.slot.as_str()),
                     PhysicsReset(id, _)
                     | Sequence(id, _)
                     | Warp(id, _)
                     | MeshDeform(id, _)
                     | SourceDeform(id, _) => Some(id),
-                    Curve(_) | DrawOrder(_) => None,
+                    Numeric(NumericBinding::Motion(_)) | DrawOrder(_) => None,
                 };
                 bounded(
                     &MotionTrackSummary {
@@ -53,12 +54,12 @@ impl Record for QueryRecord<'_> {
                         clip: clip.into(),
                         kind: track_kind(track),
                         target_id: target.map(str::to_owned),
-                        curve_target: if let Curve(t) = track {
+                        curve_target: if let Numeric(NumericBinding::Motion(t)) = track {
                             Some(t.target.clone())
                         } else {
                             None
                         },
-                        channel: if let Scalar(t) = track {
+                        channel: if let Numeric(NumericBinding::Rig(t)) = track {
                             Some(t.channel)
                         } else {
                             None
@@ -71,7 +72,7 @@ impl Record for QueryRecord<'_> {
             Self::Key(track, i, key) => {
                 use MotionTrackView::*;
                 match track {
-                    Curve(_) | Scalar(_) => bounded(
+                    Numeric(_) => bounded(
                         &MotionKey {
                             id: key.id.into(),
                             time: key.time,
@@ -93,8 +94,7 @@ impl Record for QueryRecord<'_> {
 
 fn track_kind(track: MotionTrackView<'_>) -> MotionTrackKind {
     match track {
-        MotionTrackView::Curve(_) => MotionTrackKind::Curve,
-        MotionTrackView::Scalar(_) => MotionTrackKind::Scalar,
+        MotionTrackView::Numeric(_) => MotionTrackKind::Numeric,
         MotionTrackView::Attachment(_) => MotionTrackKind::Attachment,
         MotionTrackView::DrawOrder(_) => MotionTrackKind::DrawOrder,
         MotionTrackView::PhysicsReset(..) => MotionTrackKind::PhysicsReset,
