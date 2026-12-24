@@ -1171,9 +1171,28 @@ fn compilation_counts_shared_definitions_once_per_effective_fps() {
             g.functions["leaf"].clone()
         )]))
         .is_none());
-    assert_eq!(FunctionProgram::compiled_curve_bytes(&g), bytes * 2);
+    // The stepped variants each own a frame-step buffer. Compare the
+    // estimate to the observed capacities, including the Arc allocation.
+    let expected = FunctionProgram::compiled_curve_bytes(&g);
     let updated = compile(g);
     assert_eq!(updated.compiled_curves().count(), 2);
+    let retained = |p: &FunctionProgram| {
+        p.compiled_curves()
+            .map(|curve| {
+                std::mem::size_of_val(curve.as_ref())
+                    + 2 * std::mem::size_of::<usize>()
+                    + curve.retained_bytes()
+            })
+            .sum::<usize>()
+    };
+    assert_eq!(bytes, retained(&first));
+    assert_eq!(expected, retained(&updated));
+    let mut one_domain = updated.graph().clone();
+    one_domain.functions.remove("slow");
+    assert_eq!(
+        expected,
+        FunctionProgram::compiled_curve_bytes(&one_domain) * 2
+    );
     assert_eq!(
         updated.sample("slow", &x(0.11)).unwrap()["out"].scalar(),
         Some(0.)

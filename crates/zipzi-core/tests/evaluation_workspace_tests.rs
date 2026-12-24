@@ -646,3 +646,128 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
     assert!(frame.deformers.is_empty());
     assert_eq!(frame.drawables.len(), 1);
 }
+
+#[test]
+fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
+    use std::sync::Arc;
+    use zipzi_contract::{
+        document::{MotionCurve, MotionKey, MotionPoint, MotionSegment},
+        function::BeforeFirst,
+        skeleton::{
+            Bone, BoneChannel, BoundChannel, Channel, DeformKey, NumericCurve, SkeletalChannels,
+            Skeleton,
+        },
+    };
+    use zipzi_eval::{
+        deformation::BoundSource,
+        model::{PreparedSkeleton, ScalarPlan},
+    };
+    let rig = Skeleton {
+        bones: vec![Bone {
+            id: id(1),
+            name: "root".into(),
+            parent_id: None,
+            length: 1.,
+            inherit: Default::default(),
+            motion_space: None,
+            surface_anchor: None,
+            setup: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let binding = PreparedSkeleton::new(&rig, std::iter::empty()).unwrap();
+    let point = |time, value| MotionPoint { time, value };
+    let segment = |i: usize, curve| {
+        MotionSegment::new(
+            MotionKey {
+                id: id(i + 10),
+                time: i as f32,
+                value: i as f32,
+            },
+            curve,
+        )
+    };
+    let uniform = segment(
+        1,
+        MotionCurve::UniformCubic {
+            control1: point(1. / 3., 0.),
+            control2: point(2. / 3., 1.),
+        },
+    );
+    let channels = Arc::new(SkeletalChannels {
+        scalars: vec![BoundChannel {
+            id: id(2),
+            initial_key_id: id(3),
+            target: id(1),
+            channel: Channel::Bone(BoneChannel::Rotation),
+            before_first: BeforeFirst::Inactive,
+            curve: NumericCurve {
+                initial: point(0., 0.),
+                segments: Arc::new(vec![
+                    uniform.clone(),
+                    segment(
+                        2,
+                        MotionCurve::Bezier {
+                            control1: point(4. / 3., 1.),
+                            control2: point(5. / 3., 2.),
+                            preset: None,
+                        },
+                    ),
+                    segment(
+                        3,
+                        MotionCurve::Sampled {
+                            interior: vec![point(2.5, 2.3)],
+                            stepped: false,
+                        },
+                    ),
+                ]),
+            },
+        }],
+        ..Default::default()
+    });
+    let deform = |time, interpolation| DeformKey {
+        id: String::new(),
+        time,
+        values: vec![time, 0.].into(),
+        offset: 0,
+        interpolation,
+        vertex_offsets: None,
+        influence_offsets: None,
+    };
+    let source = BoundSource::bind(
+        &vec![
+            deform(
+                0.,
+                Some(NumericCurve {
+                    initial: point(0., 0.),
+                    segments: Arc::new(vec![uniform]),
+                }),
+            ),
+            deform(1., None),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let mut offsets = Vec::with_capacity(2);
+    let bind = || ScalarPlan::for_clip(Some(&binding), "clip", &channels).unwrap();
+    let plan = bind();
+    assert_eq!(
+        allocations(|| {
+            let cached = bind();
+            for time in [0.25, 2.5, -1., 1.25, 1., 3., 0.75] {
+                let value = |p: &ScalarPlan| p.samples(time, false, |_| true).next().map(|v| v.3);
+                assert_eq!(value(&plan), value(&cached));
+                let active = source.sample_into(time, 1, &mut offsets).unwrap();
+                assert_eq!(active, time >= 0.);
+                if time < 0. {
+                    assert!(offsets.is_empty() && value(&cached).is_none());
+                }
+                if time == 0.25 {
+                    assert!((offsets[0] - 0.16).abs() < 1e-6);
+                    assert_eq!(Some(offsets[0]), value(&cached));
+                }
+            }
+        }),
+        0
+    );
+}
