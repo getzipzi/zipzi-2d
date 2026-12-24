@@ -590,7 +590,7 @@ impl MotionSegment {
             | MotionCurve::Stepped {}
             | MotionCurve::Bezier { preset: None, .. }
             | MotionCurve::UniformCubic { .. } => true,
-            MotionCurve::Sampled { interior, .. } => !interior.is_empty(),
+            MotionCurve::Sampled { .. } => true,
             _ => false,
         }
     }

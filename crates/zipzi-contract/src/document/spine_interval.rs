@@ -22,7 +22,11 @@ impl TryFrom<LegacyInterval> for MotionSegment {
                 stepped,
             },
             (None, true, true) => MotionCurve::Stepped {},
-            (None, true, false) => MotionCurve::Linear {},
+            (None, true, false) if s.continuous => MotionCurve::Linear {},
+            (None, true, false) => MotionCurve::Sampled {
+                interior: Vec::new(),
+                stepped: false,
+            },
         };
         Ok(Self::new(
             MotionKey {
@@ -53,9 +57,7 @@ impl TryFrom<&MotionSegment> for LegacyInterval {
             | MotionCurve::UniformCubic { control1, control2 } => {
                 (false, Vec::new(), Some([*control1, *control2]))
             }
-            MotionCurve::Sampled { interior, stepped } if !interior.is_empty() => {
-                (*stepped, interior.clone(), None)
-            }
+            MotionCurve::Sampled { interior, stepped } => (*stepped, interior.clone(), None),
             _ => return Err("Invalid interpolation for Spine sampling"),
         };
         Ok(Self {
@@ -63,7 +65,7 @@ impl TryFrom<&MotionSegment> for LegacyInterval {
             end: s.end.point(),
             stepped,
             interior,
-            continuous: matches!(s.curve, MotionCurve::Bezier { .. }),
+            continuous: matches!(s.curve, MotionCurve::Bezier { .. } | MotionCurve::Linear {}),
             spine_bezier,
         })
     }
@@ -124,14 +126,7 @@ mod tests {
         segment.frame_step = MotionFrameStep::EveryFrames { frames: 2 };
         assert!(LegacyInterval::try_from(&segment).is_err());
         segment.frame_step = MotionFrameStep::Off {};
-        for curve in [
-            MotionCurve::AutoSmooth {},
-            MotionCurve::InverseStepped {},
-            MotionCurve::Sampled {
-                interior: vec![],
-                stepped: false,
-            },
-        ] {
+        for curve in [MotionCurve::AutoSmooth {}, MotionCurve::InverseStepped {}] {
             segment.curve = curve;
             assert!(LegacyInterval::try_from(&segment).is_err());
         }

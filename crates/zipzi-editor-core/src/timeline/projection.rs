@@ -104,6 +104,7 @@ enum TimelineTrackData {
     Curve(CompiledCurve),
     Skeletal {
         curve: NumericCurve,
+        before_first: zipzi_contract::function::BeforeFirst,
         handle_range: Option<(f32, f32)>,
     },
 }
@@ -152,6 +153,17 @@ impl TimelineTrack {
         match &self.data {
             TimelineTrackData::Skeletal { curve, .. } => Some(curve),
             _ => None,
+        }
+    }
+
+    pub fn value_before_first(&self, neutral: f32) -> f32 {
+        match &self.data {
+            TimelineTrackData::Skeletal {
+                curve,
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+                ..
+            } => curve.initial.value,
+            _ => neutral,
         }
     }
 

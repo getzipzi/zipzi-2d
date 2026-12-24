@@ -202,3 +202,135 @@ fn adjacent_cubics_keep_their_own_math_under_either_activation_policy() {
         }
     }
 }
+
+#[test]
+fn imported_single_edge_retains_f32_interpolation_order() {
+    let initial = point(0.1, 0.);
+    let edge = MotionSegment::try_from(LegacyInterval {
+        key_id: "end".into(),
+        end: point(0.97, 1.),
+        stepped: false,
+        continuous: false,
+        spine_bezier: None,
+        interior: vec![],
+    })
+    .unwrap();
+    let curve = CompiledCurve::compile(initial, std::slice::from_ref(&edge), 30.);
+    let expected = (0.17_f32 - 0.1) / (0.97 - 0.1);
+    assert_eq!(curve.sample(0.17, false), Some(expected));
+    assert_eq!(sample_scalar(initial, &[edge], 0.17), Some(expected));
+    let native = CompiledCurve::new(
+        initial,
+        vec![CompiledSegment::Linear {
+            end: point(0.97, 1.),
+        }]
+        .into(),
+    );
+    assert_ne!(native.sample(0.17, false), Some(expected));
+}
+
+#[test]
+#[ignore = "release-mode curve compilation and sampling benchmark"]
+fn interval_sampling_cost() {
+    use std::{hint::black_box, time::Instant};
+    use zipzi_contract::{
+        document::{MotionCurve, MotionKey},
+        function::BeforeFirst,
+        skeleton::spine_bezier_samples,
+    };
+
+    for kind in ["native", "uniform", "points", "mixed"] {
+        let sources: Vec<_> = (0..60)
+            .map(|n| {
+                let p = |x: f32| point(x / 10. + 0.1, (x + n as f32).sin());
+                let segments: Vec<_> = (0..40)
+                    .map(|i| {
+                        let x = i as f32;
+                        let (control1, control2, end) = (p(x + 0.2), p(x + 0.65), p(x + 1.));
+                        let curve = match kind {
+                            "native" => MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset: None,
+                            },
+                            "uniform" => MotionCurve::UniformCubic { control1, control2 },
+                            "mixed" if i % 3 == 0 => MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset: None,
+                            },
+                            "mixed" if i % 3 == 1 => {
+                                MotionCurve::UniformCubic { control1, control2 }
+                            }
+                            _ => MotionCurve::Sampled {
+                                interior: spine_bezier_samples(p(x), [control1, control2], end)
+                                    .into_iter()
+                                    .collect(),
+                                stepped: false,
+                            },
+                        };
+                        MotionSegment::new(
+                            MotionKey {
+                                id: i.to_string(),
+                                time: end.time,
+                                value: end.value,
+                            },
+                            curve,
+                        )
+                    })
+                    .collect();
+                (p(0.), segments)
+            })
+            .collect();
+        let compile = |(p, segments): &(MotionPoint, Vec<MotionSegment>)| {
+            CompiledCurve::compile(*p, segments, 30.).with_before_first(BeforeFirst::Inactive)
+        };
+        let mut rows = Vec::new();
+        for round in 0..8 {
+            let start = Instant::now();
+            let curves: Vec<_> = sources.iter().map(compile).collect();
+            let build = start.elapsed().as_nanos();
+            let mut edited = sources[0].clone();
+            edited.1[10].end.value += 0.1;
+            let start = Instant::now();
+            black_box(compile(&edited));
+            let rebuild = start.elapsed().as_nanos();
+            let mut row = vec![build, rebuild];
+            for stride in [1, 317] {
+                let mut timings = Vec::with_capacity(4800);
+                let mut sum = 0.;
+                for frame in 0..4800 {
+                    let t = black_box(((frame * stride) % 480) as f32 / 120.);
+                    let start = Instant::now();
+                    for c in &curves {
+                        sum += c.sample(t, false).unwrap_or_default();
+                    }
+                    timings.push(start.elapsed().as_nanos());
+                }
+                assert!(black_box(sum).is_finite());
+                timings.sort_unstable();
+                row.extend([timings.iter().sum(), timings[4559]]);
+            }
+            if round != 0 {
+                rows.push(row);
+            }
+        }
+        for (i, label) in [
+            "build",
+            "one_track",
+            "sequential",
+            "frame_p95",
+            "seek",
+            "seek_p95",
+        ]
+        .iter()
+        .enumerate()
+        {
+            rows.sort_unstable_by_key(|row| row[i]);
+            eprintln!(
+                "{kind} {label} ns median={} range={}..{}",
+                rows[3][i], rows[0][i], rows[6][i]
+            );
+        }
+    }
+}

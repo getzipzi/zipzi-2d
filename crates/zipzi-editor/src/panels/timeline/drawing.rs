@@ -505,7 +505,7 @@ fn build_scene(
             let position = |time: f64, value: f32| point(x(time), y(value));
             let (start, end) = state.time_range;
             if let Some(curve) = track.bone_curve() {
-                let neutral = curve_default(channel);
+                let neutral = track.value_before_first(curve_default(channel));
                 let points = bone_curve_points(curve, neutral, start, end)
                     .into_iter()
                     .map(|p| position(f64::from(p.time), p.value))

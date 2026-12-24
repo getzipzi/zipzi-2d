@@ -683,17 +683,13 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     apply(
         &mut sdk,
         interpolation(
-            &[
-                keys[0].clone(),
-                keys[1].clone(),
-                keys[2].clone(),
-                keys[5].clone(),
-            ],
+            &[keys[1].clone(), keys[2].clone(), keys[5].clone()],
             I::Bezier,
         ),
     )
     .unwrap();
-    let (_, converted) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
+    let converted_snapshot = sdk.snapshot().clone();
+    let (_, converted) = bone_curve(&converted_snapshot, "move", "root", BoneChannel::X);
     assert_eq!(converted.curve.segments[0], original.curve.segments[0]);
     assert!(converted.curve.segments[1..3]
         .iter()
@@ -718,6 +714,7 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
         value: None,
     };
     assert!(converted.curve.segments[1].continuous());
+    let converted = converted.clone();
     apply(&mut sdk, insert(0.75)).unwrap();
     let (_, native) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
     assert_eq!(native.curve.segments[0], original.curve.segments[0]);
@@ -734,7 +731,16 @@ fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
     sdk.undo(sdk.version()).unwrap();
     assert_eq!(
         bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
-        converted
+        &converted
+    );
+    sdk.undo(sdk.version()).unwrap();
+
+    apply(&mut sdk, interpolation(&keys[..1], I::Bezier)).unwrap();
+    let (_, explicit) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
+    assert!(explicit.curve.segments[0].continuous());
+    assert_eq!(
+        explicit.curve.segments[0].handles(),
+        original.curve.segments[0].handles()
     );
     sdk.undo(sdk.version()).unwrap();
 

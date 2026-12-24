@@ -513,3 +513,57 @@ fn version_label_does_not_convert_slider_data() {
         labeled.skeleton
     );
 }
+
+#[test]
+fn explicit_activation_and_native_cubic_survive_baked_export() {
+    use zipzi_core::{
+        document::{MotionCurve, MotionPoint},
+        function::{BeforeFirst, FunctionDef},
+    };
+    let mut s = source();
+    s["constraints"] = json!([]);
+    s["animations"]["target"]["bones"]["lid"]["translatex"] =
+        json!([{"time":0.25,"value":10},{"time":1,"value":20}]);
+    let doc = load(&s);
+    let mut b = doc.builder();
+    b.edit_functions(|graph, _| {
+        for f in graph.functions.values_mut() {
+            if let FunctionDef::Curve(c) = f {
+                c.before_first = BeforeFirst::Evaluate;
+                std::sync::Arc::make_mut(&mut c.segments)[0].curve = MotionCurve::Bezier {
+                    control1: MotionPoint {
+                        time: 0.5,
+                        value: 10.,
+                    },
+                    control2: MotionPoint {
+                        time: 0.75,
+                        value: 20.,
+                    },
+                    preset: None,
+                };
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let err = zipzi_spine::export::build(&doc).err().unwrap();
+    assert!(err.message.contains("0.25..1"), "{err:?}");
+    let export = zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+    let json: Value = serde_json::from_str(&export.skeleton).unwrap();
+    let keys = json["animations"]["target"]["bones"]["lid"]["translatex"]
+        .as_array()
+        .unwrap();
+    assert_eq!(keys[0]["time"], 0.);
+    assert_eq!(keys[0]["value"], 10.);
+    assert_eq!(keys[1]["time"], 0.25);
+    assert_eq!(keys.last().unwrap()["value"], 20.);
+    assert!(keys.len() > 3);
+    for key in &keys[2..] {
+        let u = (key["time"].as_f64().unwrap() - 0.25) / 0.75;
+        let expected = 10. + 10. * u * u * (3. - 2. * u);
+        assert!((key["value"].as_f64().unwrap() - expected).abs() < 1e-4);
+    }
+}

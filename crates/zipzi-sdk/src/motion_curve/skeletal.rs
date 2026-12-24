@@ -45,9 +45,11 @@ pub(super) fn set_scalar_interpolation(
         };
         scalar_interval_edit(document.editor_state(), &clip.id, track, index, Some(kind))?;
         if kind == MotionInterpolation::Bezier {
-            if segment.handles().is_none() {
+            if !segment.continuous() {
                 let start = track.keys().nth(index).unwrap().1;
-                let [control1, control2] = straight_controls(start, segment.end.point());
+                let [control1, control2] = segment
+                    .handles()
+                    .unwrap_or_else(|| straight_controls(start, segment.end.point()));
                 Arc::make_mut(&mut track.curve.segments)[index].curve = MotionCurve::Bezier {
                     control1,
                     control2,
@@ -520,6 +522,11 @@ fn insert_bone_key(
     }
     let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
     let curve = &mut track.curve;
+    let neutral = if track.before_first == zipzi_contract::function::BeforeFirst::Evaluate {
+        curve.initial.value
+    } else {
+        neutral
+    };
     let index = curve
         .segments
         .partition_point(|segment| segment.end.time < time);
@@ -591,8 +598,12 @@ fn insert_bone_key(
                 right.insert(0, p);
             }
         }
+        let sampled = matches!(
+            outgoing.curve,
+            MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }
+        );
         let part = |interior: Vec<MotionPoint>| {
-            if interior.is_empty() {
+            if interior.is_empty() && !sampled {
                 hold_or_linear(stepped)
             } else {
                 MotionCurve::Sampled { interior, stepped }

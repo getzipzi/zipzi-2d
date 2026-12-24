@@ -134,6 +134,13 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                 if time < t.curve.initial.time {
                     step |= to != value;
                 } else if let Some(s) = t.curve.segments.get(n) {
+                    if s.continuous() {
+                        return Err(problem(
+                            &t.id,
+                            &format!("Continuous Bezier at {time}..{end} requires baking"),
+                        )
+                        .at_segment(n));
+                    }
                     if let Some([a, b]) = s.handles() {
                         let start = if n == 0 {
                             t.curve.initial.time
@@ -520,8 +527,36 @@ fn clip(
         last = ch.duration();
         let mut constraints = BTreeMap::<_, Vec<_>>::new();
         let mut slots = BTreeMap::<_, Vec<_>>::new();
+        let early: BTreeMap<_, _> = ch
+            .scalars
+            .iter()
+            .filter(|t| {
+                t.before_first == zipzi_contract::function::BeforeFirst::Evaluate
+                    && t.curve.initial.time > 0.
+            })
+            .map(|t| {
+                // Spine skips channels until the first key. Add a constant edge
+                // for authored tracks that contribute from the start of the clip.
+                let mut active = t.clone();
+                let first = active.curve.initial;
+                active.curve.initial.time = 0.;
+                std::sync::Arc::make_mut(&mut active.curve.segments).insert(
+                    0,
+                    zipzi_contract::document::MotionSegment::new(
+                        zipzi_contract::document::MotionKey {
+                            id: String::new(),
+                            time: first.time,
+                            value: first.value,
+                        },
+                        zipzi_contract::document::MotionCurve::Linear {},
+                    ),
+                );
+                (&t.id, active)
+            })
+            .collect();
         for t in &ch.scalars {
             check()?;
+            let t = early.get(&t.id).unwrap_or(t);
             match t.channel {
                 Channel::Bone(ch) => {
                     let key = match ch {

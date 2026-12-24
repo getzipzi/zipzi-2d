@@ -3,7 +3,11 @@ use zipzi_contract::document::NumericBinding;
 use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{BoneChannel, BoundChannel, DeformKey, SkeletalKeyTrack};
 
-fn scalar_track_data(curve: NumericCurve, channel: Channel) -> TimelineTrackData {
+fn scalar_track_data(
+    curve: NumericCurve,
+    channel: Channel,
+    before_first: zipzi_contract::function::BeforeFirst,
+) -> TimelineTrackData {
     let handle_range = if matches!(channel, Channel::Bone(_)) {
         curve
             .segments
@@ -16,6 +20,7 @@ fn scalar_track_data(curve: NumericCurve, channel: Channel) -> TimelineTrackData
     };
     TimelineTrackData::Skeletal {
         curve,
+        before_first,
         handle_range,
     }
 }
@@ -82,7 +87,7 @@ impl TimelineProjection {
             &channel,
             &track.id,
             true,
-            Some(track.curve.clone()),
+            Some((track.curve.clone(), track.before_first)),
             track.keys().map(|(id, p)| (id, p.time, p.value)),
         );
         Arc::make_mut(&mut self.channels).update(index, |slot| *slot = channel);
@@ -173,7 +178,8 @@ impl TimelineProjection {
                 let key = &mut changed.keys[index];
                 key.set_scalar_segment(track.channel, segment);
             }
-            changed.data = scalar_track_data(track.curve.clone(), track.channel);
+            changed.data =
+                scalar_track_data(track.curve.clone(), track.channel, track.before_first);
             let index = self.channel_index(&existing.channel)?;
             let neutral = match track.channel {
                 Channel::Bone(c) => c.neutral(),
@@ -312,7 +318,7 @@ impl TimelineProjection {
                     channel,
                     &track.id,
                     true,
-                    Some(track.curve.clone()),
+                    Some((track.curve.clone(), track.before_first)),
                     track
                         .keys()
                         .map(|(id, point)| (id, point.time, point.value)),
@@ -380,7 +386,7 @@ impl TimelineProjection {
                     channel,
                     &t.id,
                     true,
-                    Some(t.curve.clone()),
+                    Some((t.curve.clone(), t.before_first)),
                     t.keys().map(|(id, p)| (id, p.time, p.value)),
                 );
             } else {
@@ -426,7 +432,7 @@ impl TimelineProjection {
                         channel,
                         &t.id,
                         true,
-                        Some(t.curve.clone()),
+                        Some((t.curve.clone(), t.before_first)),
                         t.keys().map(|(id, p)| (id, p.time, p.value)),
                     );
                 } else {
@@ -605,7 +611,7 @@ impl TimelineProjection {
         channel: TimelineChannel,
         id: &str,
         protect_adjacent_intervals: bool,
-        bone_curve: Option<NumericCurve>,
+        bone_curve: Option<(NumericCurve, zipzi_contract::function::BeforeFirst)>,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
         self.project_skeletal_keys(
@@ -625,7 +631,7 @@ impl TimelineProjection {
         channel: &TimelineChannel,
         id: &str,
         protect_adjacent_intervals: bool,
-        bone_curve: Option<NumericCurve>,
+        bone_curve: Option<(NumericCurve, zipzi_contract::function::BeforeFirst)>,
         points: impl Iterator<Item = (&'a str, f32, f32)>,
     ) {
         let track_unlocked = self.editable
@@ -648,7 +654,7 @@ impl TimelineProjection {
                 key
             })
             .collect();
-        let data = if let Some(curve) = bone_curve {
+        let data = if let Some((curve, before_first)) = bone_curve {
             let scalar = match channel.id {
                 TimelineChannelId::Property(StateProperty::Bone { channel, .. }) => {
                     Channel::Bone(channel)
@@ -668,7 +674,7 @@ impl TimelineProjection {
                 key.outgoing_locked = !key.time_editable || !end.time_editable;
                 key.set_scalar_segment(scalar, segment);
             }
-            scalar_track_data(curve, scalar)
+            scalar_track_data(curve, scalar, before_first)
         } else if let TimelineChannelId::ObjectTrack { owner, .. } = &channel.id
             && model
                 .motion(&self.clip_id)
