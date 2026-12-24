@@ -486,5 +486,15 @@ fn flat_buffers_match_the_preallocation_budget_even_for_empty_and_stepped_edges(
             CompiledCurve::storage_bytes(&source),
             compiled.retained_bytes()
         );
+        let mut stepped = source.clone();
+        stepped[0].frame_step =
+            zipzi_contract::motion_curve::MotionFrameStep::EveryFrames { frames: 3 };
+        let compiled = CompiledCurve::compile(point(0., 0.), &stepped, 24.);
+        assert_eq!(
+            CompiledCurve::storage_bytes(&stepped),
+            compiled.retained_bytes()
+        );
+        assert_eq!(compiled.frame_step(0), stepped[0].frame_step);
+        assert_eq!(compiled.frame_step(1), Default::default());
     }
 }

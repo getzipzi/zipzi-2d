@@ -1,5 +1,6 @@
 //! Numeric sampling of ordinary motion and Function curves.
 use zipzi_contract::document::{MotionCurve, MotionPoint, MotionSegment, MotionTrack};
+use zipzi_contract::motion_curve::MotionFrameStep;
 pub mod diagnostics;
 mod interpolation;
 pub use interpolation::*;
@@ -38,14 +39,21 @@ impl CompiledSegment {
 #[derive(Debug, Default)]
 struct Polylines {
     points: Vec<MotionPoint>,
-    ranges: Vec<Option<std::ops::Range<usize>>>,
+    // Cumulative point counts. The low bit marks a polyline, so an empty
+    // imported edge stays distinct from a native line. A Vec<MotionPoint>
+    // can never contain more than isize::MAX / size_of::<MotionPoint>() items.
+    ends: Vec<usize>,
 }
 
 /// Plan the two flat buffers before allocation. A stepped sampled
 /// interval uses neither buffer, including legacy intervals carrying points.
-fn polyline_layout(source: &[MotionSegment]) -> (usize, usize) {
+fn buffer_layout(source: &[MotionSegment]) -> (usize, usize, usize) {
+    let mut steps = 0;
     let (mut ranges, mut points) = (0, 0usize);
     for (index, s) in source.iter().enumerate() {
+        if !matches!(s.frame_step, MotionFrameStep::Off {}) {
+            steps = index + 1;
+        }
         let count = match &s.curve {
             MotionCurve::UniformCubic { .. } => 9,
             MotionCurve::Sampled {
@@ -57,15 +65,14 @@ fn polyline_layout(source: &[MotionSegment]) -> (usize, usize) {
         ranges = index + 1;
         points = points.saturating_add(count);
     }
-    (ranges, points)
+    (ranges, points, steps)
 }
 
 impl Polylines {
     fn push(&mut self, index: usize, points: impl Iterator<Item = MotionPoint>) {
-        let start = self.points.len();
+        self.ends.resize(index, self.points.len() << 1);
         self.points.extend(points);
-        self.ranges.resize(index + 1, None);
-        self.ranges[index] = Some(start..self.points.len());
+        self.ends.push((self.points.len() << 1) | 1);
     }
 }
 
@@ -76,7 +83,7 @@ pub struct CompiledCurve {
     pub initial: MotionPoint,
     /// Compiled base curves, with automatic groups resolved to Beziers.
     pub segments: std::sync::Arc<Vec<CompiledSegment>>,
-    frame_steps: std::sync::Arc<Vec<zipzi_contract::motion_curve::MotionFrameStep>>,
+    frame_steps: Option<std::sync::Arc<Vec<MotionFrameStep>>>,
     fps: f32,
     polylines: Option<std::sync::Arc<Polylines>>,
     inactive_before_first: bool,
@@ -114,16 +121,20 @@ impl CompiledCurve {
     pub fn storage_bytes(source: &[MotionSegment]) -> usize {
         use std::mem::size_of;
         use std::num::Saturating as S;
-        let (ranges, points) = polyline_layout(source);
+        let (ranges, points, steps) = buffer_layout(source);
         let arc = S(2 * size_of::<usize>());
-        let mut bytes = S(2) * (arc + S(size_of::<Vec<CompiledSegment>>()))
-            + S(source.len())
-                * S(size_of::<CompiledSegment>()
-                    + size_of::<zipzi_contract::motion_curve::MotionFrameStep>());
+        let mut bytes = arc
+            + S(size_of::<Vec<CompiledSegment>>())
+            + S(source.len()) * S(size_of::<CompiledSegment>());
+        if steps > 0 {
+            bytes += arc
+                + S(size_of::<Vec<MotionFrameStep>>())
+                + S(steps) * S(size_of::<MotionFrameStep>());
+        }
         if ranges > 0 {
             bytes += arc
                 + S(size_of::<Polylines>())
-                + S(ranges) * S(size_of::<Option<std::ops::Range<usize>>>())
+                + S(ranges) * S(size_of::<usize>())
                 + S(points) * S(size_of::<MotionPoint>());
         }
         bytes.0
@@ -133,27 +144,29 @@ impl CompiledCurve {
     pub fn retained_bytes(&self) -> usize {
         use std::mem::{size_of, size_of_val};
         let header = 2 * size_of::<usize>();
-        let mut bytes = 2 * header
+        let mut bytes = header
             + size_of_val(self.segments.as_ref())
-            + size_of_val(self.frame_steps.as_ref())
-            + self.segments.capacity() * size_of::<CompiledSegment>()
-            + self.frame_steps.capacity()
-                * size_of::<zipzi_contract::motion_curve::MotionFrameStep>();
+            + self.segments.capacity() * size_of::<CompiledSegment>();
+        if let Some(steps) = &self.frame_steps {
+            bytes += header
+                + size_of_val(steps.as_ref())
+                + steps.capacity() * size_of::<MotionFrameStep>();
+        }
         if let Some(lines) = &self.polylines {
             bytes += header
                 + size_of::<Polylines>()
                 + lines.points.capacity() * size_of::<MotionPoint>()
-                + lines.ranges.capacity() * size_of::<Option<std::ops::Range<usize>>>();
+                + lines.ends.capacity() * size_of::<usize>();
         }
         bytes
     }
 
     /// Compile validated adjacent authored intervals, preserving their order.
     pub fn compile(initial: MotionPoint, source: &[MotionSegment], fps: f32) -> Self {
-        let (ranges, points) = polyline_layout(source);
+        let (ranges, points, steps) = buffer_layout(source);
         let mut lines = Polylines {
             points: Vec::with_capacity(points),
-            ranges: Vec::with_capacity(ranges),
+            ends: Vec::with_capacity(ranges),
         };
         let mut segments = Vec::with_capacity(source.len());
         let mut index = 0;
@@ -214,9 +227,11 @@ impl CompiledCurve {
         Self {
             initial,
             segments: std::sync::Arc::new(segments),
-            frame_steps: std::sync::Arc::new(source.iter().map(|s| s.frame_step).collect()),
+            frame_steps: (steps != 0).then(|| {
+                std::sync::Arc::new(source[..steps].iter().map(|s| s.frame_step).collect())
+            }),
             fps,
-            polylines: (!lines.ranges.is_empty()).then(|| lines.into()),
+            polylines: (!lines.ends.is_empty()).then(|| lines.into()),
             inactive_before_first: false,
         }
     }
@@ -236,8 +251,16 @@ impl CompiledCurve {
     /// still denotes an imported edge with single-precision arithmetic.
     pub fn polyline(&self, index: usize) -> Option<&[MotionPoint]> {
         let lines = self.polylines.as_ref()?;
-        let range = lines.ranges.get(index)?.as_ref()?;
-        Some(&lines.points[range.clone()])
+        let end = *lines.ends.get(index)?;
+        if end & 1 == 0 {
+            return None;
+        }
+        let start = if index == 0 {
+            0
+        } else {
+            lines.ends[index - 1] >> 1
+        };
+        Some(&lines.points[start..end >> 1])
     }
 
     fn sample_at(
@@ -262,7 +285,11 @@ impl CompiledCurve {
     }
 
     pub fn frame_step(&self, index: usize) -> zipzi_contract::motion_curve::MotionFrameStep {
-        self.frame_steps.get(index).copied().unwrap_or_default()
+        self.frame_steps
+            .as_ref()
+            .and_then(|steps| steps.get(index))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Locate using unquantized time. Exact keys belong to the outgoing segment.
@@ -293,8 +320,16 @@ pub fn sample_motion_curve(curve: &CompiledCurve, time: f32, restricted_beziers:
     let index = curve.segment_index(time);
     let (start, segment) = curve.segment_at_index(index);
     segment.map_or(start.value, |segment| {
-        let time = motion_frame_step_time(start.time, time, curve.fps, curve.frame_step(index))
-            .expect("validated frame-step context");
+        let time = if let Some(step) = curve
+            .frame_steps
+            .as_ref()
+            .and_then(|steps| steps.get(index))
+        {
+            motion_frame_step_time(start.time, time, curve.fps, *step)
+                .expect("validated frame-step context")
+        } else {
+            time
+        };
         curve.sample_at(index, start, segment, time, restricted_beziers)
     })
 }
