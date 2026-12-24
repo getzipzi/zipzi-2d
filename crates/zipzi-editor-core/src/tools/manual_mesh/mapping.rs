@@ -83,7 +83,7 @@ impl PoseMapping {
             )
         } else {
             (
-                crate::mesh_edit::parent_input(&model, mesh, &frame.geometry)?,
+                crate::mesh_edit::parent_input(&model, mesh, &frame.geometry, None)?,
                 mesh.parent(),
             )
         };

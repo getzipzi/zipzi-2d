@@ -33,6 +33,7 @@ pub(crate) fn parent_input(
     document: &zipzi_core::state::DocumentState,
     mesh: &zipzi_core::Mesh,
     scene: &crate::CanvasScene,
+    channels: Option<&zipzi_core::skeleton::RigPoseChannels>,
 ) -> Result<Vec<zipzi_core::Vec2>> {
     let mut points = zipzi_core::evaluation::authoring_mesh_positions(
         document,
@@ -60,7 +61,7 @@ pub(crate) fn parent_input(
             .iter()
             .position(|id| id == &mesh.id)
             .unwrap();
-        rig.evaluate_mesh_geometry(index, mesh, &worlds, &mut points, None)?;
+        rig.evaluate_mesh_geometry(index, mesh, &worlds, &mut points, channels)?;
     }
     Ok(points)
 }

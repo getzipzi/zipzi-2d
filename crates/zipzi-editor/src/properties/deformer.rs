@@ -111,6 +111,27 @@ pub(super) fn parent_choices(
     use zipzi_editor_core::PaletteProjection;
     let started = gpui_kit::frame_trace::enabled().then(std::time::Instant::now);
     let index = document.object_index();
+    let model = document.skeletal_document();
+    // A skinned Warp's reference belongs to its current parent. All other
+    // choices would be rejected by the reparent command until it is unbound.
+    if object.kind == ObjectKind::Deformer
+        && let Some(warp) = model
+            .transform(&object.id)
+            .filter(|t| t.warp_skinning.is_some())
+    {
+        let parent = warp.parent();
+        let label = if parent.is_empty() {
+            t!("properties.model_space").into_owned()
+        } else {
+            index
+                .name(&ObjectRef::new(ObjectKind::Deformer, parent))
+                .to_owned()
+        };
+        return Some(vec![Choice {
+            value: parent.into(),
+            label: t!("properties.skinned_warp_parent", parent = label).into(),
+        }]);
+    }
     let allow_bones = document.supports_bone_parent(object);
     let part_owner = |reference: &ObjectRef| {
         index
@@ -119,7 +140,6 @@ pub(super) fn parent_choices(
             .map(|edge| edge.target.id.as_str())
     };
     let source_part = part_owner(object);
-    let model = document.skeletal_document();
     let mesh = model.mesh(&object.id);
     if mesh.is_some() && model.check_mesh_detachment(&object.id).is_err() {
         let id = model.mesh_attachment(&object.id).unwrap_or_default();

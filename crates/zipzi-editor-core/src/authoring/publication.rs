@@ -279,21 +279,10 @@ pub(in crate::document) fn refresh_index(
                         preserve
                     })
             }
-            RecordDomain::Transform => {
-                before
-                    .transform(id)
-                    .zip(after.transform(id))
-                    .is_some_and(|(old, new)| {
-                        old.part_id == new.part_id
-                            && old.parent_id == new.parent_id
-                            && old.kind() == new.kind()
-                            && index.set_presentation(
-                                &ObjectRef::new(ObjectKind::Deformer, id),
-                                &new.name,
-                                Some(new.enabled),
-                            )
-                    })
-            }
+            RecordDomain::Transform => before
+                .transform(id)
+                .zip(after.transform(id))
+                .is_some_and(|(old, new)| index.refresh_transform_fields(old, new)),
             RecordDomain::Offscreen => {
                 before
                     .offscreen(id)

@@ -901,7 +901,7 @@ impl ControlEdit {
             original
         };
         let target = if let ResolvedControl::Mesh(native, source) = &resolved {
-            let local = crate::mesh_edit::parent_input(&doc, native, scene)?;
+            let local = crate::mesh_edit::parent_input(&doc, native, scene, None)?;
             let geometry = scene
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh preview is unavailable"))?;

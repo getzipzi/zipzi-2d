@@ -23,6 +23,26 @@ use zipzi_eval::curve::at;
 use zipzi_eval::model::{CallTarget, GeometryTargets, GeometryTracks};
 pub(crate) use zipzi_eval::physics::reset_in_range;
 
+/// Sample native and linked offsets together for a pose whose bone worlds
+/// have already been evaluated. Do not replay physics a second time.
+pub fn sample_mesh_deform_channels(
+    doc: &DocumentState,
+    motion: &MotionClipView,
+    time: f32,
+) -> Result<RigPoseChannels, Status> {
+    if motion
+        .skeletal
+        .as_ref()
+        .is_none_or(|s| s.channels.deforms.is_empty() && s.channels.source_deforms.is_empty())
+        && !has_rig_calls(doc, &motion.id)
+    {
+        return Ok(RigPoseChannels::default());
+    }
+    let clip = SkeletalClip::bind_clip(doc, motion)?;
+    let base = zipzi_core::evaluation::sample_bone_base(doc, |_| None)?;
+    Ok(clip.sample_rig(doc.rig(), time, &base, None)?.channels)
+}
+
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
     doc: &DocumentState,

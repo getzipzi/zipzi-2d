@@ -318,6 +318,7 @@ impl HierarchyTreePanel {
                 Skeletal(K::Bone),
                 Skeletal(K::Slot),
                 Mesh,
+                WarpDeformer,
                 Skeletal(K::Placeholder),
                 Skeletal(K::ControlShape),
             ],

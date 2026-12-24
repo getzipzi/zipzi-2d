@@ -194,6 +194,14 @@ impl ObjectIndex {
             .chain(motion.flat_map(|(table, slots)| slots.iter().map(move |&i| &table[i])))
             .chain(self.masks.incoming(r))
     }
+    /// Direct weighted geometry only. Zero-weight bindings are reference edges.
+    pub fn skinning_targets(&self, bone: &ObjectRef) -> impl Iterator<Item = &ObjectRef> {
+        self.incoming(bone)
+            .filter(|edge| edge.kind == RelationKind::Skinning)
+            .map(|edge| &edge.source)
+            .filter(|source| matches!(source.kind, ObjectKind::Mesh | ObjectKind::Deformer))
+    }
+
     pub fn name<'a>(&'a self, r: &'a ObjectRef) -> &'a str {
         self.get(r).map_or(&r.id, |i| &i.name)
     }

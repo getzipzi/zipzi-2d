@@ -224,7 +224,7 @@ impl Editor {
                 .map(|info| info.reference.clone())
                 .collect();
             if roots.iter().any(|root| root.kind == ObjectKind::Bone) {
-                include_bone_meshes(&session.document().model(), &mut scope);
+                include_bone_artwork(session.document(), &mut scope);
             }
             ensure!(!scope.is_empty(), "Select canvas objects to isolate");
             Some(Arc::new(scope))
@@ -277,7 +277,9 @@ impl Editor {
     }
 }
 
-fn include_bone_meshes(model: &zipzi_core::state::DocumentState, scope: &mut HashSet<ObjectRef>) {
+fn include_bone_artwork(document: &crate::Document, scope: &mut HashSet<ObjectRef>) {
+    let model = document.model();
+    let index = document.object_index();
     let bones: HashSet<_> = scope
         .iter()
         .filter(|object| object.kind == ObjectKind::Bone)
@@ -289,18 +291,22 @@ fn include_bone_meshes(model: &zipzi_core::state::DocumentState, scope: &mut Has
             scope.insert(ObjectRef::new(ObjectKind::Mesh, mesh));
         }
     }
-    // A skinned mesh lives in model space, so it has no bone parent in the canvas index.
-    for id in model.mesh_order() {
-        let Some(skin) = model.mesh(id).and_then(|mesh| mesh.skinning.as_ref()) else {
-            continue;
-        };
-        if skin
-            .vertices
-            .iter()
-            .flat_map(|v| &v.influences)
-            .any(|i| i.bind.weight > 0. && bones.contains(&i.bind.bone_id))
-        {
-            scope.insert(ObjectRef::new(ObjectKind::Mesh, id));
+    // A weighted Warp carries all of its descendants, even across Part boundaries.
+    // Traverse deformation links only, without including unrelated Part members.
+    let mut pending = Vec::new();
+    for bone in &bones {
+        pending.extend(index.skinning_targets(&ObjectRef::new(ObjectKind::Bone, bone)));
+    }
+    let mut visited = HashSet::new();
+    while let Some(target) = pending.pop() {
+        scope.insert(target.clone());
+        if target.kind == ObjectKind::Deformer && visited.insert(target) {
+            pending.extend(
+                index
+                    .incoming(target)
+                    .filter(|edge| edge.kind == crate::RelationKind::DeformParent)
+                    .map(|edge| &edge.source),
+            );
         }
     }
     // A slot can display artwork weighted to bones outside the slot's branch.

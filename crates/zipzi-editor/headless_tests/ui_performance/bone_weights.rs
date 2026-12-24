@@ -2622,6 +2622,13 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
                 ..Default::default()
             },
         )?;
+        let mut child = mesh.clone();
+        child.parent_id = zipzi_core::SpaceParentId::transform(id.clone());
+        for p in &mut child.base_positions {
+            p.x = (p.x - 64.) / 128.;
+            p.y = (p.y - 64.) / 128.;
+        }
+        c.replace_mesh(child)?;
         c.edit_warp_binding(
             &id,
             zipzi_contract::kernel_commands::MeshBindingEdit::Bind {
@@ -2646,6 +2653,147 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
     });
     present_canvas(&h, cx);
     (h, id)
+}
+
+#[gpui_kit::test]
+fn skinned_warp_bone_isolation_keeps_only_its_artwork(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    h.in_window(cx, |w, cx| {
+        let bone = h.editor(cx).bone_weight_controls().unwrap().active;
+        w.click("tool_select", cx);
+        h.view.update(cx, |v, _| {
+            let editor = &mut v.editor;
+            let b = editor.primary_viewport_binding().unwrap();
+            editor
+                .select_workspace_objects(b.document, vec![ObjectRef::new(ObjectKind::Bone, bone)])
+                .unwrap();
+            editor
+                .set_viewport_isolation_display(b, zipzi_editor_core::IsolationDisplay::Hide)
+                .unwrap();
+            editor.toggle_viewport_isolation(b).unwrap();
+            let preview = editor.preview_for(b).unwrap();
+            let model = editor.document().unwrap().skeletal_document();
+            let frame = preview.canvas.unwrap();
+            assert!(frame.geometry.mesh_visible(&model.mesh_order()[0]));
+            assert!(!frame.geometry.mesh_visible(&model.mesh_order()[1]));
+            assert!(
+                frame
+                    .geometry
+                    .controls
+                    .iter()
+                    .any(|c| c.object.id == id && c.visible)
+            );
+            let visible: Vec<_> = preview
+                .scene
+                .viewport_frame
+                .drawables
+                .iter()
+                .filter(|d| d.visible)
+                .map(|d| &d.id)
+                .collect();
+            assert_eq!(visible, [&model.mesh_order()[0]]);
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn skinned_warp_parent_choices_require_unbinding(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    let warp = ObjectRef::new(ObjectKind::Deformer, &id);
+    let choices = |doc: &zipzi_editor_core::Document| {
+        (crate::properties::provider(warp.kind).choices)(
+            doc,
+            &warp,
+            zipzi_editor_core::property::deformer::PARENT.key,
+        )
+        .unwrap()
+    };
+    h.in_window(cx, |w, cx| {
+        let bone = h.editor(cx).bone_weight_controls().unwrap().active;
+        let locked = choices(h.document(cx));
+        assert_eq!(locked.len(), 1);
+        assert!(locked[0].value.is_empty());
+        assert!(!h.document(cx).supports_bone_parent(&warp));
+        w.click("weight-unbind-warp", cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).supports_bone_parent(&warp));
+        assert!(
+            choices(h.document(cx))
+                .iter()
+                .any(|choice| choice.value == bone)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn skinned_warp_bone_tree_previews_and_selects_the_lattice(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    let (alias, group, bone) = h.in_window(cx, |w, cx| {
+        let bone = h.editor(cx).bone_weight_controls().unwrap().active;
+        let alias = format!("bone-item-influence:{bone}:{id}");
+        let group = format!("bone-item-Group:influences:{bone}");
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.find(alias.clone()).visible());
+        w.click("weight-unbind-warp", cx);
+        w.render_frame(cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&id)
+                .is_none()
+        );
+        assert!(w.try_find(alias.clone()).is_none());
+        w.press("secondary-z", cx);
+        w.render_frame(cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&id)
+                .is_some()
+        );
+        w.click("tool_select", cx);
+        w.render_frame(cx);
+        w.click("bone-tree-influences", cx);
+        w.render_frame(cx);
+        w.click(group.clone(), cx);
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{bone}"), cx);
+        w.render_frame(cx);
+        (alias, group, bone)
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        let preview = |cx: &App| {
+            let view = h.view.read(cx);
+            let mut overlay = zipzi_editor_core::OverlaySnapshot::default();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .bone_tree
+                .read(cx)
+                .preview_influence(view, &view.modeling_frame().unwrap().canvas, &mut overlay);
+            overlay.weight_triangles.len()
+        };
+        w.hover(alias.clone(), cx);
+        w.render_frame(cx);
+        assert_eq!(preview(cx), 2);
+        assert_eq!(h.editor(cx).workspace_selection()[0].id, bone);
+        w.hover(group, cx);
+        w.render_frame(cx);
+        assert_eq!(preview(cx), 0);
+        w.click(alias, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).workspace_selection(),
+            [ObjectRef::new(ObjectKind::Deformer, &id)]
+        );
+    });
 }
 
 #[gpui_kit::test]

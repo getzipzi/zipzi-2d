@@ -180,7 +180,7 @@ impl TreeRows {
             .cursor_pointer()
             .test_support()
             .when_some(alias, |element, bone| {
-                let mesh = node.id.clone();
+                let id = node.id.clone();
                 let bone = bone.to_owned();
                 let bone_name = row
                     .parent
@@ -190,7 +190,7 @@ impl TreeRows {
                 let hint = t!(
                     "editor.tree_influence_hint",
                     bone = bone_name,
-                    mesh = &label
+                    target = &label
                 )
                 .into_owned();
                 element
@@ -201,7 +201,7 @@ impl TreeRows {
                                 && this.document_id == target
                                 && !cx.has_active_drag())
                         {
-                            this.hover_influence(&bone, &mesh, *entered, cx);
+                            this.hover_influence(&bone, &id, *entered, cx);
                         }
                     }))
                     .tooltip(move |window, cx| {

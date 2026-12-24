@@ -257,6 +257,65 @@ fn weight_points(frame: &CanvasFrame, id: &str) -> Option<HashMap<u32, ViewportP
     )
 }
 
+fn weight_triangles(
+    frame: &CanvasFrame,
+    model: &zipzi_core::state::DocumentState,
+    id: &str,
+    values: &HashMap<u32, (ViewportPoint, u32)>,
+) -> Vec<[(ViewportPoint, u32); 3]> {
+    let triangles;
+    let faces = if let Some(mesh) = frame.geometry.mesh(id) {
+        mesh.triangles.as_ref()
+    } else if let Some(warp) = model.transform(id).and_then(|t| t.warp()) {
+        triangles = warp.lattice_triangles();
+        &triangles[..]
+    } else {
+        return Vec::new();
+    };
+    faces
+        .iter()
+        .filter_map(|ids| {
+            let [a, b, c] = ids.map(|i| values.get(&i));
+            Some([*a?, *b?, *c?])
+        })
+        .collect()
+}
+
+impl CanvasFrame {
+    /// Use the same displayed vertices and faces as the weight tool without changing selection.
+    pub fn preview_bone_influence(
+        &self,
+        document: &Document,
+        bone: &str,
+        target: &str,
+        overlay: &mut OverlaySnapshot,
+    ) {
+        let model = document.model();
+        if model.mesh(target).is_some() && !self.geometry.mesh_visible(target) {
+            return;
+        }
+        let Some(skin) = model.geometry_skinning(target) else {
+            return;
+        };
+        let Some(points) = weight_points(self, target) else {
+            return;
+        };
+        let mut values = HashMap::with_capacity(points.len());
+        for vertex in &skin.vertices {
+            let Some(&p) = points.get(&vertex.vertex_id) else {
+                continue;
+            };
+            let w = bone_weight(vertex, bone).clamp(0., 1.);
+            // Keep the underlying artwork visible where the selected bone has little weight.
+            let color = mixed_weight_rgba(&[(0x3573e5, 1. - w), (0xff922b, w)]);
+            let rgba = (color & 0xffffff00) | (88. + 136. * w) as u32;
+            values.insert(vertex.vertex_id, (p, rgba));
+        }
+        overlay.weight_triangles = weight_triangles(self, &model, target, &values);
+        overlay.weight_pies.clear();
+    }
+}
+
 fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
     match selection {
         [mesh] if matches!(mesh.kind, ObjectKind::Mesh | ObjectKind::Deformer) => Some(mesh),
@@ -982,15 +1041,6 @@ impl ToolController {
                 }
             }
         }
-        let triangles;
-        let faces = if let Some(mesh) = f.geometry.mesh(&object.id) {
-            mesh.triangles.as_ref()
-        } else if let Some(w) = model.transform(&object.id).and_then(|t| t.warp()) {
-            triangles = w.lattice_triangles();
-            &triangles[..]
-        } else {
-            return;
-        };
         let bone_slots: HashMap<_, _> = controls
             .bones
             .iter()
@@ -1025,15 +1075,7 @@ impl ToolController {
                 slices,
             });
         }
-        out.weight_triangles = faces
-            .iter()
-            .filter_map(|ids| {
-                let [Some(a), Some(b), Some(c)] = ids.map(|i| values.get(&i)) else {
-                    return None;
-                };
-                Some([*a, *b, *c])
-            })
-            .collect();
+        out.weight_triangles = weight_triangles(f, model, &object.id, &values);
         if out.feedback.active_gesture != Some(CanvasGestureKind::BoxSelect)
             && out.feedback.point_unavailable.is_none()
         {

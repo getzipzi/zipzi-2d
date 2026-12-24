@@ -109,6 +109,7 @@ impl Document {
             }
             ObjectKind::Deformer => model.transform(&source.id).is_some_and(|t| {
                 t.warp().is_some()
+                    && t.warp_skinning.is_none()
                     && rig
                         .bone_parts
                         .values()
