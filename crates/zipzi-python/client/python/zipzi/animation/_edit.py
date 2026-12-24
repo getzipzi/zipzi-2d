@@ -1253,7 +1253,12 @@ class Edit(_Graph):
 
     @steps
     def apply(self, draft: Draft) -> Steps[tuple[WireMap, ...]]:
-        """Check dependencies and submit one atomic batch. Recover lost replies with recover_call."""
+        """Check dependencies and stage changes in the supplied Draft.
+
+        An oversized track command can use several batches. The returned tuple
+        contains one outcome per submitted command. Publish the Draft once for
+        a single undo step. Recover lost replies with recover_call.
+        """
         self._open()
         m = self._model
         if not isinstance(draft, Draft):
