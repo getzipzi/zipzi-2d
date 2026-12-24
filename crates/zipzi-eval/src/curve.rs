@@ -111,38 +111,30 @@ pub fn sample_scalar<S: ScalarInterval>(
     if segment.stepped() {
         return Some(start.value);
     }
+    Some(sample_polyline(
+        start,
+        segment.end(),
+        segment.interior(start),
+        time,
+    ))
+}
+
+pub(crate) fn sample_polyline(
+    start: MotionPoint,
+    end: MotionPoint,
+    interior: impl Iterator<Item = MotionPoint>,
+    time: f32,
+) -> f32 {
     let mut left = start;
-    for right in segment
-        .interior(start)
-        .chain(std::iter::once(segment.end()))
-    {
+    for right in interior.chain(std::iter::once(end)) {
         if right.time >= time && right.time > left.time {
-            return Some(sample_scalar_edge(left, right, time));
+            return sample_scalar_edge(left, right, time);
         }
         left = right;
     }
-    Some(segment.end().value)
+    end.value
 }
 
 pub fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
-}
-
-/// Compact interval, with the Spine control polygon sampled at preparation.
-#[derive(Debug)]
-pub(crate) struct Segment {
-    pub end: MotionPoint,
-    pub stepped: bool,
-    pub interior: Vec<MotionPoint>,
-}
-impl ScalarInterval for Segment {
-    fn end(&self) -> MotionPoint {
-        self.end
-    }
-    fn stepped(&self) -> bool {
-        self.stepped
-    }
-    fn interior(&self, _: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
-        self.interior.iter().copied()
-    }
 }

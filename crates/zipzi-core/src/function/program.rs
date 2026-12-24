@@ -2,7 +2,7 @@
 //! chooses outputs and owns all clocks, event cursors, fades and mixing.
 //! A call evaluates once per occurrence. Only immutable curves are shared.
 use super::*;
-use crate::curve::{sample_motion_curve, CompiledCurve};
+use crate::curve::CompiledCurve;
 use crate::evaluation::function_grid::GridScratch;
 use crate::evaluation::table::{sample_port, TableAxes};
 use std::sync::Arc;
@@ -134,9 +134,6 @@ impl FunctionProgram {
             };
             for call in &c.calls {
                 if let FunctionDef::Curve(curve) = &graph.functions[&call.function_id] {
-                    if curve.is_spine() {
-                        continue;
-                    }
                     let (fps, _) = timing(c, call, curve);
                     curves
                         .entry(call.function_id.clone())
@@ -146,7 +143,8 @@ impl FunctionProgram {
                             let id = &call.function_id;
                             if let Some(old) = previous {
                                 if let Some(FunctionDef::Curve(prior)) = old.definition(id) {
-                                    if prior.initial == curve.initial
+                                    if prior.sampling == curve.sampling
+                                        && prior.initial == curve.initial
                                         && Arc::ptr_eq(&prior.segments, &curve.segments)
                                     {
                                         if let Some(cached) =
@@ -157,11 +155,7 @@ impl FunctionProgram {
                                     }
                                 }
                             }
-                            Arc::new(CompiledCurve::compile(
-                                curve.initial.point(),
-                                &curve.segments,
-                                fps,
-                            ))
+                            Arc::new(compile_curve(curve, fps))
                         });
                 }
             }
@@ -333,23 +327,13 @@ impl FunctionProgram {
         for (id, body) in changes {
             match (self.definition(&id)?, &body) {
                 (FunctionDef::Curve(old), FunctionDef::Curve(c))
-                    if old.is_spine()
-                        && c.is_spine()
-                        && old.input_id == c.input_id
-                        && old.output_id == c.output_id
-                        && old.signature == c.signature => {}
-                (FunctionDef::Curve(old), FunctionDef::Curve(c))
                     if old.sampling == c.sampling
                         && old.signature == c.signature
                         && old.input_id == c.input_id
                         && old.output_id == c.output_id =>
                 {
                     for (&fps, cache) in Arc::make_mut(&mut curves).get_mut(&id)? {
-                        *cache = Arc::new(CompiledCurve::compile(
-                            c.initial.point(),
-                            &c.segments,
-                            f32::from_bits(fps),
-                        ));
+                        *cache = Arc::new(compile_curve(c, f32::from_bits(fps)));
                     }
                 }
                 (
@@ -870,27 +854,17 @@ impl FunctionProgram {
             }
             FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(&input)),
             FunctionDef::Constant(c) => scalar(c.unit, c.value),
-            FunctionDef::Curve(curve) if curve.is_spine() => {
-                match zipzi_eval::curve::sample_scalar(
-                    curve.initial.point(),
-                    &curve.segments,
-                    input(&curve.input_id),
-                ) {
-                    Some(value) => scalar(
-                        self.units.get(source).copied().unwrap_or(Unit::Control),
-                        value,
-                    ),
-                    None => Ok(SampleValue::Inactive),
-                }
-            }
             FunctionDef::Curve(curve) => {
                 let (fps, restricted) = timing(c, call, curve);
-                let v = sample_motion_curve(
-                    &self.curves[source][&fps.to_bits()],
-                    input(&curve.input_id),
-                    restricted,
+                let unit = curve.signature.map_or_else(
+                    || self.units.get(source).copied().unwrap_or(Unit::Control),
+                    |s| s.output,
                 );
-                scalar(curve.signature.map_or(Unit::Control, |s| s.output), v)
+                match self.curves[source][&fps.to_bits()].sample(input(&curve.input_id), restricted)
+                {
+                    Some(value) => scalar(unit, value),
+                    None => Ok(SampleValue::Inactive),
+                }
             }
             FunctionDef::Timeline(body) => {
                 let seconds = input(Timeline::INPUT);
@@ -1118,3 +1092,11 @@ impl FunctionProgram {
 
 mod sources;
 pub use sources::{FunctionSource, SourceKind, SourceStatus};
+
+fn compile_curve(c: &Curve, fps: f32) -> CompiledCurve {
+    if c.is_spine() {
+        CompiledCurve::from_scalar(c.initial.point(), &c.segments)
+    } else {
+        CompiledCurve::compile(c.initial.point(), &c.segments, fps)
+    }
+}

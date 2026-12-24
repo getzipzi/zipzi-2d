@@ -173,8 +173,7 @@ struct Geometry {
 struct Track {
     target: usize,
     channel: Channel,
-    initial: zipzi_contract::document::MotionPoint,
-    segments: Vec<curve::Segment>,
+    curve: crate::motion::CompiledCurve,
 }
 pub struct MotionPlan {
     cost: usize,

@@ -19,8 +19,13 @@ fn check_authored_intervals(source: &ScalarCurve) {
         .cloned()
         .map(|s| MotionSegment::try_from(s).unwrap())
         .collect();
+    let compiled = CompiledCurve::from_scalar(source.initial, &source.segments);
     for frame in -1..=201 {
         let t = frame as f32 / 100.;
+        assert_eq!(
+            compiled.sample(t, false),
+            sample_scalar(source.initial, &source.segments, t)
+        );
         assert_eq!(
             sample_scalar(source.initial, &source.segments, t),
             sample_scalar(source.initial, &authored, t),

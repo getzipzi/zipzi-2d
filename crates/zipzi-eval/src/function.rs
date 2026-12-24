@@ -721,7 +721,12 @@ impl Plan {
                     {
                         return Err(missing(&p.id));
                     }
-                    let curve = if let Operator::Curve {
+                    let curve = if let Operator::Timeline(c) = &p.op {
+                        Some(crate::motion::CompiledCurve::from_scalar(
+                            c.initial,
+                            &c.segments,
+                        ))
+                    } else if let Operator::Curve {
                         initial,
                         segments,
                         fps,
@@ -1003,17 +1008,20 @@ impl Plan {
                         Operator::Pass => x,
                         Operator::Axis(d) => coordinate(*d, x),
                         Operator::Scalar(op) => crate::scalar::sample(&p.id, *op, |j| input[j])?,
-                        Operator::Curve { restricted, .. } => crate::motion::sample_motion_curve(
-                            compiled.as_ref().unwrap(),
-                            x,
-                            *restricted,
-                        ),
-                        Operator::Timeline(c) => {
-                            if x < c.initial.time {
+                        Operator::Curve { .. } | Operator::Timeline(_) => {
+                            let restricted = matches!(
+                                p.op,
+                                Operator::Curve {
+                                    restricted: true,
+                                    ..
+                                }
+                            );
+                            let Some(value) = compiled.as_ref().unwrap().sample(x, restricted)
+                            else {
                                 scratch.push(None);
                                 continue;
-                            }
-                            crate::curve::sample_scalar_curve(c, x, 0.)
+                            };
+                            value
                         }
                     };
                     if !result.is_finite() {

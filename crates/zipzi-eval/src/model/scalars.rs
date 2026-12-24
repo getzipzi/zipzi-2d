@@ -90,7 +90,7 @@ impl ScalarPlan {
             if !start.time.is_finite() || !start.value.is_finite() {
                 return Err(invalid(&t.id));
             }
-            let mut segments = Vec::with_capacity(t.curve.segments.len());
+
             for seg in t.curve.segments.iter() {
                 if !seg.end.time.is_finite()
                     || !seg.end.value.is_finite()
@@ -98,28 +98,25 @@ impl ScalarPlan {
                 {
                     return Err(invalid(&t.id));
                 }
-                let interior: Vec<_> = seg.samples(start).collect();
-                if interior
-                    .iter()
+                let interior = seg.samples(start).count();
+                if seg
+                    .samples(start)
                     .any(|p| !p.time.is_finite() || !p.value.is_finite())
                 {
                     return Err(invalid(&t.id));
                 }
                 *budget = budget
-                    .checked_sub(48 + interior.len() * 8)
+                    .checked_sub(48 + interior * 8)
                     .ok_or_else(|| invalid("Curve budget exceeded"))?;
-                segments.push(curve::Segment {
-                    end: seg.end,
-                    stepped: seg.stepped,
-                    interior,
-                });
                 start = seg.end;
             }
             tracks.push(Track {
                 target: topology.scalar_target(t.channel, &t.target)?,
                 channel: t.channel,
-                initial: t.curve.initial,
-                segments,
+                curve: crate::motion::CompiledCurve::from_scalar(
+                    t.curve.initial,
+                    &t.curve.segments,
+                ),
             });
         }
         Ok(Self {
@@ -152,7 +149,7 @@ impl ScalarPlan {
                 if !enabled(ordinal) {
                     return None;
                 }
-                let value = curve::sample_scalar(t.initial, &t.segments, time)?;
+                let value = t.curve.sample(time, false)?;
                 Some((ordinal, t.channel, t.target, value))
             })
     }

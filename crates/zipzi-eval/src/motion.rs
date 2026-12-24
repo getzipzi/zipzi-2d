@@ -33,6 +33,23 @@ impl CompiledSegment {
     }
 }
 
+/// A sampled linear interval can have zero interior points. An absent range
+/// denotes a native interval, whose arithmetic follows its base segment.
+#[derive(Debug, Default)]
+struct Polylines {
+    points: Vec<MotionPoint>,
+    ranges: Vec<Option<std::ops::Range<usize>>>,
+}
+
+impl Polylines {
+    fn push(&mut self, index: usize, points: impl Iterator<Item = MotionPoint>) {
+        let start = self.points.len();
+        self.points.extend(points);
+        self.ranges.resize(index + 1, None);
+        self.ranges[index] = Some(start..self.points.len());
+    }
+}
+
 /// Immutable numeric curve, including the clip FPS needed by segment frame stepping.
 #[derive(Debug, Clone)]
 pub struct CompiledCurve {
@@ -42,6 +59,8 @@ pub struct CompiledCurve {
     pub segments: std::sync::Arc<Vec<CompiledSegment>>,
     frame_steps: std::sync::Arc<Vec<zipzi_contract::motion_curve::MotionFrameStep>>,
     fps: f32,
+    polylines: Option<std::sync::Arc<Polylines>>,
+    inactive_before_first: bool,
 }
 
 impl CompiledCurve {
@@ -52,6 +71,8 @@ impl CompiledCurve {
             segments,
             frame_steps: Default::default(),
             fps: 1.0,
+            polylines: None,
+            inactive_before_first: false,
         }
     }
 
@@ -106,7 +127,60 @@ impl CompiledCurve {
             segments: std::sync::Arc::new(segments),
             frame_steps: std::sync::Arc::new(source.iter().map(|s| s.frame_step).collect()),
             fps,
+            polylines: None,
+            inactive_before_first: false,
         }
+    }
+
+    pub fn from_scalar<S: crate::curve::ScalarInterval>(
+        initial: MotionPoint,
+        source: &[S],
+    ) -> Self {
+        let mut lines = Polylines::default();
+        let mut start = initial;
+        let mut segments = Vec::with_capacity(source.len());
+        for (i, seg) in source.iter().enumerate() {
+            let end = seg.end();
+            segments.push(if seg.stepped() {
+                CompiledSegment::Stepped { end }
+            } else {
+                lines.push(i, seg.interior(start));
+                CompiledSegment::Linear { end }
+            });
+            start = end;
+        }
+        let mut curve = Self::new(initial, segments.into());
+        curve.inactive_before_first = true;
+        curve.polylines = Some(lines.into());
+        curve
+    }
+
+    pub fn sample(&self, time: f32, restricted: bool) -> Option<f32> {
+        if self.inactive_before_first && time < self.initial.time {
+            return None;
+        }
+        Some(sample_motion_curve(self, time, restricted))
+    }
+
+    fn sample_at(
+        &self,
+        index: usize,
+        start: MotionPoint,
+        seg: &CompiledSegment,
+        time: f32,
+        restricted: bool,
+    ) -> f32 {
+        if let Some(lines) = &self.polylines {
+            if let Some(Some(range)) = lines.ranges.get(index) {
+                return crate::curve::sample_polyline(
+                    start,
+                    seg.end(),
+                    lines.points[range.clone()].iter().copied(),
+                    time,
+                );
+            }
+        }
+        sample_motion_segment(start, seg, time, restricted)
     }
 
     pub fn fps(&self) -> f32 {
@@ -147,16 +221,17 @@ pub fn sample_motion_curve(curve: &CompiledCurve, time: f32, restricted_beziers:
     segment.map_or(start.value, |segment| {
         let time = motion_frame_step_time(start.time, time, curve.fps, curve.frame_step(index))
             .expect("validated frame-step context");
-        sample_motion_segment(start, segment, time, restricted_beziers)
+        curve.sample_at(index, start, segment, time, restricted_beziers)
     })
 }
 
 /// Sample the continuous underlying curve, for structure edits and optional
 /// graph overlays. Endpoint ownership is identical to stepped sampling.
 pub fn sample_motion_curve_base(curve: &CompiledCurve, time: f32, restricted_beziers: bool) -> f32 {
-    let (start, segment) = curve.segment_at(time);
+    let index = curve.segment_index(time);
+    let (start, segment) = curve.segment_at_index(index);
     segment.map_or(start.value, |segment| {
-        sample_motion_segment(start, segment, time, restricted_beziers)
+        curve.sample_at(index, start, segment, time, restricted_beziers)
     })
 }
 
