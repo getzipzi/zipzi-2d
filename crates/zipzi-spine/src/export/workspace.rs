@@ -84,6 +84,15 @@ pub fn inspection_workspace(doc: &DocumentState) -> usize {
 }
 
 pub fn estimate_workspace(doc: &DocumentState) -> usize {
+    timeline_cost(doc).0
+}
+
+pub(super) fn extra_baked_keys(doc: &DocumentState) -> usize {
+    timeline_cost(doc).1
+}
+
+fn timeline_cost(doc: &DocumentState) -> (usize, usize) {
+    let mut extra = Size(0);
     let mut copies = HashMap::<&str, usize>::new();
     for skin in doc.rig().into_iter().flat_map(|rig| &rig.skins) {
         for entry in &skin.entries {
@@ -193,14 +202,31 @@ pub fn estimate_workspace(doc: &DocumentState) -> usize {
             continue;
         };
         let ch = &motion.channels;
+        // Per track there is at most one interior key per global frame
+        // tick and three refinement points per resulting subinterval.
+        let extra_keys = |n: usize| {
+            if n == 0 {
+                Size(0)
+            } else {
+                Size(bake::frames(clip)) * Size(4) + Size(n) * Size(3)
+            }
+        };
         for track in &ch.scalars {
             // Grouped constraint/color keys can contain controls for six components.
-            bytes += (Size(1) + curve_samples(&track.curve.segments))
-                * Size(4096)
+            let per_key = Size(4096)
                 * slot_copies
                     .get(track.target.as_str())
                     .copied()
                     .unwrap_or(Size(1));
+            bytes += (Size(1) + curve_samples(&track.curve.segments)) * per_key;
+            extra += extra_keys(
+                track
+                    .curve
+                    .segments
+                    .iter()
+                    .filter(|s| s.continuous())
+                    .count(),
+            ) * per_key;
         }
         for track in &ch.attachments {
             let copies = slot_copies
@@ -230,19 +256,26 @@ pub fn estimate_workspace(doc: &DocumentState) -> usize {
                 }
             }
             // The key grid is the union of both tracks. One extra key covers a held tail.
-            bytes += (keys + Size(1))
-                * (KEY_BYTES
-                    + points.get(id.as_str()).copied().unwrap_or_default()
-                        * Size(2)
-                        * NUMBER_BYTES)
+            let per_key = (KEY_BYTES
+                + points.get(id.as_str()).copied().unwrap_or_default() * Size(2) * NUMBER_BYTES)
                 * (destinations(id)
                     + deform_destinations
                         .get(id.as_str())
                         .copied()
                         .unwrap_or_default());
+            bytes += (keys + Size(1)) * per_key;
+            extra += extra_keys(
+                track
+                    .keys
+                    .iter()
+                    .filter_map(|k| k.interpolation.as_ref())
+                    .flat_map(|c| c.segments.iter())
+                    .filter(|s| s.continuous())
+                    .count(),
+            ) * per_key;
         }
     }
-    bytes.0
+    (bytes.0, extra.0)
 }
 
 fn curve_samples(segments: &[zipzi_contract::document::MotionSegment]) -> Size<usize> {

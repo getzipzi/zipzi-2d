@@ -2285,3 +2285,112 @@ fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
         .unwrap()
         .unwrap();
 }
+
+#[test]
+fn continuous_deform_requires_baking_and_roundtrips_at_frame_and_subframe_times() {
+    use std::sync::Arc;
+    use zipzi_core::document::{MotionCurve, MotionPoint};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_spine::{export, import_animation, ResolvedRegion};
+    let asset = "00000000-0000-4000-8000-000000000003";
+    let source = serde_json::json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root"}],
+        "slots":[{"name":"source","bone":"root","attachment":"s"}],
+        "skins":[{"name":"default","attachments":{"source":{"s":{
+            "type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1]
+        }}}}],
+        "animations":{"move":{"attachments":{"default":{"source":{"s":{
+             "deform":[{"curve":[0.3,0,0.7,1]},{"time":1,"vertices":[100,0]}]
+        }}}}}}
+    });
+    let mut base = document().builder();
+    base.create_asset(AssetRecord {
+        id: asset.into(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 16,
+            height: 16,
+        },
+    })
+    .unwrap();
+    let mut b = base.clone();
+    let regions = std::collections::HashMap::from([(
+        "tile".to_string(),
+        ResolvedRegion::whole_image(asset.into()),
+    )]);
+    import_animation(&mut b, PART.into(), source.to_string(), &regions).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut clip = doc.skeletal_motion_by_name("move").unwrap().clone();
+    clip.fps = 24.;
+    let t = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+        .source_deforms
+        .values_mut()
+        .next()
+        .unwrap();
+    let id = t.id.clone();
+    let progress = t.keys[0].interpolation.as_mut().unwrap();
+    Arc::make_mut(&mut progress.segments)[0].curve = MotionCurve::Bezier {
+        control1: MotionPoint {
+            time: 1. / 3.,
+            value: 0.,
+        },
+        control2: MotionPoint {
+            time: 2. / 3.,
+            value: 1.,
+        },
+        preset: None,
+    };
+    let mut b = doc.builder();
+    b.replace_motion(clip).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let issues = export::plan(&doc).err().unwrap();
+    assert!(
+        issues
+            .iter()
+            .any(|e| e.object_id == id && e.message.contains("0..1") && e.message.contains("move")),
+        "{issues:?}"
+    );
+    assert!(export::build(&doc).err().unwrap().message.contains("0..1"));
+    let res = export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+    let pages = res
+        .images
+        .keys()
+        .map(|p| {
+            (
+                std::path::Path::new(p)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+                ResolvedRegion::whole_image(asset.into()),
+            )
+        })
+        .collect();
+    import_animation(&mut base, PART.into(), res.skeleton.as_bytes(), &pages).unwrap();
+    let roundtrip = base.freeze().unwrap().state;
+    let ch = &roundtrip
+        .skeletal_motion_by_name("move")
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    let keys = &ch.source_deforms.values().next().unwrap().keys;
+    for tick in 0..=96 {
+        let time = tick as f32 / 96.;
+        let actual = zipzi_animation::skeletal::sample_packed_deform(keys, time, 3)
+            .unwrap()
+            .unwrap()[0];
+        let expected = 100. * time * time * (3. - 2. * time);
+        let tolerance = if tick % 4 == 0 { 1e-4 } else { 0.011 };
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{tick}: {actual} vs {expected}"
+        );
+    }
+}

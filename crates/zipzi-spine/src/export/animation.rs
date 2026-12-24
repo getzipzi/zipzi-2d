@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_animation::skeletal::{sample_packed_deform, sample_scalar_curve, BoundDeform};
+use zipzi_animation::skeletal::{sample_packed_deform, BoundDeform};
 use zipzi_core::document::MotionClipView;
 
 fn times(mut values: Vec<f32>) -> Vec<f32> {
@@ -90,6 +90,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
             })
             .collect(),
     );
+    let compiled: Vec<_> = components
+        .iter()
+        .map(|c| c.track.map(zipzi_animation::CompiledCurve::from_channel))
+        .collect();
     let mut keys = Vec::new();
     for (i, &time) in grid.iter().enumerate() {
         let mut key = json!({"time":time});
@@ -101,8 +105,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
         let mut dark = [0.; 3];
         for (axis, c) in components.iter().enumerate() {
             let sample = |at| {
-                c.track
-                    .map_or(c.setup, |t| sample_scalar_curve(&t.curve, at, c.setup))
+                compiled[axis]
+                    .as_ref()
+                    .and_then(|t| t.sample(at, false))
+                    .unwrap_or(c.setup)
             };
             let value = sample(time);
             match kind {
@@ -305,7 +311,17 @@ fn deforms(
     for key in source {
         if let Some(curve) = &key.interpolation {
             let mut previous = curve.initial.time;
-            for segment in curve.segments.iter() {
+            for (i, segment) in curve.segments.iter().enumerate() {
+                if segment.continuous() {
+                    return Err(problem(
+                        &ch.source_deforms[source_id].id,
+                        &format!(
+                            "Continuous deform Bezier at {previous}..{} requires baking",
+                            segment.end.time
+                        ),
+                    )
+                    .at_segment(i));
+                }
                 for point in legacy_samples(segment) {
                     if point.time <= previous || point.time >= segment.end.time {
                         return Err(problem(id, "Legacy deform samples reverse time"));
@@ -751,12 +767,10 @@ pub(super) fn encode(
             let baked;
             let c = if bake
                 && (map.doc.function_applications(id).next().is_some()
-                    || c.skeletal.as_ref().is_some_and(|m| {
-                        m.channels
-                            .scalars
-                            .iter()
-                            .any(|t| t.curve.segments.iter().any(|s| s.continuous()))
-                    })) {
+                    || c.skeletal
+                        .as_ref()
+                        .is_some_and(|m| super::bake::needs_baking(&m.channels)))
+            {
                 baked = super::bake::motion(map.doc, c, check)?;
                 &baked
             } else {
