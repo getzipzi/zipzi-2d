@@ -1,6 +1,6 @@
 use super::common::id;
 use zipzi_animation::skeletal::SkeletalClip;
-use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::document::{MotionContainer, MotionEasingPreset, MotionEdit};
 use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
@@ -349,7 +349,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         TimelineMixed::Uniform(MotionInterpolation::Bezier)
     );
     assert!(
-        !settings.easing_presets() && !settings.handle_tools() && !settings.supports_frame_step()
+        settings.easing_presets() && !settings.handle_tools() && !settings.supports_frame_step()
     );
     let handles = bezier.display_handles(&key).unwrap();
     assert!(handles.horizontal_editable && handles.value_editable);
@@ -358,6 +358,17 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     // field represents the bone's local pose.
     assert!((handles.control1.value - (10. + 25. / 3.)).abs() < 1e-5);
     assert!((handles.control2.value - (35. - 25. / 3.)).abs() < 1e-5);
+
+    editor.execute_timeline(
+        document,
+        TimelineCommand::EasingPreset {
+            keys: vec![first.clone()],
+            preset: MotionEasingPreset::CubicIn,
+        },
+    )?;
+    assert!(midpoint(&editor)? < 42.5);
+    editor.execute(EditorCommand::Undo)?;
+    assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
 
     editor.seek_timeline(document, 0.5)?;
     editor.execute_timeline(

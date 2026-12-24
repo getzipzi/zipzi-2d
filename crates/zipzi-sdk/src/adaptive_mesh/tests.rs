@@ -99,6 +99,42 @@ fn holes_and_disconnected_islands_keep_their_domains() {
     }
 }
 #[test]
+fn spine_contours_cover_holes_without_bridging_independent_islands() {
+    let alpha = mask(192, 128, |x, y| {
+        let r = (x - 54.).hypot(y - 64.);
+        (r < 42. && r > 18.) || r < 6. || (x > 126. && x < 175. && y > 20. && y < 105.)
+    });
+    let s = MeshSettings {
+        spine_compatible: true,
+        clip_to_image: true,
+        ..settings()
+    };
+    let holed = generate_mesh(192, 128, &alpha, &settings(), MeshGenerationStage::Edges).unwrap();
+    assert!(matches!(
+        fill_existing_geometry(&holed.geometry, 192, 128, &s),
+        Err(MeshError::Geometry(_))
+    ));
+    for stage in [MeshGenerationStage::Edges, MeshGenerationStage::Full] {
+        let out = generate_mesh(192, 128, &alpha, &s, stage).unwrap();
+        validate(&out);
+        assert_eq!(out.boundary_loops.len(), 2);
+        let triangles = &out.geometry.triangles;
+        let islands =
+            zipzi_core::geometry::triangle_islands(triangles, || Ok::<_, ()>(())).unwrap();
+        assert_eq!(islands.len(), 2);
+        assert!(triangles.iter().any(|t| {
+            let [a, b, c] = t.map(|i| {
+                let p = out.geometry.positions[i as usize];
+                [f64::from(p.x), f64::from(p.y)]
+            });
+            let p = [66., 64.];
+            cross(a, b, p) >= -EPS && cross(b, c, p) >= -EPS && cross(c, a, p) >= -EPS
+        }));
+        fill_existing_geometry(&out.geometry, 192, 128, &s).unwrap();
+    }
+}
+
+#[test]
 fn narrow_ribbon_covers_every_source_pixel_center() {
     let alpha = mask(180, 40, |x, y| x > 10. && x < 170. && y > 18. && y < 21.);
     let out = generate_mesh(180, 40, &alpha, &settings(), MeshGenerationStage::Full).unwrap();

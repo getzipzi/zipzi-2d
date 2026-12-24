@@ -342,6 +342,45 @@ fn deletion_inherits_the_left_curve_and_keeps_outer_bezier_values_when_merging()
 }
 
 #[test]
+fn restricted_vertical_edits_accept_stored_rounded_thirds_only() {
+    for duration in [0.3, 0.6, 1. / 30.] {
+        let start = MotionPoint {
+            time: 0.,
+            value: 0.,
+        };
+        let end = key(104, duration, 1.);
+        let control1 = lerp(start, end.point(), 1. / 3.);
+        let control2 = lerp(start, end.point(), 2. / 3.);
+        let times = thirds(start.time, duration);
+        assert_ne!(control1.time, times.0);
+        for (handle, mut point) in [
+            (MotionBezierHandle::Control1, control1),
+            (MotionBezierHandle::Control2, control2),
+        ] {
+            let mut seg = MotionSegment::new(
+                end.clone(),
+                MotionCurve::Bezier {
+                    control1,
+                    control2,
+                    preset: None,
+                },
+            );
+            point.value = 0.5;
+            set_native_handle(0., &mut seg, true, handle, point).unwrap();
+            let [a, b] = seg.handles().unwrap();
+            assert_eq!((a.time, b.time), times);
+            // A one-ULP move away from the newly stored time is still horizontal.
+            assert_eq!(
+                set_native_handle(0., &mut seg, true, handle, point)
+                    .unwrap_err()
+                    .code,
+                "RESTRICTED_BEZIER_TIME"
+            );
+        }
+    }
+}
+
+#[test]
 fn restricted_handle_time_is_locked_and_endpoint_edits_normalize_only_touched_segments() {
     let s = bezier_session(true);
     let mut c = candidate(&s);

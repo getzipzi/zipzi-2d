@@ -8,7 +8,12 @@ File and SDK imports convert premultiplied atlas pages to straight alpha. Explic
 
 The export version preference defaults to Auto. A manual selection overrides only the JSON `skeleton.spine` label. It does not change the encoder, convert the data, or guarantee compatibility. A reader may reject a mismatched file.
 
-Strict export remains the default. Enable Function baking in the editor’s Spine JSON preferences to use the same bake policy for preflight and publication. For directly representable rigs the exporter can bake motion calls targeting bone channels, slot colors and constraint values. Strict export also reports native continuous Bézier intervals on these channels and on source deform progress. Imported uniform cubics retain their Spine controls.
+On mesh import, small negative weights are clamped only when the total
+negative magnitude and the deviation of the original sum from one are each
+at most `1e-4` per vertex. The remaining weights are normalized. All influence
+slots are retained for deform timelines. Nonnegative rows are unchanged.
+
+Strict export remains the default. Python callers can set `bake=True` on both `Session.preflight_export` and `Session.export`. Enable Function baking in the editor’s Spine JSON preferences to use the same bake policy for preflight and publication. For directly representable rigs the exporter can bake motion calls targeting bone channels, slot colors and constraint values. Strict export also reports native continuous Bézier intervals on these channels and on source deform progress. Imported uniform cubics retain their Spine controls.
 
 With baking enabled, direct continuous intervals keep their endpoints. The exporter checks each span between frame ticks at one quarter, one half and three quarters. When a sample differs from the linear edge by more than `1e-4 × max(1, abs(end_value - start_value))`, it inserts the three samples. This bounded refinement does not guarantee an error limit between samples. Deform error is measured in interpolation progress before applying vertex offsets.
 

@@ -112,6 +112,9 @@ pub struct MeshSettings {
     /// Working pixels per mesh unit, clamped by source resolution and a 1 Mi-pixel tracing budget.
     pub detail: f64,
     pub clip_to_image: bool,
+    /// Fill enclosed transparent regions in the tracing mask. Require one
+    /// boundary loop per edge-connected island, as in strict Spine export.
+    pub spine_compatible: bool,
     pub max_vertices: usize,
 }
 impl Default for MeshSettings {
@@ -130,6 +133,7 @@ impl Default for MeshSettings {
             unit_scale: 1.,
             detail: 1.,
             clip_to_image: false,
+            spine_compatible: false,
             max_vertices: 65_534,
         }
     }
@@ -756,6 +760,9 @@ pub fn generate_mesh_with_control(
     if geometry.triangles.is_empty() {
         return Err(MeshError::Geometry("empty generated geometry"));
     }
+    if settings.spine_compatible {
+        check_spine_boundaries(&geometry, &keep_running)?;
+    }
     Ok(GeneratedMesh {
         geometry,
         boundary_loops: boundaries,
@@ -764,6 +771,28 @@ pub fn generate_mesh_with_control(
         interior_uvs,
         recovered_components: recovered,
     })
+}
+
+// Validate the actual output after clipping and UV welding. Islands that
+// meet at a vertex are distinct in Spine and may each have their own hull.
+fn check_spine_boundaries(
+    geometry: &MeshGeometry,
+    keep_running: &impl Fn() -> bool,
+) -> Result<(), MeshError> {
+    use zipzi_core::geometry::{triangle_boundary_loops, triangle_islands};
+
+    for island in triangle_islands(&geometry.triangles, || check_running(keep_running))? {
+        check_running(keep_running)?;
+        let faces: Vec<_> = island.iter().map(|&i| geometry.triangles[i]).collect();
+        let loops = triangle_boundary_loops(&faces)
+            .map_err(|_| MeshError::Geometry("invalid Spine mesh boundary"))?;
+        if loops.len() != 1 {
+            return Err(MeshError::Geometry(
+                "Spine requires one boundary per island. Rebuild the contour with spine_compatible enabled",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn weld_output_vertices(mesh: &mut Mesh, uvs: &[Vec2]) -> bool {

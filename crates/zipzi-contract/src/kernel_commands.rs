@@ -432,7 +432,9 @@ pub enum MotionCurveEdit {
         /// Target interpolation mode for the selected intervals.
         kind: MotionInterpolation,
     },
-    /// Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.
+    /// Apply a shared easing preset to selected outgoing intervals. Ordinary curves
+    /// retain their preset and frame stepping. Bone curves store the mapped controls
+    /// as Spine-compatible UniformCubic segments, without a preset tag.
     EasingPreset {
         /// Start keys whose outgoing intervals receive the preset.
         keys: Vec<MotionKeyRef>,

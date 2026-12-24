@@ -101,6 +101,21 @@ def documented_example(name, arguments):
 
 
 class Values(unittest.TestCase):
+    def test_observation_straight_rgba(self):
+        from io import BytesIO
+        from PIL import Image
+        from zipzi.inspection import straight_rgba
+        pixels = bytes([100, 50, 25, 128, 0, 0, 0, 0, 20, 30, 90, 255])
+        out = BytesIO()
+        Image.frombytes('RGBA', (3, 1), pixels).save(out, format='PNG')
+        png = out.getvalue()
+        decoded = straight_rgba((dict(alpha_mode='premultiplied'), png))
+        self.assertEqual(decoded.tobytes(), bytes([199, 100, 50, 128, 0, 0, 0, 0, 20, 30, 90, 255]))
+        self.assertEqual(straight_rgba((dict(alpha_mode='straight'), png)).tobytes(), pixels)
+        for header in ({'alpha_mode': 'invalid'}, {}, {'width': 5, 'alpha_mode': 'straight'}):
+            with self.assertRaises(ValueError):
+                straight_rgba((header, png))
+
     def test_clip_selection_wire_distinguishes_full_and_empty(self):
         clip = v.SampleInputClip(clip='motion', unit=v.MotionTimeUnit.FRAMES, times=(0,))
         self.assertNotIn('selection', clip.to_wire())
@@ -480,6 +495,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 issues = {issue.code:issue for issue in blocked.issues}
                 self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].details["boundary_count"],2)
                 self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].object_name, "Ring")
+                self.assertIn("spine_compatible=True", issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].suggestion)
                 self.assertIn("SPINE_MISSING_IMAGE", issues)
                 self.assertIn("skipped", [s.status for s in blocked.stages])
                 self.assertEqual(
@@ -504,6 +520,105 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 job.blob = lambda: self.fail("close() must not download the preflight blob")  # type: ignore[method-assign]
             finally:
                 job.close()
+
+    def test_bone_presets_and_spine_baking(self):
+        import json
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            def read():
+                return session.query(query).records(v.MotionClip)[0]
+            track, = read().tracks
+            start = v.MotionKeyRef(track_id=track.id, key_id=track.content.initial.id)
+            end = v.MotionKeyRef(track_id=track.id, key_id=track.content.segments[0].end.id)
+            def command(edit):
+                return v.CommandMotionCurve(clip=clip, edit=edit)
+            preset = v.MotionEasingPreset.EASE_IN_OUT
+            report = v.MotionIntervalReport.from_wire(session.query(v.QueryMotionIntervals(
+                clip=clip, keys=(start,), action=v.MotionIntervalActionEasingPreset(preset=preset))).value)
+            self.assertIsNone(report.batch_error)
+            self.assertIsNone(report.intervals[0].error)
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditEasingPreset(keys=(start,), preset=preset)))
+            curve = read().tracks[0].content.segments[0].curve
+            self.assertIsInstance(curve, v.MotionCurveUniformCubic)
+            self.assertAlmostEqual(curve.control1.time, .21)
+            self.assertAlmostEqual(curve.control2.time, .29)
+            self.assertEqual((curve.control1.value, curve.control2.value), (0., 1.))
+            session.undo()
+            self.assertEqual(read().tracks[0], track)
+            session.redo()
+            root = Path(folder).resolve()
+            with session.save(root/'preset.zipzi') as job:
+                job.wait()
+            with session.open(root/'preset.zipzi') as job:
+                job.wait()
+            self.assertEqual(read().tracks[0].content.segments[0].curve, curve)
+            with session.export(root/'strict', v.ExportFormat.SPINE) as job:
+                job.wait()
+            before = session.source
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditInterpolation(keys=(start,), kind=v.MotionInterpolation.BEZIER)),
+                            command(v.MotionCurveEditBezierHandle(end=end, handle=v.MotionBezierHandle.CONTROL1,
+                                point=v.MotionPoint(time=.1, value=.9))))
+                src = v.QuerySourceDraft(value=draft.source)
+                with session.preflight_export(v.ExportFormat.SPINE, source=src) as job:
+                    issues = {i.code: i for i in job.wait().issues}
+                    self.assertIn('bake=True', issues['SPINE_ENCODING'].suggestion)
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    with session.export(root/'blocked', v.ExportFormat.SPINE, source=src) as job:
+                        job.wait()
+                self.assertEqual(failure.exception.code, 'SPINE_NOT_REPRESENTABLE')
+                self.assertFalse((root/'blocked').exists())
+                with session.preflight_export(v.ExportFormat.SPINE, source=src, bake=True) as job:
+                    self.assertEqual(job.wait().decision, 'ready')
+                with session.export(root/'baked', v.ExportFormat.SPINE, source=src, bake=True) as job:
+                    job.wait()
+                baked = json.loads((root/'baked'/'skeleton.json').read_text())
+                self.assertTrue(baked['animations'])
+                draft.cancel()
+            self.assertEqual(before, session.source)
+            with self.assertRaises(ValueError):
+                session.export(root/'wrong', v.ExportFormat.RUNTIME, bake=True)
+
+    def test_restricted_bone_handles_accept_queried_times(self):
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            def read():
+                return session.query(query).records(v.MotionClip)[0]
+            motion = read()
+            track, = motion.tracks
+            start = v.MotionKeyRef(track_id=track.id, key_id=track.content.initial.id)
+            end = v.MotionKeyRef(track_id=track.id, key_id=track.content.segments[0].end.id)
+            def command(edit):
+                return v.CommandMotionCurve(clip=clip, edit=edit)
+            with session.draft() as draft:
+                draft.apply(v.CommandPutMotion(value=replace(motion, restricted_beziers=True)),
+                    command(v.MotionCurveEditMoveKeys(value=(v.MotionKeyMove(
+                        key=end, point=v.MotionPoint(time=.3, value=1.)),))),
+                    command(v.MotionCurveEditInterpolation(keys=(start,), kind=v.MotionInterpolation.BEZIER)))
+            segment = read().tracks[0].content.segments[0]
+            handle = segment.curve.control1
+            def change(point):
+                with session.draft() as draft:
+                    draft.apply(command(v.MotionCurveEditBezierHandle(end=end,
+                        handle=v.MotionBezierHandle.CONTROL1, point=point)))
+            change(replace(handle, value=.75))
+            self.assertEqual(read().tracks[0].content.segments[0].curve.control1, replace(handle, value=.75))
+            with self.assertRaises(zipzi.SdkFailure) as error:
+                change(replace(handle, time=.11))
+            self.assertEqual(error.exception.code, 'RESTRICTED_BEZIER_TIME')
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditEasingPreset(keys=(start,), preset=v.MotionEasingPreset.EASE)))
+            self.assertTrue(read().restricted_beziers)
+            self.assertIsInstance(read().tracks[0].content.segments[0].curve, v.MotionCurveUniformCubic)
 
     def test_documented_bone_curve_changes_only_the_candidate_until_published(self):
         from zipzi.docs import recipes
@@ -1042,6 +1157,15 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                                             uvs=layer.uvs, triangles=layer.triangles))))
             query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=layer.id),))
             path = Path(folder).resolve() / 'ring.zipzi'
+            compatible = psd_layer_remesh(session, layer.id, source=session.source, settings={},
+                                          spine_compatible=True)
+            with session.draft() as draft:
+                draft.apply(compatible)
+                src = v.QuerySourceDraft(value=draft.source)
+                with session.preflight_export(v.ExportFormat.SPINE, source=src) as job:
+                    issues = job.wait().issues
+                    self.assertFalse(any(i.stage == 'mesh_layout' and i.object_id == layer.id for i in issues))
+                draft.cancel()
             for stage in ('full', 'interior'):
                 command = psd_layer_remesh(session, layer.id, source=session.source, stage=stage,
                     settings=dict(fill_algorithm='simple_triangles', edge_spacing=6, interior_spacing=10))
@@ -1075,6 +1199,10 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 self.assertTrue(covered(17, 64))
                 self.assertTrue(covered(108, 64))
                 self.assertFalse(covered(94, 64))
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    psd_layer_remesh(session, layer.id, source=session.source, stage='interior',
+                                     settings={}, spine_compatible=True)
+                self.assertEqual(failure.exception.code, 'MESH_GENERATION_FAILED')
 
     def test_interior_remesh_keeps_animated_vertices(self):
         import json
@@ -3657,6 +3785,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
             from zipzi.docs.recipes import observation_packets
             packets = observation_packets(payload)
             self.assertEqual(packets[0][0]['source'], source.to_wire())
+            self.assertEqual(packets[0][0]['alpha_mode'], 'premultiplied')
             self.assertTrue(packets[0][1].startswith(b'\x89PNG\r\n\x1a\n'))
             with self.assertRaises(ValueError): observation_packets(payload[:-1])
 

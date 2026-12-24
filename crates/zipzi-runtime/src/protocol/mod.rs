@@ -219,6 +219,7 @@ impl Protocol {
             "slot_attachment_keys",
             "project_export",
             "spine_export_preflight_v1",
+            "spine_export_baking_v1",
         ];
         if cfg!(feature = "gpu-observation") {
             out.push("gpu_observation");
@@ -489,14 +490,19 @@ impl Protocol {
                 &destination,
                 overwrite
             )?),
-            PreflightExport { source, format } => {
-                json!(rt.request_preflight_export(client, source, format)?)
+            PreflightExport {
+                source,
+                format,
+                bake,
+            } => {
+                json!(rt.request_preflight_export(client, source, format, bake)?)
             }
             Export {
                 source,
                 path,
                 format,
-            } => json!(rt.request_export(client, source, &path, format)?),
+                bake,
+            } => json!(rt.request_export(client, source, &path, format, bake)?),
             CreateBlob { length } => json!(rt.create_blob(client, length)?),
             SealBlob { blob } => json!(rt.seal_blob(client, blob)?),
             ReleaseBlob { blob } => {

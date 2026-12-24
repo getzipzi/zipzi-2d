@@ -1050,7 +1050,9 @@ Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurv
 class MotionCurveEditEasingPreset(MotionCurveEdit)
 ```
 
-Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.
+Apply a shared easing preset to selected outgoing intervals. Ordinary curves
+retain their preset and frame stepping. Bone curves store the mapped controls
+as Spine-compatible UniformCubic segments, without a preset tag.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -1826,7 +1828,7 @@ Related: [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motion
 class MotionIntervalActionEasingPreset(MotionIntervalAction)
 ```
 
-Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
+Check whether the selected outgoing intervals accept an easing preset on ordinary or bone curves.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

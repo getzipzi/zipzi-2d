@@ -126,12 +126,7 @@ impl TransferSnapshot {
                 keep_running,
                 || {
                     lease.ensure_at_least(
-                        zipzi_spine::export::estimate_workspace(&self.document)
-                            .saturating_add(if self.bake {
-                                zipzi_spine::export::bake_workspace(&self.document)
-                            } else {
-                                0
-                            })
+                        zipzi_spine::export::encoding_workspace(&self.document, self.bake)
                             .saturating_add(1 << 20),
                     )
                 },

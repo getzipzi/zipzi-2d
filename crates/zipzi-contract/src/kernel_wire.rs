@@ -62,7 +62,7 @@ pub enum MotionIntervalAction {
         /// Target interpolation mode to check.
         kind: MotionInterpolation,
     },
-    /// Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
+    /// Check whether the selected outgoing intervals accept an easing preset on ordinary or bone curves.
     EasingPreset {
         /// Easing preset to check.
         preset: crate::motion_curve::MotionEasingPreset,
@@ -419,11 +419,17 @@ pub enum Operation {
     PreflightExport {
         source: QuerySource,
         format: crate::kernel_tasks::ExportFormat,
+        /// Bake unsupported animation and rig features for Spine export.
+        #[serde(default)]
+        bake: bool,
     },
     Export {
         source: QuerySource,
         path: std::path::PathBuf,
         format: crate::kernel_tasks::ExportFormat,
+        /// Bake unsupported animation and rig features for Spine export.
+        #[serde(default)]
+        bake: bool,
     },
     CreateBlob {
         length: usize,

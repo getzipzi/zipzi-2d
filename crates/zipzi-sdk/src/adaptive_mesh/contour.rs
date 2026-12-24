@@ -2,7 +2,7 @@
 // PSD2Live AlphaEdgePreprocessor, MeshWrap and AdaptiveMeshGenerator contour port.
 use super::geometry::*;
 use super::{check_running, MeshError, MeshSettings};
-use geo::{Area, Coord, Polygon, Rect, Simplify, unary_union};
+use geo::{unary_union, Area, Coord, Polygon, Rect, Simplify};
 use std::collections::BTreeMap;
 
 pub(super) fn domains(
@@ -59,6 +59,9 @@ pub(super) fn domains(
         .collect();
     if let Some(closing) = ClosingRaster::new(width, height, s.wrap)? {
         closing.apply(width, height, &mut mask);
+    }
+    if s.spine_compatible {
+        fill_enclosed_background(width, height, &mut mask, keep_running)?;
     }
     // Union pixel squares with merged runs. This replaces the Kotlin raster edge tracer;
     // coordinates remain pixel edges, and the same 0.35/1.0 simplification is applied.
@@ -154,6 +157,57 @@ pub(super) fn domains(
         }
     }
     Ok(result)
+}
+
+// Trace exterior background by shared pixel edges. Filling the mask before
+// polygon extraction also absorbs islands enclosed inside a hole without
+// producing overlapping triangles. The source texture stays untouched.
+fn fill_enclosed_background(
+    width: usize,
+    height: usize,
+    mask: &mut [bool],
+    keep_running: &impl Fn() -> bool,
+) -> Result<(), MeshError> {
+    let mut outside = vec![false; mask.len()];
+    let mut pending = Vec::new();
+    let mut visit = |i: usize, pending: &mut Vec<usize>| {
+        if !mask[i] && !outside[i] {
+            outside[i] = true;
+            pending.push(i);
+        }
+    };
+    for x in 0..width {
+        visit(x, &mut pending);
+        visit((height - 1) * width + x, &mut pending);
+    }
+    for y in 0..height {
+        visit(y * width, &mut pending);
+        visit((y + 1) * width - 1, &mut pending);
+    }
+    let mut processed = 0usize;
+    while let Some(i) = pending.pop() {
+        if processed.is_multiple_of(4096) {
+            check_running(keep_running)?;
+        }
+        processed += 1;
+        let x = i % width;
+        if x > 0 {
+            visit(i - 1, &mut pending);
+        }
+        if x + 1 < width {
+            visit(i + 1, &mut pending);
+        }
+        if i >= width {
+            visit(i - width, &mut pending);
+        }
+        if i + width < mask.len() {
+            visit(i + width, &mut pending);
+        }
+    }
+    for (pixel, exterior) in mask.iter_mut().zip(outside) {
+        *pixel = !exterior;
+    }
+    Ok(())
 }
 
 fn polygon_loops(p: &Polygon<f64>) -> Loops {

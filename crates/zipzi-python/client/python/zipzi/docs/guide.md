@@ -140,8 +140,20 @@ ten straight edges in parameter order. Editing an imported handle keeps that
 rule. Changing the interval to `MotionCurveBezier` can change intermediate
 poses. A shape-preserving split of a sampled curve keeps its actual points
 as `MotionCurveSampled` intervals. Preserve these intervals when editing
-another part of the track. For continuous bone cubics use baking when
-exporting to Spine. Strict export identifies the affected interval.
+another part of the track.
+
+For a Spine-ready bone ease, apply `MotionCurveEditEasingPreset`. It writes
+a `MotionCurveUniformCubic` with the preset's control points. The segment
+uses ten straight edges, keeps no preset tag and can be exported directly.
+This works with either value of `restricted_beziers`. Restricting a continuous
+Bézier only locks its time handles. Strict Spine export still flags the interval.
+
+To sample continuous cubics on export, pass `bake=True` to both
+`session.preflight_export(v.ExportFormat.SPINE, source=source, bake=True)`
+and `session.export(path, v.ExportFormat.SPINE, source=source, bake=True)`
+with the same frozen source. Both default to strict mode. Review the report
+before exporting. Final-pose baking of unsupported rigs can flatten the
+hierarchy and retain only the default skin. The source document stays intact.
 
 `edit.edit_tracks(motion, *changes)` accepts `TrackChangeCreate`,
 `TrackChangeReplaceContent`, `TrackChangeDelete` and `TrackChangePatch`.
@@ -227,7 +239,15 @@ publishing the candidate.
 Use `preset="soft_alpha"` with `runtime.generate_mesh` or `psd_layer_remesh`
 for mist and soft hair edges. It uses alpha threshold 2, wrap 20 and margin 6
 in source pixels with the default mesh units. Wrap can close small holes or
-bridge nearby islands. Override individual settings to suit the artwork.
+bridge nearby islands. The allowed wrap range is 0 to 64.
+
+For Spine export, pass `spine_compatible=True` to `psd_layer_remesh` or
+`settings={"spine_compatible": True}` to `runtime.generate_mesh`. This fills
+enclosed holes in the tracing mask and checks for one boundary per
+edge-connected island. Separate islands are allowed. Transparent texels stay
+transparent. The interior stage rejects existing holes because it preserves
+the contour. Rebuild the outline before animating the layer. Check the
+result with Spine preflight for other export restrictions.
 
 For a new contour that extends beyond an existing one, pass
 `extend_outline=True` to `psd_layer_remesh`. Outside the old outline,
@@ -806,9 +826,10 @@ for frame in report['frames']:
 For this -20..20 linear sweep, the expected value is `-20 + 40 * local_time`.
 Keep the authored parameter default unchanged when sampling a motion.
 
-On a parameter track, presets map to the selected interval's time and value
-range. Frame Step is an independent setting. For a bone translation, rotation,
-scale or shear channel, check Bézier admission and edit an individual control.
+Presets map to the selected interval's time and value range on both parameter
+and bone tracks. Frame Step is available on ordinary curves only. For a bone
+translation, rotation, scale or shear channel, check Bézier admission before
+editing an individual control.
 [Bone curve example](animation.md#change-a-handle-and-measure-its-effect)
 
 ```python
@@ -845,6 +866,10 @@ A host with `gpu_observation` supports `session.observe(input, view)`. Its Blob 
 a sequence of packets: four-byte big-endian JSON-header length, that header,
 then `png_bytes` bytes of PNG. The first header includes the shared texture report.
 The `observe` and `observation_packets` recipes decode complete packets.
+Each header reports `alpha_mode="premultiplied"`. Before compositing or
+writing PSD layers, convert each packet with
+`zipzi.inspection.straight_rgba(packet)` (requires `zipzi[inspection]`).
+The result is a straight-alpha Pillow RGBA image.
 
 ### Inspect a posed mesh and its driving bones
 

@@ -3,6 +3,10 @@ use serde::Deserialize;
 use zipzi_core::skeleton::{skin_vertex, Bone, BoneInfluence, BoneWorld, WeightedVertex};
 use zipzi_core::{Status, Vec2, VertexId};
 
+// Some binary Spine exports round an almost-zero influence below zero.
+// Bound the correction per vertex, including the original normalization error.
+const WEIGHT_ROUNDOFF: f64 = 1e-4;
+
 pub(super) struct Geometry {
     pub positions: Vec<Vec2>,
     pub uvs: Vec<Vec2>,
@@ -114,21 +118,50 @@ impl MeshData {
                 remaining = next;
                 let records = influence_data.as_chunks::<4>().0;
                 let mut influences = Vec::with_capacity(records.len());
+                let mut negative_mass = 0.;
                 for &[index, x, y, w] in records {
                     if index.fract() != 0. || index < 0. || index >= bones.len() as f64 {
                         return Err(invalid(path, "invalid influence bone index"));
                     }
                     let local = Vec2::new(x as f32, y as f32);
-                    let weight = w as f32;
-                    if w < 0. || !weight.is_finite() || !local.x.is_finite() || !local.y.is_finite()
-                    {
-                        return Err(invalid(path, "invalid bind coordinates or weight"));
+                    let bone = &bones[index as usize];
+                    if !local.x.is_finite() || !local.y.is_finite() {
+                        return Err(invalid(
+                            path,
+                            &format!(
+                                "vertex {i}, bone {}: invalid bind coordinates ({x}, {y})",
+                                bone.name
+                            ),
+                        ));
+                    }
+                    negative_mass += (-w).max(0.);
+                    if negative_mass > WEIGHT_ROUNDOFF || !(w as f32).is_finite() {
+                        return Err(invalid(
+                            path,
+                            &format!("vertex {i}, bone {}: invalid bind weight {w}", bone.name),
+                        ));
                     }
                     influences.push(BoneInfluence {
-                        bone_id: bones[index as usize].id.clone(),
+                        bone_id: bone.id.clone(),
                         local,
-                        weight,
+                        weight: w.max(0.) as f32,
                     });
+                }
+                if negative_mass > 0. {
+                    let total: f64 = records.iter().map(|r| r[3]).sum();
+                    if (total - 1.).abs() > WEIGHT_ROUNDOFF {
+                        return Err(invalid(
+                            path,
+                            &format!(
+                                "vertex {i}: negative bind weight with unnormalized sum {total}"
+                            ),
+                        ));
+                    }
+                    // Keep slots (including zero weights) in source order for deform keys.
+                    let positive = total + negative_mass;
+                    for (influence, record) in influences.iter_mut().zip(records) {
+                        influence.weight = (record[3].max(0.) / positive) as f32;
+                    }
                 }
                 positions.push(skin_vertex(records.iter().zip(&influences).map(
                     |(record, i)| (&bind_worlds[record[0] as usize], i.local, i.weight),
@@ -144,5 +177,48 @@ impl MeshData {
             Some(weights)
         };
         Ok((positions, weights))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bind_weight_roundoff_keeps_deform_indices_and_rejects_bad_weights() {
+        let bones =
+            crate::read_bone_tree(r#"{"skeleton":{"spine":"3.8.99"},"bones":[{"name":"root"}]}"#)
+                .unwrap();
+        let bind = [BoneWorld::skin_reference([0., 0., 1., 0., 0., 1.])];
+        let decode = |a, b, c| {
+            let mesh = MeshData {
+                vertices: Some(vec![3., 0., 2., 0., a, 0., 30., 0., b, 0., 0., 2., c]),
+                triangles: None,
+                uvs: None,
+                source: None,
+            };
+            mesh.vertices("mesh", 1, &bones, &bind)
+        };
+        let (points, weights) = decode(0.25, -0.00004, 0.75004).unwrap();
+        let weights = weights.unwrap();
+        let row = &weights[0].influences;
+        assert_eq!(row.len(), 3);
+        assert_eq!(row[1].weight, 0.);
+        assert_eq!(row[1].local.x, 30.);
+        assert!((row[0].weight - 0.25 / 1.00004).abs() < 1e-7);
+        assert!((row[0].weight + row[2].weight - 1.).abs() < 1e-7);
+        assert_eq!(points[0], Vec2::new(2. * row[0].weight, 2. * row[2].weight));
+        // Existing nonnegative, non-unit source weights are significant.
+        assert_eq!(decode(0.25, 0., 0.5).unwrap().0[0], Vec2::new(0.5, 1.));
+        for bad in [
+            decode(1.01, -0.01, 0.),
+            decode(0.5, -0.00004, 0.),
+            decode(1.00012, -0.00006, -0.00006),
+            decode(1., f64::NAN, 0.),
+        ] {
+            let error = bad.unwrap_err();
+            assert_eq!(error.code, "INVALID_SPINE");
+            assert!(error.message.contains("vertex 0"));
+        }
     }
 }

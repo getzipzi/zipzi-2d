@@ -274,6 +274,7 @@ def psd_layer_remesh(
     stage: Literal["edges", "interior", "full"] = "full",
     extend_outline: bool = False,
     preset: Literal["soft_alpha"] | None = None,
+    spine_compatible: bool = False,
 ) -> v.CommandRemesh:
     """Build a remesh candidate for a PSD layer with its own texture.
 
@@ -281,8 +282,14 @@ def psd_layer_remesh(
     against the source triangles to recover authored positions and dependencies.
     The interior stage retains all existing vertex IDs, including animated or
     Glue endpoints. Set extend_outline=True to extrapolate beyond the previous
-    UV boundary. Preview or apply the result to a Draft based on the same source.
+    UV boundary. With spine_compatible=True, edges and full cover enclosed
+    alpha holes without modifying the texture. Separate islands are allowed.
+    Interior preserves the existing contours and rejects holes in this mode.
+    Preview or apply the result to a Draft based on the same source.
     """
+    if spine_compatible:
+        settings = {**settings, "spine_compatible": True}
+
     def steps() -> Generator[Callable[[], Any], Any, v.CommandRemesh]:
         asset_id, start = yield from _psd_layer_source(session, mesh_id, source)
         pixels: zipzi.Blob = yield partial(session.image_blob, asset_id, source=source)

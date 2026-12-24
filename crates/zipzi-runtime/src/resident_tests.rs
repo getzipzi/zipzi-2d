@@ -2043,6 +2043,17 @@ fn motion_baking_is_preflighted_before_export_jobs_and_path_reservations() {
             QuerySource::Published(expected),
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Runtime,
+            true,
+        )),
+        "INVALID_ARGUMENT"
+    );
+    assert_eq!(
+        code(rt.request_export(
+            client,
+            QuerySource::Published(expected),
+            &path,
+            zipzi_contract::kernel_tasks::ExportFormat::Runtime,
+            false,
         )),
         "MOTION_EXPORT_LIMIT"
     );
@@ -2081,6 +2092,7 @@ fn spine_job_limits_are_checked_before_encoding_or_claiming_the_path() {
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Spine,
+            false,
         )
         .unwrap_err();
     assert_eq!(err.code, "RESOURCE_LIMIT");
@@ -2091,6 +2103,7 @@ fn spine_job_limits_are_checked_before_encoding_or_claiming_the_path() {
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Spine,
+            false,
         )
         .unwrap_err();
     assert_eq!(err.code, "SPINE_NOT_REPRESENTABLE");
@@ -2154,6 +2167,7 @@ fn exported_files_report_success_after_late_cancellation_without_changing_save_m
             source,
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Runtime,
+            false,
         )
         .unwrap();
     let work = rt.take_work(job).unwrap();
@@ -2236,10 +2250,10 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
     let draft = draft(&mut rt, client, session);
     let source = QuerySource::Draft(draft);
     let read = rt
-        .request_preflight_export(client, source, ExportFormat::Spine)
+        .request_preflight_export(client, source, ExportFormat::Spine, false)
         .unwrap();
     let cancelled = rt
-        .request_preflight_export(client, source, ExportFormat::Spine)
+        .request_preflight_export(client, source, ExportFormat::Spine, false)
         .unwrap();
     let work = rt.take_work(read).unwrap();
     let cancel_work = rt.take_work(cancelled).unwrap();
@@ -2260,7 +2274,7 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
         })
         .unwrap();
     assert_eq!(
-        code(rt.request_preflight_export(client, source, ExportFormat::Spine)),
+        code(rt.request_preflight_export(client, source, ExportFormat::Spine, false)),
         "STALE_SOURCE"
     );
     rt.complete(work.run()).unwrap();
@@ -2283,7 +2297,7 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
     let published = QuerySource::Published(version(&rt, client, session));
     rt.limits.result_bytes = 8;
     let limited = rt
-        .request_preflight_export(client, published, ExportFormat::Spine)
+        .request_preflight_export(client, published, ExportFormat::Spine, false)
         .unwrap();
     let work = rt.take_work(limited).unwrap();
     rt.complete(work.run()).unwrap();

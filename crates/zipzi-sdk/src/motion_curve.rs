@@ -26,6 +26,7 @@ use zipzi_core::state::DocumentBuilder;
 use crate::Status;
 #[cfg(test)]
 use zipzi_animation::sample_motion_curve;
+use zipzi_contract::kernel_wire::MotionIntervalAction;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
 
 pub use zipzi_contract::kernel_commands::{
@@ -175,6 +176,24 @@ fn constrain_handles(
         first.time = first.time.clamp(start, end);
         second.time = second.time.clamp(start, end);
     }
+}
+
+/// Route bone and ordinary keys together so a mixed edit remains atomic.
+fn edit_scalar_targets(
+    document: &DocumentBuilder,
+    clip: &mut MotionClipView,
+    keys: &[MotionKeyRef],
+    action: MotionIntervalAction,
+) -> Result<Vec<(usize, usize)>, Status> {
+    let (ordinary, skeletal): (Vec<_>, Vec<_>) = keys
+        .iter()
+        .cloned()
+        .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
+    let targets = outgoing_targets(document, clip, &ordinary)?;
+    if !skeletal.is_empty() {
+        skeletal::set_scalar_intervals(document, clip, &skeletal, action)?;
+    }
+    Ok(targets)
 }
 
 fn outgoing_targets(
@@ -761,14 +780,12 @@ impl CurveWorkspace {
         kind: MotionInterpolation,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let (ordinary, skeletal): (Vec<_>, Vec<_>) = keys
-                .iter()
-                .cloned()
-                .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
-            let targets = outgoing_targets(document, clip, &ordinary)?;
-            if !skeletal.is_empty() {
-                skeletal::set_scalar_interpolation(document, clip, &skeletal, kind)?;
-            }
+            let targets = edit_scalar_targets(
+                document,
+                clip,
+                keys,
+                MotionIntervalAction::Interpolation { kind },
+            )?;
             let mut compiled = HashMap::new();
             if kind == MotionInterpolation::Bezier {
                 for &(track, _) in &targets {
@@ -829,7 +846,12 @@ impl CurveWorkspace {
         preset: MotionEasingPreset,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let targets = outgoing_targets(document, clip, keys)?;
+            let targets = edit_scalar_targets(
+                document,
+                clip,
+                keys,
+                MotionIntervalAction::EasingPreset { preset },
+            )?;
             if !targets.is_empty() && clip.restricted_beziers && !preset.supports_restricted_time()
             {
                 unrestrict_beziers(clip, document, &targets)?;
@@ -1138,7 +1160,7 @@ fn set_native_handle(
     segment: &mut MotionSegment,
     restricted: bool,
     handle: MotionBezierHandle,
-    point: MotionPoint,
+    mut point: MotionPoint,
 ) -> Result<(), Status> {
     let MotionSegment {
         end,
@@ -1154,17 +1176,25 @@ fn set_native_handle(
         return Err(error("NOT_MOTION_BEZIER", &segment.end.id));
     };
     if restricted {
-        (control1.time, control2.time) = thirds(start, end.time);
-        let expected = match handle {
-            MotionBezierHandle::Control1 => control1.time,
-            MotionBezierHandle::Control2 => control2.time,
+        let (first, second) = thirds(start, end.time);
+        let (stored, expected, fraction) = match handle {
+            MotionBezierHandle::Control1 => (control1.time, first, 1_f32 / 3.),
+            MotionBezierHandle::Control2 => (control2.time, second, 2_f32 / 3.),
         };
         if point.time != expected {
-            return Err(error(
-                "RESTRICTED_BEZIER_TIME",
-                "Restricted Bezier handles only move vertically",
-            ));
+            // Imported documents and presets may have rounded the fraction
+            // before mapping it. Only accept an unchanged, rounded third.
+            let rounded =
+                f64::from(start) + (f64::from(end.time) - f64::from(start)) * f64::from(fraction);
+            if point.time != stored || stored != rounded as f32 {
+                return Err(error(
+                    "RESTRICTED_BEZIER_TIME",
+                    "Restricted Bezier handles only move vertically",
+                ));
+            }
+            point.time = expected;
         }
+        (control1.time, control2.time) = (first, second);
     }
     match handle {
         MotionBezierHandle::Control1 => *control1 = point,

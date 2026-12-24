@@ -7,7 +7,7 @@
 Diagnostics over frozen Session jobs and observation packets.
 
 Bone picking, framing, geometry comparison and interval scanning use the base client.
-Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
+Image decoding, annotation and comparison (`straight_rgba`, `vertex_weight_pies` and `compare_packets`)
 require the optional `zipzi[inspection]` Pillow dependency.
 
 - [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet)
@@ -16,6 +16,7 @@ require the optional `zipzi[inspection]` Pillow dependency.
 - [zipzi.inspection.pick_bones](inspection.md#zipzi-inspection-pick_bones)
 - [zipzi.inspection.preview_bone_chain](inspection.md#zipzi-inspection-preview_bone_chain)
 - [zipzi.inspection.observe_framed](inspection.md#zipzi-inspection-observe_framed)
+- [zipzi.inspection.straight_rgba](inspection.md#zipzi-inspection-straight_rgba)
 - [zipzi.inspection.vertex_weight_pies](inspection.md#zipzi-inspection-vertex_weight_pies)
 - [zipzi.inspection.compare_packets](inspection.md#zipzi-inspection-compare_packets)
 - [zipzi.inspection.scan_interval](inspection.md#zipzi-inspection-scan_interval)
@@ -112,6 +113,24 @@ frame independently, `fallback` when no bounds are found, and `visible_region`
 with `SpatialQueryBounds` to frame only visible pixels inside a pixel rectangle.
 
 Related: [zipzi.Session](runtime.md#zipzi-session), [zipzi.inspection.Bounds](inspection.md#zipzi-inspection-bounds), [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet), [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput), [zipzi.values.SpatialQueryBoneBounds](values-sampling.md#zipzi-values-spatialquerybonebounds), [zipzi.values.SpatialQueryBounds](values-sampling.md#zipzi-values-spatialquerybounds)
+
+<a id="zipzi-inspection-straight_rgba"></a>
+
+## zipzi.inspection.straight_rgba
+
+```python
+def straight_rgba(packet: Packet) -> PillowImage:
+    ...
+```
+
+Decode a Session.observe packet to a straight-alpha Pillow RGBA image.
+
+Use this before alpha compositing or writing PSD layers. Requires
+`zipzi[inspection]`. Straight input stays unchanged. Premultiplied
+pixels with zero alpha become transparent black. Low-alpha color
+precision lost during rendering cannot be recovered.
+
+Related: [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet)
 
 <a id="zipzi-inspection-vertex_weight_pies"></a>
 

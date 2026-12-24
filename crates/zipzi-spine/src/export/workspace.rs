@@ -20,7 +20,12 @@ pub fn preflight_workspace_with_baking(doc: &DocumentState, bake: bool) -> Resul
     if !bake && !issues.is_empty() {
         return Err(SpineIssue::status(&issues));
     }
-    Ok(estimate_workspace(doc).saturating_add(if bake { bake_workspace(doc) } else { 0 }))
+    Ok(encoding_workspace(doc, bake))
+}
+
+/// Reserve the same encoding scratch for diagnostic and publication jobs.
+pub fn encoding_workspace(doc: &DocumentState, bake: bool) -> usize {
+    estimate_workspace(doc).saturating_add(if bake { bake_workspace(doc) } else { 0 })
 }
 
 /// Scratch for diagnostics and per-face connectivity, before any timelines are expanded.

@@ -223,19 +223,27 @@ class OperationRenderAnimation(Operation):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationPreflightExport(Operation):
     """Diagnose a frozen source without publishing files.
+
+    Fields:
+    bake: Bake unsupported animation and rig features for Spine export.
     """
     _variant = 'preflight_export'
     source: common.QuerySource
     format: ExportFormat
+    bake: bool = field(default_factory=lambda: _default(OperationPreflightExport, 'bake'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationExport(Operation):
     """Export variant of Operation.
+
+    Fields:
+    bake: Bake unsupported animation and rig features for Spine export.
     """
     _variant = 'export'
     source: common.QuerySource
     path: str
     format: ExportFormat
+    bake: bool = field(default_factory=lambda: _default(OperationExport, 'bake'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationCreateBlob(Operation):

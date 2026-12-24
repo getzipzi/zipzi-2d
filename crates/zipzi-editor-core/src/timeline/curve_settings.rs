@@ -151,6 +151,9 @@ impl TimelineProjection {
             converts_samples: capabilities.supports_interpolation(MotionInterpolation::Bezier)
                 && intervals.iter().any(|key| key.outgoing_sampled),
             restricted_conversion_locked: self.restricted_beziers
+                && intervals
+                    .iter()
+                    .any(|key| key.interval_capabilities == MotionIntervalCapabilities::Curve)
                 && self
                     .tracks
                     .values()

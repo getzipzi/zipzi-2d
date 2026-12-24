@@ -11,7 +11,8 @@ pub use preflight::report;
 mod workspace;
 
 pub use workspace::{
-    estimate_workspace, inspection_workspace, preflight_workspace, preflight_workspace_with_baking,
+    encoding_workspace, estimate_workspace, inspection_workspace, preflight_workspace,
+    preflight_workspace_with_baking,
 };
 
 use geometry::Layout;
@@ -203,6 +204,7 @@ struct EncodeError {
     object_id: Option<String>,
     message: String,
     segment_index: Option<usize>,
+    suggestion: Option<&'static str>,
 }
 
 impl EncodeError {
@@ -218,6 +220,7 @@ impl From<Status> for EncodeError {
             object_id: None,
             message: status.message,
             segment_index: None,
+            suggestion: None,
         }
     }
 }
@@ -226,6 +229,7 @@ fn problem(id: &str, message: &str) -> EncodeError {
         object_id: Some(id.into()),
         message: message.into(),
         segment_index: None,
+        suggestion: None,
     }
 }
 fn color(values: [f32; 4], id: &str) -> Result<String, EncodeError> {
@@ -481,7 +485,9 @@ impl SpineIssue {
                 .collect(),
             object_id: error.object_id.unwrap_or_else(|| fallback.into()),
             message: error.message,
-            suggestion: "Adjust the indicated geometry or timeline and export again.",
+            suggestion: error
+                .suggestion
+                .unwrap_or("Adjust the indicated geometry or timeline and export again."),
         }
     }
 }

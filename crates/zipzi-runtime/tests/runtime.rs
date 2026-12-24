@@ -200,7 +200,7 @@ fn supported_exports_preserve_the_resident_archive_and_its_aliases() {
     for format in [ExportFormat::Runtime, ExportFormat::Spine] {
         for dest in [&path, &child.join("..").join("source.zipzi")] {
             assert_eq!(
-                rt.request_export(a, QuerySource::Published(base), dest, format)
+                rt.request_export(a, QuerySource::Published(base), dest, format, false)
                     .unwrap_err()
                     .code,
                 "PROJECT_BUSY"
@@ -223,6 +223,7 @@ fn spine_export_job_publishes_the_requested_snapshot() {
             QuerySource::Published(base),
             &dir,
             ExportFormat::Runtime,
+            false,
         )
         .unwrap_err()
         .code,
@@ -236,6 +237,7 @@ fn spine_export_job_publishes_the_requested_snapshot() {
             QuerySource::Published(base),
             &dir,
             ExportFormat::Spine,
+            false,
         )
         .unwrap();
     assert!(matches!(
@@ -265,7 +267,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
     drop(dismissed);
     assert_eq!(rt.task_bytes(), 0);
     let connected_job = rt
-        .request_export(connected, other, &destination, ExportFormat::Spine)
+        .request_export(connected, other, &destination, ExportFormat::Spine, false)
         .unwrap();
     let capture = rt.capture_export(editor, source).unwrap();
     assert_eq!(
@@ -320,7 +322,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
     let job = work.job_id();
     for path in [&destination, &destination.join("nested")] {
         assert_eq!(
-            rt.request_export(connected, other, path, ExportFormat::Spine)
+            rt.request_export(connected, other, path, ExportFormat::Spine, false)
                 .unwrap_err()
                 .code,
             "PROJECT_BUSY"
@@ -355,7 +357,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
     assert_eq!(fs::read(&blocked).unwrap(), b"keep");
     fs::remove_file(&blocked).unwrap();
     let retry = rt
-        .request_export(connected, other, &blocked, ExportFormat::Spine)
+        .request_export(connected, other, &blocked, ExportFormat::Spine, false)
         .unwrap();
     assert!(matches!(
         finish(&mut rt, connected, retry).unwrap(),

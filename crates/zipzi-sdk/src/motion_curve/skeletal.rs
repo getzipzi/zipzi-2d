@@ -21,11 +21,11 @@ pub(super) fn authored_channels<'a>(
     Arc::make_mut(&mut skeletal.channels)
 }
 
-pub(super) fn set_scalar_interpolation(
+pub(super) fn set_scalar_intervals(
     document: &DocumentBuilder,
     clip: &mut MotionClipView,
     keys: &[MotionKeyRef],
-    kind: MotionInterpolation,
+    action: MotionIntervalAction,
 ) -> Result<(), Status> {
     let Some(motion) = &mut clip.skeletal else {
         return Err(error("MISSING_MOTION_TRACK", &keys[0].track_id));
@@ -43,13 +43,28 @@ pub(super) fn set_scalar_interpolation(
         let Some(segment) = track.curve.segments.get(index) else {
             continue;
         };
-        scalar_interval_edit(document.editor_state(), &clip.id, track, index, Some(kind))?;
-        if kind == MotionInterpolation::Bezier {
+        let kind = scalar_interpolation(action);
+        scalar_interval_edit(document.editor_state(), &clip.id, track, index, kind)?;
+        if let MotionIntervalAction::EasingPreset { preset } = action {
+            let start = track.keys().nth(index).unwrap().1;
+            let [control1, control2] = preset
+                .mapped_controls(start, segment.end.point())
+                .ok_or_else(|| error("INVALID_MOTION_INTERVAL", &key.key_id))?;
+            // Rig presets use Spine's ten parameter steps. Their explicit time
+            // controls are independent of the native clip's time restriction.
+            let curve = MotionCurve::UniformCubic { control1, control2 };
+            if segment.curve != curve {
+                Arc::make_mut(&mut track.curve.segments)[index].curve = curve;
+            }
+        } else if kind == Some(MotionInterpolation::Bezier) {
             if !segment.continuous() {
                 let start = track.keys().nth(index).unwrap().1;
-                let [control1, control2] = segment
+                let [mut control1, mut control2] = segment
                     .handles()
                     .unwrap_or_else(|| straight_controls(start, segment.end.point()));
+                if clip.restricted_beziers {
+                    (control1.time, control2.time) = thirds(start.time, segment.end.time);
+                }
                 Arc::make_mut(&mut track.curve.segments)[index].curve = MotionCurve::Bezier {
                     control1,
                     control2,
@@ -58,7 +73,7 @@ pub(super) fn set_scalar_interpolation(
             }
         } else {
             Arc::make_mut(&mut track.curve.segments)[index].curve =
-                hold_or_linear(kind == MotionInterpolation::Stepped);
+                hold_or_linear(kind == Some(MotionInterpolation::Stepped));
         }
     }
     Ok(())

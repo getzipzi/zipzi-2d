@@ -527,6 +527,7 @@ Diagnose a frozen source without publishing files.
 | --- | --- | --- | --- |
 | `source` | `common.QuerySource` | Required |  |
 | `format` | `ExportFormat` | Required |  |
+| `bake` | `bool` | `false` | Bake unsupported animation and rig features for Spine export. |
 
 Related: [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -545,6 +546,7 @@ Export variant of Operation.
 | `source` | `common.QuerySource` | Required |  |
 | `path` | `str` | Required |  |
 | `format` | `ExportFormat` | Required |  |
+| `bake` | `bool` | `false` | Bake unsupported animation and rig features for Spine export. |
 
 Related: [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 

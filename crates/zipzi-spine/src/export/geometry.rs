@@ -57,6 +57,7 @@ impl Layout {
                         boundaries.len()
                     ),
                 );
+                issue.suggestion = "Keep one boundary per island. For a PSD layer, rebuild the contour with psd_layer_remesh(..., spine_compatible=True).";
                 issue
                     .details
                     .insert("boundary_count".into(), boundaries.len());

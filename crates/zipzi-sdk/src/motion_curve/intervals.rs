@@ -61,7 +61,7 @@ impl MotionIntervalCapabilities {
     }
 
     pub fn supports_easing_preset(self) -> bool {
-        self == Self::Curve
+        matches!(self, Self::Curve | Self::ManualBezier)
     }
 
     pub fn supports_frame_step(self) -> bool {
@@ -74,7 +74,11 @@ impl MotionIntervalCapabilities {
 }
 
 pub(super) fn straight_controls(start: MotionPoint, end: MotionPoint) -> [MotionPoint; 2] {
-    [lerp(start, end, 1. / 3.), lerp(start, end, 2. / 3.)]
+    let mut first = lerp(start, end, 1. / 3.);
+    let mut second = lerp(start, end, 2. / 3.);
+    // Use the same rounding as restricted playback and vertical handle edits.
+    (first.time, second.time) = thirds(start.time, end.time);
+    [first, second]
 }
 
 fn straight_bezier_preserves_values(start: MotionPoint, end: MotionPoint) -> bool {
@@ -104,6 +108,14 @@ pub fn bezier_time_editable(start: f32, segment: &zipzi_contract::document::Moti
     segment.handles().is_some_and(|[first, second]| {
         motion_bezier_time_is_monotonic(start, first.time, second.time, segment.end.time)
     })
+}
+
+pub(super) fn scalar_interpolation(action: MotionIntervalAction) -> Option<MotionInterpolation> {
+    match action {
+        MotionIntervalAction::Interpolation { kind } => Some(kind),
+        MotionIntervalAction::EasingPreset { .. } => Some(MotionInterpolation::Bezier),
+        MotionIntervalAction::FrameStep { .. } => None,
+    }
 }
 
 pub(super) fn scalar_interval_edit(
@@ -224,11 +236,7 @@ pub fn motion_intervals(
                         clip_id,
                         t,
                         *index,
-                        match action {
-                            MotionIntervalAction::Interpolation { kind } => Some(kind),
-                            MotionIntervalAction::EasingPreset { .. }
-                            | MotionIntervalAction::FrameStep { .. } => None,
-                        },
+                        scalar_interpolation(action),
                     )
                     .err(),
                     _ => Some(error("READ_ONLY_MOTION_TRACK", pair.0)),

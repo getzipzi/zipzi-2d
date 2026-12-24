@@ -158,6 +158,9 @@ Generate Y-up positions from the bottom left and normalized Y-down UVs from the 
 Edges and full take one top-down alpha byte per pixel. Interior fills an
 existing contour supplied as geometry. The soft_alpha preset keeps faint
 artwork and closes small gaps. Explicit settings override preset defaults.
+Set settings["spine_compatible"] to True to cover enclosed holes while
+tracing and require a single boundary per island. Interior preserves
+authored contours and rejects existing holes with this setting.
 Explicit edge_mode and fill_algorithm
 override their entries in settings. Use the PSD layer recipe in docs/guide.md
 to preview the result in its authored coordinates and publish a remesh.
@@ -534,7 +537,9 @@ def observe(self, input: v.SampleInput, view: v.ObservationView, *, source: v.Qu
 Render frozen input into a Job blob; requires gpu_observation capability.
 
 Each packet is a 4-byte big-endian JSON-header length, header, then png_bytes
-PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
+PNG bytes. The PNG stores premultiplied RGBA (header alpha_mode).
+Decode with zipzi.docs.recipes.observation_packets and use
+zipzi.inspection.straight_rgba(packet) before compositing or writing PSD layers.
 For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
 the decoded (header, png) pair for zipzi.inspection.pick_bones.
 
@@ -597,7 +602,7 @@ Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-co
 ### zipzi.Session.preflight_export
 
 ```python
-def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | None=None) -> Job[v.ExportPreflightReport]:
+def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | None=None, bake: bool=False) -> Job[v.ExportPreflightReport]:
     ...
 ```
 
@@ -605,6 +610,7 @@ Check a frozen published or Draft source for editable Spine export.
 
 wait() returns all staged diagnostics, including blockers. No destination or
 GPU is required. The full report is also available via job.blob().
+Pass the same source and bake flag to export. The default is strict.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.ExportPreflightReport](values-operations.md#zipzi-values-exportpreflightreport), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -613,12 +619,15 @@ Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-o
 ### zipzi.Session.export
 
 ```python
-def export(self, path: Path, format: v.ExportFormat, *, source: v.QuerySource | None=None) -> Job[WireMap]:
+def export(self, path: Path, format: v.ExportFormat, *, source: v.QuerySource | None=None, bake: bool=False) -> Job[WireMap]:
     ...
 ```
 
 Export captured content to an absolute host path as an owned Job.
 
+Spine uses strict export by default. Set bake=True to sample continuous
+curves and unsupported rigs. Final-pose baking can flatten the hierarchy
+and retain only the default skin. The native document stays unchanged.
 Check the receipt for publication, durability and format-loss notices.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)

@@ -20,7 +20,11 @@ pixels or the document. Settings have independent edge layout and interior fill
 strategies; each fill strategy retains its own controls.
 
 1. Maximum-alpha working-resolution reduction; layer-relative alpha hardening;
-   optional Euclidean-distance-transform closing (`wrap / 2`).
+   optional Euclidean-distance-transform closing (`wrap / 2`). With
+   `spine_compatible`, flood the exterior by shared pixel edges and fill
+   enclosed background in the mask. Validate one boundary per edge-connected
+   triangle island after clipping and welding. Interior fills preserve the
+   source contour and reject holes in this mode.
 2. Pixel-edge contours, precise and coarse simplification, bounded filtering,
    periodic cubic guides and curvature-weighted station/half-station sampling.
 3. Single contour row, double/triple staggered edge bands, or longitudinal

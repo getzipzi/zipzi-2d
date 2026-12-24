@@ -187,8 +187,10 @@ value edits at the existing control time. To read that time, use
 `track.data().content.segments` on the same source. Match `segment.end.id`
 to the interval report's `end`. A Bézier segment's `segment.curve.control1`
 and `segment.curve.control2` hold the authored times and values.
-Easing presets and Frame Step apply
-to ordinary curves. The host reports its reason for a rejected bone edit.
+Easing presets apply to ordinary curves and editable bone channels. A
+bone preset writes a Spine uniform cubic with ten parameter steps and
+explicit handles. Frame Step remains specific to ordinary curves. The
+host reports its reason for a rejected bone edit.
 
 ### Read the solved bone axes
 

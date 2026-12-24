@@ -257,10 +257,15 @@ fn remesh_interior_with_control(
     if assigned.len() != retained.len() || result.triangles.is_empty() {
         return Err(MeshError::Geometry("unassigned source vertices"));
     }
-    if result.vertex_ids == source.vertex_ids {
-        return Ok(source.clone());
+    let unchanged = result.vertex_ids == source.vertex_ids;
+    if unchanged {
+        result = source.clone();
     }
-    if result.meshing.is_some() {
+    if settings.spine_compatible {
+        // Interior fills cannot change the authored contour to close a hole.
+        check_spine_boundaries(&result, &keep_running)?;
+    }
+    if !unchanged && result.meshing.is_some() {
         extract_manual_meshing(&result)
             .map_err(|_| MeshError::Geometry("filled topology is not editable"))?;
     }

@@ -26,19 +26,25 @@ pub(super) fn legacy_samples(
         segment.interior()
     }
 }
+fn continuous_curve(id: &str, index: usize, name: &str, start: f32, end: f32) -> EncodeError {
+    let mut error =
+        problem(id, &format!("{name} at {start}..{end} requires baking")).at_segment(index);
+    error.suggestion = Some("Enable Spine baking for both preflight and export (use bake=True in Python). Restricting handle times still leaves a continuous curve.");
+    error
+}
+
 fn scalar(t: &BoundChannel) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
     for (i, s) in t.curve.segments.iter().enumerate() {
         if s.continuous() {
-            return Err(problem(
+            return Err(continuous_curve(
                 &t.id,
-                &format!(
-                    "Continuous Bezier at {}..{} requires baking",
-                    point.time, s.end.time
-                ),
-            )
-            .at_segment(i));
+                i,
+                "Continuous Bezier",
+                point.time,
+                s.end.time,
+            ));
         }
         let mut key = json!({"time":point.time,"value":point.value});
         if let Some(c) = curve(s) {
@@ -141,11 +147,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                     step |= to != value;
                 } else if let Some(s) = t.curve.segments.get(n) {
                     if s.continuous() {
-                        return Err(problem(
-                            &t.id,
-                            &format!("Continuous Bezier at {time}..{end} requires baking"),
-                        )
-                        .at_segment(n));
+                        return Err(continuous_curve(&t.id, n, "Continuous Bezier", time, end));
                     }
                     if let Some([a, b]) = s.handles() {
                         let start = if n == 0 {
@@ -313,14 +315,13 @@ fn deforms(
             let mut previous = curve.initial.time;
             for (i, segment) in curve.segments.iter().enumerate() {
                 if segment.continuous() {
-                    return Err(problem(
+                    return Err(continuous_curve(
                         &ch.source_deforms[source_id].id,
-                        &format!(
-                            "Continuous deform Bezier at {previous}..{} requires baking",
-                            segment.end.time
-                        ),
-                    )
-                    .at_segment(i));
+                        i,
+                        "Continuous deform Bezier",
+                        previous,
+                        segment.end.time,
+                    ));
                 }
                 for point in legacy_samples(segment) {
                     if point.time <= previous || point.time >= segment.end.time {

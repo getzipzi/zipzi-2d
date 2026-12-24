@@ -682,6 +682,7 @@ impl Runtime {
                         "width": frame.width,
                         "height": frame.height,
                         "png_bytes": png.len(),
+                        "alpha_mode": "premultiplied",
                         "input_sha256": frame.input_sha256,
                         "scene_digest": resolved.scene_digest(),
                         "parameters": frame.parameters,
@@ -742,6 +743,7 @@ impl Runtime {
         client: ClientId,
         source: QuerySource,
         format: ExportFormat,
+        bake: bool,
     ) -> Result<JobId> {
         if !matches!(format, ExportFormat::Spine) {
             return Err(error(
@@ -760,12 +762,14 @@ impl Runtime {
         let workspace = leases.0.clone();
         let run: Read = Box::new(move |snapshot, cancel| {
             let doc = snapshot.snapshot.document();
-            let plan = export::plan_with_admission(
+            let plan = export::plan_with_baking(
                 doc,
+                bake,
                 || !cancel.is_cancelled(),
                 || {
-                    workspace
-                        .ensure_at_least(export::estimate_workspace(doc).saturating_add(1 << 20))
+                    workspace.ensure_at_least(
+                        export::encoding_workspace(doc, bake).saturating_add(1 << 20),
+                    )
                 },
             )?;
             cancel.check()?;
@@ -800,8 +804,16 @@ impl Runtime {
         source: QuerySource,
         path: &Path,
         format: ExportFormat,
+        bake: bool,
     ) -> Result<JobId> {
-        let capture = self.capture_export(client, source)?;
+        if bake && !matches!(format, ExportFormat::Spine) {
+            return Err(error(
+                "INVALID_ARGUMENT",
+                "Baking is only available for Spine export",
+            ));
+        }
+        let mut capture = self.capture_export(client, source)?;
+        capture.set_spine_baking(bake);
         let format = match format {
             ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
             ExportFormat::Spine => zipzi_project::TransferFormat::Spine,
