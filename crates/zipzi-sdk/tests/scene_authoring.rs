@@ -707,12 +707,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     let mut draft = session.begin_draft();
     draft
         .batch(draft.source(), |cmd| {
-            cmd.edit_rig(RigEdit::CreateSlot {
-                id: id(7),
-                name: "eyes".into(),
-                bone: id(4),
-                placeholder: id(8),
-            })?;
+            cmd.edit_rig(RigEdit::single_slot(id(7), id(4), "eyes".into(), id(8)))?;
             cmd.edit_rig(RigEdit::SetSlotOrder {
                 slot: id(7),
                 index: 0,
@@ -885,12 +880,12 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
                 inherit: Default::default(),
             },
         )?;
-        commands.edit_rig(RigEdit::CreateSlot {
-            id: id(31),
-            bone: id(30),
-            placeholder: id(32),
-            name: "Control".into(),
-        })?;
+        commands.edit_rig(RigEdit::single_slot(
+            id(31),
+            id(30),
+            "Control".into(),
+            id(32),
+        ))?;
         commands.edit_rig(RigEdit::CreateSkin {
             id: id(33),
             name: "Default".into(),

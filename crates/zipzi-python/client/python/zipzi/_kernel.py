@@ -1272,8 +1272,37 @@ class Blob:
         """Verify the complete upload and make it immutable; return its length."""
         return int(self.runtime._call(v.OperationSealBlob(blob=self.id)))
 
-    def read(self, offset: int, length: int) -> bytes:
-        """Read length bytes from offset; request chunks of at most 1 MiB."""
+    def __len__(self) -> int:
+        return self.length
+
+    def read(self, offset: int = 0, length: int | None = None) -> bytes:
+        """Read up to length bytes from offset, or all remaining bytes if omitted.
+
+        Reads stop at EOF. Larger reads use recoverable chunks of at most 1 MiB.
+        """
+        if type(offset) is not int or (length is not None and type(length) is not int):
+            raise TypeError("Expected integer offset and length")
+        if offset < 0 or (length is not None and length < 0):
+            raise ValueError("Expected nonnegative offset and length")
+        remaining = max(0, self.length - offset)
+        size = remaining if length is None else min(length, remaining)
+        if size <= _BLOB_CHUNK_BYTES:
+            return self._read_chunk(min(offset, self.length), size)
+
+        def steps() -> Generator[Callable[[], Any], Any, bytes]:
+            payload = bytearray()
+            while len(payload) < size:
+                start = offset + len(payload)
+                count = min(_BLOB_CHUNK_BYTES, size - len(payload))
+                chunk = yield partial(self._read_chunk, start, count)
+                if not chunk:
+                    raise ValueError("Unexpected end of Blob")
+                payload.extend(chunk)
+            return bytes(payload)
+
+        return _run_steps(steps())
+
+    def _read_chunk(self, offset: int, length: int) -> bytes:
         return self.runtime._binary(
             v.OperationReadBlobBinary(blob=self.id, offset=offset, length=length),
             b"",

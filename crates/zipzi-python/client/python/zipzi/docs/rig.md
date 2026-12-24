@@ -50,7 +50,9 @@ with session.draft("Rig the sleeves") as draft:
             id=forearm, parent_id=upper_arm, name="Forearm", length=10,
             inherit=rig.Inherit.NORMAL, setup=replace(rest, x=10))),
         v.CommandRig(edit=rig.RigEditCreateSlot(
-            id=slot, bone=upper_arm, name="Sleeve", placeholder=sleeve)),
+            id=slot, bone=upper_arm, name="Sleeve",
+            placeholders=(rig.Placeholder(id=sleeve, name="Sleeve"),),
+            setup_placeholder_id=sleeve)),
     )
     for skin, name, mesh in ((short_skin, "Short", short_mesh), (long_skin, "Long", long_mesh)):
         draft.apply(
@@ -194,3 +196,36 @@ Slot. To restore the preceding key or setup selection, use
 `MotionCurveEditDeleteKeys` with its track and key IDs. To change the switch
 time while preserving identity, use `MotionCurveEditMoveKeys` with the same
 IDs, the new clip-local time and a point value of zero.
+
+## Create hidden alternatives and place them between layers
+
+Register all choices when creating the slot. Omitting `setup_placeholder_id`
+leaves the slot empty in setup. To start visible, supply one of the choice IDs.
+Skin mappings can reference any of the choices in the same Draft batch.
+
+```python
+from zipzi import values as v
+
+draft.apply(
+    v.CommandRig(edit=v.RigEditCreateSlot(
+        id=slot, bone=upper_arm, name="Folded arms",
+        placeholders=(v.Placeholder(id=left, name="Left on top"),
+                      v.Placeholder(id=right, name="Right on top")),
+        setup_placeholder_id=None)),
+    v.CommandRig(edit=v.RigEditMoveDrawing(id=slot, anchor=torso_mesh, after=True)),
+)
+```
+
+New PSD imports assign raster priorities 0, 10, 20 and so on. Existing projects
+keep their saved values. `RigEditMoveDrawing` accepts slots and independent
+meshes in the same drawing group. Use the slot ID for an attached mesh.
+`after=True` places the item above the anchor, `False` below it. The operation
+uses the next integer priority, shifting occupied priorities only until a gap.
+It edits setup values. Animated draw orders can override them. A nested Part
+blocking the move must be repositioned separately.
+
+## Constraint channels
+
+Use `setup={v.ConstraintChannel.BEND_POSITIVE: 1.0}` or
+`setup={"bend_positive": 1.0}` on `RigConstraint`. Python exposes snake_case
+names and converts them to the serialized channel names on the wire.

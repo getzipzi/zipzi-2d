@@ -1375,7 +1375,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
         })
         .unwrap();
     draft
-        .edit_motion(MotionEdit::DeleteClip { id: motion_id })
+        .edit_motion(MotionEdit::DeleteClip { clip: motion_id })
         .unwrap();
     let removed = draft.freeze().unwrap().state;
     rejects(&removed, "MISSING_CLIP");

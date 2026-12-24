@@ -23,7 +23,7 @@ fn linked_pair() -> (
 fn removed_caller_does_not_limit_the_remaining_curve() {
     let (base, linked, idle, happy) = linked_pair();
     let state = prepare(&linked, |b| {
-        b.edit_motion(MotionEdit::DeleteClip { id: idle.clone() })
+        b.edit_motion(MotionEdit::DeleteClip { clip: idle.clone() })
     });
     let mut clip = state.motion(happy).unwrap().clone();
     let end = clip.duration + 2.;
@@ -53,7 +53,7 @@ fn deleting_an_imported_motion_preserves_keys_outside_playback() {
         load_native_with_resources(&native_bytes_with_resources(&state, &base.resources)).unwrap();
     let state = &base.document;
     let edited = prepare(state, |b| {
-        b.edit_motion(MotionEdit::DeleteClip { id: idle.clone() })
+        b.edit_motion(MotionEdit::DeleteClip { clip: idle.clone() })
     });
     verify_function_archive(&edited, &base.resources);
 }

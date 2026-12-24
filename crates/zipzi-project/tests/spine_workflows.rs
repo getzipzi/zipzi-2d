@@ -721,7 +721,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         assert!(error.message.contains(&document.motion(id).unwrap().name));
     }
     let mut edit = document.builder();
-    edit.edit_motion(MotionEdit::DeleteClip { id: source })
+    edit.edit_motion(MotionEdit::DeleteClip { clip: source })
         .unwrap();
     let after = edit.freeze().unwrap().state;
     let copy_path = dir.path().join("copy-only.zipzi");
@@ -892,8 +892,10 @@ fn runtime_exports_reject_rigs_and_allow_independent_motion3_tracks() {
     assert_eq!(segments(&output), segments(&ordinary));
 
     let mut edit = mixed.builder();
-    edit.edit_motion(MotionEdit::DeleteClip { id: source.clone() })
-        .unwrap();
+    edit.edit_motion(MotionEdit::DeleteClip {
+        clip: source.clone(),
+    })
+    .unwrap();
     let setup_only = edit.freeze().unwrap().state;
     let error = zipzi_project::build_export_plan(&setup_only, &actor.resources).unwrap_err();
     assert_eq!(error.code, "SKELETAL_MODEL_NOT_REPRESENTABLE");

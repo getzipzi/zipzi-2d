@@ -348,12 +348,7 @@ fn slot_mapping_can_enable_a_hidden_mesh() {
                 setup: BoneLocal::default(),
             },
         )?;
-        c.edit_rig(RigEdit::CreateSlot {
-            id: id(6),
-            bone: id(5),
-            placeholder: id(7),
-            name: "Face".into(),
-        })?;
+        c.edit_rig(RigEdit::single_slot(id(6), id(5), "Face".into(), id(7)))?;
         c.edit_rig(RigEdit::CreateSkin {
             id: id(8),
             name: "Default".into(),
@@ -1296,12 +1291,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
 
     use zipzi_sdk::{RigEdit, SkinMappingTarget};
     edit(&mut session, |commands| {
-        commands.edit_rig(RigEdit::CreateSlot {
-            id: id(40),
-            bone: id(6),
-            name: "Slot".into(),
-            placeholder: id(41),
-        })?;
+        commands.edit_rig(RigEdit::single_slot(id(40), id(6), "Slot".into(), id(41)))?;
         commands.edit_rig(RigEdit::CreateSkin {
             id: id(42),
             name: "Default".into(),

@@ -136,15 +136,15 @@ class ConstraintChannel(StrEnum):
     """
     MIX = 'mix'
     SOFTNESS = 'softness'
-    BEND_POSITIVE = 'bendPositive'
+    BEND_POSITIVE = 'bend_positive'
     STRETCH = 'stretch'
     COMPRESS = 'compress'
-    MIX_ROTATE = 'mixRotate'
-    MIX_X = 'mixX'
-    MIX_Y = 'mixY'
-    MIX_SCALE_X = 'mixScaleX'
-    MIX_SCALE_Y = 'mixScaleY'
-    MIX_SHEAR_Y = 'mixShearY'
+    MIX_ROTATE = 'mix_rotate'
+    MIX_X = 'mix_x'
+    MIX_Y = 'mix_y'
+    MIX_SCALE_X = 'mix_scale_x'
+    MIX_SCALE_Y = 'mix_scale_y'
+    MIX_SHEAR_Y = 'mix_shear_y'
     POSITION = 'position'
     SPACING = 'spacing'
     INERTIA = 'inertia'
@@ -380,7 +380,7 @@ class RigConstraint(Value):
     bones: Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     kind: Solver and its geometric or physical settings.
     globals: Physics channels that accept untargeted animation timelines on Spine import.
-    setup: Initial scalar values keyed by constraint channel name.
+    setup: Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names.
     skin_required: Enable the solver only when a selected skin activates this constraint.
     legacy_spine_42: Preserve Spine 4.2 applied-local recovery for a world transform constraint.
     """
@@ -402,19 +402,21 @@ class RigEdit(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditCreateSlot(RigEdit):
-    """Create a slot on a bone with one placeholder selected in setup.
+    """Create a slot with named choices and an optional setup selection.
 
     Fields:
     id: Stable ID to assign to the new record.
     bone: ID of the bone that owns the new slot.
     name: Display name for this record.
-    placeholder: New ID for the slot’s initial placeholder.
+    placeholders: Named choices available to skins and animation.
+    setup_placeholder_id: Select one of the supplied IDs, or None to start hidden.
     """
     _variant = 'create_slot'
     id: str
     bone: str
     name: str
-    placeholder: str
+    placeholders: tuple[Placeholder, ...]
+    setup_placeholder_id: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditCreatePlaceholder(RigEdit):
@@ -489,6 +491,21 @@ class RigEditSetSlotDrawOrder(RigEdit):
     _variant = 'set_slot_draw_order'
     slot: str
     value: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditMoveDrawing(RigEdit):
+    """Place a slot or independent mesh immediately before or after another
+    slot or independent mesh in the same setup drawing group.
+
+    Fields:
+    id: Slot or independent mesh ID to move.
+    anchor: Slot or independent mesh ID used as the reference.
+    after: True draws above the anchor, false below it.
+    """
+    _variant = 'move_drawing'
+    id: str
+    anchor: str
+    after: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditSetSlotOrder(RigEdit):
@@ -902,13 +919,13 @@ __all__ = [
     'ControlShape', 'Inherit', 'PathRotation', 'PathSpacing',
     'PhysicsConfig', 'Placeholder', 'RigConstraint', 'RigEdit',
     'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder',
-    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder',
-    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
-    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
-    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
-    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint',
-    'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame', 'Skin',
-    'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh',
-    'SkinRecord', 'Slot', 'SlotMember', 'SlotMemberMesh',
-    'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditMoveDrawing',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
+    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

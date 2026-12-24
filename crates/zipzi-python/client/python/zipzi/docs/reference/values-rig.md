@@ -43,6 +43,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 - [zipzi.values.RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor)
 - [zipzi.values.RigEditSetSlotDarkColor](values-rig.md#zipzi-values-rigeditsetslotdarkcolor)
 - [zipzi.values.RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder)
+- [zipzi.values.RigEditMoveDrawing](values-rig.md#zipzi-values-rigeditmovedrawing)
 - [zipzi.values.RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder)
 - [zipzi.values.RigEditRemoveSlot](values-rig.md#zipzi-values-rigeditremoveslot)
 - [zipzi.values.RigEditRenameSkin](values-rig.md#zipzi-values-rigeditrenameskin)
@@ -225,15 +226,15 @@ Scalar property addressed by a constraint setup value or motion channel.
 | --- | --- | --- |
 | `MIX` | `'mix'` | Blend between the unconstrained and solved pose. |
 | `SOFTNESS` | `'softness'` | Distance over which a two-bone IK chain eases into full extension. |
-| `BEND_POSITIVE` | `'bendPositive'` | Select the positive IK bend direction with a nonzero value. |
+| `BEND_POSITIVE` | `'bend_positive'` | Select the positive IK bend direction with a nonzero value. |
 | `STRETCH` | `'stretch'` | Enable stretching to reach a distant IK target. |
 | `COMPRESS` | `'compress'` | Enable compression for a nearby IK target. |
-| `MIX_ROTATE` | `'mixRotate'` | Rotation mix. |
-| `MIX_X` | `'mixX'` | X translation mix. |
-| `MIX_Y` | `'mixY'` | Y translation mix. |
-| `MIX_SCALE_X` | `'mixScaleX'` | X scale mix. |
-| `MIX_SCALE_Y` | `'mixScaleY'` | Y scale mix. |
-| `MIX_SHEAR_Y` | `'mixShearY'` | Y shear mix. |
+| `MIX_ROTATE` | `'mix_rotate'` | Rotation mix. |
+| `MIX_X` | `'mix_x'` | X translation mix. |
+| `MIX_Y` | `'mix_y'` | Y translation mix. |
+| `MIX_SCALE_X` | `'mix_scale_x'` | X scale mix. |
+| `MIX_SCALE_Y` | `'mix_scale_y'` | Y scale mix. |
+| `MIX_SHEAR_Y` | `'mix_shear_y'` | Y shear mix. |
 | `POSITION` | `'position'` | Starting distance along a path, interpreted by the path position mode. |
 | `SPACING` | `'spacing'` | Distance between successive bones, interpreted by the path spacing mode. |
 | `INERTIA` | `'inertia'` | Response to motion of the physics anchor. |
@@ -566,7 +567,7 @@ An ordered set of bones driven by one skeletal solver.
 | `bones` | `tuple[str, ...]` | Required | Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child. |
 | `kind` | `ConstraintKind` | Required | Solver and its geometric or physical settings. |
 | `globals` | `tuple[ConstraintChannel, ...]` | `[]` | Physics channels that accept untargeted animation timelines on Spine import. |
-| `setup` | `Mapping[str, float]` | Required | Initial scalar values keyed by constraint channel name. |
+| `setup` | `Mapping[str, float]` | Required | Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names. |
 | `skin_required` | `bool` | Required | Enable the solver only when a selected skin activates this constraint. |
 | `legacy_spine_42` | `bool` | `false` | Preserve Spine 4.2 applied-local recovery for a world transform constraint. |
 
@@ -582,7 +583,7 @@ class RigEdit(Value)
 
 Edit slot membership, skin selection, control geometry or a skeletal constraint.
 
-Variants: [RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-rig.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-rig.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotDarkColor](values-rig.md#zipzi-values-rigeditsetslotdarkcolor), [RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder), [RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-rig.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-rig.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-rig.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-rig.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-rig.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-rig.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlShape](values-rig.md#zipzi-values-rigeditcreatecontrolshape), [RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape), [RigEditRemoveControlShape](values-rig.md#zipzi-values-rigeditremovecontrolshape), [RigEditSetSkinMapping](values-rig.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshFromSlot](values-rig.md#zipzi-values-rigeditremovemeshfromslot), [RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot), [RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint), [RigEditMoveConstraint](values-rig.md#zipzi-values-rigeditmoveconstraint), [RigEditRemoveConstraint](values-rig.md#zipzi-values-rigeditremoveconstraint)
+Variants: [RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot), [RigEditCreatePlaceholder](values-rig.md#zipzi-values-rigeditcreateplaceholder), [RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin), [RigEditSetSlotPlaceholder](values-rig.md#zipzi-values-rigeditsetslotplaceholder), [RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor), [RigEditSetSlotDarkColor](values-rig.md#zipzi-values-rigeditsetslotdarkcolor), [RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder), [RigEditMoveDrawing](values-rig.md#zipzi-values-rigeditmovedrawing), [RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder), [RigEditRemoveSlot](values-rig.md#zipzi-values-rigeditremoveslot), [RigEditRenameSkin](values-rig.md#zipzi-values-rigeditrenameskin), [RigEditSetDefaultSkin](values-rig.md#zipzi-values-rigeditsetdefaultskin), [RigEditRemoveSkin](values-rig.md#zipzi-values-rigeditremoveskin), [RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot), [RigEditSetSkinActivation](values-rig.md#zipzi-values-rigeditsetskinactivation), [RigEditSetSetupSkins](values-rig.md#zipzi-values-rigeditsetsetupskins), [RigEditCreateControlShape](values-rig.md#zipzi-values-rigeditcreatecontrolshape), [RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape), [RigEditRemoveControlShape](values-rig.md#zipzi-values-rigeditremovecontrolshape), [RigEditSetSkinMapping](values-rig.md#zipzi-values-rigeditsetskinmapping), [RigEditRemoveMeshFromSlot](values-rig.md#zipzi-values-rigeditremovemeshfromslot), [RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint), [RigEditAddMeshToSlot](values-rig.md#zipzi-values-rigeditaddmeshtoslot), [RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint), [RigEditMoveConstraint](values-rig.md#zipzi-values-rigeditmoveconstraint), [RigEditRemoveConstraint](values-rig.md#zipzi-values-rigeditremoveconstraint)
 
 <a id="zipzi-values-rigeditcreateslot"></a>
 
@@ -592,16 +593,17 @@ Variants: [RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot), [Ri
 class RigEditCreateSlot(RigEdit)
 ```
 
-Create a slot on a bone with one placeholder selected in setup.
+Create a slot with named choices and an optional setup selection.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable ID to assign to the new record. |
 | `bone` | `str` | Required | ID of the bone that owns the new slot. |
 | `name` | `str` | Required | Display name for this record. |
-| `placeholder` | `str` | Required | New ID for the slot’s initial placeholder. |
+| `placeholders` | `tuple[Placeholder, ...]` | Required | Named choices available to skins and animation. |
+| `setup_placeholder_id` | `str \| None` | `null` (`None`) | Select one of the supplied IDs, or None to start hidden. |
 
-Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
+Related: [zipzi.values.Placeholder](values-rig.md#zipzi-values-placeholder), [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
 
 <a id="zipzi-values-rigeditcreateplaceholder"></a>
 
@@ -703,6 +705,25 @@ Set the same numeric priority used by independent Meshes in this drawing group.
 | --- | --- | --- | --- |
 | `slot` | `str` | Required | ID of the slot to edit. |
 | `value` | `int` | Required | Setup draw priority in the owning Part’s drawing group. |
+
+Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
+
+<a id="zipzi-values-rigeditmovedrawing"></a>
+
+## zipzi.values.RigEditMoveDrawing
+
+```python
+class RigEditMoveDrawing(RigEdit)
+```
+
+Place a slot or independent mesh immediately before or after another
+slot or independent mesh in the same setup drawing group.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required | Slot or independent mesh ID to move. |
+| `anchor` | `str` | Required | Slot or independent mesh ID used as the reference. |
+| `after` | `bool` | Required | True draws above the anchor, false below it. |
 
 Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
 

@@ -1,31 +1,15 @@
 """Recovery-aware transfers shared by animation and installed recipes."""
 
-from collections.abc import Callable, Generator, Mapping
-from functools import partial
+from collections.abc import Mapping
 import json
 import struct
 from typing import Any
-from ._kernel import Blob, _run_steps, _BLOB_CHUNK_BYTES as CHUNK
+from ._kernel import Blob
 
 
 def read_all(blob: Blob) -> bytes:
     """Read owned bulk data without exceeding the per-call transfer bound."""
-    if blob.length == 0:
-        return b""
-
-    def steps() -> Generator[Callable[[], Any], Any, bytes]:
-        payload = bytearray()
-        while len(payload) < blob.length:
-            offset = len(payload)
-            chunk: bytes = yield partial(
-                blob.read, offset, min(CHUNK, blob.length - offset)
-            )
-            if not chunk:
-                raise ValueError("Unexpected end of Blob")
-            payload.extend(chunk)
-        return bytes(payload)
-
-    return _run_steps(steps())
+    return blob.read()
 
 
 def observation_packets(payload: bytes) -> tuple[tuple[Mapping[str, Any], bytes], ...]:

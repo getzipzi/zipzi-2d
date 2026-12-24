@@ -794,7 +794,7 @@ class ObservationCases:
                 with session.draft("Hide the weighted Slot attachment") as draft:
                     slot, placeholder, skin = (str(uuid4()) for _ in range(3))
                     edits = (
-                        v.RigEditCreateSlot(id=slot, bone=bone, name="Attachment", placeholder=placeholder),
+                        v.RigEditCreateSlot(id=slot, bone=bone, name="Attachment", placeholders=(v.Placeholder(id=placeholder, name="Attachment"),), setup_placeholder_id=placeholder),
                         v.RigEditCreateSkin(id=skin, name="Default"),
                         v.RigEditSetSkinMapping(skin=skin, slot=slot, placeholder=placeholder,
                                                 target=v.SkinMappingTargetMesh(value=mesh)),

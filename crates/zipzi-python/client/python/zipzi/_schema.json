@@ -17213,9 +17213,9 @@
           "doc": "Delete a clip and its registrations.",
           "fields": [
             {
-              "doc": "Stable identity in the owning authoring domain; exported metadata IDs retain their source text.",
-              "name": "id",
-              "rust_name": "id",
+              "doc": "Stable ID of the clip to remove.",
+              "name": "clip",
+              "rust_name": "clip",
               "shape": {
                 "kind": "string"
               },
@@ -29279,7 +29279,7 @@
           "skip": false
         },
         {
-          "doc": "Initial scalar values keyed by constraint channel name.",
+          "doc": "Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names.",
           "name": "setup",
           "rust_name": "setup",
           "shape": {
@@ -29323,7 +29323,7 @@
       "tag": "kind",
       "variants": [
         {
-          "doc": "Create a slot on a bone with one placeholder selected in setup.",
+          "doc": "Create a slot with named choices and an optional setup selection.",
           "fields": [
             {
               "doc": "Stable ID to assign to the new record.",
@@ -29353,11 +29353,28 @@
               "skip": false
             },
             {
-              "doc": "New ID for the slot’s initial placeholder.",
-              "name": "placeholder",
-              "rust_name": "placeholder",
+              "doc": "Named choices available to skins and animation.",
+              "name": "placeholders",
+              "rust_name": "placeholders",
               "shape": {
-                "kind": "string"
+                "item": {
+                  "kind": "ref",
+                  "name": "Placeholder"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Select one of the supplied IDs, or None to start hidden.",
+              "name": "setup_placeholder_id",
+              "rust_name": "setup_placeholder_id",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
               },
               "skip": false
             }
@@ -29546,6 +29563,41 @@
           "form": "record",
           "name": "set_slot_draw_order",
           "rust_name": "SetSlotDrawOrder"
+        },
+        {
+          "doc": "Place a slot or independent mesh immediately before or after another\nslot or independent mesh in the same setup drawing group.",
+          "fields": [
+            {
+              "doc": "Slot or independent mesh ID to move.",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Slot or independent mesh ID used as the reference.",
+              "name": "anchor",
+              "rust_name": "anchor",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "True draws above the anchor, false below it.",
+              "name": "after",
+              "rust_name": "after",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_drawing",
+          "rust_name": "MoveDrawing"
         },
         {
           "doc": "Move a Slot among the setup priorities of the other slots.",

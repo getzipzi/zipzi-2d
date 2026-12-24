@@ -123,12 +123,12 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
             let skin = id();
             let placeholder = id();
             use zipzi_sdk::RigEdit;
-            c.edit_rig(RigEdit::CreateSlot {
-                id: slot.clone(),
-                bone: bones[2].clone(),
-                name: "Sleeve".into(),
-                placeholder: placeholder.clone(),
-            })?;
+            c.edit_rig(RigEdit::single_slot(
+                slot.clone(),
+                bones[2].clone(),
+                "Sleeve".into(),
+                placeholder.clone(),
+            ))?;
             c.edit_rig(RigEdit::CreateSkin {
                 id: skin.clone(),
                 name: "Sleeve".into(),

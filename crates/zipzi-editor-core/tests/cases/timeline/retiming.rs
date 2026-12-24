@@ -368,7 +368,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
                 destination: MotionContainer::Root,
             })?;
             commands.edit_motion(MotionEdit::DeleteClip {
-                id: motion_id.clone(),
+                clip: motion_id.clone(),
             })
         },
     )?;

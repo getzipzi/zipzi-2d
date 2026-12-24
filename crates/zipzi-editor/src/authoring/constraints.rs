@@ -348,12 +348,12 @@ impl ConstraintDraft {
         if let Some((id, bone, placeholder)) = &self.new_slot
             && id == &self.record.target
         {
-            changes.push(zipzi_sdk::RigEdit::CreateSlot {
-                id: id.clone(),
-                bone: bone.clone(),
-                name: format!("{} slot", self.record.name),
-                placeholder: placeholder.clone(),
-            });
+            changes.push(zipzi_sdk::RigEdit::single_slot(
+                id.clone(),
+                bone.clone(),
+                format!("{} slot", self.record.name),
+                placeholder.clone(),
+            ));
         }
         let plan = doc.plan_skeletal_constraint(
             self.record.clone(),

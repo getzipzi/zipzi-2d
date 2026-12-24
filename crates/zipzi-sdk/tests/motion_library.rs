@@ -592,7 +592,7 @@ fn group_copy_shares_clip_and_content_copy_remaps_owned_ids() {
     let b = s.snapshot().document().motion(&id(40)).cloned().unwrap();
     assert_ne!(a.tracks[0].id, b.tracks[0].id);
     assert_ne!(a.tracks[0].initial.id, b.tracks[0].initial.id);
-    let r = apply(&mut s, E::DeleteClip { id: id(10) });
+    let r = apply(&mut s, E::DeleteClip { clip: id(10) });
     assert!(s
         .snapshot()
         .document()
@@ -766,7 +766,7 @@ fn deleted_owned_handles_stay_dead_after_undo_and_redo() {
         },
     );
     let stale = s.begin_draft();
-    apply(&mut s, E::DeleteClip { id: id(10) });
+    apply(&mut s, E::DeleteClip { clip: id(10) });
     assert!(s.snapshot().document().motion_key(&id(31)).is_none());
     s.undo(s.version()).unwrap();
     assert!(s.snapshot().document().motion_key(&id(31)).is_some());

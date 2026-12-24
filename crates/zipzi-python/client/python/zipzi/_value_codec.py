@@ -14,6 +14,10 @@ from typing import Any, Self, cast
 _SCHEMAS: dict[str, Any] = {}
 _TYPES: dict[str, Any] = {}
 _VARIANTS: dict[tuple[str, str], tuple[type[Value], dict[str, Any]]] = {}
+# Python channel names use snake_case. The serialized names are shared with
+# native projects and the runtime, so derive both directions from the schema.
+_CHANNEL_WIRE: dict[str, str] = {}
+_CHANNEL_PYTHON: dict[str, str] = {}
 _PREVIEW = reprlib.Repr()
 _PREVIEW.maxstring = 96
 _PREVIEW.maxother = 160
@@ -24,6 +28,10 @@ def register(namespace: dict[str, Any]) -> None:
         files(__package__).joinpath("_schema.json").read_text(encoding="utf-8")
     )["definitions"]
     _SCHEMAS.update(schemas)
+    for channel, variant in zip(namespace["ConstraintChannel"], schemas["ConstraintChannel"]["variants"], strict=True):
+        wire = variant.get("name", variant.get("wire_name"))
+        _CHANNEL_WIRE[channel.value] = wire
+        _CHANNEL_PYTHON[wire] = channel.value
     for name, s in schemas.items():
         _TYPES[name] = namespace[name]
         if s["kind"] in ("serde_enum", "union") and not issubclass(
@@ -73,6 +81,8 @@ def encode(value: Any) -> Any:
     if isinstance(value, Value):
         return value.to_wire()
     if isinstance(value, Enum):
+        if type(value) is _TYPES.get("ConstraintChannel"):
+            return _CHANNEL_WIRE[value.value]
         return value.value
     if isinstance(value, Mapping):
         return {str(k): encode(v) for k, v in cast(Mapping[Any, Any], value).items()}
@@ -100,7 +110,10 @@ def _record(cls: Any, s: dict[str, Any], value: Any) -> Any:
             extras = {k: v for k, v in cast(Mapping[str, Any], value).items() if k not in declared}
             args[_name(f)] = decode(f["shape"], extras)
         elif key in value:
-            args[_name(f)] = decode(f["shape"], value[key])
+            raw = cast(Any, value[key])
+            if cls._type == "RigConstraint" and key == "setup":
+                raw = {_CHANNEL_PYTHON[k]: v for k, v in raw.items()}
+            args[_name(f)] = decode(f["shape"], raw)
     return cls(**args)
 
 
@@ -117,6 +130,8 @@ def decode(s: dict[str, Any], value: Any) -> Any:
         if isinstance(value, cls):
             return value
         if issubclass(cls, Enum):
+            if name == "ConstraintChannel":
+                return cls(_CHANNEL_PYTHON[value])
             return cls(value)
         if spec["kind"] not in ("serde_enum", "union"):
             return _record(cls, spec, value)
@@ -239,6 +254,8 @@ class Value:
         data: dict[str, Any] = {}
         for f in fields:
             value = encode(getattr(self, _name(f)))
+            if self._type == "RigConstraint" and f["name"] == "setup":
+                value = {_CHANNEL_WIRE[_TYPES["ConstraintChannel"](k).value]: v for k, v in value.items()}
             if f.get("flatten"):
                 declared = {field["name"] for field in fields if not field.get("flatten")}
                 shadowed = declared.intersection(value)

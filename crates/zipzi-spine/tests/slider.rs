@@ -247,7 +247,7 @@ fn nested_slider_rebinds_after_an_ordinary_key_edit_and_rejects_target_deletion(
     assert_eq!(driver(&nested), 3.);
     let mut builder = edited.builder();
     let result = builder
-        .edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id })
+        .edit_motion(zipzi_core::document::MotionEdit::DeleteClip { clip: id })
         .and_then(|_| builder.freeze().map(|_| ()));
     assert!(result.is_err());
     assert_eq!(x(&edited), 15.);

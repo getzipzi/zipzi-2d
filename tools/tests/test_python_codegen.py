@@ -168,6 +168,8 @@ class PythonCodegen(unittest.TestCase):
     def test_rig_and_weight_values_explain_variants_and_fields(self):
         output = gen.render(self.contract)
         schema = json.loads(output['client/python/zipzi/_schema.json'])['definitions']
+        self.assertIn("| `BEND_POSITIVE` | `'bend_positive'` | Select the positive IK bend direction",
+                      output[gen.reference.DIRECTORY + 'values-rig.md'])
         weights = {'BoneInfluence', 'WeightedVertex', 'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning'}
         for name, shape in schema.items():
             if gen.module_for(name) == 'rig' or name in weights:

@@ -233,12 +233,7 @@ impl Document {
             let (label, edit) = match kind {
                 SceneObjectType::Slot => (
                     "Create slot",
-                    zipzi_sdk::RigEdit::CreateSlot {
-                        id,
-                        bone: owner,
-                        name,
-                        placeholder: Uuid::new_v4().to_string(),
-                    },
+                    zipzi_sdk::RigEdit::single_slot(id, owner, name, Uuid::new_v4().to_string()),
                 ),
                 SceneObjectType::Placeholder => (
                     "Create placeholder",

@@ -672,7 +672,7 @@ fn duplicate_keeps_calls_and_detaches_only_local_timing() {
     assert_frame(s.snapshot().document(), &copy, 48, 0.5, 9.);
     assert_frame(s.snapshot().document(), HAPPY, 48, 0., 18.);
     let err = prepared(&s, |c| {
-        c.edit_motion(MotionEdit::DeleteClip { id: BLINK.into() })
+        c.edit_motion(MotionEdit::DeleteClip { clip: BLINK.into() })
     })
     .err()
     .unwrap();
@@ -681,7 +681,7 @@ fn duplicate_keeps_calls_and_detaches_only_local_timing() {
         "{err:?}"
     );
     let (_, p) = prepared(&s, |c| {
-        c.edit_motion(MotionEdit::DeleteClip { id: copy.clone() })
+        c.edit_motion(MotionEdit::DeleteClip { clip: copy.clone() })
     })
     .unwrap();
     s.publish(p).unwrap();
@@ -1811,7 +1811,7 @@ fn function_mix_survives_link_edits_and_duplicate_and_is_removed_with_its_owner(
     assert_eq!(doc.function_mix(Motion(&copy)), Some(MixMode::Additive));
     assert_eq!(doc.function_mix(Motion(IDLE)), None);
     let (_, change) = prepared(&s, |c| {
-        c.edit_motion(MotionEdit::DeleteClip { id: copy.clone() })
+        c.edit_motion(MotionEdit::DeleteClip { clip: copy.clone() })
     })
     .unwrap();
     s.publish(change).unwrap();

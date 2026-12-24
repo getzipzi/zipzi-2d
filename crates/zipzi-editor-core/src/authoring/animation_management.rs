@@ -298,7 +298,7 @@ impl Document {
             AnimationRemoval::Motion => {
                 ensure!(source.kind == ObjectKind::Motion, "Expected motion content");
                 RemovalPlan::Motion(MotionEdit::DeleteClip {
-                    id: source.id.clone(),
+                    clip: source.id.clone(),
                 })
             }
             AnimationRemoval::Expression => {

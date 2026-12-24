@@ -137,10 +137,17 @@ impl Commands<'_> {
                 this.builder.replace_authored_motion(workspace.into_clip())
             });
         }
-        if intents
-            .iter()
-            .all(|intent| matches!(intent, crate::MotionCurveEdit::WriteBoneKey { .. }))
-        {
+        use crate::MotionCurveEdit as E;
+        // Keep ordinary curves on their own edit path. Only skeletal handles
+        // can be updated in place without touching compiled curve metadata.
+        let skeletal = self.builder.motion(id).and_then(|c| c.skeletal.as_ref());
+        if intents.iter().all(|intent| match intent {
+            E::WriteBoneKey { .. } => true,
+            E::BezierHandle { end, .. } => {
+                skeletal.is_some_and(|s| s.channels.scalars.iter().any(|t| t.id == end.track_id))
+            }
+            _ => false,
+        }) {
             return self.run(|this| {
                 let document = &*this.builder;
                 let original = document
@@ -149,20 +156,22 @@ impl Commands<'_> {
                     .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
                 let mut workspace = crate::motion_curve::CurveWorkspace::new(document, original)?;
                 for intent in intents {
-                    let crate::MotionCurveEdit::WriteBoneKey {
-                        bone,
-                        channel,
-                        track_id,
-                        key_id,
-                        time,
-                        value,
-                    } = intent
-                    else {
-                        unreachable!()
-                    };
-                    workspace.write_bone_key_unchecked(
-                        document, &bone, channel, &track_id, &key_id, time, value,
-                    )?;
+                    match intent {
+                        E::WriteBoneKey {
+                            bone,
+                            channel,
+                            track_id,
+                            key_id,
+                            time,
+                            value,
+                        } => workspace.write_bone_key_unchecked(
+                            document, &bone, channel, &track_id, &key_id, time, value,
+                        )?,
+                        E::BezierHandle { end, handle, point } => {
+                            workspace.set_bone_handle_unchecked(document, &end, handle, point)?
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 workspace.validate_clip(document)?;
                 this.builder.replace_authored_motion(workspace.into_clip())

@@ -24,6 +24,22 @@ See the [SDK workflow](README.md) for project I/O and runnable examples, and
 the [implementation plan](../../docs/archive/plans/authoring-architecture.md) for
 model validation, conversion, publication and resource ownership details.
 
+## Batching curve edits
+
+Group adjacent `MotionCurveEdit::WriteBoneKey` commands for the same clip,
+then set interpolation and submit consecutive `BezierHandle` edits together.
+The runtime preserves command order and returns one outcome per command.
+Skeletal handle edits share validation within each run. See the
+[Python example](../zipzi-python/client/python/zipzi/docs/animation.md#batch-curve-edits).
+
+## Slot setup and drawing order
+
+Use `RigEdit::CreateSlot` with all named placeholders and an optional
+`setup_placeholder_id`. Use `RigEdit::single_slot` for one selected choice
+named after the slot. `RigEdit::MoveDrawing` positions an independent mesh
+or slot relative to another member of its setup drawing group. New PSD
+layers leave nine integer priorities between consecutive raster layers.
+
 ## Frame animation
 
 Use Slot attachments to switch between meshes. Map the candidates through skin

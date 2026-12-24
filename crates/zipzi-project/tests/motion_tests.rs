@@ -55,7 +55,9 @@ fn motion_import_roundtrips_segments_events_and_project() {
     invalid.remove_parameter(PARAM).unwrap();
     assert!(invalid.freeze().is_err());
     reopened = prepare(&reopened, |builder| {
-        builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id: MOTION.into() })
+        builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip {
+            clip: MOTION.into(),
+        })
     });
     reopened = prepare(&reopened, |builder| builder.remove_parameter(PARAM));
     assert!(reopened.parameter(PARAM).is_none());

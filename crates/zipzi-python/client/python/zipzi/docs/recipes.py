@@ -32,7 +32,8 @@ from zipzi import results as r
 from zipzi import values as v
 from zipzi._kernel import _run_steps
 
-from zipzi._bulk import CHUNK, observation_packets as observation_packets, read_all as read_all
+from zipzi._kernel import _BLOB_CHUNK_BYTES as CHUNK
+from zipzi._bulk import observation_packets as observation_packets, read_all as read_all
 
 
 def _wait_steps[T](job: zipzi.Job[T], timeout: float | None = None) -> Generator[Callable[[], Any], Any, T]:

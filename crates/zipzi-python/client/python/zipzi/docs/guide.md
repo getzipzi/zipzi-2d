@@ -983,3 +983,15 @@ recovered outcome and release resources when finished.
 For event readers, `session.subscribe()` returns a starting cursor. Keep a cursor
 per reader; use `session.events(cursor)` and advance to the final event's version.
 `EVENT_GAP` requires a new subscription and fresh state inspection.
+
+## Mesh padding and binary reads
+
+Pass mesh padding through `runtime.generate_mesh(width, height, alpha=alpha,
+settings={"outer_margin": 2.0})`. The outer margin controls the outward contour
+offset. `edge_width` separately controls the edge band.
+
+Use `len(blob)` for its byte count and `blob.read()` for the whole payload.
+`blob.read(offset)` returns the remaining bytes. `blob.read(offset, length)`
+stops at EOF and returns empty bytes at or beyond EOF. Reads larger than
+1 MiB are split into recoverable transfers. For bounded memory, iterate over
+`range(0, len(blob), chunk_size)` and call `blob.read(offset, chunk_size)`.

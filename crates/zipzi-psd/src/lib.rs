@@ -21,6 +21,8 @@ const MAX_FILE_BYTES: usize = 512 * 1024 * 1024;
 // This is an advisory threshold, not a rejection limit for layered artwork.
 const DECODED_WARNING_BYTES: usize = 512 * 1024 * 1024;
 const MAX_PIXELS: u64 = 64_000_000;
+// Leave integer priorities for slots inserted between imported layers.
+const PSD_DRAW_ORDER_STEP: f32 = 10.0;
 const MAX_LAYERS: usize = 8192;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,7 +441,7 @@ impl Builder {
             runtime_id: format!("Part_{}", part_id.replace('-', "")),
             name: format!("{name} (Clipping)"),
             parent_id: parent_id.into(),
-            draw_order: self.report.raster_layers as f32,
+            draw_order: self.report.raster_layers as f32 * PSD_DRAW_ORDER_STEP,
             ..Part::default()
         });
         check(result)?;
@@ -562,7 +564,7 @@ impl Builder {
                 // Parts participate in drawing order separately from their
                 // organization hierarchy. Place this group where its first
                 // raster occurs, between its lower and upper siblings.
-                draw_order: self.report.raster_layers as f32,
+                draw_order: self.report.raster_layers as f32 * PSD_DRAW_ORDER_STEP,
                 ..Part::default()
             };
             let result = self.document.create_part(part);
@@ -691,7 +693,7 @@ impl Builder {
                 opacity: opacity as f32,
                 ..Appearance::default()
             },
-            draw_order: Some(self.report.raster_layers as f32),
+            draw_order: Some(self.report.raster_layers as f32 * PSD_DRAW_ORDER_STEP),
             blend_mode,
             enabled: layer.hidden != Some(true),
             // Source-atop blends clipped color while retaining the base alpha,

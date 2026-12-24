@@ -359,7 +359,7 @@ pub struct RigConstraint {
     /// Physics channels that accept untargeted animation timelines on Spine import.
     #[serde(default)]
     pub globals: Vec<ConstraintChannel>,
-    /// Initial scalar values keyed by constraint channel name.
+    /// Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names.
     pub setup: BTreeMap<ConstraintChannel, f32>,
     /// Enable the solver only when a selected skin activates this constraint.
     pub skin_required: bool,

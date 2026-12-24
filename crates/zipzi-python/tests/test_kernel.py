@@ -314,6 +314,113 @@ class Values(unittest.TestCase):
 
 
 class Lifecycle(AnimationCases, ObservationCases):
+    def test_channel_setup_and_blob_reads(self):
+        channel = v.ConstraintChannel.BEND_POSITIVE
+        constraint = v.RigConstraint(id="aim", name="Aim", target="root", bones=("arm",),
+            kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE), globals=(channel,),
+            setup={"bend_positive": 1.0}, skin_required=False)
+        self.assertEqual(constraint.setup[channel], 1.0)
+        wire = constraint.to_wire()
+        self.assertEqual(wire["setup"], {"bendPositive": 1.0})
+        self.assertEqual(wire["globals"], ["bendPositive"])
+        self.assertEqual(v.RigConstraint.from_wire(wire), constraint)
+        with self.factory() as runtime, runtime.blob(2**20 + 3) as blob:
+            block = bytes(2**20)
+            blob.append(0, block)
+            blob.append(len(block), b"end")
+            blob.seal()
+            self.assertEqual(len(blob), len(block) + 3)
+            self.assertEqual(blob.read(), block + b"end")
+            self.assertEqual(blob.read(1, len(blob)), block[1:] + b"end")
+            self.assertEqual(blob.read(len(block), 99), b"end")
+            self.assertEqual(blob.read(len(blob)), b"")
+            self.assertEqual(blob.read(len(blob) + 7), b"")
+            with self.assertRaises(ValueError):
+                blob.read(-1)
+
+    def test_batch_curve_edits(self):
+        from animation_cases import scene
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            bone = model.bones["Head"].id
+            clip = str(uuid4())
+            scope = dict(clip=clip, bone=bone)
+            with session.draft() as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditCreate(id=clip, name="Dense",
+                    registration_id=str(uuid4()), destination=v.MotionContainerRoot())))
+                scope["draft"] = draft
+                exec(installed_example("animation.md", "batch-curve-edits"), scope)
+            def read():
+                address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip)
+                return session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)[0]
+            self.assertEqual(len(scope["results"]), 5)
+            before = read()
+            track, = before.skeletal.channels.scalars
+            self.assertEqual(track.id, scope["track_id"])
+            self.assertEqual(track.target, bone)
+            self.assertEqual(track.curve.initial, v.MotionPoint(time=0, value=0))
+            segment, = track.curve.segments
+            self.assertEqual(segment.end, v.MotionPoint(time=1, value=20))
+            self.assertEqual(segment.spine_bezier, (
+                v.MotionPoint(time=.25, value=2), v.MotionPoint(time=.75, value=18)))
+            end = scope["end"]
+
+            def handles(x):
+                return tuple(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditBezierHandle(
+                    end=end, handle=h, point=v.MotionPoint(time=t, value=y)))
+                    for h, t, y in ((v.MotionBezierHandle.CONTROL1, .25, 6),
+                                    (v.MotionBezierHandle.CONTROL2, x, 16)))
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(*handles(4))
+            self.assertEqual(read(), before)
+            with session.draft() as draft:
+                self.assertEqual(len(draft.apply(*handles(.75))), 2)
+            current = read().skeletal.channels.scalars[0]
+            self.assertEqual([p.value for p in current.curve.segments[0].spine_bezier], [6, 16])
+            session.undo()
+            self.assertEqual(read(), before)
+
+    def test_hidden_slot_and_relative_drawing(self):
+        part, bone, slot, first, second, left, right, skin, art = (str(uuid4()) for _ in range(9))
+        choices = (v.Placeholder(id=first, name="Open"), v.Placeholder(id=second, name="Closed"))
+        create = v.RigEditCreateSlot(id=slot, name="Eyes", bone=bone, placeholders=choices)
+        def move(key, anchor, after):
+            return v.CommandRig(edit=v.RigEditMoveDrawing(id=key, anchor=anchor, after=after))
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            def read(kind, key, cls):
+                address = v.ObjectAddress(kind=kind, id=key)
+                return session.query(v.QueryObjects(addresses=(address,))).records(cls)[0]
+            with session.draft() as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name="Actor", parent_id="", enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name="Head", length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    *(v.CommandScene(edit=v.SceneEditCreate(id=k, name=k, object=v.SceneCreateMesh(), part_id=part))
+                      for k in (left, right, art)),
+                    v.CommandRig(edit=create),
+                    v.CommandRig(edit=v.RigEditCreateSkin(id=skin, name="Face")),
+                    v.CommandRig(edit=v.RigEditSetSkinMapping(skin=skin, slot=slot, placeholder=second,
+                        target=v.SkinMappingTargetMesh(value=art))),
+                    move(slot, left, True))
+            record = read(v.ObjectKind.SLOT, slot, v.Slot)
+            self.assertIsNone(record.setup_placeholder_id)
+            self.assertEqual(record.placeholders, choices)
+            self.assertEqual(record.draw_order, 1)
+            self.assertEqual(read(v.ObjectKind.MESH, right, v.Mesh).draw_order, 2)
+            with session.draft() as draft:
+                draft.apply(move(right, slot, False))
+            self.assertLess(read(v.ObjectKind.MESH, right, v.Mesh).draw_order, record.draw_order)
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(move(slot, art, True))
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(v.CommandRig(edit=replace(create, id=str(uuid4()), placeholders=(choices[0], choices[0]))))
+            with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                draft.apply(v.CommandRig(edit=replace(create, id=str(uuid4()), setup_placeholder_id=str(uuid4()))))
+            self.assertEqual(failure.exception.code, "MISSING_SLOT_PLACEHOLDER")
+
     def test_documented_animation_authoring(self):
         from contextlib import redirect_stdout
         from io import StringIO
@@ -616,7 +723,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                         track=v.SceneTrackBone(target_id=wrist, keyforms=(
                             v.BoneKeyform(samples=(first,), local=wrist_setup),
                             v.BoneKeyform(samples=(last,), local=replace(wrist_setup, y=4, rotation=70)))))),
-                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholders=(v.Placeholder(id=placeholder, name='Blade'),), setup_placeholder_id=placeholder)),
                     v.CommandRig(edit=v.RigEditSetSlotDrawOrder(slot=slot, value=12)),
                 )
                 with runtime.blob(4) as upload:
@@ -1381,7 +1488,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             with session.draft() as draft:
                 draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:6]))
                 draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, name='Switcher',
-                    bone=case['setup'][1]['bone']['id'], placeholder=placeholder)),
+                    bone=case['setup'][1]['bone']['id'], placeholders=(v.Placeholder(id=placeholder, name='Switcher'),), setup_placeholder_id=placeholder)),
                     v.CommandCreateMeshUnder(under=v.ObjectAddress(kind=v.ObjectKind.SLOT, id=slot),
                         spec=v.MeshCreateSpec(id=right, name='Inactive endpoint', geometry=geometry)),
                     v.CommandBindMatchedGlueVertices(mesh_a=left, mesh_b=right,
@@ -1415,8 +1522,9 @@ class Lifecycle(AnimationCases, ObservationCases):
             session = runtime.sessions.create()
             with session.draft() as draft:
                 draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:3]))
+                choice = v.Placeholder(id=str(uuid4()), name='Control slot')
                 draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=owner,
-                    name='Control slot', placeholder=str(uuid4()))))
+                    name='Control slot', placeholders=(choice,), setup_placeholder_id=choice.id)))
                 for identity, weight in ((active, 1), (zero, 0)):
                     influences = tuple(v.MeshSkinInfluence(id=i, bind=v.BoneInfluence(
                         bone_id=bone, local=point, weight=w))
@@ -2845,7 +2953,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(rows.intervals[1].error.code, 'NO_OUTGOING_INTERVAL')
             before = session.query(v.QuerySummary())
             draft = session.draft()
-            draft.apply(v.CommandMotion(edit=v.MotionEditDeleteClip(id=clip)))
+            draft.apply(v.CommandMotion(edit=v.MotionEditDeleteClip(clip=clip)))
             impact = v.AnimationDeletionImpact.from_wire(draft.query(v.QueryAnimationDeletionImpact(source=clip)).value)
             self.assertTrue({clip, track, keys[0].id, keys[1].id}.issubset(node.id for node in impact.removed))
             draft.cancel()
@@ -3368,7 +3476,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                     v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
                         id=bone, name="Hand", length=1, inherit=v.Inherit.NORMAL,
                         setup=v.BoneLocal(x=8, y=4, rotation=90, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
-                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=bone, name="Weapon", placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=bone, name="Weapon", placeholders=(v.Placeholder(id=placeholder, name="Weapon"),), setup_placeholder_id=placeholder)),
                     v.CommandScene(edit=v.SceneEditCreate(id=warp, name="Warp", object=v.SceneCreateWarp(), part_id=part)),
                     v.CommandScene(edit=v.SceneEditCreate(id=existing, name="Shield", object=v.SceneCreateMesh(), part_id=part, parent_id=warp)),
                 )
@@ -3907,7 +4015,7 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         id=second_bone, name='Second root', length=1, inherit=v.Inherit.NORMAL,
                         setup=v.BoneLocal(x=8, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
                     v.CommandRig(edit=v.RigEditCreateSlot(
-                        id=slot, bone=bone, name='Control slot', placeholder=placeholder)),
+                        id=slot, bone=bone, name='Control slot', placeholders=(v.Placeholder(id=placeholder, name='Control slot'),), setup_placeholder_id=placeholder)),
                     v.CommandRig(edit=v.RigEditCreateControlShape(
                         id=control, name='Point', slot=slot, shape=shape)),
                     v.CommandRig(edit=v.RigEditSetSkinMapping(
@@ -4081,7 +4189,7 @@ class Recovery(unittest.TestCase):
         scope = {}
         exec(installed_example('animation.md', 'keyed-triangle'), scope)
         with connected('read_blob_binary', ZIPZI_TEST_DROP_RESPONSE_AFTER='1',
-                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch('zipzi._bulk.CHUNK', 128):
+                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch('zipzi._kernel._BLOB_CHUNK_BYTES', 128):
             session = runtime.sessions.create()
             clip, bone = scope['keyed_triangle'](session)
             selection = v.BoneSelection(ids=(bone,))

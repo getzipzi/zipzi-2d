@@ -658,7 +658,7 @@ fn imported_geometry_uses_the_same_local_vertex_target_in_timeline_and_sdk() -> 
         let expected = positions(&state, &clip)?;
         assert_eq!(positions(&state, &sdk_copy)?, expected);
         crate::support::publish_host(&host, client, session, "Keep the copy", |edit| {
-            edit.edit_motion(MotionEdit::DeleteClip { id: clip.clone() })
+            edit.edit_motion(MotionEdit::DeleteClip { clip: clip.clone() })
         })?;
         editor.sync_runtime()?;
         let dir = tempfile::tempdir()?;

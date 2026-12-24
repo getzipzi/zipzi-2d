@@ -838,10 +838,10 @@ class MotionEditDeleteClip(MotionEdit):
     """Delete a clip and its registrations.
 
     Fields:
-    id: Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
+    clip: Stable ID of the clip to remove.
     """
     _variant = 'delete_clip'
-    id: str
+    clip: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionEditReorderTracks(MotionEdit):

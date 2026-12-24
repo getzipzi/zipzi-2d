@@ -73,6 +73,46 @@ impl DrawingMember {
     }
 }
 
+impl crate::state::DocumentState {
+    /// Setup priorities in back-to-front order, using the renderer's group
+    /// membership, integer sampling and stable ties. Attached meshes are
+    /// represented by their slot, including when the slot starts hidden.
+    pub fn setup_drawing_group(&self, anchor: &str) -> Result<Vec<(&str, i32)>, crate::Status> {
+        use crate::draw_order::sampled_order;
+        let prepared = self.prepared_evaluation().map_err(Clone::clone)?;
+        let id = |member: DrawingMember| match member {
+            DrawingMember::Mesh(i) => self.mesh_order()[i].as_str(),
+            DrawingMember::Slot(i) => self.rig().unwrap().slots[i].id.as_str(),
+            DrawingMember::Group { part, .. } => prepared.drawing_part_id(part),
+        };
+        let group = prepared
+            .layout
+            .groups
+            .iter()
+            .find(|g| g.members.iter().any(|&member| id(member) == anchor))
+            .ok_or_else(|| crate::Status::error("INVALID_DRAW_ORDER", anchor))?;
+        let mut rows = group
+            .members
+            .iter()
+            .map(|&member| {
+                let key = id(member);
+                let order = match member {
+                    DrawingMember::Mesh(i) => {
+                        sampled_order(self.mesh(key).unwrap().draw_order.unwrap_or(i as f32))
+                    }
+                    DrawingMember::Slot(i) => self.rig().unwrap().slots[i].draw_order,
+                    DrawingMember::Group { .. } => {
+                        sampled_order(self.part(key).unwrap().draw_order)
+                    }
+                };
+                (key, order)
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by_key(|row| row.1);
+        Ok(rows)
+    }
+}
+
 impl PreparedEvaluation {
     /// Foreground-first neighbors only. A group's own priority belongs to its parent.
     pub fn drawing_members(

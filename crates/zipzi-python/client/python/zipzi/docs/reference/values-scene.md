@@ -870,6 +870,7 @@ These names are also available from this module.
 - <a id="zipzi-values-rigeditcreateskin"></a>[RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin)
 - <a id="zipzi-values-rigeditcreateslot"></a>[RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot)
 - <a id="zipzi-values-rigeditmoveconstraint"></a>[RigEditMoveConstraint](values-rig.md#zipzi-values-rigeditmoveconstraint)
+- <a id="zipzi-values-rigeditmovedrawing"></a>[RigEditMoveDrawing](values-rig.md#zipzi-values-rigeditmovedrawing)
 - <a id="zipzi-values-rigeditputconstraint"></a>[RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint)
 - <a id="zipzi-values-rigeditputcontrolshape"></a>[RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape)
 - <a id="zipzi-values-rigeditputslot"></a>[RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot)

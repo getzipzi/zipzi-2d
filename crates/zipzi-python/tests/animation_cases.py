@@ -75,10 +75,12 @@ def scene(session):
             *(
                 v.CommandRig(
                     edit=v.RigEditCreateSlot(
-                        id=i, bone=head, name=name, placeholder=str(uuid4())
+                        id=i, bone=head, name=name,
+                        placeholders=(v.Placeholder(id=choice, name=name),),
+                        setup_placeholder_id=choice,
                     )
                 )
-                for i, name in [(eyes, "Eyes"), (str(uuid4()), "Mouth")]
+                for i, name, choice in [(eyes, "Eyes", str(uuid4())), (str(uuid4()), "Mouth", str(uuid4()))]
             ),
             *(
                 v.CommandRig(

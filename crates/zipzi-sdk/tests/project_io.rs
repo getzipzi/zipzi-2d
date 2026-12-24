@@ -642,7 +642,7 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
     );
     session.undo(session.version()).unwrap();
     let (_, delete) = prepared(&session, |c| {
-        c.edit_motion(MotionEdit::DeleteClip { id: idle.clone() })
+        c.edit_motion(MotionEdit::DeleteClip { clip: idle.clone() })
     })
     .unwrap();
     session.publish(delete).unwrap();

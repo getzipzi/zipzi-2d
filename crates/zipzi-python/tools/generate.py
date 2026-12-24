@@ -5,7 +5,6 @@ import argparse
 import ast
 import json
 import keyword
-import re
 import sys
 from pathlib import Path
 import subprocess
@@ -13,7 +12,7 @@ import subprocess
 PACKAGE = Path(__file__).resolve().parents[1]
 ROOT = PACKAGE.parents[1]
 sys.path.insert(0, str(PACKAGE / "tools"))
-from codegen import outputs, reference
+from codegen import enum_member, outputs, reference
 from codegen.value_modules import RELOCATIONS, module_for
 
 TARGETS = frozenset(
@@ -152,13 +151,9 @@ def render(contract):
                     s, name + " choices."
                 )
                 for v in variants:
-                    member = re.sub(r"(?<!^)(?=[A-Z])", "_", v["rust_name"]).upper()
-                    out += [
-                        "    "
-                        + member
-                        + " = "
-                        + repr(v.get("name", v.get("wire_name")))
-                    ]
+                    member = enum_member(v["rust_name"])
+                    value = member.lower() if name == "ConstraintChannel" else v.get("name", v.get("wire_name"))
+                    out.append(f"    {member} = {value!r}")
             else:
                 out += (
                     ["class " + name + "(Value):"]

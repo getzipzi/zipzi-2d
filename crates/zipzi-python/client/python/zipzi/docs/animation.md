@@ -321,3 +321,51 @@ after success. If a reply is lost, retain `runtime` and `session`, recover the
 original call, then finish cleanup as described in the lifecycle guide.
 For an existing native project, select its session with `open_or_attach`.
 [Session ownership and recovery](lifecycle.md) · [Render method signatures](reference/runtime.md#zipzi-session-plan_render)
+
+## Batch curve edits
+
+For a fitted curve, pass consecutive commands to one `draft.apply`. The example
+uses an existing clip ID (`clip`) and bone ID (`bone`) with a new rotation
+channel. The clip must be at least one second long. Use seconds for time
+and degrees for rotation. Use the start key for interpolation and the end
+key for handles, with absolute time and value coordinates.
+
+<!-- example: batch-curve-edits -->
+```python
+from uuid import uuid4
+from zipzi import values as v
+
+track_id, first, last = (str(uuid4()) for _ in range(3))
+start = v.MotionKeyRef(track_id=track_id, key_id=first)
+end = v.MotionKeyRef(track_id=track_id, key_id=last)
+edits = [
+    v.MotionCurveEditWriteBoneKey(
+        bone=bone, channel=v.BoneChannel.ROTATION, track_id=track_id,
+        key_id=key, time=t, value=value,
+    )
+    for key, t, value in ((first, 0, 0), (last, 1, 20))
+]
+edits.append(v.MotionCurveEditInterpolation(
+    keys=(start,), kind=v.MotionInterpolation.BEZIER))
+edits.extend([
+    v.MotionCurveEditBezierHandle(
+        end=end, handle=v.MotionBezierHandle.CONTROL1,
+        point=v.MotionPoint(time=0.25, value=2)),
+    v.MotionCurveEditBezierHandle(
+        end=end, handle=v.MotionBezierHandle.CONTROL2,
+        point=v.MotionPoint(time=0.75, value=18)),
+])
+results = draft.apply(*(v.CommandMotionCurve(clip=clip, edit=e) for e in edits))
+```
+
+Consecutive writes to bone keys and consecutive skeletal handle edits on
+one clip each share validation. Interpolation changes separate these runs.
+Each batch accepts up to 4,096 commands. Use multiple batches in one Draft
+for larger edits and publish once for a single undo step.
+
+When you own the entire animation, build `MotionClip.skeletal.channels.scalars`
+from complete `ScalarTrack` records and use
+`CommandCreateMotion(value=clip_record)` or
+`CommandPutMotion(value=clip_record)`. A full replacement must include all
+tracks, events and metadata you want to keep. To delete a clip and its
+registrations, use `CommandMotion(edit=MotionEditDeleteClip(clip=clip))`.

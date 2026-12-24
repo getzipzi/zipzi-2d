@@ -977,7 +977,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                 registration_id: id(19),
                 destination: MotionContainer::Root,
             })?;
-            edit.edit_motion(MotionEdit::DeleteClip { id: id(10) })
+            edit.edit_motion(MotionEdit::DeleteClip { clip: id(10) })
         },
     )?;
     editor.sync_runtime()?;

@@ -1051,11 +1051,13 @@ Verify the complete upload and make it immutable; return its length.
 ### zipzi.Blob.read
 
 ```python
-def read(self, offset: int, length: int) -> bytes:
+def read(self, offset: int=0, length: int | None=None) -> bytes:
     ...
 ```
 
-Read length bytes from offset; request chunks of at most 1 MiB.
+Read up to length bytes from offset, or all remaining bytes if omitted.
+
+Reads stop at EOF. Larger reads use recoverable chunks of at most 1 MiB.
 
 <a id="zipzi-blob-close"></a>
 

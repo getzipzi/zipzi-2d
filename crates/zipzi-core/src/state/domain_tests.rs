@@ -1449,7 +1449,7 @@ fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
     let before = DocumentState::from_function_data(static_scene(), data).unwrap();
     let mut draft = before.builder();
     draft
-        .edit_motion(MotionEdit::DeleteClip { id: id(30) })
+        .edit_motion(MotionEdit::DeleteClip { clip: id(30) })
         .unwrap();
     let frozen = draft.freeze().unwrap();
     let after = &frozen.state.content.function_library;

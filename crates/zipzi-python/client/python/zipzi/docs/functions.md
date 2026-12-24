@@ -25,9 +25,11 @@ with session.draft("Actor") as d:
                                          parent_id="", enabled=True, draw_order=0)),
         v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
             id=head_id, name="Head", length=10, inherit=v.Inherit.NORMAL, setup=rest)),
-        v.CommandRig(edit=v.RigEditCreateSlot(id=slot_id, bone=head_id,
-                                               name="Eyes", placeholder=opened)),
-        v.CommandRig(edit=v.RigEditCreatePlaceholder(id=closed, slot=slot_id, name="Closed")),
+        v.CommandRig(edit=v.RigEditCreateSlot(
+            id=slot_id, bone=head_id, name="Eyes",
+            placeholders=(v.Placeholder(id=opened, name="Eyes"),
+                          v.Placeholder(id=closed, name="Closed")),
+            setup_placeholder_id=opened)),
     )
 ```
 

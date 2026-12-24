@@ -1463,7 +1463,7 @@ Delete a clip and its registrations.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `id` | `str` | Required | Stable identity in the owning authoring domain; exported metadata IDs retain their source text. |
+| `clip` | `str` | Required | Stable ID of the clip to remove. |
 
 Related: [zipzi.values.MotionEdit](values-motion.md#zipzi-values-motionedit)
 

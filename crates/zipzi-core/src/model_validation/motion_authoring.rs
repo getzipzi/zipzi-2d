@@ -366,7 +366,7 @@ impl Model<'_> {
                     }],
                 )?;
             }
-            MotionEdit::DeleteClip { id } => {
+            MotionEdit::DeleteClip { clip: id } => {
                 if self.get_motion(&id).is_none() {
                     return Err(Status::error("MISSING_MOTION", id));
                 }

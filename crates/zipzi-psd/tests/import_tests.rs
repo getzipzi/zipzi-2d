@@ -85,7 +85,15 @@ fn imports_cropped_layers_as_a_valid_document_and_pngs() {
         .unwrap();
     assert_eq!(front.base_positions[0].x, -1.0);
     assert_eq!(front.base_positions[0].y, -2.0);
-    assert_eq!(front.draw_order, Some(1.0));
+    assert_eq!(
+        bundle
+            .document
+            .mesh(&bundle.document.mesh_order()[0])
+            .unwrap()
+            .draw_order,
+        Some(0.0)
+    );
+    assert_eq!(front.draw_order, Some(10.0));
     let decoded = decode_png(&bundle.assets[0].bytes).unwrap();
     assert_eq!((decoded.width, decoded.height), (2, 2));
     assert_eq!(&decoded.rgba[..4], &[255, 0, 0, 128]);
