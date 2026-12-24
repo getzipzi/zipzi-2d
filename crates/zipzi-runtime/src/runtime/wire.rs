@@ -10,36 +10,29 @@ fn check_command_count(commands: &[Command]) -> Result<()> {
     Ok(())
 }
 
-// Batch adjacent edits only. Interpolation, target changes and non-curve
-// commands are ordering barriers. Preserve one outcome per input command.
+// The SDK owns grouping rules. Preserve one outcome per input command.
 fn execute_commands(
     c: &mut Commands<'_>,
     commands: Vec<Command>,
     mut execute: impl FnMut(&mut Commands<'_>, Command) -> Result<CommandOutcome>,
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<Vec<CommandOutcome>> {
-    use zipzi_contract::kernel_commands::MotionCurveEdit as E;
     let mut outcomes = Vec::with_capacity(commands.len());
     let mut commands = commands.into_iter().peekable();
     while let Some(command) = commands.next() {
         check()?;
         match command {
-            Command::MotionCurve {
-                clip,
-                edit: edit @ (E::WriteBoneKey { .. } | E::BezierHandle { .. }),
-            } => {
+            Command::MotionCurve { clip, edit } if Commands::can_group_curve(&edit) => {
                 let mut edits = vec![edit];
-                while edits.len() < 256
-                    && matches!(commands.peek(), Some(Command::MotionCurve { clip: next, edit }) if *next == clip && std::mem::discriminant(edit) == std::mem::discriminant(&edits[0]))
+                while matches!(commands.peek(), Some(Command::MotionCurve { clip: next, edit }) if *next == clip && Commands::can_group_curve(edit))
                 {
-                    check()?;
                     let Some(Command::MotionCurve { edit, .. }) = commands.next() else {
                         unreachable!()
                     };
                     edits.push(edit);
                 }
                 let count = edits.len();
-                c.edit_motion_curves(&clip, edits)?;
+                c.edit_motion_group(&clip, edits, &mut check)?;
                 outcomes.resize_with(outcomes.len() + count, || CommandOutcome { created: None });
             }
             other => outcomes.push(execute(c, other)?),

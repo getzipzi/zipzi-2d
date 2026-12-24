@@ -6,8 +6,8 @@ use zipzi_core::{
     state::DocumentState,
 };
 
-/// Each variant adds interpolation choices to the preceding variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// Supported edits depend on the operation and the current interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionIntervalCapabilities {
     ReadOnly,
     Stepped,
@@ -43,7 +43,22 @@ impl MotionIntervalCapabilities {
     }
 
     pub fn supports_interpolation(self, kind: MotionInterpolation) -> bool {
-        self >= Self::for_interpolation(kind)
+        self.supports(Self::for_interpolation(kind))
+    }
+
+    fn supports(self, required: Self) -> bool {
+        self.intersection(required) == required
+    }
+
+    pub fn intersection(self, other: Self) -> Self {
+        use MotionIntervalCapabilities::*;
+        match (self, other) {
+            (ReadOnly, _) | (_, ReadOnly) => ReadOnly,
+            (Stepped, _) | (_, Stepped) => Stepped,
+            (LinearStepped, _) | (_, LinearStepped) => LinearStepped,
+            (BoneBezier, _) | (_, BoneBezier) => BoneBezier,
+            (Curve, Curve) => Curve,
+        }
     }
 
     pub fn supports_easing_preset(self) -> bool {
@@ -113,7 +128,7 @@ pub(super) fn scalar_interval_edit(
     if capabilities == MotionIntervalCapabilities::ReadOnly {
         return Err(error("ZERO_DURATION_MOTION_INTERVAL", start_id));
     }
-    if capabilities < required {
+    if !capabilities.supports(required) {
         if required == MotionIntervalCapabilities::BoneBezier
             && matches!(track.channel, Channel::Bone(_))
             && (segment.stepped || segment.interior.is_empty())

@@ -10,7 +10,8 @@ use crate::{
 use zipzi_animation::MotionPreview;
 use zipzi_animation::{sample_motion_curve, CompiledCurve};
 use zipzi_core::document::{
-    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
+    MotionTrackTarget,
 };
 use zipzi_core::{Canvas, Parameter, Vec2};
 
@@ -1116,4 +1117,64 @@ fn function_mix_allows_key_edits_and_diagnoses_lossy_flat_export() {
             assert_eq!(export.unwrap_err().code, "FUNCTION_EXPORT_UNSUPPORTED");
         }
     }
+}
+
+#[test]
+fn numeric_group_observes_prior_edits_and_discards_cancelled_candidates() {
+    let edits = vec![
+        MotionCurveEdit::InsertKey {
+            track: id(10),
+            id: id(300),
+            time: 0.125,
+            value: Some(0.3),
+        },
+        MotionCurveEdit::Interpolation {
+            keys: vec![
+                MotionKeyRef {
+                    track_id: id(10),
+                    key_id: id(300),
+                },
+                reference(1, 0),
+            ],
+            kind: MotionInterpolation::Stepped,
+        },
+    ];
+    let mut grouped = session();
+    let mut sequential = session();
+    let version = grouped.version();
+    let history = grouped.history_state().undo_steps;
+    let mut checks = 0;
+    let error = grouped
+        .edit("Cancel", |commands| {
+            commands.edit_motion_group(&id(3), edits.clone(), || {
+                checks += 1;
+                if checks == 2 {
+                    return Err(zipzi_core::Status::error("CANCELLED", "test"));
+                }
+                Ok(())
+            })
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "CANCELLED");
+    assert_eq!(version, grouped.version());
+    assert_eq!(history, grouped.history_state().undo_steps);
+    assert!(grouped.snapshot().document().motion_key(&id(300)).is_none());
+    grouped
+        .edit("Group", |commands| {
+            commands.edit_motion_curves(&id(3), edits.clone())
+        })
+        .unwrap();
+    sequential
+        .edit("Sequential", |commands| {
+            for edit in edits {
+                commands.edit_motion_curve(&id(3), edit)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(candidate(&grouped), candidate(&sequential));
+    assert_eq!(history + 1, grouped.history_state().undo_steps);
+    assert!(grouped.snapshot().document().motion_key(&id(300)).is_some());
+    grouped.undo(grouped.version()).unwrap();
+    assert!(grouped.snapshot().document().motion_key(&id(300)).is_none());
 }

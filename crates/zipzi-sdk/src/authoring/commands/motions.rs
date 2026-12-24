@@ -137,60 +137,51 @@ impl Commands<'_> {
                 this.builder.replace_authored_motion(workspace.into_clip())
             });
         }
-        use crate::MotionCurveEdit as E;
-        // Keep ordinary curves on their own edit path. Only skeletal handles
-        // can be updated in place without touching compiled curve metadata.
-        let skeletal = self.builder.motion(id).and_then(|c| c.skeletal.as_ref());
-        if intents.iter().all(|intent| match intent {
-            E::WriteBoneKey { .. } => true,
-            E::BezierHandle { end, .. } => {
-                skeletal.is_some_and(|s| s.channels.scalars.iter().any(|t| t.id == end.track_id))
-            }
-            _ => false,
-        }) {
-            return self.run(|this| {
-                let document = &*this.builder;
-                let original = document
-                    .motion(id)
-                    .cloned()
-                    .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
-                let mut workspace = crate::motion_curve::CurveWorkspace::new(document, original)?;
-                for intent in intents {
-                    match intent {
-                        E::WriteBoneKey {
-                            bone,
-                            channel,
-                            track_id,
-                            key_id,
-                            time,
-                            value,
-                        } => workspace.write_bone_key_unchecked(
-                            document, &bone, channel, &track_id, &key_id, time, value,
-                        )?,
-                        E::BezierHandle { end, handle, point } => {
-                            workspace.set_bone_handle_unchecked(document, &end, handle, point)?
-                        }
-                        _ => unreachable!(),
-                    }
-                }
-                workspace.validate_clip(document)?;
-                this.builder.replace_authored_motion(workspace.into_clip())
-            });
-        }
-        for intent in intents {
-            self.edit_motion_curve(id, intent)?;
-        }
-        Ok(())
+        self.edit_motion_group(id, intents, || Ok(()))
     }
 
-    /// Apply one curve operation to a clip and install it through the same tracked
-    /// Builder path as other motion writes. Any error aborts the enclosing Draft.
+    /// Graph edits and edits that depend on intermediate document state
+    /// must run outside a numeric candidate.
+    pub fn can_group_curve(edit: &crate::MotionCurveEdit) -> bool {
+        use crate::MotionCurveEdit as E;
+        matches!(
+            edit,
+            E::WriteBoneKey { .. }
+                | E::WriteSlotColorKey { .. }
+                | E::WriteConstraintKey { .. }
+                | E::InsertKey { .. }
+                | E::BezierHandle { .. }
+                | E::Interpolation { .. }
+                | E::EasingPreset { .. }
+                | E::FrameStep { .. }
+        )
+    }
+
     pub fn edit_motion_curve(
         &mut self,
         id: &str,
         intent: crate::MotionCurveEdit,
     ) -> Result<(), Status> {
+        self.edit_motion_group(id, vec![intent], || Ok(()))
+    }
+
+    pub fn edit_motion_group(
+        &mut self,
+        id: &str,
+        intents: Vec<crate::MotionCurveEdit>,
+        mut check: impl FnMut() -> Result<(), Status>,
+    ) -> Result<(), Status> {
         use crate::{motion_curve::CurveWorkspace, MotionCurveEdit as E};
+        if intents.is_empty() {
+            return Ok(());
+        }
+        if intents.len() > 1 && !intents.iter().all(Self::can_group_curve) {
+            for intent in intents {
+                check()?;
+                self.edit_motion_curve(id, intent)?;
+            }
+            return Ok(());
+        }
         self.run(|this| {
             let document = &*this.builder;
             let original = document
@@ -198,146 +189,156 @@ impl Commands<'_> {
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
             let mut workspace = CurveWorkspace::new(document, original)?;
-            match intent {
-                E::Share {
-                    track,
-                    source_track,
-                } => {
-                    return this
-                        .builder
-                        .link_motion_curve(id, &track, Some(&source_track))
-                }
-                E::MakeIndependent { track } => {
-                    return this.builder.link_motion_curve(id, &track, None)
-                }
-                E::MoveKeys(moves) => workspace.move_keys(document, &moves)?,
-                E::PasteKeys {
-                    track,
-                    target,
-                    time_offset,
-                    keys,
-                } => workspace.paste_keys(document, track, target, time_offset, keys)?,
-                E::WriteWarpKey {
-                    deformer,
-                    track_id,
-                    key_id,
-                    time,
-                    offsets,
-                    bezier,
-                } => workspace
-                    .write_warp_key(document, deformer, track_id, key_id, time, offsets, bezier)?,
-                E::InsertKey {
-                    track,
-                    id,
-                    time,
-                    value,
-                } => workspace.insert_key(document, &track, &id, time, value)?,
-                E::WriteBoneKey {
-                    bone,
-                    channel,
-                    track_id,
-                    key_id,
-                    time,
-                    value,
-                } => workspace
-                    .write_bone_key(document, &bone, channel, &track_id, &key_id, time, value)?,
-                E::WriteConstraintKey {
-                    constraint,
-                    channel,
-                    track_id,
-                    key_id,
-                    time,
-                    value,
-                } => workspace.write_constraint_key(
-                    document,
-                    &constraint,
-                    channel,
-                    &track_id,
-                    &key_id,
-                    time,
-                    value,
-                )?,
-                E::InsertPhysicsReset {
-                    constraint,
-                    track_id,
-                    key_id,
-                    time,
-                } => workspace.insert_physics_reset(
-                    document,
-                    &constraint,
-                    &track_id,
-                    &key_id,
-                    time,
-                )?,
-                E::WriteDrawOrder {
-                    member,
-                    time,
-                    value,
-                } => workspace.write_draw_order(document, &member, time, value)?,
-                E::WriteSlotAttachment {
-                    slot,
-                    placeholder_id,
-                    time,
-                    track_id,
-                    key_id,
-                } => workspace.write_slot_attachment(
-                    document,
-                    slot,
-                    placeholder_id,
-                    time,
-                    track_id,
-                    key_id,
-                )?,
-                E::WriteSlotColorKey {
-                    slot,
-                    channel,
-                    track_id,
-                    key_id,
-                    time,
-                    value,
-                } => workspace.write_slot_color_key(
-                    document, &slot, channel, &track_id, &key_id, time, value,
-                )?,
-                ref
-                edit @ (E::WriteMeshDeformKey { .. } | E::WriteMeshInfluenceDeformKey { .. }) => {
-                    let write = MeshKeyWrite::from_edit(edit).expect("mesh deform write");
-                    workspace.write_mesh_deform_key_unchecked(
+            workspace.begin_batch();
+            for intent in intents {
+                check()?;
+                match intent {
+                    E::Share {
+                        track,
+                        source_track,
+                    } => {
+                        return this
+                            .builder
+                            .link_motion_curve(id, &track, Some(&source_track))
+                    }
+                    E::MakeIndependent { track } => {
+                        return this.builder.link_motion_curve(id, &track, None)
+                    }
+                    E::MoveKeys(moves) => workspace.move_keys(document, &moves)?,
+                    E::PasteKeys {
+                        track,
+                        target,
+                        time_offset,
+                        keys,
+                    } => workspace.paste_keys(document, track, target, time_offset, keys)?,
+                    E::WriteWarpKey {
+                        deformer,
+                        track_id,
+                        key_id,
+                        time,
+                        offsets,
+                        bezier,
+                    } => workspace.write_warp_key(
+                        document, deformer, track_id, key_id, time, offsets, bezier,
+                    )?,
+                    E::InsertKey {
+                        track,
+                        id,
+                        time,
+                        value,
+                    } => workspace.insert_key(document, &track, &id, time, value)?,
+                    E::WriteBoneKey {
+                        bone,
+                        channel,
+                        track_id,
+                        key_id,
+                        time,
+                        value,
+                    } => workspace.write_bone_key(
+                        document, &bone, channel, &track_id, &key_id, time, value,
+                    )?,
+                    E::WriteConstraintKey {
+                        constraint,
+                        channel,
+                        track_id,
+                        key_id,
+                        time,
+                        value,
+                    } => workspace.write_constraint_key(
                         document,
-                        write.mesh,
-                        write.track,
-                        write.key,
-                        write.time,
-                        &[write.change],
-                    )?;
-                    workspace.validate_clip(document)?;
-                }
-                E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
-                E::Interpolation { keys, kind } => {
-                    workspace.set_interpolation(document, &keys, kind)?
-                }
-                E::EasingPreset { keys, preset } => {
-                    workspace.set_easing_preset(document, &keys, preset)?
-                }
-                E::FrameStep { keys, frame_step } => {
-                    workspace.set_frame_step(document, &keys, frame_step)?
-                }
-                E::BezierHandle { end, handle, point } => {
-                    workspace.set_handle(document, &end, handle, point)?
-                }
-                E::BezierHandleAligned { end, handle, point } => {
-                    workspace.set_handle_aligned(document, &end, handle, point)?
-                }
-                E::TidyHandles { keys } => workspace.tidy_handles(document, &keys)?,
-                E::ScaleTime { duration } => workspace.scale_time(document, duration)?,
-                E::RetimeSelection {
-                    keys,
-                    events,
-                    fixed_end,
-                    moving_time,
-                } => {
-                    workspace.retime_selection(document, &keys, &events, fixed_end, moving_time)?
+                        &constraint,
+                        channel,
+                        &track_id,
+                        &key_id,
+                        time,
+                        value,
+                    )?,
+                    E::InsertPhysicsReset {
+                        constraint,
+                        track_id,
+                        key_id,
+                        time,
+                    } => workspace.insert_physics_reset(
+                        document,
+                        &constraint,
+                        &track_id,
+                        &key_id,
+                        time,
+                    )?,
+                    E::WriteDrawOrder {
+                        member,
+                        time,
+                        value,
+                    } => workspace.write_draw_order(document, &member, time, value)?,
+                    E::WriteSlotAttachment {
+                        slot,
+                        placeholder_id,
+                        time,
+                        track_id,
+                        key_id,
+                    } => workspace.write_slot_attachment(
+                        document,
+                        slot,
+                        placeholder_id,
+                        time,
+                        track_id,
+                        key_id,
+                    )?,
+                    E::WriteSlotColorKey {
+                        slot,
+                        channel,
+                        track_id,
+                        key_id,
+                        time,
+                        value,
+                    } => workspace.write_slot_color_key(
+                        document, &slot, channel, &track_id, &key_id, time, value,
+                    )?,
+                    ref edit @ (E::WriteMeshDeformKey { .. }
+                    | E::WriteMeshInfluenceDeformKey { .. }) => {
+                        let write = MeshKeyWrite::from_edit(edit).expect("mesh deform write");
+                        workspace.write_mesh_deform_key_unchecked(
+                            document,
+                            write.mesh,
+                            write.track,
+                            write.key,
+                            write.time,
+                            &[write.change],
+                        )?;
+                    }
+                    E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
+                    E::Interpolation { keys, kind } => {
+                        workspace.set_interpolation(document, &keys, kind)?
+                    }
+                    E::EasingPreset { keys, preset } => {
+                        workspace.set_easing_preset(document, &keys, preset)?
+                    }
+                    E::FrameStep { keys, frame_step } => {
+                        workspace.set_frame_step(document, &keys, frame_step)?
+                    }
+                    E::BezierHandle { end, handle, point } => {
+                        workspace.set_handle(document, &end, handle, point)?
+                    }
+                    E::BezierHandleAligned { end, handle, point } => {
+                        workspace.set_handle_aligned(document, &end, handle, point)?
+                    }
+                    E::TidyHandles { keys } => workspace.tidy_handles(document, &keys)?,
+                    E::ScaleTime { duration } => workspace.scale_time(document, duration)?,
+                    E::RetimeSelection {
+                        keys,
+                        events,
+                        fixed_end,
+                        moving_time,
+                    } => workspace.retime_selection(
+                        document,
+                        &keys,
+                        &events,
+                        fixed_end,
+                        moving_time,
+                    )?,
                 }
             }
+            workspace.validate_clip(document)?;
             this.builder.replace_authored_motion(workspace.into_clip())
         })
     }

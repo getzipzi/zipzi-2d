@@ -263,53 +263,6 @@ impl CurveWorkspace {
             )
         })
     }
-
-    pub(crate) fn set_bone_handle_unchecked(
-        &mut self,
-        document: &DocumentBuilder,
-        end: &MotionKeyRef,
-        handle: MotionBezierHandle,
-        point: MotionPoint,
-    ) -> Result<(), Status> {
-        if !point.time.is_finite() || !point.value.is_finite() {
-            return Err(error("INVALID_MOTION_BEZIER", &end.key_id));
-        }
-        let track = self
-            .clip
-            .skeletal
-            .as_mut()
-            .and_then(|s| {
-                Arc::make_mut(&mut s.channels)
-                    .scalars
-                    .iter_mut()
-                    .find(|t| t.id == end.track_id)
-            })
-            .ok_or_else(|| error("MISSING_MOTION_TRACK", &end.track_id))?;
-        set_bone_handle(document, &self.clip.id, track, &end.key_id, handle, point)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn write_bone_key_unchecked(
-        &mut self,
-        document: &DocumentBuilder,
-        bone: &str,
-        channel: BoneChannel,
-        new_track: &str,
-        new_key: &str,
-        time: f32,
-        value: Option<f32>,
-    ) -> Result<(), Status> {
-        write_bone_key_in_clip(
-            &mut self.clip,
-            document,
-            bone,
-            channel,
-            new_track,
-            new_key,
-            time,
-            value,
-        )
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -16,8 +16,8 @@ use zipzi_animation::{
 };
 use zipzi_core::curve::editing::{bezier_value_tolerance, is_monotonic, lerp, split, thirds};
 use zipzi_core::document::{
-    supported_model_motion_channel, MotionClipView, MotionKey, MotionPoint, MotionSegment, MotionTrack,
-    MotionTrackTarget,
+    supported_model_motion_channel, MotionClipView, MotionKey, MotionPoint, MotionSegment,
+    MotionTrack, MotionTrackTarget,
 };
 use zipzi_core::state::DocumentBuilder;
 
@@ -37,6 +37,7 @@ pub use zipzi_contract::kernel_commands::{
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CurveWorkspace {
     clip: MotionClipView,
+    batching: bool,
 }
 
 fn error(code: &str, message: impl AsRef<str>) -> Status {
@@ -357,7 +358,10 @@ impl CurveWorkspace {
             ));
         }
         validate(document, &clip)?;
-        Ok(Self { clip })
+        Ok(Self {
+            clip,
+            batching: false,
+        })
     }
 
     #[cfg(test)]
@@ -373,6 +377,11 @@ impl CurveWorkspace {
         validate(document, &self.clip)
     }
 
+    // The caller discards the entire candidate on any error.
+    pub(crate) fn begin_batch(&mut self) {
+        self.batching = true;
+    }
+
     fn apply(
         &mut self,
         document: &DocumentBuilder,
@@ -380,6 +389,9 @@ impl CurveWorkspace {
     ) -> Result<(), Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("sdk.motion_candidate_apply");
+        if self.batching {
+            return change(&mut self.clip);
+        }
         let mut clip = self.clip.clone();
         change(&mut clip)?;
         clip.sync_track_order();
@@ -586,7 +598,7 @@ impl CurveWorkspace {
             }
             if let Some(value) = value {
                 // Reuse handle-following semantics without publishing an intermediate state.
-                let mut candidate = Self { clip: clip.clone() };
+                let mut candidate = Self { clip: clip.clone(), batching: false };
                 candidate.move_keys(
                     document,
                     &[MotionKeyMove {
@@ -960,7 +972,7 @@ impl CurveWorkspace {
                     None
                 }
             });
-            let mut candidate = Self { clip: clip.clone() };
+            let mut candidate = Self { clip: clip.clone(), batching: false };
             candidate.set_handle(document, end_key, handle, point)?;
             if let Some((id, old, other_handle)) = opposite {
                 let dx = f64::from(point.time) - f64::from(anchor.time);

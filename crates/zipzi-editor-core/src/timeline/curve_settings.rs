@@ -97,7 +97,7 @@ impl TimelineProjection {
         let capabilities = intervals
             .iter()
             .map(|key| key.interval_capabilities)
-            .min()
+            .reduce(MotionIntervalCapabilities::intersection)
             .unwrap_or(MotionIntervalCapabilities::ReadOnly);
         let disabled = if events_selected {
             Some(TimelineCurveDisabled::EventsSelected)
