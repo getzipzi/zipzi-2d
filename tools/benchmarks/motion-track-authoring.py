@@ -3,7 +3,8 @@
 Run from the repository root with ./tools/dev-python tools/benchmarks/motion-track-authoring.py.
 For Connected, add --host target/debug/examples/local_host_fixture.
 Use --mixed for an additional clip with all three targets. Timings are
-medians of three trials and the last columns bound the publish timings.
+medians of three trials. Apply includes entering the draft, and publish measures
+the draft exit, including commit. Bounds are for the combined time.
 All cases use the same scene. Readback, verification and undo are outside the timings.
 """
 
@@ -99,9 +100,11 @@ def create(session, kind, count):
     built = perf_counter()
     with session.draft("Create") as draft:
         outcomes = edit.apply(draft)
+        applied = perf_counter()
     published = perf_counter()
     clip = read(session, motion.id)
     tracks = clip.tracks
+    assert len(outcomes) == 1
     assert len(tracks) == count
     for track in tracks:
         curve = track.content
@@ -109,7 +112,8 @@ def create(session, kind, count):
         for key, (frame, value) in zip(keys, KEYS.items(), strict=True):
             assert abs(key.value - value) < 1e-6 and abs(key.time - frame / FPS) < 1e-6
     session.undo()
-    return clip, (len(outcomes), 1, command_bytes(motion._commands()), built - start, published - built, replay(session, clip))
+    return clip, (len(outcomes), 1, command_bytes(motion._commands()), built - start, published - built, replay(session, clip),
+                  applied - built, published - applied)
 
 
 def handles(clip_id, track):
@@ -146,6 +150,7 @@ def reshape(session, clip):
     built = perf_counter()
     with session.draft("Reshape existing tracks") as draft:
         count = sum(len(draft.apply(*batch)) for batch in batches)
+        applied = perf_counter()
     published = perf_counter()
     shaped = read(session, clip.id)
     expected = {cmd.edit.end.key_id: [] for batch in batches for cmd in batch[1:]}
@@ -162,7 +167,8 @@ def reshape(session, clip):
     assert restored == clip
     session.undo()
     return shaped, (count, len(batches), sum(map(command_bytes, batches)),
-                    built - start, published - built, replay(session, shaped))
+                    built - start, published - built, replay(session, shaped),
+                    applied - built, published - applied)
 
 
 def fit(track):
@@ -204,13 +210,15 @@ def replace_existing(session, clip, expected, *, high_level=False):
     built = perf_counter()
     with session.draft("Replace intervals") as draft:
         outcomes = edit.apply(draft) if high_level else draft.apply(command)
+        applied = perf_counter()
     published = perf_counter()
+    assert len(outcomes) == 1
     assert read(session, clip.id) == expected
     session.undo()
     assert read(session, clip.id) == clip
     session.undo()
     return (len(outcomes), 1, command_bytes([command]), built - start,
-            published - built, replay(session, expected))
+            published - built, replay(session, expected), applied - built, published - applied)
 
 
 def sample(session, count, trials, mixed=False):
@@ -278,7 +286,7 @@ def main():
         session = runtime.sessions.create()
         setup(session)
         sample(session, 1, 1)
-        print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms,publish_min_ms,publish_max_ms")
+        print("tracks,case,commands,batches,command_bytes,build_ms,apply_publish_ms,replay_create_ms,apply_ms,publish_ms,total_min_ms,total_max_ms")
         for count in COUNTS:
             for kind, rows in sample(session, count, 3, args.mixed).items():
                 commands, batches, size, *seconds = map(median, zip(*rows, strict=True))

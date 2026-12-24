@@ -527,16 +527,19 @@ fn explicit_activation_and_native_cubic_survive_baked_export() {
     let doc = load(&s);
     let mut b = doc.builder();
     let mut clip = doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    // Deliberately off-third X handles distinguish restricted time from
+    // inverting the X component of a free cubic.
+    clip.restricted_beziers = true;
     let channels = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
     let track = &mut channels.scalars[0];
     track.before_first = BeforeFirst::Evaluate;
     std::sync::Arc::make_mut(&mut track.curve.segments)[0].curve = MotionCurve::Bezier {
         control1: MotionPoint {
-            time: 0.5,
+            time: 0.31,
             value: 10.,
         },
         control2: MotionPoint {
-            time: 0.75,
+            time: 0.42,
             value: 20.,
         },
         preset: None,

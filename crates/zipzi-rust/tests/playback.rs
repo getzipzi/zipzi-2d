@@ -1701,3 +1701,84 @@ fn terminal_path_updates_motion_space_skinning() {
     assert!(expected[0].x > 1.);
     assert_eq!(&actual, expected);
 }
+
+#[test]
+fn mixed_intervals_and_restricted_time_survive_loading_without_the_source() {
+    use std::sync::Arc;
+    use zipzi_contract::{
+        document::{MotionCurve, MotionKey, MotionPoint, MotionSegment},
+        function::BeforeFirst,
+        skeleton::{BoneChannel, Channel},
+    };
+    let bytes = {
+        let source = reach();
+        let mut motion = source
+            .document()
+            .skeletal_motion_by_name("reach")
+            .unwrap()
+            .clone();
+        motion.restricted_beziers = true;
+        let tracks = &mut Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels).scalars;
+        let track = tracks
+            .iter_mut()
+            .find(|t| t.channel == Channel::Bone(BoneChannel::X))
+            .unwrap();
+        let p = |time, value| MotionPoint { time, value };
+        track.before_first = BeforeFirst::Evaluate;
+        track.curve.initial = p(0.2, 2.);
+        let mut end = track.curve.segments[0].end.clone();
+        end.value = 202.;
+        track.curve.segments = Arc::new(vec![
+            MotionSegment::new(
+                MotionKey {
+                    id: "00000000-0000-4000-8000-000000000012".into(),
+                    time: 0.6,
+                    value: 102.,
+                },
+                MotionCurve::Bezier {
+                    control1: p(0.24, 2.),
+                    control2: p(0.28, 102.),
+                    preset: None,
+                },
+            ),
+            MotionSegment::new(
+                end,
+                MotionCurve::UniformCubic {
+                    control1: p(0.6 + 0.4 / 3., 102.),
+                    control2: p(1. - 0.4 / 3., 202.),
+                },
+            ),
+        ]);
+        let mut draft = source.document().builder();
+        draft.replace_motion(motion).unwrap();
+        Model::new(draft.freeze().unwrap().state, source.resources().clone())
+            .bake(&Default::default())
+            .unwrap()
+            .bytes
+    };
+    let compiled = GameModel::from_bytes(&bytes).unwrap().model;
+    let mut actor = compiled.instance();
+    actor
+        .select(compiled.motion_by_name("reach").unwrap())
+        .unwrap();
+    let root = compiled
+        .bones()
+        .iter()
+        .position(|b| b.name == "root")
+        .unwrap();
+    for (time, expected) in [
+        (0.7, 118.),
+        (0.3, 17.625),
+        (0.6, 102.),
+        (0., 2.),
+        (0.9, 186.),
+        (0.2, 2.),
+    ] {
+        actor.sample(time).unwrap();
+        let actual = actor.worlds()[root].origin[0];
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "at {time}: {actual} vs {expected}"
+        );
+    }
+}
